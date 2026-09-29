@@ -1,0 +1,5 @@
+ALTER TABLE "Voucher"
+  ADD COLUMN IF NOT EXISTS "paymentMethod" TEXT,
+  ADD COLUMN IF NOT EXISTS "paymentMethodId" TEXT,
+  ADD COLUMN IF NOT EXISTS "purchaseType" TEXT,
+  ADD COLUMN IF NOT EXISTS "purchaseTypeId" TEXT;
