@@ -207,7 +207,7 @@ export class AccountsService {
     return account;
   }
 
-  async list(user: AuthUser, filters: { type?: string; isActive?: boolean; q?: string; skip?: number; take?: number }) {
+  async list(user: AuthUser, filters: { type?: string; isActive?: boolean; q?: string; skip?: number; take?: number; includeBalance?: boolean }) {
     const where: Prisma.ChartOfAccountWhereInput = { companyId: user.companyId };
     if (filters.type) {
       where.type = filters.type as any;
@@ -219,12 +219,43 @@ export class AccountsService {
       where.name = { contains: filters.q, mode: "insensitive" };
     }
 
-    return this.prisma.chartOfAccount.findMany({
+    const accounts = await this.prisma.chartOfAccount.findMany({
       where,
       orderBy: { code: "desc" },
-      skip: filters.skip ?? 0,
-      take: filters.take ?? 1000
+      skip: filters.skip ? Number(filters.skip) : 0,
+      take: filters.take ? Number(filters.take) : 1000
     });
+
+    if (filters.includeBalance || String(filters.includeBalance) === 'true') {
+      const accountIds = accounts.map(a => a.id);
+
+      const balances = await this.prisma.voucherLine.groupBy({
+        by: ['accountId'],
+        where: {
+          companyId: user.companyId,
+          accountId: { in: accountIds },
+          voucher: { status: "posted" }
+        },
+        _sum: {
+          debit: true,
+          credit: true
+        }
+      });
+
+      const balanceMap = new Map(
+        balances.map(b => [
+          b.accountId,
+          (Number(b._sum.debit) || 0) - (Number(b._sum.credit) || 0)
+        ])
+      );
+
+      return accounts.map(acc => ({
+        ...acc,
+        closingBalance: balanceMap.get(acc.id) || 0
+      }));
+    }
+
+    return accounts;
   }
 
   async remove(user: AuthUser, id: string) {

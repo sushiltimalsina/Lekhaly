@@ -435,12 +435,22 @@ export class FiscalSessionsService {
   async getActiveSession(user: AuthUser) {
     const company = await this.prisma.company.findUnique({
       where: { id: user.companyId },
-      select: { activeFiscalSessionId: true },
+      select: {
+        activeFiscalSessionId: true,
+        nextInvoiceNumber: true,
+        nextSalesReturnNumber: true,
+      },
     });
     if (!company?.activeFiscalSessionId) return null;
-    return this.prisma.fiscalSession.findUnique({
+    const session = await this.prisma.fiscalSession.findUnique({
       where: { id: company.activeFiscalSessionId },
     });
+    if (!session) return null;
+    return {
+      ...session,
+      nextInvoiceNumber: Math.max(session.nextInvoiceNumber, company.nextInvoiceNumber),
+      nextSalesReturnNumber: Math.max(session.nextSalesReturnNumber, company.nextSalesReturnNumber),
+    };
   }
 
   async initActiveSession(companyId: string) {

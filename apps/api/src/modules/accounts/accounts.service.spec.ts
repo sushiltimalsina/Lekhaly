@@ -30,7 +30,7 @@ describe("AccountsService", () => {
         create: jest.fn()
       }
     };
-    prisma.$transaction.mockImplementation(async (cb) => cb(tx));
+    prisma.$transaction.mockImplementation(async (cb: any) => cb(tx));
 
     await expect(
       service.create({ companyId: "company-1" } as any, {
