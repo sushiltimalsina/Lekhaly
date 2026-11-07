@@ -5,6 +5,7 @@ import { PrismaClient, CoaType, PartyType, ItemType } from "@prisma/client";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { Pool } from "pg";
 import argon2 from "argon2";
+import { createHash } from "crypto";
 
 const pool = new Pool({ connectionString: process.env.DATABASE_URL });
 const adapter = new PrismaPg(pool);
@@ -420,6 +421,107 @@ async function seedDummyData(companyId: string) {
   }
 }
 
+async function seedAdvancedData(companyId: string) {
+  const [bankAccount, admin, salesAccount, expenseAccount] = await Promise.all([
+    prisma.chartOfAccount.findFirst({ where: { companyId, code: "1020" } }),
+    prisma.user.findFirst({ where: { companyId } }),
+    prisma.chartOfAccount.findFirst({ where: { companyId, code: "4000" } }),
+    prisma.chartOfAccount.findFirst({ where: { companyId, code: "5000" } })
+  ]);
+  if (!bankAccount || !admin || !salesAccount || !expenseAccount) return;
+
+  let bank = await prisma.bankAccount.findFirst({ where: { companyId, accountId: bankAccount.id } });
+  if (!bank) bank = await prisma.bankAccount.create({ data: { companyId, accountId: bankAccount.id, bankName: "Lekhaly Demo Bank", accountNumber: "100200300" } });
+
+  let statement = await prisma.bankStatement.findFirst({ where: { companyId, bankAccountId: bank.id } });
+  if (!statement) {
+    statement = await prisma.bankStatement.create({
+      data: {
+        companyId, bankAccountId: bank.id,
+        periodFrom: new Date("2026-11-01T00:00:00.000Z"),
+        periodTo: new Date("2026-11-30T23:59:59.000Z"),
+        openingBalance: 100000, closingBalance: 112500
+      }
+    });
+  }
+  for (const sample of [
+    { date: "2026-11-03", description: "Customer receipt JV-DEMO-001", amount: 12500, debitCredit: "credit", reference: "JV-DEMO-001" },
+    { date: "2026-11-10", description: "Vendor payment", amount: 4200, debitCredit: "debit", reference: "PAY-DEMO-010" },
+    { date: "2026-11-18", description: "Bank transfer receipt", amount: 8300, debitCredit: "credit", reference: "TRF-DEMO-018" }
+  ]) {
+    const hash = createHash("sha256").update(JSON.stringify({ bankAccountId: bank.id, date: `${sample.date}T00:00:00.000Z`, description: sample.description, amount: sample.amount, debitCredit: sample.debitCredit, reference: sample.reference })).digest("hex");
+    await prisma.bankStatementLine.createMany({
+      data: [{
+        companyId, statementId: statement.id, date: new Date(`${sample.date}T00:00:00.000Z`),
+        description: sample.description, amount: sample.amount, debitCredit: sample.debitCredit,
+        reference: sample.reference, currency: "NPR", importHash: hash
+      }],
+      skipDuplicates: false
+    }).catch(() => undefined);
+  }
+
+  const existingVouchers = await prisma.voucher.count({ where: { companyId, voucherNumber: { startsWith: "ALG" } } });
+  if (existingVouchers < 20) {
+    for (let i = existingVouchers + 1; i <= 20; i++) {
+      const amount = i === 20 ? 250000 : 10000 + i * 1200;
+      const voucher = await prisma.voucher.create({
+        data: {
+          companyId, voucherType: "journal", status: "posted", voucherNumber: `ALG-${String(i).padStart(4,"0")}`,
+          referenceNo: i % 5 === 0 ? `REF-DEMO-${i}` : null,
+          voucherDate: new Date(`2026-11-${String(Math.min(i,28)).padStart(2,"0")}T12:00:00.000Z`),
+          memo: i === 20 ? "Synthetic high-value review sample" : "Demonstration posted journal",
+          createdByUserId: admin.id, postedByUserId: admin.id, postedAt: new Date(),
+          source: "demo"
+        }
+      });
+      await prisma.voucherLine.createMany({
+        data: [
+          { companyId, voucherId: voucher.id, lineNo: 1, accountId: bankAccount.id, debit: i % 2 ? amount : 0, credit: i % 2 ? 0 : amount, description: "Demo bank-side journal line" },
+          { companyId, voucherId: voucher.id, lineNo: 2, accountId: i % 2 ? salesAccount.id : expenseAccount.id, debit: i % 2 ? 0 : amount, credit: i % 2 ? amount : 0, description: "Demo offset journal line" }
+        ]
+      });
+    }
+  }
+
+  const periodStart = new Date("2026-11-01T00:00:00.000Z");
+  const periodEnd = new Date("2026-11-30T23:59:59.000Z");
+  let batch = await prisma.integrityBatch.findFirst({ where: { companyId, periodStart, periodEnd } });
+  if (!batch) batch = await prisma.integrityBatch.create({ data: { companyId, periodStart, periodEnd, status:"open" } });
+  if (!batch.merkleRoot) {
+    const vouchers = await prisma.voucher.findMany({
+      where: { companyId, status:"posted", voucherDate:{gte:periodStart,lte:periodEnd} },
+      include:{lines:true}, orderBy:[{voucherDate:"asc"},{voucherNumber:"asc"}]
+    });
+    const leaves = vouchers.map(v => createHash("sha256").update("lekhaly:merkle:leaf:v1\0"+JSON.stringify({
+      id:v.id,voucherNumber:v.voucherNumber,referenceNo:v.referenceNo,voucherDate:v.voucherDate.toISOString(),
+      voucherType:v.voucherType,partyId:v.partyId,memo:v.memo,
+      lines:v.lines.map(l=>({lineNo:l.lineNo,accountId:l.accountId,partyId:l.partyId,description:l.description,debit:Number(l.debit).toFixed(2),credit:Number(l.credit).toFixed(2)})).sort((a,b)=>a.lineNo-b.lineNo)
+    })).digest("hex"));
+    let level=[...leaves];
+    while(level.length>1){ const next:string[]=[]; for(let i=0;i<level.length;i+=2) next.push(createHash("sha256").update(`lekhaly:merkle:node:v1\0${level[i]}\0${i+1<level.length?level[i+1]:level[i]}`).digest("hex")); level=next; }
+    await prisma.$transaction(async tx=>{
+      for(let i=0;i<vouchers.length;i++){
+        await tx.integrityProtectedRecord.createMany({data:{companyId,batchId:batch!.id,voucherId:vouchers[i].id,leafHash:leaves[i],leafPosition:i,canonicalJson:{voucherId:vouchers[i].id,voucherNumber:vouchers[i].voucherNumber}},skipDuplicates:true});
+      }
+      await tx.integrityBatch.update({where:{id:batch!.id},data:{status:"finalized",merkleRoot:level[0],recordCount:leaves.length,finalizedAt:new Date()}});
+    });
+  }
+
+  const modelCount = await prisma.anomalyModel.count({ where:{companyId }});
+  if (!modelCount) {
+    await prisma.anomalyModel.create({
+      data:{
+        companyId,version:1,status:"trained",algorithm:"isolation_forest",
+        parameters:{estimators:200,maxSamples:256,contamination:0.05,seed:42},
+        featureSchema:{logAmount:"log10",direction:"business direction",dayOfWeek:"0-6",hourOfDay:"0-23",partyPresent:"0/1"},
+        trainingPeriodStart:periodStart,trainingPeriodEnd:periodEnd,trainingRows:20,seed:42,contamination:0.05,
+        artifactJson:{algorithm:"isolation_forest",reproducible:true},
+        evaluationJson:{method:"synthetic-and-ranking",labeledEvaluation:false}
+      }
+    });
+  }
+}
+
 async function main() {
   const permAll = await upsertPermissions();
 
@@ -473,6 +575,7 @@ async function main() {
   }
 
   await seedDummyData(companyId);
+  await seedAdvancedData(companyId);
 
   console.log("Seed completed:");
   console.log("CompanyId:", companyId);

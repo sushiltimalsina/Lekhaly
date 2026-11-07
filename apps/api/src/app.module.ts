@@ -36,6 +36,9 @@ import { PaymentMethodsModule } from "./modules/payment-methods/payment-methods.
 import { SaleTypesModule } from "./modules/sale-types/sale-types.module";
 import { PurchaseTypesModule } from "./modules/purchase-types/purchase-types.module";
 import { WarehousesModule } from "./modules/warehouses/warehouses.module";
+import { IntegrityModule } from "./modules/integrity/integrity.module";
+import { AnomalyModule } from "./modules/anomaly/anomaly.module";
+import { PrintStudioModule } from "./modules/print-studio/print-studio.module";
 
 @Module({
   imports: [
@@ -76,6 +79,9 @@ import { WarehousesModule } from "./modules/warehouses/warehouses.module";
     SaleTypesModule,
     PurchaseTypesModule,
     WarehousesModule,
+    IntegrityModule,
+    AnomalyModule,
+    PrintStudioModule,
   ],
   controllers: [AppController],
   providers: [

@@ -26,6 +26,15 @@ export function getCurrentBsDate(): string {
   return adToBsDate(new Date());
 }
 
+export function getCurrentFiscalYearSuffix(fiscalYearStartMonth: number = 4): string {
+  const currentBs = getCurrentBsDate();
+  const { year, month } = parseBsDate(currentBs);
+  const startYear = month >= fiscalYearStartMonth ? year : year - 1;
+  const shortStart = startYear % 100;
+  const shortNext = (startYear + 1) % 100;
+  return `${shortStart}/${shortNext}`;
+}
+
 function pad2(value: number) {
   return value.toString().padStart(2, "0");
 }
