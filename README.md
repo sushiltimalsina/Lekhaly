@@ -9,6 +9,7 @@ A Nepal-focused accounting platform built as a monorepo with multi-tenant suppor
 | `apps/api` | NestJS + Prisma + PostgreSQL | REST API backend |
 | `apps/web` | Next.js 15 + React 19 + Tailwind | Web dashboard |
 | `apps/desktop` | Tauri + Vite | Desktop application (offline-capable) |
+| `apps/mobile` | Expo + React Native | Native mobile companion for iOS and Android |
 | `packages/db` | Prisma Client | Shared database client |
 | `packages/core` | TypeScript | Shared business logic & constants |
 | `packages/schemas` | Zod | Shared validation schemas |
@@ -17,7 +18,7 @@ A Nepal-focused accounting platform built as a monorepo with multi-tenant suppor
 
 ## Prerequisites
 
-- **Node.js** >= 20
+- **Node.js** 26.13.1
 - **pnpm** >= 10.28
 - **PostgreSQL** >= 15
 - **Rust** (for Tauri desktop app only)
@@ -46,6 +47,10 @@ cd ../..
 pnpm dev
 ```
 
+The native mobile app lives in `apps/mobile`. Configure `EXPO_PUBLIC_API_URL` in
+`apps/mobile/.env` to a reachable API URL (for a physical device, use your computer's
+LAN IP), then run `pnpm --filter lekhaly-mobile dev` and open the project in Expo Go.
+
 The API runs on `http://localhost:4000` and the web app on `http://localhost:3000`.
 
 ## Key Features
@@ -68,7 +73,8 @@ lekhaly/
 ├── apps/
 │   ├── api/          # NestJS backend (port 4000)
 │   ├── web/          # Next.js frontend (port 3000)
-│   └── desktop/      # Tauri desktop app
+│   ├── desktop/      # Tauri desktop app
+│   └── mobile/       # Expo native app for iOS and Android
 ├── packages/
 │   ├── db/           # Prisma schema & client
 │   ├── core/         # Shared business logic

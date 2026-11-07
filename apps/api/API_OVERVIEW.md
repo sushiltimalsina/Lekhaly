@@ -17,6 +17,10 @@ For key date fields, BS dates are primary. Clients can send BS-only and the back
 
 - `POST /auth/login` and `POST /v1/auth/login`
 - `POST /auth/register` and `POST /v1/auth/register`
+- `GET /auth/google` and `GET /v1/auth/google` start Google sign-in or registration
+- `GET /auth/google/callback` and `GET /v1/auth/google/callback` complete Google OAuth
+- `GET /auth/linkedin` and `GET /v1/auth/linkedin` start LinkedIn sign-in or registration
+- `GET /auth/linkedin/callback` and `GET /v1/auth/linkedin/callback` complete LinkedIn OAuth
 - `POST /auth/refresh` and `POST /v1/auth/refresh`
 - `POST /auth/logout` and `POST /v1/auth/logout`
 - `GET /auth/profile` and `GET /v1/auth/profile`
@@ -87,7 +91,7 @@ For key date fields, BS dates are primary. Clients can send BS-only and the back
 - `GET /reports/balance-sheet`
 - `GET /reports/party-aging`
 - `GET /reports/ledger`
-- `POST /reports/export`
+- `POST /reports/export` (requires `export.pdf` permission and sensitive step-up). Supports PDF, CSV, and XLSX for trial balance, profit and loss, balance sheet, party aging, and ledger. Uses current server data, queues a `report.export` event with selected filters, and records the authenticated user in the audit log. The response includes the file name, content type, and base64 file content.
 
 ## PDF
 

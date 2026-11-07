@@ -3,3 +3,4 @@ packages:
   - "apps/api"
   - "packages/*"
   - "apps/desktop"
+  - "apps/mobile"
