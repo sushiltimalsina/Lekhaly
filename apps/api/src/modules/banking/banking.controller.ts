@@ -1,4 +1,5 @@
-import { Body, Controller, Get, Param, Post, Query } from "@nestjs/common";
+import { Body, Controller, Get, Param, Post, Query, UploadedFile, UseInterceptors } from "@nestjs/common";
+import { FileInterceptor } from "@nestjs/platform-express";
 import { Audit } from "../../common/audit/audit.decorator";
 import { CurrentUser, RequirePerm, RequireStep } from "../../common/auth/auth.decorator";
 import { ZodValidationPipe } from "../../common/zod/zod.pipe";
@@ -7,9 +8,13 @@ import {
   AddStatementLineSchema,
   BankStatementListQuerySchema,
   BankSyncConnectSchema,
+  CreateReconciliationSchema,
+  ReviewReconciliationMatchSchema,
   CreateBankAccountSchema,
   CreateBankStatementSchema,
   ReconcileSchema
+  , ImportBankStatementSchema
+  , ControlledReconciliationSchema
 } from "./dto/banking.schemas";
 import { BankingService } from "./banking.service";
 
@@ -17,6 +22,72 @@ import { BankingService } from "./banking.service";
 @Audit({ entityType: "banking", idParam: "id" })
 export class BankingController {
   constructor(private banking: BankingService) {}
+
+  @Post("statements/import")
+  @RequirePerm("masters.write")
+  @RequireStep("sensitive")
+  importStatement(
+    @CurrentUser() user: AuthUser,
+    @Body(new ZodValidationPipe(ImportBankStatementSchema)) body: any
+  ) {
+    return this.banking.importStatement(user, body);
+  }
+
+  @Post("statements/:id/upload")
+  @RequirePerm("masters.write")
+  @RequireStep("sensitive")
+  @UseInterceptors(FileInterceptor("file", { limits: { fileSize: 25 * 1024 * 1024, files: 1 } }))
+  uploadStatement(
+    @CurrentUser() user: AuthUser,
+    @Param("id") id: string,
+    @UploadedFile() file: Express.Multer.File
+  ) {
+    return this.banking.uploadStatementDocument(user, id, file);
+  }
+
+  @Post("reconciliation/sessions")
+  @RequirePerm("masters.write")
+  @RequireStep("sensitive")
+  createReconciliation(
+    @CurrentUser() user: AuthUser,
+    @Body(new ZodValidationPipe(CreateReconciliationSchema)) body: any
+  ) {
+    return this.banking.createReconciliation(user, body);
+  }
+
+  @Post("reconciliation/sessions/:id/run")
+  @RequirePerm("masters.write")
+  @RequireStep("sensitive")
+  runReconciliation(@CurrentUser() user: AuthUser, @Param("id") id: string) {
+    return this.banking.runReconciliation(user, id);
+  }
+
+  @Get("reconciliation/sessions/:id")
+  @RequirePerm("masters.read")
+  getReconciliation(@CurrentUser() user: AuthUser, @Param("id") id: string) {
+    return this.banking.getReconciliation(user, id);
+  }
+
+  @Post("reconciliation/matches/:id/review")
+  @RequirePerm("masters.write")
+  @RequireStep("sensitive")
+  reviewReconciliationMatch(
+    @CurrentUser() user: AuthUser,
+    @Param("id") id: string,
+    @Body(new ZodValidationPipe(ReviewReconciliationMatchSchema)) body: any
+  ) {
+    return this.banking.reviewReconciliationMatch(user, id, body);
+  }
+
+  @Post("reconciliation/controlled-match")
+  @RequirePerm("masters.write")
+  @RequireStep("sensitive")
+  controlledMatch(
+    @CurrentUser() user: AuthUser,
+    @Body(new ZodValidationPipe(ControlledReconciliationSchema)) body: any
+  ) {
+    return this.banking.controlledMatch(user, body);
+  }
 
   @Post("accounts")
   @RequirePerm("masters.write")
