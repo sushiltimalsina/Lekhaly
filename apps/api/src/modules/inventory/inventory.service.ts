@@ -763,7 +763,7 @@ export class InventoryService {
     return { settings, warehouseId, binId };
   }
 
-  async getStock(user: AuthUser, itemId: string, filters: { from?: Date; to?: Date }) {
+  async getStock(user: AuthUser, itemId: string, filters: { from?: Date; to?: Date; warehouseId?: string }) {
     const item = await this.prisma.item.findFirst({
       where: { id: itemId, companyId: user.companyId },
       include: { group: { select: { name: true } } }
@@ -796,7 +796,12 @@ export class InventoryService {
       };
     }
 
-    const where: Prisma.StockLedgerWhereInput = { companyId: user.companyId, itemId, voucherId: { not: null } };
+    const where: Prisma.StockLedgerWhereInput = {
+      companyId: user.companyId,
+      itemId,
+      voucherId: { not: null },
+      ...(filters.warehouseId ? { warehouseId: filters.warehouseId } : {})
+    };
     if (filters.from || filters.to) {
       where.date = {};
       if (filters.from) (where.date as Prisma.DateTimeFilter).gte = filters.from;
@@ -806,6 +811,7 @@ export class InventoryService {
     const openingWhere: Prisma.StockLedgerWhereInput = {
       companyId: user.companyId,
       itemId,
+      ...(filters.warehouseId ? { warehouseId: filters.warehouseId } : {}),
       OR: [
         { voucherId: null },
         ...(filters.from ? [{ voucherId: { not: null }, date: { lt: filters.from } }] : [])
@@ -1240,7 +1246,7 @@ export class InventoryService {
     });
   }
 
-  async getStockReport(user: AuthUser, filters: { from?: Date; to?: Date }) {
+  async getStockReport(user: AuthUser, filters: { from?: Date; to?: Date; warehouseId?: string }) {
     const items = await this.prisma.item.findMany({
       where: { companyId: user.companyId },
       orderBy: { name: "asc" },
@@ -1251,7 +1257,10 @@ export class InventoryService {
       }
     });
 
-    const periodWhere: Prisma.StockLedgerWhereInput = { companyId: user.companyId };
+    const periodWhere: Prisma.StockLedgerWhereInput = {
+      companyId: user.companyId,
+      ...(filters.warehouseId ? { warehouseId: filters.warehouseId } : {})
+    };
     if (filters.from || filters.to) {
       periodWhere.date = {};
       if (filters.from) (periodWhere.date as Prisma.DateTimeFilter).gte = filters.from;
@@ -1259,14 +1268,23 @@ export class InventoryService {
     }
 
     const openingWhere: Prisma.StockLedgerWhereInput | null = filters.from
-      ? { companyId: user.companyId, date: { lt: filters.from }, voucherId: { not: null } }
+      ? {
+          companyId: user.companyId,
+          ...(filters.warehouseId ? { warehouseId: filters.warehouseId } : {}),
+          date: { lt: filters.from },
+          voucherId: { not: null }
+        }
       : null;
 
     const db = this.prisma as any;
     const useCurrentLayerValuation = !filters.to || filters.to >= new Date(new Date().setHours(0, 0, 0, 0));
     const reservationPromise = db.stockReservation
       ? db.stockReservation.findMany({
-          where: { companyId: user.companyId, status: { in: ["active", "partial"] } },
+          where: {
+            companyId: user.companyId,
+            status: { in: ["active", "partial"] },
+            ...(filters.warehouseId ? { warehouseId: filters.warehouseId } : {})
+          },
           select: { itemId: true, reservedQty: true, releasedQty: true, fulfilledQty: true }
         }).catch((error: unknown) => {
           if (this.isMissingInventoryTableError(error)) return null;
@@ -1278,10 +1296,14 @@ export class InventoryService {
       this.prisma.stockLedger.findMany({ where: periodWhere }),
       openingWhere ? this.prisma.stockLedger.findMany({ where: openingWhere }) : Promise.resolve([]),
       this.prisma.stockLedger.findMany({
-        where: { companyId: user.companyId, voucherId: null }
+        where: {
+          companyId: user.companyId,
+          voucherId: null,
+          ...(filters.warehouseId ? { warehouseId: filters.warehouseId } : {})
+        }
       }),
       reservationPromise,
-      this.prisma.salesOrderItem.findMany({
+      filters.warehouseId ? Promise.resolve([]) : this.prisma.salesOrderItem.findMany({
         where: {
           order: {
             companyId: user.companyId,
@@ -1295,7 +1317,7 @@ export class InventoryService {
           fulfilledQty: true
         }
       }),
-      this.prisma.purchaseOrderItem.findMany({
+      filters.warehouseId ? Promise.resolve([]) : this.prisma.purchaseOrderItem.findMany({
         where: {
           order: {
             companyId: user.companyId,
@@ -1311,7 +1333,11 @@ export class InventoryService {
       }),
       useCurrentLayerValuation && db.inventoryLayer
         ? db.inventoryLayer.findMany({
-            where: { companyId: user.companyId, remainingQty: { gt: new Prisma.Decimal(0) } },
+            where: {
+              companyId: user.companyId,
+              remainingQty: { gt: new Prisma.Decimal(0) },
+              ...(filters.warehouseId ? { warehouseId: filters.warehouseId } : {})
+            },
             select: { itemId: true, remainingQty: true, unitCost: true }
           }).catch((error: unknown) => {
             if (this.isMissingInventoryTableError(error)) return [];

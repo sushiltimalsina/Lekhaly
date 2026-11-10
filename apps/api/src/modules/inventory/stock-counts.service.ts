@@ -207,6 +207,11 @@ export class StockCountsService {
     const existing = await this.getById(companyId, id);
     const settings = await this.inventoryService.getOrCreateSettings(companyId);
     if (!settings.inventoryTrackingEnabled) throw new BadRequestException("Inventory tracking is disabled");
+    const adjustmentAccount = await this.prisma.chartOfAccount.findFirst({
+      where: { id: adjustmentAccountId, companyId, isActive: true, isPostable: true },
+      select: { id: true }
+    });
+    if (!adjustmentAccount) throw new BadRequestException("Adjustment account is invalid or inactive");
     if (existing.status !== "in_progress" && existing.status !== "draft") {
       throw new BadRequestException(`Cannot complete a ${existing.status} stock count`);
     }
@@ -246,7 +251,7 @@ export class StockCountsService {
         adjustmentVoucherId = voucher.id;
 
         // Since we need to update stockLedger as well, doing it manually:
-        for (const line of variances) {
+        for (const [index, line] of variances.entries()) {
           const varAmt = line.variance!.toNumber();
           const direction = varAmt > 0 ? "in" : "out";
           const absQty = Math.abs(varAmt);
@@ -325,7 +330,7 @@ export class StockCountsService {
               {
                 voucherId: voucher.id,
                 companyId,
-                lineNo: 1,
+                lineNo: index * 2 + 1,
                 accountId: direction === "in" ? invAccountId : adjustmentAccountId,
                 debit: totalAmt,
                 credit: 0
@@ -333,7 +338,7 @@ export class StockCountsService {
               {
                 voucherId: voucher.id,
                 companyId,
-                lineNo: 2,
+                lineNo: index * 2 + 2,
                 accountId: direction === "in" ? adjustmentAccountId : invAccountId,
                 debit: 0,
                 credit: totalAmt

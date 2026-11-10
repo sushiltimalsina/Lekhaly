@@ -75,6 +75,20 @@ describe("InventoryService", () => {
     expect(result.qty.toString()).toBe("7");
   });
 
+  it("limits an item stock lookup to the selected warehouse", async () => {
+    prisma.item.findFirst.mockResolvedValue({ id: "item-1", group: null });
+    prisma.stockLedger.findMany.mockResolvedValue([]);
+
+    await service.getStock(user, "item-1", { warehouseId: "warehouse-1" });
+
+    expect(prisma.stockLedger.findMany).toHaveBeenNthCalledWith(1, expect.objectContaining({
+      where: expect.objectContaining({ warehouseId: "warehouse-1" })
+    }));
+    expect(prisma.stockLedger.findMany).toHaveBeenNthCalledWith(2, expect.objectContaining({
+      where: expect.objectContaining({ warehouseId: "warehouse-1" })
+    }));
+  });
+
   it("adjusts stock with a voucher", async () => {
     prisma.item.findFirst.mockResolvedValue({
       id: "item-1",

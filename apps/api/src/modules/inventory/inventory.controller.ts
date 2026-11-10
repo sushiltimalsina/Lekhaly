@@ -147,6 +147,17 @@ export class InventoryController {
     return this.inventory.getStockReport(user, query);
   }
 
+  @Post("report/export")
+  @Audit({ entityType: "report_export" })
+  @RequirePerm("export.pdf")
+  @RequireStep("sensitive")
+  exportStockReport(
+    @CurrentUser() user: AuthUser,
+    @Query(new ZodValidationPipe(StockQuerySchema)) query: any
+  ) {
+    return this.inventory.getStockReport(user, query);
+  }
+
   @Get("stock-aging")
   @RequirePerm("masters.read")
   stockAging(

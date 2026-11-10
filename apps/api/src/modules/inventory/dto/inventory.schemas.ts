@@ -32,8 +32,11 @@ export const StockAdjustmentSchema = z.object({
 
 export const StockQuerySchema = z.object({
   from: z.coerce.date().optional(),
-  to: z.coerce.date().optional()
+  to: z.coerce.date().optional(),
+  warehouseId: z.string().uuid().optional()
 });
+
+export const ItemStockQuerySchema = StockQuerySchema;
 
 const TrackedMovementLineSchema = z.object({
   itemId: z.string().uuid(),

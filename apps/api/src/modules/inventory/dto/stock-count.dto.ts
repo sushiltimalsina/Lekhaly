@@ -34,5 +34,9 @@ export const updateStockCountSchema = z.object({
   })).optional()
 });
 
+export const completeStockCountSchema = z.object({
+  adjustmentAccountId: z.string().uuid()
+});
+
 export type CreateStockCountDto = z.infer<typeof createStockCountSchema>;
 export type UpdateStockCountDto = z.infer<typeof updateStockCountSchema>;
