@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Post, Query } from "@nestjs/common";
+import { Body, Controller, Get, Headers, Param, Post, Query } from "@nestjs/common";
 import { Audit } from "../../common/audit/audit.decorator";
 import { CurrentUser, RequirePerm, RequireStep } from "../../common/auth/auth.decorator";
 import { ZodValidationPipe } from "../../common/zod/zod.pipe";
@@ -15,9 +15,10 @@ export class InvoicesController {
   @RequirePerm("voucher.draft.create")
   createDraft(
     @CurrentUser() user: AuthUser,
-    @Body(new ZodValidationPipe(CreateInvoiceDraftSchema)) body: any
+    @Body(new ZodValidationPipe(CreateInvoiceDraftSchema)) body: any,
+    @Headers("Idempotency-Key") idempotencyKey?: string
   ) {
-    return this.invoices.createDraft(user, body);
+    return this.invoices.createDraft(user, body, undefined, idempotencyKey);
   }
 
   @Post(":id/draft")

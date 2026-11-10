@@ -27,6 +27,7 @@ export const CreateInvoiceDraftSchema = z.object({
   receivableAccountId: z.string().uuid(),
   memo: z.string().trim().max(500).optional(),
   additionalNote: z.string().trim().max(2000).optional(),
+  termsText: z.string().trim().max(10000).optional(),
   paymentMethodId: z.string().uuid().optional().nullable(),
   saleTypeId: z.string().uuid().optional().nullable(),
   items: z.array(InvoiceItemSchema).min(1),
