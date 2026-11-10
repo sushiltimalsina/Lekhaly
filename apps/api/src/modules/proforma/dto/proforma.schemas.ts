@@ -1,7 +1,9 @@
 import { z } from "zod";
+import { CreateInvoiceDraftSchema } from "../../invoices/dto/invoice.schemas";
 
 export const CreateProformaSchema = z.object({
   deviceId: z.string().uuid(),
+  clientId: z.string().uuid().optional(),
   voucherType: z.enum([
     "sales_invoice",
     "sales_return",
@@ -18,6 +20,7 @@ export const CreateProformaSchema = z.object({
     voucherDateBs: z.string().optional(),
     partyId: z.string().uuid().optional(),
     memo: z.string().optional(),
+    invoice: CreateInvoiceDraftSchema.optional(),
     lines: z.array(z.object({
       accountId: z.string().uuid(),
       partyId: z.string().uuid().optional(),
@@ -29,7 +32,14 @@ export const CreateProformaSchema = z.object({
       taxAmount: z.number().optional(),
       qty: z.number().optional(),
       rate: z.number().optional(),
-    })).min(1),
+    })).min(1).optional(),
+  }).superRefine((payload, ctx) => {
+    if (!payload.invoice && !payload.lines?.length) {
+      ctx.addIssue({ code: "custom", message: "Invoice data or voucher lines are required", path: ["lines"] });
+    }
+    if (payload.invoice && payload.invoice.type !== "sales") {
+      ctx.addIssue({ code: "custom", message: "Offline proforma conversion supports sales invoices only", path: ["invoice", "type"] });
+    }
   }),
   memo: z.string().optional(),
 });

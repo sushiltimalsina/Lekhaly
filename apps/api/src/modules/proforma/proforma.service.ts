@@ -1,12 +1,13 @@
-import { BadRequestException, ForbiddenException, Injectable, Logger, NotFoundException } from "@nestjs/common";
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException } from "@nestjs/common";
 import { Prisma, VoucherType, VoucherStatus } from "@prisma/client";
 import { PrismaService } from "../../common/prisma/prisma.service";
 import type { AuthUser } from "../../common/auth/auth.types";
+import { InvoicesService } from "../invoices/invoices.service";
 
 @Injectable()
 export class ProformaService {
   private readonly logger = new Logger(ProformaService.name);
-  constructor(private prisma: PrismaService) {}
+  constructor(private prisma: PrismaService, private invoices: InvoicesService) {}
 
   /**
    * Create a proforma invoice for offline printing.
@@ -14,6 +15,7 @@ export class ProformaService {
    */
   async create(user: AuthUser, dto: {
     deviceId: string;
+    clientId?: string;
     voucherType: string;
     payload: any;
     memo?: string;
@@ -29,6 +31,23 @@ export class ProformaService {
 
     if (!device.proformaPrefix) {
       throw new BadRequestException("Device has no proforma prefix. Re-register the device.");
+    }
+
+    if (dto.clientId) {
+      const existing = await this.prisma.proformaInvoice.findUnique({
+        where: { deviceId_clientId: { deviceId: dto.deviceId, clientId: dto.clientId } }
+      });
+      if (existing) {
+        if (JSON.stringify(existing.payload) !== JSON.stringify(dto.payload) || existing.memo !== (dto.memo || null)) {
+          throw new ConflictException("Proforma id reused with different sale data");
+        }
+        return {
+          id: existing.id,
+          localNumber: existing.localNumber,
+          voucherType: existing.voucherType,
+          createdAt: existing.createdAt,
+        };
+      }
     }
 
     // Atomically assign next proforma number
@@ -49,6 +68,7 @@ export class ProformaService {
           localNumber,
           voucherType: dto.voucherType as VoucherType,
           payload: dto.payload as Prisma.InputJsonValue,
+          clientId: dto.clientId,
           memo: dto.memo || null,
         }
       });
@@ -77,7 +97,50 @@ export class ProformaService {
 
     if (!proforma) throw new NotFoundException("Proforma not found");
     if (proforma.companyId !== user.companyId) throw new ForbiddenException("Not your proforma");
-    if (proforma.convertedAt) throw new BadRequestException("Proforma already converted");
+    const payload = proforma.payload as any;
+
+    if (payload.invoice) {
+      let invoice = await this.invoices.createDraft(user, payload.invoice, proforma.id, proforma.clientId || undefined);
+      if (invoice.status === "draft") {
+        try {
+          invoice = await this.invoices.post(user, invoice.id);
+        } catch (error) {
+          const current = await this.prisma.invoice.findUnique({ where: { proformaId: proforma.id } });
+          if (!current || current.status !== "posted" || !current.voucherId) throw error;
+          invoice = current;
+        }
+      }
+      if (invoice.status !== "posted" || !invoice.voucherId || !invoice.invoiceNo) {
+        throw new ConflictException("The proforma invoice is not posted yet");
+      }
+      await this.prisma.proformaInvoice.updateMany({
+        where: { id: proforma.id, convertedAt: null },
+        data: { convertedAt: new Date(), voucherId: invoice.voucherId }
+      });
+      this.logger.log(`Proforma ${proforma.localNumber} → ${invoice.invoiceNo}`);
+      return {
+        proformaId: proforma.id,
+        localNumber: proforma.localNumber,
+        invoiceId: invoice.id,
+        voucherId: invoice.voucherId,
+        voucherNumber: invoice.invoiceNo,
+        convertedAt: proforma.convertedAt || new Date(),
+      };
+    }
+
+    if (proforma.convertedAt) {
+      const voucher = proforma.voucherId
+        ? await this.prisma.voucher.findUnique({ where: { id: proforma.voucherId } })
+        : null;
+      if (!voucher) throw new ConflictException("Converted proforma has no linked voucher");
+      return {
+        proformaId: proforma.id,
+        localNumber: proforma.localNumber,
+        voucherId: voucher.id,
+        voucherNumber: voucher.voucherNumber,
+        convertedAt: proforma.convertedAt,
+      };
+    }
 
     const result = await this.prisma.$transaction(async (tx) => {
       const company = await tx.company.findUniqueOrThrow({
@@ -110,8 +173,6 @@ export class ProformaService {
       }
 
       const voucherNumber = `${prefix}-${sequence}`;
-      const payload = proforma.payload as any;
-
       // Create the real voucher from proforma payload
       const voucher = await tx.voucher.create({
         data: {
