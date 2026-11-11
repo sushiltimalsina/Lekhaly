@@ -2,7 +2,7 @@ import { Body, Controller, Delete, Get, Param, Post, Put, Query } from "@nestjs/
 import { CurrentUser, RequirePerm } from "../../common/auth/auth.decorator";
 import { ZodValidationPipe } from "../../common/zod/zod.pipe";
 import type { AuthUser } from "../../common/auth/auth.types";
-import { StockQuerySchema } from "../inventory/dto/inventory.schemas";
+import { ItemStockQuerySchema } from "../inventory/dto/inventory.schemas";
 import { CreateItemSchema, ListItemQuerySchema, UpdateItemSchema } from "./dto/item.schemas";
 import { ItemsService } from "./items.service";
 import { InventoryService } from "../inventory/inventory.service";
@@ -41,7 +41,7 @@ export class ItemsController {
   stock(
     @CurrentUser() user: AuthUser,
     @Param("id") id: string,
-    @Query(new ZodValidationPipe(StockQuerySchema)) query: any
+    @Query(new ZodValidationPipe(ItemStockQuerySchema)) query: any
   ) {
     return this.inventory.getStock(user, id, query);
   }
