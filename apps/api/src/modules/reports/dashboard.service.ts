@@ -41,9 +41,10 @@ export class DashboardService {
       prevEnd = new Date(now.getFullYear(), now.getMonth(), 0);
     }
 
+    const controlAccounts = await this.getControlAccountIds(companyId);
     const [curData, prevData] = await Promise.all([
-      this.getPeriodSummary(companyId, curStart, curEnd),
-      this.getPeriodSummary(companyId, prevStart, prevEnd)
+      this.getPeriodSummary(companyId, curStart, curEnd, controlAccounts),
+      this.getPeriodSummary(companyId, prevStart, prevEnd, controlAccounts)
     ]);
 
     // Calculate Trends
@@ -53,7 +54,7 @@ export class DashboardService {
     };
 
     // Current Balances (Snapshot - ignores periods)
-    const snapshot = await this.getCurrentBalances(companyId);
+    const snapshot = await this.getCurrentBalances(companyId, controlAccounts);
 
     // Recent Activity with amounts
     const recentVouchers = await this.prisma.voucher.findMany({
@@ -62,6 +63,7 @@ export class DashboardService {
       take: 6,
       include: { 
         party: true,
+        invoice: { select: { id: true, invoiceNo: true } },
         lines: { select: { debit: true, credit: true } }
       }
     });
@@ -73,6 +75,9 @@ export class DashboardService {
 
       return {
         id: v.id,
+        invoiceId: v.invoice?.id,
+        invoiceNumber: v.invoice?.invoiceNo,
+        partyId: v.partyId,
         type: v.voucherType,
         number: v.voucherNumber,
         partyName: v.party?.name || (v.memo ? v.memo.substring(0, 20) : "Multiple Accounts"),
@@ -80,6 +85,83 @@ export class DashboardService {
         date: v.voucherDate
       };
     });
+
+    const dayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    const dayEnd = new Date(dayStart.getTime() + 24 * 60 * 60 * 1000);
+    const [todaySales, todayCollections, overdueInvoices] = await Promise.all([
+      this.prisma.invoice.aggregate({
+        where: {
+          companyId,
+          type: "sales",
+          status: "posted",
+          date: { gte: dayStart, lt: dayEnd }
+        },
+        _sum: { total: true }
+      }),
+      this.prisma.voucherLine.aggregate({
+        where: {
+          companyId,
+          voucher: {
+            companyId,
+            status: "posted",
+            voucherType: VoucherType.receipt,
+            voucherDate: { gte: dayStart, lt: dayEnd }
+          }
+        },
+        _sum: { debit: true }
+      }),
+      this.prisma.invoice.findMany({
+        where: {
+          companyId,
+          type: "sales",
+          status: "posted",
+          dueDate: { lt: dayStart }
+        },
+        select: { partyId: true, total: true },
+        orderBy: { dueDate: "asc" }
+      })
+    ]);
+
+    const overduePartyIds = Array.from(new Set(overdueInvoices.map((invoice) => invoice.partyId)));
+    const overdueLines = overduePartyIds.length
+      ? await this.prisma.voucherLine.findMany({
+          where: {
+            companyId,
+            accountId: { in: Array.from(controlAccounts.receivables) },
+            partyId: { in: overduePartyIds },
+            voucher: { status: "posted" }
+          },
+          select: { partyId: true, debit: true, credit: true }
+        })
+      : [];
+    const partyBalances = new Map<string, Prisma.Decimal>();
+    for (const line of overdueLines) {
+      if (!line.partyId) continue;
+      const current = partyBalances.get(line.partyId) ?? new Prisma.Decimal(0);
+      partyBalances.set(line.partyId, current.add(line.debit).sub(line.credit));
+    }
+
+    const overdueTotals = new Map<string, Prisma.Decimal>();
+    for (const invoice of overdueInvoices) {
+      const current = overdueTotals.get(invoice.partyId) ?? new Prisma.Decimal(0);
+      overdueTotals.set(invoice.partyId, current.add(invoice.total));
+    }
+    const allOverdueCustomers = Array.from(overdueTotals.entries())
+      .map(([partyId, due]) => ({
+        partyId,
+        amount: Prisma.Decimal.min(due, Prisma.Decimal.max(partyBalances.get(partyId) ?? new Prisma.Decimal(0), new Prisma.Decimal(0)))
+      }))
+      .filter((party) => party.amount.gt(0))
+      .sort((a, b) => b.amount.sub(a.amount).toNumber());
+    const overdueReceivables = allOverdueCustomers.reduce((sum, party) => sum.add(party.amount), new Prisma.Decimal(0));
+    const overdueCustomers = allOverdueCustomers.slice(0, 5);
+    const overdueParties = overdueCustomers.length
+      ? await this.prisma.party.findMany({
+          where: { companyId, id: { in: overdueCustomers.map((party) => party.partyId) } },
+          select: { id: true, name: true }
+        })
+      : [];
+    const overduePartyNames = new Map(overdueParties.map((party) => [party.id, party.name]));
 
     // Health Ratios
     const quickRatio = prevData.payables.isZero() ? 0 : snapshot.cashAtHand.add(snapshot.receivables).div(prevData.payables).toNumber();
@@ -100,6 +182,7 @@ export class DashboardService {
 
     return {
       revenue: curData.revenue.toNumber(),
+      expenses: curData.expenses.toNumber(),
       revenueTrend: calcTrend(curData.revenue, prevData.revenue),
       
       receivables: snapshot.receivables.toNumber(),
@@ -114,12 +197,49 @@ export class DashboardService {
       quickRatio: Number(quickRatio.toFixed(1)),
       burnRate: burnRate.toNumber(),
       runway: Math.round(runway),
-      
+      todaySales: Number(todaySales._sum.total || 0),
+      todayCollections: Number(todayCollections._sum.debit || 0),
+      overdueReceivables: overdueReceivables.toNumber(),
+      overdueCustomers: overdueCustomers.map((party) => ({
+        id: party.partyId,
+        name: overduePartyNames.get(party.partyId) || "Customer",
+        amount: party.amount.toNumber()
+      })),
       recentActivity
     };
   }
 
-  private async getPeriodSummary(companyId: string, start: Date, end: Date) {
+  private async getControlAccountIds(companyId: string) {
+    const [defaultAccounts, parties] = await Promise.all([
+      this.prisma.chartOfAccount.findMany({
+        where: { companyId, code: { in: ["1121", "3111"] } },
+        select: { id: true, code: true }
+      }),
+      this.prisma.party.findMany({
+        where: { companyId },
+        select: { receivableAccountId: true, payableAccountId: true }
+      })
+    ]);
+
+    const receivables = new Set<string>();
+    const payables = new Set<string>();
+    for (const account of defaultAccounts) {
+      if (account.code === "1121") receivables.add(account.id);
+      if (account.code === "3111") payables.add(account.id);
+    }
+    for (const party of parties) {
+      if (party.receivableAccountId) receivables.add(party.receivableAccountId);
+      if (party.payableAccountId) payables.add(party.payableAccountId);
+    }
+    return { receivables, payables };
+  }
+
+  private async getPeriodSummary(
+    companyId: string,
+    start: Date,
+    end: Date,
+    controlAccounts: { receivables: Set<string>; payables: Set<string> }
+  ) {
     const lines = await this.prisma.voucherLine.findMany({
       where: {
         companyId,
@@ -142,21 +262,21 @@ export class DashboardService {
       if (line.account.type === "expense") expenses = expenses.add(val);
       
       if (line.account.type === "asset") {
-          // Cash/Bank: 10, 11
-          if (line.account.code.startsWith("10") || line.account.code.startsWith("11")) cash = cash.add(val);
-          // Receivables: 11, 12, 13
-          if (line.account.code.startsWith("11") || line.account.code.startsWith("12") || line.account.code.startsWith("13")) receivables = receivables.add(val);
+          if (controlAccounts.receivables.has(line.accountId)) receivables = receivables.add(val);
+          if (line.account.code.startsWith("10") || line.account.code === "1111" || line.account.code === "1112") cash = cash.add(val);
       }
       if (line.account.type === "liability") {
-          // Payables: 20, 21
-          if (line.account.code.startsWith("20") || line.account.code.startsWith("21")) payables = payables.add(absVal);
+          if (controlAccounts.payables.has(line.accountId)) payables = payables.add(absVal);
       }
     }
 
     return { revenue, expenses, receivables, payables, cash };
   }
 
-  private async getCurrentBalances(companyId: string) {
+  private async getCurrentBalances(
+    companyId: string,
+    controlAccounts: { receivables: Set<string>; payables: Set<string> }
+  ) {
     const lines = await this.prisma.voucherLine.findMany({
       where: {
         companyId,
@@ -169,20 +289,26 @@ export class DashboardService {
     let receivables = new Prisma.Decimal(0);
     let payables = new Prisma.Decimal(0);
     let cashAtHand = new Prisma.Decimal(0);
+    const partyBalances = new Map<string, Prisma.Decimal>();
 
     for (const line of lines) {
-       const assetBal = line.debit.sub(line.credit);
-       const liabBal = line.credit.sub(line.debit);
+       const debitBalance = line.debit.sub(line.credit);
+       const isControlAccount = controlAccounts.receivables.has(line.accountId) ||
+         controlAccounts.payables.has(line.accountId);
 
        if (line.account.type === "asset") {
-           // Receivables: 11, 12, 13
-           if (line.account.code.startsWith("11") || line.account.code.startsWith("12") || line.account.code.startsWith("13")) receivables = receivables.add(assetBal);
-           // Cash/Bank: 10, 11
-           if (line.account.code.startsWith("10") || line.account.code.startsWith("11")) cashAtHand = cashAtHand.add(assetBal);
-       } else if (line.account.type === "liability") {
-           // Payables: 20, 21
-           if (line.account.code.startsWith("20") || line.account.code.startsWith("21")) payables = payables.add(liabBal);
+           if (line.account.code.startsWith("10") || line.account.code === "1111" || line.account.code === "1112") cashAtHand = cashAtHand.add(debitBalance);
        }
+
+       if (isControlAccount) {
+           const balanceKey = line.partyId ?? `account:${line.accountId}`;
+           partyBalances.set(balanceKey, (partyBalances.get(balanceKey) ?? new Prisma.Decimal(0)).add(debitBalance));
+       }
+    }
+
+    for (const balance of partyBalances.values()) {
+      if (balance.greaterThan(0)) receivables = receivables.add(balance);
+      if (balance.lessThan(0)) payables = payables.add(balance.abs());
     }
 
     return { receivables, payables, cashAtHand };
