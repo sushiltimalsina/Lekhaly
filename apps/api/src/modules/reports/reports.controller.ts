@@ -1,4 +1,5 @@
 import { Body, Controller, Get, Post, Query } from "@nestjs/common";
+import { Audit } from "../../common/audit/audit.decorator";
 import { CurrentUser, RequirePerm, RequireStep } from "../../common/auth/auth.decorator";
 import { ZodValidationPipe } from "../../common/zod/zod.pipe";
 import type { AuthUser } from "../../common/auth/auth.types";
@@ -71,12 +72,13 @@ export class ReportsController {
   }
 
   @Post("export")
+  @Audit({ entityType: "report_export" })
   @RequirePerm("export.pdf")
   @RequireStep("sensitive")
   export(
     @CurrentUser() user: AuthUser,
     @Body(new ZodValidationPipe(ExportReportSchema)) body: any
   ) {
-    return this.reports.exportPdf(user.companyId, body);
+    return this.reports.exportPdf(user.companyId, body, user.sub);
   }
 }

@@ -3,6 +3,7 @@ import { Prisma } from "@prisma/client";
 import { PrismaService } from "../../common/prisma/prisma.service";
 import { bsFiscalYearRange, getCurrentBsDate, resolveAdDate } from "../../common/date/nepali-date";
 import { OutboxService } from "../outbox/outbox.service";
+import * as XLSX from "xlsx";
 
 type ReportFilters = { from?: Date; fromBs?: string; to?: Date; toBs?: string };
 type PartyAgingFilters = ReportFilters & { asOf?: Date; asOfBs?: string };
@@ -515,7 +516,7 @@ export class ReportsService {
 
     const lines = await this.prisma.voucherLine.findMany({
       where: whereClause,
-      include: { voucher: true, account: true, party: true }
+      include: { voucher: { include: { party: true, invoice: true } }, account: true, party: true }
     });
 
     let running = openingBalance;
@@ -530,10 +531,16 @@ export class ReportsService {
         const memo = line.voucher.memo || line.account.name + (line.party ? ` — ${line.party.name}` : "");
 
         return {
+          voucherId: line.voucher.id,
+          invoiceId: line.voucher.invoice?.id || null,
+          invoiceNumber: line.voucher.invoice?.invoiceNo || null,
+          vendorInvoiceNo: line.voucher.vendorInvoiceNo || null,
           date: line.voucher.voucherDate,
           dateBs: line.voucher.voucherDateBs || null,
           ref: line.voucher.voucherNumber,
           memo,
+          voucherType: line.voucher.voucherType,
+          partyName: line.party?.name || line.voucher.party?.name || null,
           debit,
           credit,
           balance: running
@@ -549,7 +556,11 @@ export class ReportsService {
     };
   }
 
-  async exportPdf(companyId: string, input: { report: string; format?: string; from?: Date; to?: Date }) {
+  async exportPdf(
+    companyId: string,
+    input: { report: string; format?: string; from?: Date; to?: Date; partyId?: string; accountId?: string },
+    actorUserId: string
+  ) {
     const filters = { from: input.from, to: input.to };
     const range = await this.resolveReportRange(companyId, filters);
     let data: any;
@@ -569,35 +580,89 @@ export class ReportsService {
       data = await this.balanceSheet(companyId, filters);
       contentText =
         format === "csv" ? this.buildBalanceSheetCsv(data) : this.buildBalanceSheetText(data, range);
+    } else if (input.report === "party-aging") {
+      data = await this.partyAging(companyId, filters);
+      contentText = format === "csv"
+        ? this.rowsToCsv(["Party", "0-30", "31-60", "61-90", "91+", "Total"], (data.rows || []).map((row: any) => [row.partyName, row.buckets["0-30"], row.buckets["31-60"], row.buckets["61-90"], row.buckets["91+"], row.total]))
+        : `Party aging\nAs of ${data.asOf.toISOString()}\n${(data.rows || []).map((row: any) => `${row.partyName}: ${row.total}`).join("\n")}`;
+    } else if (input.report === "ledger") {
+      data = await this.partyLedger(companyId, { ...filters, partyId: input.partyId, accountId: input.accountId });
+      contentText = format === "csv"
+        ? this.rowsToCsv(["Date", "Reference", "Party", "Memo", "Debit", "Credit", "Balance"], (data.rows || []).map((row: any) => [row.date, row.ref, row.partyName, row.memo, row.debit, row.credit, row.balance]))
+        : `Ledger\nOpening balance: ${data.openingBalance}\n${(data.rows || []).map((row: any) => `${row.date.toISOString()} ${row.ref || ""} ${row.memo || ""} ${row.debit} ${row.credit} ${row.balance}`).join("\n")}`;
     } else {
       data = { message: "Unknown report" };
       contentText = "Unknown report";
     }
 
-    const contentBase64 = Buffer.from(contentText, "utf8").toString("base64");
+    let contentBase64: string;
+    if (format === "xlsx") {
+      const rows: Record<string, unknown>[] = [];
+      if (input.report === "trial-balance") {
+        for (const row of data.rows || []) rows.push({ Code: row.accountCode, Account: row.accountName, Debit: Number(row.debit), Credit: Number(row.credit) });
+        rows.push({ Code: "", Account: "Total", Debit: Number(data.totalDebit), Credit: Number(data.totalCredit) });
+      } else if (input.report === "profit-loss") {
+        for (const row of data.income || []) rows.push({ Section: "Income", Account: row.label, Amount: Number(row.amount) });
+        for (const row of data.expense || []) rows.push({ Section: "Expense", Account: row.label, Amount: Number(row.amount) });
+        rows.push({ Section: "Summary", Account: "Net profit", Amount: Number(data.netProfit) });
+      } else if (input.report === "balance-sheet") {
+        for (const section of ["assets", "liabilities", "equity"] as const) {
+          for (const row of data[section] || []) rows.push({ Section: section[0].toUpperCase() + section.slice(1), Account: row.label, Amount: Number(row.amount) });
+        }
+      } else if (input.report === "party-aging") {
+        for (const row of data.rows || []) rows.push({ Party: row.partyName, "0-30": Number(row.buckets["0-30"]), "31-60": Number(row.buckets["31-60"]), "61-90": Number(row.buckets["61-90"]), "91+": Number(row.buckets["91+"]), Total: Number(row.total) });
+      } else if (input.report === "ledger") {
+        rows.push({ Date: "", Reference: "", Party: "", Memo: "Opening balance", Debit: "", Credit: "", Balance: Number(data.openingBalance) });
+        for (const row of data.rows || []) rows.push({ Date: row.date, Reference: row.ref, Party: row.partyName, Memo: row.memo, Debit: Number(row.debit), Credit: Number(row.credit), Balance: Number(row.balance) });
+        rows.push({ Date: "", Reference: "", Party: "", Memo: "Closing balance", Debit: "", Credit: "", Balance: Number(data.balance) });
+      }
+      const workbook = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(workbook, XLSX.utils.json_to_sheet(rows), "Report");
+      contentBase64 = XLSX.write(workbook, { type: "base64", bookType: "xlsx" });
+    } else {
+      contentBase64 = Buffer.from(contentText, "utf8").toString("base64");
+    }
     const dateStamp = new Date().toISOString().slice(0, 10).replace(/-/g, "");
-    const extension = format === "csv" ? "csv" : "pdf";
+    const extension = format === "xlsx" ? "xlsx" : format === "csv" ? "csv" : "pdf";
     if (format === "csv") {
       contentType = "text/csv";
+    } else if (format === "xlsx") {
+      contentType = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
     }
     const fileName = `${input.report}-${dateStamp}.${extension}`;
 
-    await this.outbox.enqueue(companyId, "report.export", {
+    const exportEvent = await this.outbox.enqueue(companyId, "report.export", {
       report: input.report,
       format,
       from: input.from ? input.from.toISOString() : null,
       to: input.to ? input.to.toISOString() : null,
-      fileName
+      partyId: input.partyId || null,
+      accountId: input.accountId || null,
+      fileName,
+      actorUserId
     });
 
     return {
       report: input.report,
+      exportId: exportEvent.id,
       generatedAt: new Date(),
       format,
       fileName,
       contentType,
       contentBase64,
+      period: {
+        from: range.from ? range.from.toISOString() : null,
+        to: range.to ? range.to.toISOString() : null
+      },
       data
     };
+  }
+
+  private rowsToCsv(headers: string[], rows: unknown[][]) {
+    const cell = (value: unknown) => {
+      const raw = value instanceof Prisma.Decimal ? value.toString() : value instanceof Date ? value.toISOString().slice(0, 10) : String(value ?? "");
+      return `"${raw.replace(/"/g, '""')}"`;
+    };
+    return [headers.map(cell).join(","), ...rows.map((row) => row.map(cell).join(","))].join("\n");
   }
 }

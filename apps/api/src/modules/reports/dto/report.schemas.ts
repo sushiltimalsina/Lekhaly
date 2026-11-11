@@ -26,8 +26,10 @@ export const LedgerQuerySchema = z
   });
 
 export const ExportReportSchema = z.object({
-  report: z.enum(["trial-balance", "profit-loss", "balance-sheet"]),
-  format: z.enum(["pdf", "csv"]).default("pdf"),
+  report: z.enum(["trial-balance", "profit-loss", "balance-sheet", "party-aging", "ledger"]),
+  format: z.enum(["pdf", "csv", "xlsx"]).default("pdf"),
   from: z.coerce.date().optional(),
-  to: z.coerce.date().optional()
+  to: z.coerce.date().optional(),
+  partyId: z.string().uuid().optional(),
+  accountId: z.string().uuid().optional()
 });

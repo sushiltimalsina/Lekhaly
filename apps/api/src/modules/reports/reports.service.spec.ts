@@ -1,4 +1,5 @@
 import { Prisma } from "@prisma/client";
+import * as XLSX from "xlsx";
 import { ReportsService } from "./reports.service";
 
 describe("ReportsService export", () => {
@@ -22,7 +23,7 @@ describe("ReportsService export", () => {
         credit: new Prisma.Decimal(0)
       }
     });
-    service = new ReportsService(prisma, { enqueue: jest.fn() } as any);
+    service = new ReportsService(prisma, { enqueue: jest.fn().mockResolvedValue({ id: "export-1" }) } as any);
   });
 
   it("exports trial balance as CSV", async () => {
@@ -44,7 +45,7 @@ describe("ReportsService export", () => {
     const result = await service.exportPdf("company-1", {
       report: "trial-balance",
       format: "csv"
-    });
+    }, "user-1");
 
     expect(result.format).toBe("csv");
     expect(result.contentType).toBe("text/csv");
@@ -54,6 +55,39 @@ describe("ReportsService export", () => {
     expect(decoded).toContain("accountCode,accountName,debit,credit");
     expect(decoded).toContain("1000,Cash,100.00,0.00");
     expect(decoded).toContain("4000,Sales,0.00,100.00");
+  });
+
+  it("exports trial balance as an Excel workbook", async () => {
+    prisma.voucherLine.findMany.mockResolvedValue([
+      {
+        accountId: "acc-1",
+        debit: new Prisma.Decimal(125),
+        credit: new Prisma.Decimal(0),
+        account: { code: "1000", name: "Cash", type: "asset" }
+      }
+    ]);
+
+    const result = await service.exportPdf("company-1", { report: "trial-balance", format: "xlsx" }, "user-1");
+    const workbook = XLSX.read(Buffer.from(result.contentBase64, "base64"), { type: "buffer" });
+    const rows = XLSX.utils.sheet_to_json<Record<string, unknown>>(workbook.Sheets.Report);
+
+    expect(result.contentType).toBe("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+    expect(result.fileName.endsWith(".xlsx")).toBe(true);
+    expect(rows[0]).toEqual({ Code: "1000", Account: "Cash", Debit: 125, Credit: 0 });
+  });
+
+  it("records the authenticated user with the export event", async () => {
+    const enqueue = jest.fn().mockResolvedValue({ id: "export-42" });
+    prisma.voucherLine.findMany.mockResolvedValue([]);
+    service = new ReportsService(prisma, { enqueue } as any);
+
+    const result = await service.exportPdf("company-1", { report: "trial-balance", format: "pdf" }, "user-42");
+
+    expect(result.exportId).toBe("export-42");
+    expect(enqueue).toHaveBeenCalledWith("company-1", "report.export", expect.objectContaining({
+      report: "trial-balance",
+      actorUserId: "user-42"
+    }));
   });
 
   it("exports profit and loss as CSV", async () => {
@@ -75,7 +109,7 @@ describe("ReportsService export", () => {
     const result = await service.exportPdf("company-1", {
       report: "profit-loss",
       format: "csv"
-    });
+    }, "user-1");
 
     expect(result.format).toBe("csv");
     expect(result.contentType).toBe("text/csv");
@@ -123,7 +157,7 @@ describe("ReportsService export", () => {
     expect(result.income.some((row) => row.label.includes("Sales Return") && row.amount.toString() === "-75")).toBe(true);
     expect(result.expense.some((row) => row.label.includes("Expense Rebate") && row.amount.toString() === "-40")).toBe(true);
 
-    const csv = await service.exportPdf("company-1", { report: "profit-loss", format: "csv" });
+    const csv = await service.exportPdf("company-1", { report: "profit-loss", format: "csv" }, "user-1");
     const decoded = Buffer.from(csv.contentBase64, "base64").toString("utf8");
     expect(decoded).toContain("Less: 4002 Sales Return");
     expect(decoded).toContain("Less: 5002 Expense Rebate");
@@ -172,7 +206,12 @@ describe("ReportsService export", () => {
         voucherId: "v-1",
         debit: new Prisma.Decimal(100),
         credit: new Prisma.Decimal(0),
-        voucher: { voucherDate: new Date("2026-01-01"), voucherNumber: "INV-1" },
+        voucher: {
+          voucherDate: new Date("2026-01-01"),
+          voucherNumber: "JV-1",
+          invoice: { invoiceNo: "SI-1" },
+          vendorInvoiceNo: null
+        },
         account: { code: "1000", name: "Cash" }
       },
       {
@@ -180,7 +219,12 @@ describe("ReportsService export", () => {
         voucherId: "v-2",
         debit: new Prisma.Decimal(0),
         credit: new Prisma.Decimal(40),
-        voucher: { voucherDate: new Date("2026-01-02"), voucherNumber: "RCPT-1" },
+        voucher: {
+          voucherDate: new Date("2026-01-02"),
+          voucherNumber: "PV-1",
+          invoice: null,
+          vendorInvoiceNo: "VEND-1"
+        },
         account: { code: "2000", name: "AR" }
       }
     ]);
@@ -188,5 +232,66 @@ describe("ReportsService export", () => {
     const result = await service.partyLedger("company-1", { partyId: "party-1" });
     expect(result.rows).toHaveLength(2);
     expect(result.balance.toString()).toBe("60");
+    expect(result.rows[0]).toMatchObject({ ref: "JV-1", invoiceNumber: "SI-1" });
+    expect(result.rows[1]).toMatchObject({ ref: "PV-1", vendorInvoiceNo: "VEND-1" });
+  });
+
+  it("keeps AR and AP control-account rows tied to the party name and document numbers", async () => {
+    prisma.voucherLine.findMany
+      .mockResolvedValueOnce([
+        {
+          accountId: "acc-ar",
+          partyId: "cust-1",
+          voucherId: "v-ar",
+          debit: new Prisma.Decimal(1500),
+          credit: new Prisma.Decimal(0),
+          party: { id: "cust-1", name: "Bhatta Traders" },
+          voucher: {
+            voucherDate: new Date("2026-02-01"),
+            voucherNumber: "AR-102",
+            memo: null,
+            invoice: { id: "inv-1", invoiceNo: "INV-1001" },
+            vendorInvoiceNo: null,
+            party: { id: "cust-1", name: "Bhatta Traders" }
+          },
+          account: { code: "1121", name: "Accounts Receivable" }
+        }
+      ])
+      .mockResolvedValueOnce([
+        {
+          accountId: "acc-ap",
+          partyId: "vend-1",
+          voucherId: "v-ap",
+          debit: new Prisma.Decimal(0),
+          credit: new Prisma.Decimal(2200),
+          party: { id: "vend-1", name: "Nabil Suppliers" },
+          voucher: {
+            voucherDate: new Date("2026-02-02"),
+            voucherNumber: "AP-204",
+            memo: null,
+            invoice: null,
+            vendorInvoiceNo: "PO-991",
+            party: { id: "vend-1", name: "Nabil Suppliers" }
+          },
+          account: { code: "3111", name: "Accounts Payable" }
+        }
+      ]);
+
+    const ar = await service.partyLedger("company-1", { accountId: "acc-ar" });
+    const ap = await service.partyLedger("company-1", { accountId: "acc-ap" });
+
+    expect(ar.rows[0]).toMatchObject({
+      partyName: "Bhatta Traders",
+      invoiceNumber: "INV-1001",
+      ref: "AR-102"
+    });
+    expect(ar.rows[0].memo).toContain("Bhatta Traders");
+
+    expect(ap.rows[0]).toMatchObject({
+      partyName: "Nabil Suppliers",
+      vendorInvoiceNo: "PO-991",
+      ref: "AP-204"
+    });
+    expect(ap.rows[0].memo).toContain("Nabil Suppliers");
   });
 });
