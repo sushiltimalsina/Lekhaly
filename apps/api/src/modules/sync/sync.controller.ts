@@ -11,7 +11,7 @@ export class SyncController {
 
   /** Register a new desktop device for sync */
   @Post("devices/register")
-  @RequirePerm("masters.write")
+  @RequirePerm("voucher.draft.create")
   register(
     @CurrentUser() user: AuthUser,
     @Body(new ZodValidationPipe(RegisterDeviceSchema)) body: any

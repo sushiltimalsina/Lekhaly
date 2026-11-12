@@ -2,7 +2,8 @@ import { z } from "zod";
 
 export const RegisterDeviceSchema = z.object({
   label: z.string().trim().min(2).max(64),
-  platform: z.enum(["windows", "mac", "linux", "web"])
+  platform: z.enum(["windows", "mac", "linux", "web", "ios", "android"]),
+  clientId: z.string().uuid().optional()
 });
 
 export const PushChangeSchema = z.object({

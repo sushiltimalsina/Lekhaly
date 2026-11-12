@@ -19,7 +19,26 @@ export class SyncService {
     return device;
   }
 
-  async registerDevice(user: AuthUser, dto: { label: string; platform: string }) {
+  async registerDevice(user: AuthUser, dto: { label: string; platform: string; clientId?: string }) {
+    if (dto.clientId) {
+      const existing = await this.prisma.device.findUnique({
+        where: { companyId_clientId: { companyId: user.companyId, clientId: dto.clientId } }
+      });
+      if (existing) {
+        await this.prisma.deviceUserLink.upsert({
+          where: { deviceId_userId: { deviceId: existing.id, userId: user.sub } },
+          create: { deviceId: existing.id, userId: user.sub },
+          update: {}
+        });
+        await this.prisma.syncState.upsert({
+          where: { deviceId: existing.id },
+          create: { companyId: user.companyId, deviceId: existing.id },
+          update: {}
+        });
+        return { deviceId: existing.id, proformaPrefix: existing.proformaPrefix };
+      }
+    }
+
     // Generate a unique proforma prefix for this device
     const deviceCount = await this.prisma.device.count({
       where: { companyId: user.companyId }
@@ -31,6 +50,7 @@ export class SyncService {
         companyId: user.companyId,
         label: dto.label,
         platform: dto.platform,
+        clientId: dto.clientId,
         trusted: false,
         proformaPrefix,
         proformaSequence: 1,
