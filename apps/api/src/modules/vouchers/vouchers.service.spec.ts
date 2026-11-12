@@ -25,7 +25,8 @@ describe("VouchersService", () => {
       },
       voucherLine: {
         deleteMany: jest.fn(),
-        createMany: jest.fn()
+        createMany: jest.fn(),
+        update: jest.fn()
       },
       company: {
         findUnique: jest.fn(),
@@ -40,10 +41,12 @@ describe("VouchersService", () => {
         create: jest.fn()
       },
       chartOfAccount: {
-        findMany: jest.fn()
+        findMany: jest.fn(),
+        findFirst: jest.fn()
       },
       party: {
-        findMany: jest.fn()
+        findMany: jest.fn(),
+        findFirst: jest.fn()
       },
       item: {
         findMany: jest.fn()
@@ -69,6 +72,8 @@ describe("VouchersService", () => {
       inventorySettings: prisma.inventorySettings,
       item: prisma.item
     };
+    tx.party = prisma.party;
+    tx.chartOfAccount = prisma.chartOfAccount;
 
     prisma.$transaction.mockImplementation((callback: (client: typeof tx) => any) => callback(tx));
 
@@ -96,6 +101,83 @@ describe("VouchersService", () => {
         undefined
       )
     ).rejects.toThrow(BadRequestException);
+  });
+
+  it("routes a purchase vendor line to the vendor's payable account", async () => {
+    prisma.company.findUnique.mockResolvedValue({ id: user.companyId, lockDate: null });
+    prisma.party.findFirst.mockResolvedValue({
+      id: "vendor-1",
+      type: "supplier",
+      payableAccountId: "ap-1"
+    });
+    prisma.chartOfAccount.findFirst.mockResolvedValue({ id: "ap-1" });
+    prisma.chartOfAccount.findMany.mockImplementation(({ where }: any) =>
+      where.id.in.map((id: string) => ({ id, isActive: true, isPostable: true }))
+    );
+    prisma.party.findMany.mockResolvedValue([{ id: "vendor-1" }]);
+    prisma.voucher.create.mockResolvedValue({ id: "purchase-1" });
+
+    await service.createDraft(user, {
+      voucherType: VoucherType.purchase,
+      voucherDate: new Date("2026-09-29T00:00:00.000Z"),
+      partyId: "vendor-1",
+      lines: [
+        { accountId: "expense-1", debit: 100 },
+        { accountId: "wrong-account", partyId: "vendor-1", credit: 100 }
+      ]
+    });
+
+    const createArgs = prisma.voucher.create.mock.calls[0][0];
+    expect(createArgs.data.lines.create[1]).toEqual(expect.objectContaining({
+      accountId: "ap-1",
+      partyId: "vendor-1"
+    }));
+  });
+
+  it("corrects a purchase draft to the vendor's payable account before posting", async () => {
+    const session = {
+      id: "session-1",
+      isLocked: false,
+      startDate: new Date("2020-01-01T00:00:00.000Z"),
+      endDate: new Date("2030-12-31T00:00:00.000Z"),
+      nextPurchaseNumber: 3,
+      purchasePrefix: "PUR",
+      purchaseSuffix: ""
+    };
+    prisma.voucher.findFirst.mockResolvedValue({
+      id: "purchase-1",
+      companyId: user.companyId,
+      voucherType: VoucherType.purchase,
+      status: VoucherStatus.draft,
+      partyId: "vendor-1",
+      voucherDate: new Date("2026-09-29T00:00:00.000Z"),
+      lines: [
+        { id: "line-1", lineNo: 1, accountId: "expense-1", partyId: null, itemId: null, debit: new Prisma.Decimal(100), credit: new Prisma.Decimal(0), taxCodeId: null, taxAmount: new Prisma.Decimal(0) },
+        { id: "line-2", lineNo: 2, accountId: "wrong-account", partyId: "vendor-1", itemId: null, debit: new Prisma.Decimal(0), credit: new Prisma.Decimal(100), taxCodeId: null, taxAmount: new Prisma.Decimal(0) }
+      ]
+    });
+    prisma.party.findFirst.mockResolvedValue({ id: "vendor-1", type: "supplier", payableAccountId: "ap-1" });
+    prisma.party.findMany.mockResolvedValue([{ id: "vendor-1" }]);
+    prisma.chartOfAccount.findFirst.mockResolvedValue({ id: "ap-1" });
+    prisma.chartOfAccount.findMany.mockImplementation(({ where }: any) =>
+      where.id.in.map((id: string) => ({ id, isActive: true, isPostable: true }))
+    );
+    prisma.company.findUnique.mockResolvedValue({
+      id: user.companyId,
+      lockDate: null,
+      fiscalSessions: [session]
+    });
+    prisma.company.findFirst.mockResolvedValue({ activeFiscalSessionId: session.id });
+    prisma.voucher.update.mockResolvedValue({ id: "purchase-1" });
+    prisma.fiscalSession.update.mockResolvedValue(session);
+    prisma.voucher.findUnique.mockResolvedValue({ id: "purchase-1", status: VoucherStatus.posted, lines: [] });
+
+    await service.post(user, "purchase-1");
+
+    expect(prisma.voucherLine.update).toHaveBeenCalledWith({
+      where: { id: "line-2" },
+      data: { accountId: "ap-1" }
+    });
   });
 
   it("returns idempotent response for duplicate createDraft", async () => {

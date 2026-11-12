@@ -15,6 +15,10 @@ type DraftInput = {
   referenceNo?: string;
   vendorInvoiceNo?: string;
   vendorInvoiceDate?: Date;
+  paymentMethod?: string;
+  paymentMethodId?: string;
+  purchaseType?: string;
+  purchaseTypeId?: string;
   memo?: string;
   additionalNote?: string;
   lines?: Array<{
@@ -314,6 +318,87 @@ export class VouchersService {
     }
   }
 
+  private async applyPartyControlAccount<T extends { partyId?: string | null; itemId?: string | null; accountId?: string }>(
+    db: any,
+    companyId: string,
+    voucherType: VoucherType,
+    partyId: string | null | undefined,
+    lines: T[]
+  ) {
+    if (voucherType === VoucherType.purchase || voucherType === VoucherType.purchase_return) {
+      if (!partyId) throw new BadRequestException("Vendor is required for this voucher type");
+
+      const party = await db.party.findFirst({ where: { id: partyId, companyId } });
+      if (!party) throw new BadRequestException("Vendor not found");
+      if (party.type !== "supplier" && party.type !== "both") {
+        throw new BadRequestException("Purchase vouchers require a vendor party");
+      }
+
+      let accountId = party.payableAccountId;
+      if (!accountId) {
+        const defaultAccount = await db.chartOfAccount.findFirst({
+          where: { companyId, type: "liability", code: "3111", isActive: true, isPostable: true },
+          select: { id: true }
+        });
+        accountId = defaultAccount?.id;
+      }
+      if (!accountId) {
+        throw new BadRequestException("Vendor is not linked to an Accounts Payable account");
+      }
+
+      const account = await db.chartOfAccount.findFirst({
+        where: { id: accountId, companyId, type: "liability", isActive: true, isPostable: true },
+        select: { id: true }
+      });
+      if (!account) throw new BadRequestException("Vendor Accounts Payable account is invalid or inactive");
+
+      let partyLineCount = 0;
+      const normalizedLines = lines.map((line) => {
+        if (line.partyId !== partyId || line.itemId) return line;
+        partyLineCount += 1;
+        return { ...line, accountId } as T;
+      });
+      if (partyLineCount === 0) {
+        throw new BadRequestException("Purchase voucher must include a vendor Accounts Payable line");
+      }
+
+      return normalizedLines;
+    }
+
+    if (voucherType !== VoucherType.receipt && voucherType !== VoucherType.payment) return lines;
+
+    return Promise.all(lines.map(async (line) => {
+      if (!line.partyId || line.itemId) return line;
+
+      const party = await db.party.findFirst({ where: { id: line.partyId, companyId } });
+      if (!party) throw new BadRequestException("Party not found");
+
+      const isPayable = party.type === "supplier" ||
+        (party.type === "both" && voucherType === VoucherType.payment);
+      const controlType = isPayable ? "liability" : "asset";
+      const controlCode = isPayable ? "3111" : "1121";
+      const accountId = isPayable ? party.payableAccountId : party.receivableAccountId;
+      const resolvedAccountId = accountId ?? (await db.chartOfAccount.findFirst({
+        where: { companyId, type: controlType, code: controlCode, isActive: true, isPostable: true },
+        select: { id: true }
+      }))?.id;
+
+      if (!resolvedAccountId) {
+        throw new BadRequestException(`Party is not linked to an Accounts ${isPayable ? "Payable" : "Receivable"} account`);
+      }
+
+      const account = await db.chartOfAccount.findFirst({
+        where: { id: resolvedAccountId, companyId, type: controlType, isActive: true, isPostable: true },
+        select: { id: true }
+      });
+      if (!account) {
+        throw new BadRequestException(`Party Accounts ${isPayable ? "Payable" : "Receivable"} account is invalid or inactive`);
+      }
+
+      return { ...line, accountId: resolvedAccountId } as T;
+    }));
+  }
+
   private toJsonSafe(value: unknown): Prisma.InputJsonValue {
     return JSON.parse(JSON.stringify(value)) as Prisma.InputJsonValue;
   }
@@ -599,8 +684,15 @@ export class VouchersService {
     const company = await this.getCompanyOrThrow(user.companyId);
     const resolved = resolveAdDate(input.voucherDate, input.voucherDateBs);
     this.ensureVoucherDate(company, resolved.date);
-    await this.validateReferences(user.companyId, input, input.voucherType);
-    const lines = this.normalizeLines(input.lines);
+    const inputLines = await this.applyPartyControlAccount(
+      this.prisma,
+      user.companyId,
+      input.voucherType,
+      input.partyId,
+      input.lines
+    );
+    await this.validateReferences(user.companyId, { ...input, lines: inputLines }, input.voucherType);
+    const lines = this.normalizeLines(inputLines);
 
     const voucher = await this.prisma.voucher.create({
       data: {
@@ -613,6 +705,10 @@ export class VouchersService {
         referenceNo: input.referenceNo,
         vendorInvoiceNo: input.vendorInvoiceNo,
         vendorInvoiceDate: input.vendorInvoiceDate,
+        paymentMethod: input.paymentMethod,
+        paymentMethodId: input.paymentMethodId,
+        purchaseType: input.purchaseType,
+        purchaseTypeId: input.purchaseTypeId,
         memo: input.memo,
         additionalNote: input.additionalNote,
         createdByUserId: user.sub,
@@ -649,6 +745,9 @@ export class VouchersService {
     const nextParty =
       input.partyId !== undefined ? input.partyId : voucher.partyId ? voucher.partyId : undefined;
     this.enforceVoucherRules(nextType, nextParty);
+    const inputLines = input.lines
+      ? await this.applyPartyControlAccount(this.prisma, user.companyId, nextType, nextParty, input.lines)
+      : undefined;
 
     const data: any = {};
     if (input.voucherType) data.voucherType = input.voucherType;
@@ -659,6 +758,10 @@ export class VouchersService {
     if (input.referenceNo !== undefined) data.referenceNo = input.referenceNo;
     if (input.vendorInvoiceNo !== undefined) data.vendorInvoiceNo = input.vendorInvoiceNo;
     if (input.vendorInvoiceDate !== undefined) data.vendorInvoiceDate = input.vendorInvoiceDate;
+    if (input.paymentMethod !== undefined) data.paymentMethod = input.paymentMethod;
+    if (input.paymentMethodId !== undefined) data.paymentMethodId = input.paymentMethodId;
+    if (input.purchaseType !== undefined) data.purchaseType = input.purchaseType;
+    if (input.purchaseTypeId !== undefined) data.purchaseTypeId = input.purchaseTypeId;
     if (input.memo !== undefined) data.memo = input.memo;
     if (input.additionalNote !== undefined) data.additionalNote = input.additionalNote;
 
@@ -670,10 +773,12 @@ export class VouchersService {
         data.voucherDateBs = resolved.bs || null;
         this.ensureVoucherDate(company, resolved.date);
       }
-      if (input.lines || input.partyId) await this.validateReferences(user.companyId, input, nextType);
+      if (input.lines || input.partyId) {
+        await this.validateReferences(user.companyId, { ...input, lines: inputLines ?? input.lines }, nextType);
+      }
 
       if (input.lines) {
-        const lines = this.normalizeLines(input.lines);
+        const lines = this.normalizeLines(inputLines!);
         await tx.voucherLine.deleteMany({ where: { voucherId: voucher.id } });
         await tx.voucherLine.createMany({
           data: lines.map((l) => ({ ...l, accountId: l.accountId!, voucherId: voucher.id, companyId: user.companyId }))
@@ -735,7 +840,21 @@ export class VouchersService {
       if (voucher.lines.length === 0) throw new BadRequestException("Voucher has no lines");
       this.enforceVoucherRules(voucher.voucherType, voucher.partyId);
 
-      const normalized = voucher.lines.map((l) => ({
+      const postingLines = await this.applyPartyControlAccount(
+        tx,
+        user.companyId,
+        voucher.voucherType,
+        voucher.partyId,
+        voucher.lines
+      );
+      const payableLineUpdates = postingLines.flatMap((line, index) =>
+        line.accountId !== voucher.lines[index].accountId ? [{ id: voucher.lines[index].id, accountId: line.accountId }] : []
+      );
+      for (const line of payableLineUpdates) {
+        await tx.voucherLine.update({ where: { id: line.id }, data: { accountId: line.accountId } });
+      }
+
+      const normalized = postingLines.map((l) => ({
         lineNo: l.lineNo,
         accountId: l.accountId,
         debit: l.debit,
@@ -750,12 +869,12 @@ export class VouchersService {
       );
       if (!totals.debit.equals(totals.credit)) throw new BadRequestException("Voucher not balanced");
 
-      const company = await tx.company.findUnique({ 
+      const company = await tx.company.findUnique({
         where: { id: user.companyId },
         include: { fiscalSessions: { where: { id: (await tx.company.findFirst({ where: { id: user.companyId } }))?.activeFiscalSessionId || undefined } } }
       });
       if (!company) throw new BadRequestException("Company not found");
-      
+
       const activeSession = company.fiscalSessions[0];
       if (!activeSession) {
         throw new BadRequestException("No active fiscal session found. Please create and activate a fiscal session first.");
@@ -773,7 +892,7 @@ export class VouchersService {
 
       await this.validateReferences(user.companyId, {
         partyId: voucher.partyId || undefined,
-        lines: voucher.lines.map((l) => ({
+        lines: postingLines.map((l) => ({
           accountId: l.accountId,
           partyId: l.partyId || undefined,
           itemId: l.itemId || undefined,
@@ -1146,7 +1265,7 @@ export class VouchersService {
       });
       if (!voucher) throw new NotFoundException("Voucher not found");
       if (voucher.status !== VoucherStatus.posted) throw new ForbiddenException("Only posted vouchers can be voided");
-      
+
       const company = await tx.company.findUnique({ where: { id: user.companyId } });
       if (!company) throw new BadRequestException("Company not found");
       this.ensureVoucherDate(company, voucher.voucherDate);
@@ -1209,14 +1328,46 @@ export class VouchersService {
     const voucher = await this.prisma.voucher.findFirst({
       where: { id: voucherId, companyId: user.companyId },
       include: {
-        lines: true,
+        lines: {
+          include: {
+            item: { select: { id: true, name: true } },
+            account: { select: { id: true, name: true } },
+          },
+        },
         party: {
           select: { id: true, name: true }
         }
       }
     });
     if (!voucher) throw new NotFoundException("Voucher not found");
-    return voucher;
+    if (voucher.voucherType !== VoucherType.purchase && voucher.voucherType !== VoucherType.purchase_return) return voucher;
+
+    const accountIds = Array.from(new Set(voucher.lines.map((line) => line.accountId)));
+    const sundryAccounts = accountIds.length
+      ? await this.prisma.billSundry.findMany({
+          where: { companyId: user.companyId, accountId: { in: accountIds } },
+          select: { accountId: true, name: true, type: true },
+        })
+      : [];
+    const sundryByAccount = new Map(sundryAccounts.map((sundry) => [sundry.accountId, sundry]));
+    const vendorBalancingAccountIds = new Set(voucher.lines.flatMap((line) => {
+      if (line.itemId) return [];
+      const isPartyLine = line.partyId === voucher.partyId;
+      const isLegacyPartyLine = !line.partyId && Number(line.debit) > 0 && Number(line.credit) === 0 && line.description === voucher.memo;
+      return isPartyLine || isLegacyPartyLine ? [line.accountId] : [];
+    }));
+    const sundries = voucher.lines.flatMap((line) => {
+      const sundry = sundryByAccount.get(line.accountId);
+      if (line.itemId || vendorBalancingAccountIds.has(line.accountId) || !sundry) return [];
+      return [{
+        id: line.id,
+        name: line.description || sundry.name,
+        type: sundry.type,
+        amount: Number(line.debit) || Number(line.credit) || 0,
+      }];
+    });
+
+    return { ...voucher, sundries };
   }
 
   async list(
@@ -1268,6 +1419,7 @@ export class VouchersService {
         skip: filters.skip || 0,
         take: filters.take || 50,
         include: {
+          invoice: { select: { id: true } },
           party: { select: { id: true, name: true, panNumber: true, vatNumber: true } },
           lines: {
             include: {
