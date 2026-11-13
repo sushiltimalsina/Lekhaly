@@ -36,7 +36,7 @@ export interface SearchableSelectProps<T> {
     onChange: (id: string, opt?: T) => void;
     options: T[];
     getLabel?: (opt: T) => string;
-    getDetail?: (opt: T) => string;
+    getDetail?: (opt: T) => string | undefined;
     leftIcon?: React.ReactNode;
     className?: string;
     buttonClassName?: string;
@@ -272,7 +272,7 @@ export default function SearchableSelect<T extends any>(props: SearchableSelectP
                                                 <span className="truncate">{getLabel ? getLabel(o) : ((o as any).name ?? (o as any).label)}</span>
                                             </div>
                                             <div className="flex items-center gap-2 shrink-0">
-                                                {getDetail && <span className={cn("text-[11px] font-medium opacity-60", isSelected ? "text-emerald-600/70 dark:text-emerald-400/70" : "text-muted-foreground")}>{getDetail(o)}</span>}
+                                                {getDetail && getDetail(o) && <span className={cn("text-[11px] font-medium opacity-60", isSelected ? "text-emerald-600/70 dark:text-emerald-400/70" : "text-muted-foreground")}>{getDetail(o)}</span>}
                                                 {isSelected && <Check className="h-4 w-4" />}
                                             </div>
                                         </div>

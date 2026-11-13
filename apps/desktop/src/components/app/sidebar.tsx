@@ -36,6 +36,9 @@ import {
   ArrowRightLeft,
   ArrowDownToLine,
   Hammer
+  ,
+  ShieldCheck,
+  AlertTriangle
 } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 import { getInventorySettings, type InventorySettings } from "@/lib/api/inventory";
@@ -206,6 +209,16 @@ const navData: NavItem[] = [
     label: "Banks/Accounts",
     href: "/banks",
     icon: Landmark
+  },
+  {
+    label: "Integrity Vault",
+    href: "/integrity",
+    icon: ShieldCheck
+  },
+  {
+    label: "Anomaly Review",
+    href: "/anomalies",
+    icon: AlertTriangle
   },
   {
     label: "Configuration",
