@@ -22,12 +22,20 @@ import NepaliDate from "nepali-date-converter";
 
 const DEFAULT_FISCAL_YEAR_START_MONTH = 4;
 
-function getFiscalYearBounds(date: Date, fiscalYearStartMonth = DEFAULT_FISCAL_YEAR_START_MONTH) {
-    const monthIndex = fiscalYearStartMonth - 1;
-    const currentYear = date.getFullYear();
-    const effectiveYear = date.getMonth() >= monthIndex ? currentYear : currentYear - 1;
-    const from = new Date(effectiveYear, monthIndex, 1, 0, 0, 0, 0);
-    const to = new Date(effectiveYear + 1, monthIndex, 0, 23, 59, 59, 999);
+function getFiscalYearBounds(date: Date, fiscalYearStartMonth = DEFAULT_FISCAL_YEAR_START_MONTH, offsetYears = 0) {
+    const nd = new NepaliDate(date);
+    const { year, month } = nd.getBS();
+    const bsFyStartMonthIndex = fiscalYearStartMonth - 1;
+    const effectiveYear = (month >= bsFyStartMonthIndex ? year : year - 1) + offsetYears;
+    
+    const adStart = new NepaliDate(effectiveYear, bsFyStartMonthIndex, 1).getAD();
+    const from = new Date(adStart.year, adStart.month, adStart.date, 0, 0, 0, 0);
+    
+    const adEnd = new NepaliDate(effectiveYear + 1, bsFyStartMonthIndex, 1).getAD();
+    const to = new Date(adEnd.year, adEnd.month, adEnd.date);
+    to.setDate(to.getDate() - 1);
+    to.setHours(23, 59, 59, 999);
+    
     return { from, to };
 }
 
@@ -89,15 +97,11 @@ export function getDateRange(key: DateRangeKey, calendar: "ad" | "bs" = "ad"): D
                 return { from: start, to: nextQStart };
             }
             case "this_year": {
-                const { from, to } = getFiscalYearBounds(now, DEFAULT_FISCAL_YEAR_START_MONTH);
+                const { from, to } = getFiscalYearBounds(now, DEFAULT_FISCAL_YEAR_START_MONTH, 0);
                 return { from, to };
             }
             case "previous_year": {
-                const thisYear = getFiscalYearBounds(now, DEFAULT_FISCAL_YEAR_START_MONTH);
-                const from = new Date(thisYear.from);
-                from.setFullYear(from.getFullYear() - 1);
-                const to = new Date(thisYear.to);
-                to.setFullYear(to.getFullYear() - 1);
+                const { from, to } = getFiscalYearBounds(now, DEFAULT_FISCAL_YEAR_START_MONTH, -1);
                 return { from, to };
             }
             case "yesterday": {
@@ -148,7 +152,7 @@ export function getDateRange(key: DateRangeKey, calendar: "ad" | "bs" = "ad"): D
             return { from, to };
         }
         case "this_year": {
-            const { from, to } = getFiscalYearBounds(today, DEFAULT_FISCAL_YEAR_START_MONTH);
+            const { from, to } = getFiscalYearBounds(today, DEFAULT_FISCAL_YEAR_START_MONTH, 0);
             return { from, to };
         }
         case "yesterday": {
@@ -180,11 +184,7 @@ export function getDateRange(key: DateRangeKey, calendar: "ad" | "bs" = "ad"): D
             return { from, to };
         }
         case "previous_year": {
-            const thisYear = getFiscalYearBounds(today, DEFAULT_FISCAL_YEAR_START_MONTH);
-            const from = new Date(thisYear.from);
-            from.setFullYear(from.getFullYear() - 1);
-            const to = new Date(thisYear.to);
-            to.setFullYear(to.getFullYear() - 1);
+            const { from, to } = getFiscalYearBounds(today, DEFAULT_FISCAL_YEAR_START_MONTH, -1);
             return { from, to };
         }
         case "custom":
