@@ -4,6 +4,7 @@ import { Routes, Route, Navigate, useLocation, useNavigate } from "react-router-
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { getToken } from "@/lib/store/auth";
 import { getCompany, logout, logoutOnClose } from "@/lib/api/auth";
+import { installPrintStudioPrintBridge } from "@/lib/print-studio-runtime";
 
 // Shell Components
 import Sidebar from "@/components/app/sidebar";
@@ -32,6 +33,7 @@ import SalesListPage from "@/pages/sales/index";
 import SalesDetailPage from "@/pages/sales/view";
 import SalesCreatePage from "@/pages/sales/create";
 import SalesReturnListPage from "@/pages/sales-return/index";
+import SalesReturnDetailPage from "@/pages/sales-return/view";
 import SalesReturnCreatePage from "@/pages/sales-return/create";
 
 // Customers & Vendors
@@ -67,6 +69,7 @@ import PurchaseListPage from "@/pages/purchase/index";
 import PurchaseDetailPage from "@/pages/purchase/view";
 import PurchaseCreatePage from "@/pages/purchase/create";
 import PurchaseReturnListPage from "@/pages/purchase-return/index";
+import PurchaseReturnDetailPage from "@/pages/purchase-return/view";
 import PurchaseReturnCreatePage from "@/pages/purchase-return/create";
 
 // Purchase Orders
@@ -107,6 +110,7 @@ import BanksPage from "@/pages/banks";
 import UsersPage from "@/pages/users";
 import ConfigurationPage from "@/pages/configuration";
 import SettingsPage from "@/pages/settings";
+import PrintStudioPage from "@/pages/print-studio";
 
 // Reports
 import ReportsDashboardPage from "@/pages/reports/index";
@@ -131,6 +135,8 @@ import StockValuationReportPage from "@/pages/reports/stock-valuation";
 import TaxSummaryPage from "@/pages/reports/tax-summary";
 import TrialBalanceReportPage from "@/pages/reports/trial-balance";
 import VatPage from "@/pages/reports/vat";
+import IntegrityPage from "@/pages/integrity";
+import AnomaliesPage from "@/pages/anomalies";
 
 function ProtectedRoute({ children }: { children: React.ReactNode }) {
   const token = getToken();
@@ -159,6 +165,8 @@ function AppShell({ children }: { children: React.ReactNode }) {
   const navigate = useNavigate();
   const location = useLocation();
   const isCreationPage = false;
+
+  useEffect(() => installPrintStudioPrintBridge(), []);
 
   useEffect(() => {
     let disposed = false;
@@ -292,6 +300,7 @@ export default function App() {
                 <Route path="/sales/view/:id" element={<SalesDetailPage />} />
                 <Route path="/sales/create" element={<SalesCreatePage />} />
                 <Route path="/sales-return" element={<SalesReturnListPage />} />
+                <Route path="/sales-return/view/:id" element={<SalesReturnDetailPage />} />
                 <Route path="/sales-return/create" element={<SalesReturnCreatePage />} />
 
                 {/* Customers & Vendors */}
@@ -328,6 +337,7 @@ export default function App() {
                 <Route path="/purchase/view/:id" element={<PurchaseDetailPage />} />
                 <Route path="/purchase/create" element={<PurchaseCreatePage />} />
                 <Route path="/purchase-return" element={<PurchaseReturnListPage />} />
+                <Route path="/purchase-return/view/:id" element={<PurchaseReturnDetailPage />} />
                 <Route path="/purchase-return/create" element={<PurchaseReturnCreatePage />} />
 
                 {/* Purchase Orders */}
@@ -363,8 +373,11 @@ export default function App() {
                 <Route path="/coa" element={<CoaPage />} />
                 <Route path="/coa/:id" element={<CoaGroupDetailPage />} />
                 <Route path="/banks" element={<BanksPage />} />
+                <Route path="/integrity" element={<IntegrityPage />} />
+                <Route path="/anomalies" element={<AnomaliesPage />} />
                 <Route path="/users" element={<UsersPage />} />
                 <Route path="/configuration" element={<ConfigurationPage />} />
+                <Route path="/print-studio" element={<PrintStudioPage />} />
                 <Route path="/settings" element={<SettingsPage />} />
 
                 {/* Reports */}
