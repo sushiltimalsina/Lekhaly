@@ -211,7 +211,7 @@ async function buildRequestHeaders(opts: RequestOptions) {
     ...(opts.headers ?? {}),
   };
 
-  if (opts.body !== undefined) {
+  if (opts.body !== undefined && !(opts.body instanceof FormData)) {
     headers["Content-Type"] = "application/json";
   }
 
@@ -228,7 +228,7 @@ async function executeRequest(opts: RequestOptions) {
   return fetch(buildUrl(opts.path, opts.query), {
     method: opts.method ?? "GET",
     headers,
-    body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
+    body: opts.body instanceof FormData ? opts.body : opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
   });
 }
 

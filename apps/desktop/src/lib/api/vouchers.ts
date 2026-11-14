@@ -19,6 +19,7 @@ export type VoucherRecord = {
   voucherType: VoucherType;
   voucherDate: string;
   voucherDateBs: string;
+  invoice?: { id: string } | null;
   partyId?: string;
   memo?: string;
   additionalNote?: string;

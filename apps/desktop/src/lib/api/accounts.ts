@@ -28,7 +28,7 @@ export type AccountRecord = {
   total_balance?: number;
 };
 
-export async function listAccounts(params?: { type?: string; isActive?: boolean; q?: string; skip?: number; take?: number }) {
+export async function listAccounts(params?: { type?: string; isActive?: boolean; q?: string; skip?: number; take?: number; includeBalance?: boolean }) {
   return apiRequest<AccountRecord[]>({
     method: "GET",
     path: "/accounts",

@@ -11,10 +11,12 @@ export type PartyRecord = {
   mobile?: string | null;
   address?: string | null;
   pan?: string | null;
+  receivableAccountId?: string | null;
+  payableAccountId?: string | null;
   isActive?: boolean;
 };
 
-export async function listParties(params?: { type?: string; q?: string; skip?: number; take?: number }) {
+export async function listParties(params?: { type?: string; q?: string; skip?: number; take?: number; includeBalance?: boolean }) {
   const safeParams = params?.take && params.take > 100 ? { ...params, take: 100 } : params;
   return apiRequest<PartyRecord[]>({
     method: "GET",

@@ -2,6 +2,7 @@
 import { apiRequest } from "./client";
 
 export async function generateInvoicePdf(invoiceId: string) {
+  if (typeof window !== "undefined") return { id: "print-studio-preview" };
   return apiRequest<any>({
     method: "POST",
     path: `/pdf/invoice/${invoiceId}`,
@@ -9,6 +10,7 @@ export async function generateInvoicePdf(invoiceId: string) {
 }
 
 export async function generateVoucherPdf(voucherId: string) {
+  if (typeof window !== "undefined") return { id: "print-studio-preview" };
   return apiRequest<any>({
     method: "POST",
     path: `/pdf/voucher/${voucherId}`,
@@ -31,6 +33,7 @@ export async function getPdfJob(id: string) {
 }
 
 export async function getPdfJobUrl(id: string) {
+  if (id === "print-studio-preview" && typeof window !== "undefined") return { url: "print-studio-preview.pdf" };
   return apiRequest<any>({
     method: "GET",
     path: `/pdf/jobs/${id}/url`,
