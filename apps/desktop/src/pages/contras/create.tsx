@@ -1,13 +1,14 @@
 "use client";
 
 import * as React from "react";
+import { getCurrencySettings } from "@/lib/store/ui";
 import { useNextVoucherNumber } from "@/hooks/use-next-voucher-number";
 import DualDateInput from "@/components/app/dual-date-input";
 import { Input } from "@lekhaly/ui";
 import { Button } from "@lekhaly/ui";
 import { MoneyText } from "@/components/app/money";
 import { cn } from "@/lib/utils";
-import { createVoucherDraft, updateVoucherDraft, listVouchers, getVoucher, type VoucherRecord } from "@/lib/api/vouchers";
+import { createVoucherDraft, updateVoucherDraft, postVoucher, listVouchers, getVoucher, type VoucherRecord } from "@/lib/api/vouchers";
 import { isOfflineQueuedResponse } from "@/lib/api/client";
 import { listAccounts, type AccountRecord } from "@/lib/api/accounts";
 import {
@@ -27,7 +28,8 @@ import {
     Printer,
     ArrowLeft,
     ArrowRightLeft,
-    Landmark
+    Landmark,
+    Send
 } from "lucide-react";
 import SearchableSelect from "@/components/app/searchable-select";
 import { useNavigate, useSearchParams } from "react-router-dom";
@@ -45,6 +47,7 @@ type LedgerOption = {
     name: string;
     type: "account";
     category?: string;
+    balance?: number;
 };
 
 
@@ -112,7 +115,9 @@ export default function ContraCreatePage() {
     const id = searchParams.get("id");
 
     const [loading, setLoading] = React.useState(false);
+    const [sending, setSending] = React.useState(false);
     const [error, setError] = React.useState<string | null>(null);
+    const [success, setSuccess] = React.useState<string | null>(null);
 
     const [accounts, setAccounts] = React.useState<AccountRecord[]>([]);
     const [recentVouchers, setRecentVouchers] = React.useState<VoucherRecord[]>([]);
@@ -163,7 +168,7 @@ export default function ContraCreatePage() {
     }, []);
 
     React.useEffect(() => {
-        listAccounts({ type: 'asset' }).then(setAccounts).catch(console.error);
+        listAccounts({ type: 'asset', includeBalance: true } as any).then(setAccounts).catch(console.error);
         listVouchers({ type: "contra", take: 5 }).then((res: any) => {
             const list = Array.isArray(res) ? res : res?.items ?? res?.data ?? [];
             setRecentVouchers(list);
@@ -207,7 +212,8 @@ export default function ContraCreatePage() {
                 id: a.id,
                 name: a.name,
                 type: "account" as const,
-                category: a.type
+                category: a.type,
+                balance: (a as any).closingBalance ?? (a as any).balance ?? 0
             }));
     }, [accounts]);
 
@@ -238,6 +244,23 @@ export default function ContraCreatePage() {
         setLines(lines.map(l => l.id === id ? { ...l, ...updates } : l));
     };
 
+    const buildPayload = () => ({
+        voucherType: "contra" as const,
+        voucherDate: form.date.ad,
+        voucherDateBs: form.date.bs,
+        memo: lines[0]?.description || "",
+        additionalNote: form.additionalNote,
+        referenceNo: form.referenceNo,
+        lines: lines
+            .filter(l => l.accountId && parseFloat(l.amount))
+            .map(l => ({
+                accountId: l.accountId,
+                description: l.description,
+                debit: l.type === "dr" ? parseFloat(l.amount) : 0,
+                credit: l.type === "cr" ? parseFloat(l.amount) : 0,
+            }))
+    });
+
     const onSave = async () => {
         if (!totals.balanced) {
             setError("Voucher must be balanced and total must be greater than zero.");
@@ -246,43 +269,52 @@ export default function ContraCreatePage() {
 
         setLoading(true);
         setError(null);
+        setSuccess(null);
         try {
-            const payload = {
-                voucherType: "contra" as const,
-                voucherDate: form.date.ad,
-                voucherDateBs: form.date.bs,
-                memo: lines[0]?.description || "",
-                additionalNote: form.additionalNote,
-                referenceNo: form.referenceNo,
-                lines: lines
-                    .filter(l => l.accountId && parseFloat(l.amount))
-                    .map(l => ({
-                        accountId: l.accountId,
-                        description: l.description,
-                        debit: l.type === "dr" ? parseFloat(l.amount) : 0,
-                        credit: l.type === "cr" ? parseFloat(l.amount) : 0,
-                    }))
-            };
-
+            let res: any;
             if (id) {
-                const result = await updateVoucherDraft(id, payload);
-                if (isOfflineQueuedResponse(result)) {
-                    setError(result.message);
-                    return;
-                }
+                res = await updateVoucherDraft(id, buildPayload());
             } else {
-                const result = await createVoucherDraft(payload);
-                if (isOfflineQueuedResponse(result)) {
-                    setError(result.message);
-                    return;
-                }
+                res = await createVoucherDraft(buildPayload());
             }
 
-            navigate("/vouchers?type=contra");
+            if (isOfflineQueuedResponse(res)) {
+                setError(res.message);
+                return;
+            }
+            const savedId = id ?? res?.id ?? res?.voucherId ?? res?.data?.id;
+            setSuccess("Draft saved.");
+            if (!id && savedId) navigate(`/contras/create/${savedId}`, { replace: true });
         } catch (e: any) {
-            setError(e?.message ?? "Failed to save Contra voucher");
+            setError(e?.message ?? "Failed to save contra voucher");
         } finally {
             setLoading(false);
+        }
+    };
+
+    const onPost = async () => {
+        if (!totals.balanced) { setError("Voucher must be balanced before posting."); return; }
+        setSending(true); setError(null); setSuccess(null);
+        try {
+            let res: any;
+            if (id) {
+                res = await updateVoucherDraft(id, buildPayload());
+            } else {
+                res = await createVoucherDraft(buildPayload());
+            }
+            if (isOfflineQueuedResponse(res)) {
+                setError("Offline: draft saved locally. Go online to post.");
+                return;
+            }
+            const savedId = res?.id ?? res?.voucherId ?? res?.data?.id ?? id;
+            if (!savedId) throw new Error("Failed to save draft before posting.");
+            await postVoucher(savedId);
+            setSuccess("Contra posted successfully!");
+            setTimeout(() => navigate("/contras"), 1500);
+        } catch (e: any) {
+            setError(e?.message ?? "Failed to post contra voucher");
+        } finally {
+            setSending(false);
         }
     };
 
@@ -325,6 +357,12 @@ export default function ContraCreatePage() {
                         <div className="mb-6 flex items-center gap-3 rounded-2xl border border-red-200 bg-red-50 p-4 text-sm text-red-800 dark:bg-red-950/20 dark:border-red-900/30 dark:text-red-400 trasition-all">
                             <AlertCircle className="h-5 w-5" />
                             {error}
+                        </div>
+                    )}
+                    {success && (
+                        <div className="mb-6 flex items-center gap-3 rounded-2xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-800 dark:bg-emerald-950/20 dark:border-emerald-900/30 dark:text-emerald-400">
+                            <Check className="h-5 w-5" />
+                            {success}
                         </div>
                     )}
 
@@ -422,6 +460,13 @@ export default function ContraCreatePage() {
                                                         onEnterNext={() => safeFocus(rowRefs.current.amount[idx])}
                                                         options={ledgerOptions}
                                                         getLabel={(opt) => opt.name}
+                                                        getDetail={(opt) => {
+                                                            if (typeof opt.balance !== "number") return undefined;
+                                                            const isDr = opt.balance >= 0;
+                                                            const absBal = Math.abs(opt.balance).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+                                                            const sym = getCurrencySettings().currencySymbol;
+                                                            return `${sym} ${absBal} ${isDr ? "Dr" : "Cr"}`;
+                                                        }}
                                                         placeholder="Select Bank/Cash..."
                                                         className="w-full"
                                                         buttonClassName="h-9 rounded-xl border-slate-200 bg-transparent hover:bg-white dark:border-slate-800 dark:hover:bg-slate-900 dark:text-slate-300"
@@ -597,7 +642,20 @@ export default function ContraCreatePage() {
                         <Button
                             ref={saveButtonRef}
                             onClick={onSave}
-                            disabled={loading || !totals.balanced}
+                            disabled={loading || sending || !totals.balanced}
+                            className={cn(
+                                "flex-1 md:flex-none rounded-2xl h-12 px-8 font-black text-xs uppercase tracking-widest shadow-xl transition-all",
+                                totals.balanced
+                                    ? "bg-slate-700 text-white hover:bg-slate-800 hover:scale-105 active:scale-95 shadow-slate-500/25"
+                                    : "bg-slate-100 dark:bg-slate-800 text-slate-400 cursor-not-allowed opacity-50 shadow-none"
+                            )}
+                        >
+                            <Save className="mr-2 h-4 w-4" />
+                            {loading ? "Saving..." : "Save Draft"}
+                        </Button>
+                        <Button
+                            onClick={onPost}
+                            disabled={loading || sending || !totals.balanced}
                             className={cn(
                                 "flex-1 md:flex-none rounded-2xl h-12 px-10 font-black text-xs uppercase tracking-widest shadow-xl transition-all",
                                 totals.balanced
@@ -605,7 +663,8 @@ export default function ContraCreatePage() {
                                     : "bg-slate-100 dark:bg-slate-800 text-slate-400 cursor-not-allowed opacity-50 shadow-none"
                             )}
                         >
-                            {loading ? "Saving..." : "Save Voucher"}
+                            <Send className="mr-2 h-4 w-4" />
+                            {sending ? "Posting..." : "Post Contra"}
                         </Button>
                         <Button
                             variant="outline"
