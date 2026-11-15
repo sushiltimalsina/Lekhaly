@@ -20,7 +20,7 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { listAccounts, AccountRecord } from "@/lib/api/accounts";
-import { connectBankSync } from "@/lib/api/banking";
+import { connectBankSync, createReconciliation, uploadBankStatement } from "@/lib/api/banking";
 
 type BankAccountRow = AccountRecord & {
     accountNumber?: string;
@@ -34,6 +34,9 @@ export default function BanksPage() {
     const [syncing, setSyncing] = React.useState(false);
     const [banks, setBanks] = React.useState<BankAccountRow[]>([]);
     const [error, setError] = React.useState<string | null>(null);
+    const [statementId, setStatementId] = React.useState("");
+    const [uploadFile, setUploadFile] = React.useState<File | null>(null);
+    const [uploadResult, setUploadResult] = React.useState<any>(null);
 
     async function loadBanks() {
         setLoading(true);
@@ -77,6 +80,16 @@ export default function BanksPage() {
             console.error(e);
         } finally {
             setSyncing(false);
+        }
+    }
+
+    async function handleUpload() {
+        if (!statementId || !uploadFile) return;
+        setError(null);
+        try {
+            setUploadResult(await uploadBankStatement(statementId, uploadFile));
+        } catch (e: any) {
+            setError(e.message || "Statement upload failed");
         }
     }
 
@@ -170,6 +183,19 @@ export default function BanksPage() {
                         Add Account
                     </Button>
                 </div>
+            </div>
+
+            <div className="rounded-[2rem] border border-border/50 bg-card p-6 shadow-xl">
+                <div className="mb-4">
+                    <div className="font-black text-lg">Statement reconciliation upload</div>
+                    <div className="text-xs text-muted-foreground">Upload CSV, XLS/XLSX, PDF, JPG, or PNG. Extracted rows are validated before import.</div>
+                </div>
+                <div className="flex flex-col gap-3 md:flex-row">
+                    <Input value={statementId} onChange={e => setStatementId(e.target.value)} placeholder="Bank statement ID" className="h-12 rounded-xl" />
+                    <Input type="file" accept=".csv,.xls,.xlsx,.pdf,.jpg,.jpeg,.png" onChange={e => setUploadFile(e.target.files?.[0] || null)} className="h-12 rounded-xl" />
+                    <Button onClick={handleUpload} disabled={!statementId || !uploadFile}>Parse and import</Button>
+                </div>
+                {uploadResult && <pre className="mt-4 max-h-64 overflow-auto rounded-xl bg-muted p-4 text-xs">{JSON.stringify(uploadResult, null, 2)}</pre>}
             </div>
 
             <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
