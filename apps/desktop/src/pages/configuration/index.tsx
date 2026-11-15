@@ -8,7 +8,7 @@ import { listPaymentMethods, deletePaymentMethod, reorderPaymentMethods } from "
 import { listSaleTypes, deleteSaleType, reorderSaleTypes } from "@/lib/api/sale-types";
 import { listPurchaseTypes, deletePurchaseType, reorderPurchaseTypes } from "@/lib/api/purchase-types";
 import { SortableList } from "@/components/app/sortable-list";
-import { Trash2, Ruler, Layers, Calculator, Plus, AlertCircle, ChevronDown, ChevronRight, Search, Pencil, Monitor, Hash, Shield, CreditCard, Calendar, Tag, ShoppingBag, PackageCheck, Save, Check, Loader2, Building2 } from "lucide-react";
+import { Trash2, Ruler, Layers, Calculator, Plus, AlertCircle, ChevronDown, ChevronRight, Search, Pencil, Monitor, Hash, Shield, CreditCard, Calendar, Tag, ShoppingBag, PackageCheck, Save, Check, Loader2, Building2, Printer, ArrowUpRight } from "lucide-react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { cn } from "@/lib/utils";
 import AddUnitDialog from "@/components/app/add-unit-dialog";
@@ -23,7 +23,7 @@ import CreateNextFiscalYearDialog from "@/components/app/create-next-fiscal-year
 import FiscalSessionLockDialog from "@/components/app/fiscal-session-lock-dialog";
 import FiscalSessionsPanel from "@/components/app/fiscal-sessions-panel";
 import { useDateFormat } from "@/lib/date-format";
-import { getSettings, setCalendarPreference, setDefaultDateRange, subscribeSettings } from "@/lib/store/settings";
+import { getSettings, setCalendarPreference, setDefaultDateRange, setLedgerDisplayPreferences, subscribeSettings, type LedgerBalanceStyle } from "@/lib/store/settings";
 import { getCurrencySettings, setCurrencySymbol, setNumberFormat, subscribeUi } from "@/lib/store/ui";
 import { MoneyText } from "@/components/app/money";
 import DualDateInput from "@/components/app/dual-date-input";
@@ -191,6 +191,8 @@ export default function ConfigurationPage() {
   const [numberFormat, setNumberFormatState] = React.useState(getCurrencySettings().numberFormat);
   const [calendarPreference, setCalendarPreferenceState] = React.useState<"BS" | "AD">("BS");
   const [defaultDateRange, setDefaultDateRangeState] = React.useState<string>("this_month");
+  const [ledgerBalanceStyle, setLedgerBalanceStyleState] = React.useState<LedgerBalanceStyle>(getSettings().ledgerBalanceStyle);
+  const [ledgerShowCurrencySymbol, setLedgerShowCurrencySymbolState] = React.useState(getSettings().ledgerShowCurrencySymbol);
 
   // Company Settings State
   const [company, setCompany] = React.useState<any>(null);
@@ -281,9 +283,13 @@ export default function ConfigurationPage() {
     const s = getSettings();
     setCalendarPreferenceState(s.calendarPreference);
     setDefaultDateRangeState(s.defaultDateRange);
+    setLedgerBalanceStyleState(s.ledgerBalanceStyle);
+    setLedgerShowCurrencySymbolState(s.ledgerShowCurrencySymbol);
     const unsubscribe = subscribeSettings((next) => {
       setCalendarPreferenceState(next.calendarPreference);
       setDefaultDateRangeState(next.defaultDateRange);
+      setLedgerBalanceStyleState(next.ledgerBalanceStyle);
+      setLedgerShowCurrencySymbolState(next.ledgerShowCurrencySymbol);
     });
     return () => { unsubscribe(); };
   }, []);
@@ -653,6 +659,10 @@ export default function ConfigurationPage() {
         title="Configuration"
         description={onboarding ? "Finish your company details before using your workspace." : "Manage company details and operating defaults."}
       />
+
+      <button type="button" onClick={() => navigate("/print-studio")} className="flex w-full items-center justify-between gap-4 rounded-xl border bg-card p-4 text-left transition hover:border-primary/40 hover:bg-muted/20 sm:p-5">
+        <span className="flex items-center gap-3"><span className="grid h-10 w-10 place-items-center rounded-lg bg-primary/10 text-primary"><Printer size={19}/></span><span><span className="block font-semibold">Print Studio</span><span className="mt-0.5 block text-sm text-muted-foreground">Configure document templates, assignments, and printing preferences.</span></span></span><ArrowUpRight size={17} className="shrink-0 text-muted-foreground"/>
+      </button>
 
       <section className="border border-border bg-card">
         <div className="flex items-center justify-between gap-4 p-5 sm:p-6">
@@ -1457,6 +1467,49 @@ export default function ConfigurationPage() {
                         {pref}
                       </button>
                     ))}
+                  </div>
+                </div>
+
+                {/* Report display defaults */}
+                <div className="space-y-4">
+                  <div>
+                    <h4 className="text-sm font-bold uppercase tracking-wider text-foreground flex items-center gap-2">
+                      <Calculator className="h-4 w-4 text-blue-500" />
+                      Report Display Settings
+                    </h4>
+                    <p className="text-xs text-muted-foreground mt-1">Default ledger balance and currency display</p>
+                  </div>
+                  <div className="space-y-2 rounded-xl border bg-muted/20 p-3 dark:bg-muted/10">
+                    <div role="group" aria-label="Default ledger balance format" className="grid grid-cols-2 gap-1 rounded-lg bg-muted/50 p-1">
+                      {([
+                        ["dr-cr", "Dr / Cr"],
+                        ["brackets", "Brackets"],
+                      ] as const).map(([style, label]) => (
+                        <button
+                          key={style}
+                          type="button"
+                          aria-pressed={ledgerBalanceStyle === style}
+                          onClick={() => setLedgerDisplayPreferences({ ledgerBalanceStyle: style })}
+                          className={cn(
+                            "rounded-md px-2 py-2 text-[10px] font-bold transition-colors",
+                            ledgerBalanceStyle === style
+                              ? "bg-white text-blue-700 shadow-sm dark:bg-slate-900 dark:text-blue-300"
+                              : "text-muted-foreground hover:text-foreground"
+                          )}
+                        >
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+                    <label className="flex cursor-pointer items-center gap-2 text-xs text-foreground">
+                      <input
+                        type="checkbox"
+                        checked={ledgerShowCurrencySymbol}
+                        onChange={(event) => setLedgerDisplayPreferences({ ledgerShowCurrencySymbol: event.target.checked })}
+                        className="h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+                      />
+                      <span>Show currency symbol in ledger</span>
+                    </label>
                   </div>
                 </div>
 
