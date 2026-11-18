@@ -14,7 +14,8 @@ import {
 } from "@/lib/api/vouchers";
 import { useDateFormat } from "@/lib/date-format";
 import { getDateDisplay, getDateLabel } from "@/lib/dates/display";
-import { ArrowLeft, Printer, MoreVertical, Trash2, CheckCircle2, Receipt, Building2, Calendar, FileText } from "lucide-react";
+import RegisterBackButton from "@/components/app/register-back-button";
+import { ArrowLeft, Printer, MoreVertical, Trash2, CheckCircle2, Receipt, Store, Calendar, FileText, Building, Building2 } from "lucide-react";
 import { Button } from "@lekhaly/ui";
 import { cn } from "@/lib/utils";
 
@@ -26,6 +27,7 @@ export default function PurchaseDetailPage() {
 
     const [loading, setLoading] = React.useState(true);
     const [actionLoading, setActionLoading] = React.useState(false);
+    const [backHovered, setBackHovered] = React.useState(false);
     const [voucher, setVoucher] = React.useState<any>(null);
     const [attachments, setAttachments] = React.useState<any[]>([]);
     const [error, setError] = React.useState<string | null>(null);
@@ -61,7 +63,14 @@ export default function PurchaseDetailPage() {
     }, [id]);
 
     const status: DocStatus = (voucher?.status ?? "draft") as DocStatus;
+    const vendorName = voucher?.party?.name || "—";
     const voucherDate = getDateDisplay({ ad: voucher?.voucherDate, bs: voucher?.voucherDateBs, format: dateFormat });
+    const vendorInvoiceDate = voucher?.vendorInvoiceDate
+        ? getDateDisplay({ ad: voucher.vendorInvoiceDate, bs: voucher.vendorInvoiceDateBs, format: dateFormat })
+        : null;
+    const purchaseItemLines = (voucher?.lines ?? []).filter((line: any) => Number(line.debit) > 0 && line.itemId);
+    const sundries = voucher?.sundries ?? [];
+    const invoiceNumber = voucher?.voucherNumber || "Purchase Draft";
 
     const totals = React.useMemo(() => {
         const lines: any[] = voucher?.lines ?? [];
@@ -121,24 +130,28 @@ export default function PurchaseDetailPage() {
     return (
         <div className="space-y-6">
             <div className="rounded-[28px] border bg-gradient-to-br from-slate-50 via-white to-slate-50 p-6 shadow-xl shadow-slate-200/40 dark:from-slate-900 dark:via-slate-900 dark:to-slate-950 dark:shadow-black/20">
-                <div className="flex flex-col gap-6 sm:flex-row sm:items-center sm:justify-between mb-8">
-                    <div className="flex items-center gap-4">
-                        <button
-                            onClick={() => navigate("/purchase")}
-                            className="h-12 w-12 flex items-center justify-center rounded-2xl border bg-white shadow-sm hover:bg-slate-50 transition-all dark:bg-slate-800 dark:border-slate-700 dark:hover:bg-slate-700"
-                        >
-                            <ArrowLeft className="h-5 w-5" />
-                        </button>
-                        <div>
-                            <div className="flex items-center gap-3">
-                                <h1 className="text-2xl font-bold tracking-tight text-foreground sm:text-3xl">
-                                    {voucher?.voucherNumber || "Purchase Draft"}
-                                </h1>
-                                <StatusBadge status={status} />
+                <div className="flex flex-col gap-6 md:flex-row md:items-center md:justify-between mb-8">
+                    <div className="flex flex-col items-start gap-3">
+                        <RegisterBackButton
+                            registerPath="/purchase"
+                            registerLabel="Back to Purchase Register"
+                            onHoverChange={setBackHovered}
+                        />
+                        <div className={cn("flex items-center gap-4 transition-transform duration-200", backHovered && "translate-y-14")}>
+                            <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-indigo-600 text-white shadow-lg shadow-indigo-500/20">
+                                <Building2 className="h-5 w-5" />
                             </div>
-                            <p className="text-sm text-muted-foreground mt-1">
-                                Purchase Invoice • Created on {new Date(voucher.createdAt).toLocaleDateString()}
-                            </p>
+                            <div>
+                                <div className="flex items-center gap-3">
+                                    <h1 className="text-2xl font-bold tracking-tight text-foreground sm:text-3xl">
+                                        {vendorName}
+                                    </h1>
+                                    <StatusBadge status={status} />
+                                </div>
+                                <p className="text-sm text-muted-foreground mt-1">
+                                    Purchase Invoice • {voucher?.voucherNumber || "Purchase Draft"} • Created on {new Date(voucher.createdAt).toLocaleDateString()}
+                                </p>
+                            </div>
                         </div>
                     </div>
 
@@ -178,7 +191,7 @@ export default function PurchaseDetailPage() {
                                     Inventory Items
                                 </div>
                                 <div className="text-sm font-medium text-muted-foreground">
-                                    {voucher?.lines?.filter((l: any) => Number(l.debit) > 0).length || 0} items
+                                    {purchaseItemLines.length} items
                                 </div>
                             </div>
 
@@ -193,8 +206,7 @@ export default function PurchaseDetailPage() {
                                         </tr>
                                     </thead>
                                     <tbody className="divide-y divide-slate-50 dark:divide-slate-800/50">
-                                        {voucher?.lines?.map((l: any, idx: number) => {
-                                            if (Number(l.credit) > 0) return null; // Skip liability line
+                                        {purchaseItemLines.map((l: any, idx: number) => {
                                             const qty = Number(l.qty || 0);
                                             const debit = Number(l.debit || 0);
                                             const rate = qty > 0 ? debit / qty : debit;
@@ -221,27 +233,46 @@ export default function PurchaseDetailPage() {
                                             )
                                         })}
                                         {/* Total Row */}
-                                        {voucher?.lines?.filter((l: any) => Number(l.debit) > 0).length > 0 && (
+                                        {purchaseItemLines.length > 0 && (
                                             <tr className="border-t-2 border-slate-100 dark:border-slate-800/80 font-bold bg-slate-50/30 dark:bg-slate-800/10">
                                                 <td className="py-4 text-left uppercase text-[10px] tracking-wider text-muted-foreground">Total</td>
                                                 <td className="py-4 text-right">
-                                                    {voucher.lines.filter((l: any) => Number(l.debit) > 0).reduce((s: number, i: any) => s + Number(i.qty || 1), 0)}
+                                                    {purchaseItemLines.reduce((s: number, i: any) => s + Number(i.qty || 1), 0)}
                                                 </td>
+                                                <td className="py-4 text-right" />
                                                 <td className="py-4 text-right">
-                                                    <MoneyText value={voucher.lines.filter((l: any) => Number(l.debit) > 0).reduce((s: number, i: any) => {
-                                                        const q = Number(i.qty || 1);
-                                                        const d = Number(i.debit || 0);
-                                                        return s + (d / q);
-                                                    }, 0)} />
-                                                </td>
-                                                <td className="py-4 text-right">
-                                                    <MoneyText value={voucher.lines.filter((l: any) => Number(l.debit) > 0).reduce((s: number, i: any) => s + Number(i.debit || 0), 0)} />
+                                                    <MoneyText value={purchaseItemLines.reduce((s: number, i: any) => s + Number(i.debit || 0), 0)} />
                                                 </td>
                                             </tr>
                                         )}
                                     </tbody>
                                 </table>
                             </div>
+
+                            {sundries.length > 0 && (
+                                <div className="mt-8 border-t border-slate-100 pt-6 dark:border-slate-800/50">
+                                    <div className="mb-4 flex items-center justify-between">
+                                        <div className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Bill Sundries</div>
+                                        <div className="text-xs font-medium text-muted-foreground">{sundries.length} entries</div>
+                                    </div>
+                                    <div className="divide-y divide-slate-100 dark:divide-slate-800/50">
+                                        {sundries.map((sundry: any) => (
+                                            <div key={sundry.id} className="flex items-center justify-between gap-4 py-3 text-sm">
+                                                <div className="min-w-0">
+                                                    <div className="truncate font-semibold text-foreground">{sundry.name}</div>
+                                                    <div className="mt-0.5 text-xs text-muted-foreground">
+                                                        {sundry.type === "less" ? "Less" : "Add"}
+                                                        {sundry.rate != null ? ` · ${Number(sundry.rate)}%` : ""}
+                                                    </div>
+                                                </div>
+                                                <div className="shrink-0 font-semibold text-foreground">
+                                                    <MoneyText value={Math.abs(Number(sundry.amount ?? 0))} />
+                                                </div>
+                                            </div>
+                                        ))}
+                                    </div>
+                                </div>
+                            )}
 
                             <div className="mt-12 pt-8 border-t border-slate-50 dark:border-slate-800/50 flex flex-col items-end">
                                 <div className="w-full sm:w-80 space-y-4">
@@ -268,26 +299,69 @@ export default function PurchaseDetailPage() {
                     {/* Sidebar */}
                     <div className="space-y-6">
                         <div className="rounded-3xl border bg-white/90 p-8 shadow-sm dark:bg-slate-900/80">
-                            <div className="text-xs font-bold uppercase tracking-wider text-slate-400 mb-6">Vendor & Schedule</div>
+                            <div className="text-xs font-bold uppercase tracking-wider text-slate-400 mb-6">Purchase Invoice Details</div>
                             <div className="space-y-6">
-                                <div className="flex items-start gap-4">
-                                    <div className="h-10 w-10 flex items-center justify-center rounded-xl bg-indigo-50 text-indigo-600 dark:bg-indigo-900/20 dark:text-indigo-400 shrink-0">
-                                        <Building2 className="h-5 w-5" />
-                                    </div>
-                                    <div>
-                                        <div className="text-[10px] font-bold text-slate-400 uppercase tracking-tight">Vendor</div>
-                                        <div className="text-sm font-bold text-foreground mt-0.5">{voucher?.party?.name || "—"}</div>
-                                    </div>
-                                </div>
-
                                 <div className="flex items-start gap-4">
                                     <div className="h-10 w-10 flex items-center justify-center rounded-xl bg-amber-50 text-amber-600 dark:bg-amber-900/20 dark:text-amber-400 shrink-0">
                                         <Calendar className="h-5 w-5" />
                                     </div>
                                     <div>
-                                        <div className="text-[10px] font-bold text-slate-400 uppercase tracking-tight">Date</div>
+                                        <div className="text-[10px] font-bold text-slate-400 uppercase tracking-tight">Purchase Date</div>
                                         <div className="text-sm font-bold text-foreground mt-0.5">{voucherDate.primary}</div>
                                         <div className="text-[10px] text-muted-foreground mt-0.5">{voucherDate.secondary}</div>
+                                    </div>
+                                </div>
+
+                                {vendorInvoiceDate && (
+                                    <div className="flex items-start gap-4">
+                                        <div className="h-10 w-10 flex items-center justify-center rounded-xl bg-rose-50 text-rose-600 dark:bg-rose-900/20 dark:text-rose-400 shrink-0">
+                                            <Calendar className="h-5 w-5" />
+                                        </div>
+                                        <div>
+                                            <div className="text-[10px] font-bold text-slate-400 uppercase tracking-tight">Vendor Invoice Date</div>
+                                            <div className="text-sm font-bold text-foreground mt-0.5">{vendorInvoiceDate.primary}</div>
+                                            <div className="text-[10px] text-muted-foreground mt-0.5">{vendorInvoiceDate.secondary}</div>
+                                        </div>
+                                    </div>
+                                )}
+
+                                <div className="flex items-start gap-4">
+                                    <div className="h-10 w-10 flex items-center justify-center rounded-xl bg-indigo-50 text-indigo-600 dark:bg-indigo-900/20 dark:text-indigo-400 shrink-0">
+                                        <FileText className="h-5 w-5" />
+                                    </div>
+                                    <div>
+                                        <div className="text-[10px] font-bold text-slate-400 uppercase tracking-tight">Invoice Number</div>
+                                        <div className="text-sm font-bold text-foreground mt-0.5 break-all">{invoiceNumber}</div>
+                                    </div>
+                                </div>
+
+                                <div className="flex items-start gap-4">
+                                    <div className="h-10 w-10 flex items-center justify-center rounded-xl bg-blue-50 text-blue-600 dark:bg-blue-900/20 dark:text-blue-400 shrink-0">
+                                        <FileText className="h-5 w-5" />
+                                    </div>
+                                    <div>
+                                        <div className="text-[10px] font-bold text-slate-400 uppercase tracking-tight">Vendor Invoice Number</div>
+                                        <div className="text-sm font-bold text-foreground mt-0.5 break-all">{voucher?.vendorInvoiceNo || "—"}</div>
+                                    </div>
+                                </div>
+
+                                <div className="flex items-start gap-4">
+                                    <div className="h-10 w-10 flex items-center justify-center rounded-xl bg-emerald-50 text-emerald-600 dark:bg-emerald-900/20 dark:text-emerald-400 shrink-0">
+                                        <Receipt className="h-5 w-5" />
+                                    </div>
+                                    <div>
+                                        <div className="text-[10px] font-bold text-slate-400 uppercase tracking-tight">Purchase Type</div>
+                                        <div className="text-sm font-bold text-foreground mt-0.5">{voucher?.purchaseType || "—"}</div>
+                                    </div>
+                                </div>
+
+                                <div className="flex items-start gap-4">
+                                    <div className="h-10 w-10 flex items-center justify-center rounded-xl bg-blue-50 text-blue-600 dark:bg-blue-900/20 dark:text-blue-400 shrink-0">
+                                        <Receipt className="h-5 w-5" />
+                                    </div>
+                                    <div>
+                                        <div className="text-[10px] font-bold text-slate-400 uppercase tracking-tight">Payment Method</div>
+                                        <div className="text-sm font-bold text-foreground mt-0.5">{voucher?.paymentMethod || "—"}</div>
                                     </div>
                                 </div>
                             </div>
@@ -296,23 +370,23 @@ export default function PurchaseDetailPage() {
                         <div className="rounded-3xl border bg-slate-50/50 p-6 dark:bg-slate-800/20">
                             <div className="flex items-center gap-2 text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-4 px-2">
                                 <FileText className="h-3 w-3" />
-                                Memo
+                                Memo / Remarks
                             </div>
                             <div className="bg-white dark:bg-slate-900 rounded-2xl p-4 text-sm text-muted-foreground border border-slate-100 dark:border-slate-800 leading-relaxed shadow-sm italic">
                                 {voucher?.memo || "No memo provided for this purchase."}
                             </div>
                         </div>
 
-                        {status !== "void" && (
-                            <Button
-                                variant="outline"
-                                onClick={() => setConfirmVoid(true)}
-                                className="w-full rounded-2xl h-12 border-red-100/50 text-red-600 hover:bg-red-50 hover:border-red-200 transition-all font-semibold dark:border-red-900/20 dark:hover:bg-red-900/10"
-                            >
-                                <Trash2 className="mr-2 h-4 w-4" />
-                                Void Purchase
-                            </Button>
-                        )}
+                        <div className="rounded-3xl border bg-slate-50/50 p-6 dark:bg-slate-800/20">
+                            <div className="flex items-center gap-2 text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-4 px-2">
+                                <FileText className="h-3 w-3" />
+                                Additional Notes
+                            </div>
+                            <div className="bg-white dark:bg-slate-900 rounded-2xl p-4 text-sm text-muted-foreground border border-slate-100 dark:border-slate-800 leading-relaxed shadow-sm italic">
+                                {voucher?.additionalNote || "No additional notes provided."}
+                            </div>
+                        </div>
+
                     </div>
                 </div>
             </div>

@@ -111,7 +111,7 @@ function SearchableSelect<T extends { id: string; name?: string }>(props: {
 }) {
     const {
         label,
-        placeholder = "Select…",
+        placeholder = "Selectâ€¦",
         valueId,
         onChange,
         options,
@@ -282,7 +282,7 @@ function SearchableSelect<T extends { id: string; name?: string }>(props: {
                                         }
                                         props.onKeyDownCustom?.(e);
                                     }}
-                                    placeholder="Type to search…"
+                                    placeholder="Type to searchâ€¦"
                                     className="w-full rounded-xl border-none bg-slate-50/50 py-2.5 pl-9 pr-3 text-sm outline-none focus:ring-0 dark:bg-slate-800/50"
                                 />
                             </div>
@@ -1008,16 +1008,16 @@ export default function PurchaseCreatePage() {
         }
     };
 
-    const onPreview = () => setSuccess("Preview: connect to your invoice preview route/API.");
-    const onPrint = () => setSuccess("Print: connect to your PDF + print flow.");
-    const onPrintPreview = () => setSuccess("Print Preview: PDF version loading...");
+    const onPreview = () => window.print();
+    const onPrint = () => window.print();
+    const onPrintPreview = () => window.print();
 
     if (!mounted) return <div className="min-h-screen" />;
 
     return (
         <div className="space-y-6" onPaste={handlePaste}>
             <div className="rounded-[28px] border bg-white p-6 shadow-sm dark:border-slate-800 dark:bg-slate-950">
-                
+
 
                 <PageHeader
                     icon={ShoppingBag}
@@ -1127,7 +1127,7 @@ export default function PurchaseCreatePage() {
                                 <div className="relative">
                                     <SearchableSelect
                                         buttonRef={paymentMethodRef}
-                                        placeholder="Select payment method…"
+                                        placeholder="Select payment methodâ€¦"
                                         valueId={form.paymentMethodId}
                                         onChange={(id, opt) => setForm((f) => ({ ...f, paymentMethodId: id, paymentMethod: opt?.name }))}
                                         options={paymentMethods}
@@ -1175,7 +1175,7 @@ export default function PurchaseCreatePage() {
                                     <div className="relative">
                                         <SearchableSelect
                                             buttonRef={purchaseTypeRef}
-                                            placeholder="Select purchase type…"
+                                            placeholder="Select purchase typeâ€¦"
                                             valueId={form.purchaseTypeId}
                                             onChange={(id, opt) => setForm((f) => ({ ...f, purchaseTypeId: id, purchaseType: opt?.name }))}
                                             options={purchaseTypes}
@@ -1231,7 +1231,7 @@ export default function PurchaseCreatePage() {
                     <div className="relative max-w-[980px]">
                         <SearchableSelect<PartyRecord>
                             buttonRef={vendorSelectRef}
-                            placeholder="Search vendor…"
+                            placeholder="Search vendorâ€¦"
                             valueId={form.partyId}
                             fallbackLabel={(form as any).partyName}
                             onChange={(id) => setForm((f) => ({ ...f, partyId: id }))}
@@ -1333,7 +1333,7 @@ export default function PurchaseCreatePage() {
                                                     <div className="relative">
                                                         <SearchableSelect<ItemRecord>
                                                             buttonRef={(el) => { rowRefs.current.select[idx] = el; }}
-                                                            placeholder="Search item…"
+                                                            placeholder="Search itemâ€¦"
                                                             valueId={line.itemId}
                                                             onChange={(id, item) => {
                                                                 updateLine(idx, {
@@ -1656,7 +1656,7 @@ export default function PurchaseCreatePage() {
                                                 <div className="relative">
                                                     <SearchableSelect<BillSundryRecord>
                                                         buttonRef={(el) => { sundryRefs.current.select[i] = el; }}
-                                                        placeholder="Search sundry…"
+                                                        placeholder="Search sundryâ€¦"
                                                         valueId={r.sundryId || ""}
                                                         fallbackLabel={r.name}
                                                         onChange={(id, opt) => {
@@ -1940,8 +1940,8 @@ export default function PurchaseCreatePage() {
                         <div className="mb-2 flex items-center justify-between">
                             <div className="text-sm font-semibold text-slate-800 dark:text-slate-100">Additional notes</div>
                             <div className="text-xs text-muted-foreground">
-                                BS: <span className="font-medium text-foreground">{form.purchaseDate.bs || "—"}</span>{" "}
-                                <span className="text-muted-foreground">({form.purchaseDate.ad || "—"})</span>
+                                BS: <span className="font-medium text-foreground">{form.purchaseDate.bs || "â€”"}</span>{" "}
+                                <span className="text-muted-foreground">({form.purchaseDate.ad || "â€”"})</span>
                             </div>
                         </div>
 
@@ -1971,7 +1971,7 @@ export default function PurchaseCreatePage() {
                                  <Save className="mr-2 h-4 w-4" />
                                  {loading ? "Saving..." : "Save Draft"}
                              </Button>
- 
+
                              <Button
                                  onClick={onPost}
                                  disabled={loading || sending || !isEditMode}
@@ -1985,12 +1985,12 @@ export default function PurchaseCreatePage() {
                                  <Eye className="mr-2 h-4 w-4" />
                                  Preview
                              </Button>
- 
+
                              <Button type="button" onClick={onPrint} className="flex-1 md:flex-none rounded-2xl h-12 px-6 font-bold text-xs uppercase tracking-widest transition-all active:scale-95 bg-orange-600 text-white hover:bg-orange-700 border-none shadow-md shadow-orange-500/10">
                                  <Printer className="mr-2 h-4 w-4" />
                                  Print
                              </Button>
- 
+
                              <Button type="button" onClick={onPrintPreview} className="flex-1 md:flex-none rounded-2xl h-12 px-6 font-bold text-xs uppercase tracking-widest transition-all active:scale-95 bg-orange-600 text-white hover:bg-orange-700 border-none shadow-md shadow-orange-500/10">
                                  <FileText className="mr-2 h-4 w-4" />
                                  Print Preview
