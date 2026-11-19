@@ -201,7 +201,7 @@ export default function SalesListPage() {
                                     return (
                                         <tr
                                             key={item.id}
-                                            onClick={() => navigate(`/sales/create?id=${item.id}`)}
+                                            onClick={() => navigate(`/sales/view/${item.id}`)}
                                             className="group cursor-pointer hover:bg-emerald-50/20 dark:hover:bg-emerald-900/10 transition-colors"
                                         >
                                             {isVisible("date") && (
