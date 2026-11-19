@@ -266,7 +266,7 @@ export default function SalesReturnListPage() {
                                                 {visibleColumns.includes("returnNo") && (
                                                     <td className={`px-6 ${py} whitespace-nowrap`}>
                                                         <span
-                                                            onClick={() => navigate(`/sales-return/create?id=${item.id}`)}
+                                                            onClick={() => navigate(`/sales-return/view/${item.id}`)}
                                                             className="font-black text-slate-900 dark:text-white hover:text-rose-600 transition-colors cursor-pointer"
                                                         >
                                                             {item.invoiceNo || `DRAFT-${item.id.slice(0, 4)}`}

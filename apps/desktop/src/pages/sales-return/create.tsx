@@ -6,10 +6,12 @@ import PageHeader from "@/components/app/page-header";
 import DualDateInput from "@/components/app/dual-date-input";
 import { Input } from "@lekhaly/ui";
 import { Button } from "@lekhaly/ui";
-import { MoneyText } from "@/components/app/money";
+import { formatMoney, MoneyText } from "@/components/app/money";
+import { getDateDisplay } from "@/lib/dates/display";
+import { useDateFormat } from "@/lib/date-format";
 import { cn } from "@/lib/utils";
 
-import { createInvoiceDraft } from "@/lib/api/invoices";
+import { createInvoiceDraft, updateInvoiceDraft, postInvoice, listInvoices, getInvoice } from "@/lib/api/invoices";
 import { isOfflineQueuedResponse } from "@/lib/api/client";
 import { listParties, type PartyRecord } from "@/lib/api/parties";
 import { listAccounts, type AccountRecord } from "@/lib/api/accounts";
@@ -92,7 +94,7 @@ function SearchableSelect<T extends { id: string; name?: string }>(props: {
 }) {
     const {
         label,
-        placeholder = "Selectâ€¦",
+        placeholder = "SelectÃ¢â‚¬Â¦",
         valueId,
         onChange,
         options,
@@ -266,7 +268,7 @@ function SearchableSelect<T extends { id: string; name?: string }>(props: {
                                             }
                                         }
                                     }}
-                                    placeholder="Type to search…"
+                                    placeholder="Type to searchâ€¦"
                                     className="w-full rounded-xl border border-slate-200 bg-white py-2 pl-8 pr-3 text-sm outline-none focus:ring-2 focus:ring-rose-500/20 dark:border-slate-700 dark:bg-slate-950"
                                 />
                             </div>
@@ -338,13 +340,6 @@ function SearchableSelect<T extends { id: string; name?: string }>(props: {
         </div>
     );
 }
-
-function isoAddDays(iso: string, days: number) {
-    const d = new Date(iso + "T00:00:00");
-    d.setDate(d.getDate() + days);
-    return d.toISOString().slice(0, 10);
-}
-
 
 function SalesReturnBackButton({ navigate }: { navigate: ReturnType<typeof useNavigate> }) {
   const [open, setOpen] = React.useState(false);
@@ -418,6 +413,7 @@ function SalesReturnBackButton({ navigate }: { navigate: ReturnType<typeof useNa
 }
 
 export default function SalesReturnCreatePage() {
+    const { dateFormat } = useDateFormat();
     const navigate = useNavigate();
     const [searchParams] = useSearchParams();
   const { preview: nextReturnPreview } = useNextVoucherNumber("salesReturn", !!searchParams.get("id"));
@@ -429,8 +425,8 @@ export default function SalesReturnCreatePage() {
     const paymentMethodRef = React.useRef<HTMLButtonElement>(null);
     const salesTypeRef = React.useRef<HTMLButtonElement>(null);
     const memoRef = React.useRef<HTMLInputElement>(null);
-    const referenceNoRef = React.useRef<HTMLInputElement>(null);
     const customerSelectRef = React.useRef<HTMLButtonElement>(null);
+    const originalInvoiceRef = React.useRef<HTMLButtonElement>(null);
     const addLineButtonRef = React.useRef<HTMLButtonElement>(null);
     const [lineErrors, setLineErrors] = React.useState<Record<number, { qty?: string; rate?: string }>>({});
     const [addItemOpen, setAddItemOpen] = React.useState(false);
@@ -461,6 +457,8 @@ export default function SalesReturnCreatePage() {
     const [saleTypes, setSaleTypes] = React.useState<any[]>([]);
     const [inventorySettings, setInventorySettings] = React.useState<InventorySettings | null>(null);
     const [warehouses, setWarehouses] = React.useState<Warehouse[]>([]);
+    const [originalInvoiceOptions, setOriginalInvoiceOptions] = React.useState<Array<{ id: string; name: string; date?: string; dateBs?: string; total?: number }>>([]);
+    const originalInvoiceLoadRef = React.useRef(0);
 
     const safeFocus = (el: HTMLElement | null) => {
         if (!el) return;
@@ -486,6 +484,7 @@ export default function SalesReturnCreatePage() {
 
         invoiceNoDisplay: "",
         referenceNo: "",
+        originalInvoiceId: "",
 
         paymentMethod: "" as any,
         paymentMethodId: "",
@@ -554,13 +553,11 @@ export default function SalesReturnCreatePage() {
         const now = new Date();
         const ad = now.toISOString().slice(0, 10);
         const bs = toBs(ad);
-        const dueAd = isoAddDays(ad, 14);
-        const dueBs = toBs(dueAd);
 
         setForm((f) => ({
             ...f,
             invoiceDate: { bs, ad },
-            dueDate: { bs: dueBs, ad: dueAd },
+            dueDate: { bs: "", ad: "" },
         }));
     }, []);
 
@@ -570,6 +567,44 @@ export default function SalesReturnCreatePage() {
         }
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [defaultReceivable]);
+
+    React.useEffect(() => {
+        if (!form.partyId) {
+            setOriginalInvoiceOptions([]);
+            setForm((f) => (f.originalInvoiceId || f.referenceNo ? { ...f, originalInvoiceId: "", referenceNo: "" } : f));
+            return;
+        }
+
+        let alive = true;
+        const loadOriginalInvoices = async () => {
+            try {
+                const response = await listInvoices({ type: "sales", take: 200 });
+                const items = Array.isArray(response) ? response : response?.items ?? response?.data ?? [];
+                const options = items
+                    .filter((invoice: any) => invoice.partyId === form.partyId || invoice.party?.id === form.partyId)
+                    .map((invoice: any) => ({
+                        id: invoice.id,
+                        name: invoice.invoiceNo || invoice.invoiceNumber || invoice.number || "Invoice",
+                        date: invoice.date || invoice.invoiceDate || invoice.createdAt || "",
+                        dateBs: invoice.dateBs || "",
+                        total: invoice.total == null ? undefined : Number(invoice.total),
+                    }));
+                if (alive) setOriginalInvoiceOptions(options);
+            } catch {
+                if (alive) setOriginalInvoiceOptions([]);
+            }
+        };
+
+        loadOriginalInvoices();
+        return () => { alive = false; };
+    }, [form.partyId]);
+
+    React.useEffect(() => {
+        if (!form.originalInvoiceId) return;
+        if (!originalInvoiceOptions.some((option) => option.id === form.originalInvoiceId)) {
+            setForm((f) => ({ ...f, originalInvoiceId: "", referenceNo: "" }));
+        }
+    }, [form.originalInvoiceId, originalInvoiceOptions]);
 
     React.useEffect(() => {
         let alive = true;
@@ -679,6 +714,57 @@ export default function SalesReturnCreatePage() {
 
     const total = itemsSubtotal + billSundryComputed.net;
 
+    const selectOriginalInvoice = async (id: string, option?: { name?: string }) => {
+        const requestId = ++originalInvoiceLoadRef.current;
+        setForm((f) => ({ ...f, originalInvoiceId: id, referenceNo: option?.name || "", dueDate: { bs: "", ad: "" } }));
+        setLines([{ itemId: "", qty: "", rate: "" }]);
+        setBillSundries([]);
+        setError(null);
+        if (!id) return;
+
+        try {
+            const invoice = await getInvoice(id);
+            if (requestId !== originalInvoiceLoadRef.current) return;
+            const invoiceDateAd = invoice.date ? String(invoice.date).split("T")[0] : "";
+            setForm((f) => ({
+                ...f,
+                dueDate: { ad: invoiceDateAd, bs: invoice.dateBs || (invoiceDateAd ? toBs(invoiceDateAd) : "") },
+                paymentMethodId: invoice.paymentMethodId || invoice.paymentMethod?.id || "",
+                paymentMethod: invoice.paymentMethod?.name || invoice.paymentMethod || "",
+                saleTypeId: invoice.saleTypeId || invoice.saleType?.id || "",
+                salesType: invoice.salesType || "vat_13",
+            }));
+            const sourceLines = (invoice.items || []).map((line: any) => ({
+                itemId: line.itemId,
+                qty: String(Number(line.qty || 0)),
+                rate: String(Number(line.rate || 0)),
+                unit: items.find((item) => item.id === line.itemId)?.unit || "",
+                description: line.description || "",
+                warehouseId: line.warehouseId || "",
+                binId: line.binId || "",
+                batchNo: line.batchNo || "",
+                lotNo: line.lotNo || "",
+                expiryDate: line.expiryDate ? String(line.expiryDate).split("T")[0] : "",
+                expiryDateBs: line.expiryDateBs || "",
+                serialText: Array.isArray(line.serialNumbers) ? line.serialNumbers.join("\n") : "",
+            }));
+            setLines(sourceLines.length ? sourceLines : [{ itemId: "", qty: "", rate: "" }]);
+            setBillSundries((invoice.sundries || []).map((sundry: any) => ({
+                id: Math.random().toString(36).slice(2, 11),
+                sundryId: sundry.billSundryId,
+                name: sundry.name || "Bill Sundry",
+                type: sundry.type === "less" ? "less" : "add",
+                ratePct: String(Number(sundry.rate || 0)),
+                manualAmount: String(Number(sundry.amount || 0)),
+                isManual: true,
+            })));
+        } catch (loadError: any) {
+            if (requestId === originalInvoiceLoadRef.current) {
+                setError(loadError?.message || "Failed to load the original invoice.");
+            }
+        }
+    };
+
     const updateLine = (idx: number, patch: Partial<Line>) => {
         if (patch.itemId) {
             const item = items.find(it => it.id === patch.itemId);
@@ -733,6 +819,7 @@ export default function SalesReturnCreatePage() {
         if (!form.partyId || !form.receivableAccountId) {
             throw new Error("Customer and receivable account are required.");
         }
+        if (!form.originalInvoiceId) throw new Error("Original invoice is required.");
         if (!form.paymentMethod) {
             throw new Error("Please select a payment method.");
         }
@@ -788,6 +875,9 @@ export default function SalesReturnCreatePage() {
             saleTypeId: form.saleTypeId || undefined,
             salesType: form.salesType,
             memo: form.memo || undefined,
+            additionalNote: form.notes || undefined,
+            referenceNo: form.referenceNo || undefined,
+            termsText: form.termsOverrideEnabled ? form.termsText.trim() || undefined : undefined,
             items: payloadItems.map(it => ({
                 ...it,
                 unit: lines.find(l => l.itemId === it.itemId)?.unit
@@ -807,13 +897,22 @@ export default function SalesReturnCreatePage() {
         setSuccess(null);
         setLoading(true);
         try {
-            const res: any = await createInvoiceDraft(buildPayload());
+            const editId = searchParams.get("id");
+            let res: any;
+            if (editId) {
+                res = await updateInvoiceDraft(editId, buildPayload());
+            } else {
+                res = await createInvoiceDraft(buildPayload());
+            }
             if (isOfflineQueuedResponse(res)) {
                 setSuccess(res.message);
                 return;
             }
             const id = res?.id ?? res?.invoiceId ?? res?.data?.id;
             setSuccess(id ? `Saved draft: ${id}` : "Saved draft.");
+            if (!editId && id) {
+                navigate(`/sales-return/create?id=${id}`, { replace: true });
+            }
         } catch (e: any) {
             setError(e?.message ?? "Something went wrong.");
         } finally {
@@ -826,13 +925,23 @@ export default function SalesReturnCreatePage() {
         setSuccess(null);
         setSending(true);
         try {
-            const res: any = await createInvoiceDraft(buildPayload());
+            const editId = searchParams.get("id");
+            let res: any;
+            if (editId) {
+                res = await updateInvoiceDraft(editId, buildPayload());
+            } else {
+                res = await createInvoiceDraft(buildPayload());
+            }
             if (isOfflineQueuedResponse(res)) {
-                setSuccess("Offline mode: draft saved to local storage. Go online to sync it with the server before sending.");
+                setError("Offline mode: draft saved to local storage. Go online to sync it with the server before posting.");
                 return;
             }
-            const id = res?.id ?? res?.invoiceId ?? res?.data?.id;
-            setSuccess(id ? `Draft ready to send: ${id}` : "Draft ready to send.");
+            const id = res?.id ?? res?.invoiceId ?? res?.data?.id ?? editId;
+            if (!id) throw new Error("Failed to save draft before posting.");
+
+            await postInvoice(id);
+            setSuccess("Sales return posted successfully.");
+            setTimeout(() => navigate("/sales-return"), 1500);
         } catch (e: any) {
             setError(e?.message ?? "Something went wrong.");
         } finally {
@@ -840,10 +949,10 @@ export default function SalesReturnCreatePage() {
         }
     };
 
-    const onPreview = () => setSuccess("Preview: connect to your invoice preview route/API.");
-    const onPrint = () => setSuccess("Print: connect to your PDF + print flow.");
+    const onPreview = () => window.print();
+    const onPrint = () => window.print();
 
-    // âœ… Early return AFTER all hooks are declared
+    // Ã¢Å“â€¦ Early return AFTER all hooks are declared
     if (!mounted) return <div className="min-h-screen" />;
 
     return (
@@ -890,15 +999,16 @@ export default function SalesReturnCreatePage() {
                             value={form.invoiceDate}
                             accentColor="bg-rose-600"
                             onChange={(next) => setForm((f) => ({ ...f, invoiceDate: next }))}
-                            onEnterNext={() => safeFocus(dueDateRef.current)}
+                            onEnterNext={() => safeFocus(customerSelectRef.current)}
                         />
                         <DualDateInput
                             ref={dueDateRef}
-                            label="Due Date"
+                            label="Original Invoice Date"
                             value={form.dueDate}
                             accentColor="bg-rose-600"
-                            onChange={(next) => setForm((f) => ({ ...f, dueDate: next }))}
+                            onChange={() => {}}
                             onEnterNext={() => safeFocus(invoiceNoRef.current)}
+                            disabled={true}
                         />
                     </div>
 
@@ -921,22 +1031,6 @@ export default function SalesReturnCreatePage() {
                                 />
                             </label>
 
-                            <label className="space-y-1 text-sm">
-                                <span className="text-xs text-muted-foreground">Original Invoice Ref No.</span>
-                                <Input
-                                    ref={referenceNoRef}
-                                    value={form.referenceNo}
-                                    onChange={(e) => setForm((f) => ({ ...f, referenceNo: e.target.value }))}
-                                    onKeyDown={(e) => {
-                                        if (e.key === "Enter") {
-                                            e.preventDefault();
-                                            customerSelectRef.current?.focus();
-                                        }
-                                    }}
-                                    placeholder="Ref No."
-                                    className="h-11 rounded-2xl bg-slate-50/60 dark:bg-slate-900/60"
-                                />
-                            </label>
                         </div>
 
                         <div className="lg:col-span-8 flex items-start lg:justify-center">
@@ -945,7 +1039,7 @@ export default function SalesReturnCreatePage() {
                                     <div className="relative">
                                         <SearchableSelect
                                             buttonRef={paymentMethodRef}
-                                            placeholder="Select payment method…"
+                                            placeholder="Select payment methodâ€¦"
                                             valueId={form.paymentMethodId}
                                             onChange={(id, opt) => setForm((f) => ({ ...f, paymentMethodId: id, paymentMethod: opt?.name }))}
                                             options={paymentMethods}
@@ -954,7 +1048,7 @@ export default function SalesReturnCreatePage() {
                                                 "h-11 rounded-2xl bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700",
                                                 !form.paymentMethodId ? "pr-[80px]" : "pr-4"
                                             )}
-                                            onEnterNext={() => safeFocus(memoRef.current)}
+                                            onEnterNext={() => safeFocus(salesTypeRef.current)}
                                             onAdd={() => setAddPaymentMethodOpen(true)}
                                         />
                                         {!form.paymentMethodId && (
@@ -991,7 +1085,7 @@ export default function SalesReturnCreatePage() {
                                     <div className="relative">
                                         <SearchableSelect
                                             buttonRef={salesTypeRef}
-                                            placeholder="Select sales type…"
+                                            placeholder="Select sales typeâ€¦"
                                             valueId={form.saleTypeId}
                                             onChange={(id, opt) => setForm((f) => ({ ...f, saleTypeId: id, salesType: opt?.name }))}
                                             options={saleTypes}
@@ -1000,7 +1094,7 @@ export default function SalesReturnCreatePage() {
                                                 "h-11 rounded-2xl bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700",
                                                 !form.saleTypeId ? "pr-[80px]" : "pr-4"
                                             )}
-                                            onEnterNext={() => safeFocus(referenceNoRef.current)}
+                                            onEnterNext={() => safeFocus(rowRefs.current.select[0])}
                                             onAdd={() => setAddSaleTypeOpen(true)}
                                         />
                                         {!form.saleTypeId && (
@@ -1024,12 +1118,14 @@ export default function SalesReturnCreatePage() {
                                 value={form.invoiceDate}
                                 accentColor="bg-rose-600"
                                 onChange={(next) => setForm((f) => ({ ...f, invoiceDate: next }))}
+                                onEnterNext={() => safeFocus(customerSelectRef.current)}
                             />
                             <DualDateInput
-                                label="Due Date"
+                                label="Original Invoice Date"
                                 value={form.dueDate}
                                 accentColor="bg-rose-600"
-                                onChange={(next) => setForm((f) => ({ ...f, dueDate: next }))}
+                                onChange={() => {}}
+                                disabled={true}
                             />
                         </div>
                     </div>
@@ -1042,13 +1138,18 @@ export default function SalesReturnCreatePage() {
                     <div className="relative max-w-[980px]">
                         <SearchableSelect<PartyRecord>
                             buttonRef={customerSelectRef}
-                            placeholder="Search customer…"
+                            placeholder="Search customerâ€¦"
                             valueId={form.partyId}
-                            onChange={(id) => setForm((f) => ({ ...f, partyId: id }))}
+                            onChange={(id) => {
+                                originalInvoiceLoadRef.current += 1;
+                                setLines([{ itemId: "", qty: "", rate: "" }]);
+                                setBillSundries([]);
+                                setForm((f) => ({ ...f, partyId: id, originalInvoiceId: "", referenceNo: "", dueDate: { bs: "", ad: "" } }));
+                            }}
                             options={parties}
                             getLabel={(p) => p.name}
                             leftIcon={<Search className="h-4 w-4" />}
-                            onEnterNext={() => safeFocus(rowRefs.current.select[0])}
+                            onEnterNext={() => safeFocus(originalInvoiceRef.current)}
                             onKeyDownCustom={(e: React.KeyboardEvent<HTMLInputElement>) => {
                                 if (e.key === "Enter" && e.shiftKey) {
                                     e.preventDefault();
@@ -1069,6 +1170,30 @@ export default function SalesReturnCreatePage() {
                                 New Customer
                             </Button>
                         )}
+                    </div>
+                </section>
+
+                <section className="mb-6">
+                    <div className="mb-2 text-sm font-semibold text-slate-700 dark:text-slate-200">Original Invoice Ref No.<span className="ml-1 text-rose-600">*</span></div>
+                    <div className="relative max-w-[640px]">
+                        <SearchableSelect<{ id: string; name: string; date?: string; dateBs?: string; total?: number }>
+                            buttonRef={originalInvoiceRef}
+                            placeholder={form.partyId ? "Search original invoiceâ€¦" : "Select customer first"}
+                            valueId={form.originalInvoiceId}
+                            onChange={selectOriginalInvoice}
+                            onEnterNext={() => safeFocus(paymentMethodRef.current)}
+                            options={originalInvoiceOptions}
+                            getLabel={(invoice) => invoice.name}
+                            getDetail={(invoice) => {
+                                const date = invoice.date || invoice.dateBs
+                                    ? getDateDisplay({ ad: invoice.date, bs: invoice.dateBs, format: dateFormat }).primary
+                                    : undefined;
+                                return [invoice.total == null ? undefined : formatMoney(invoice.total), date].filter(Boolean).join(" Â· ") || undefined;
+                            }}
+                            leftIcon={<Search className="h-4 w-4" />}
+                            disabled={!form.partyId}
+                            buttonClassName={cn("h-12 rounded-2xl bg-white dark:bg-slate-900", !form.originalInvoiceId ? "pr-[120px]" : "pr-4")}
+                        />
                     </div>
                 </section>
 
@@ -1129,7 +1254,7 @@ export default function SalesReturnCreatePage() {
                                                     <div className="relative">
                                                         <SearchableSelect<ItemRecord>
                                                             buttonRef={(el) => { rowRefs.current.select[idx] = el; }}
-                                                            placeholder="Search item…"
+                                                            placeholder="Search itemâ€¦"
                                                             valueId={line.itemId}
                                                             onChange={(id, opt) => {
                                                                 updateLine(idx, {
@@ -1230,7 +1355,7 @@ export default function SalesReturnCreatePage() {
                                                         value={line.unit || ""}
                                                         readOnly
                                                         className="h-11 rounded-2xl bg-slate-50 text-center text-xs font-bold text-slate-500 cursor-not-allowed dark:bg-slate-900/50"
-                                                        placeholder="—"
+                                                        placeholder="â€”"
                                                     />
                                                 </td>
 
@@ -1378,7 +1503,7 @@ export default function SalesReturnCreatePage() {
                                                 <div className="relative">
                                                     <SearchableSelect<BillSundryRecord>
                                                         buttonRef={(el) => { sundryRefs.current.select[i] = el; }}
-                                                        placeholder="Search sundry…"
+                                                        placeholder="Search sundryâ€¦"
                                                         valueId={r.sundryId || ""}
                                                         fallbackLabel={r.name}
                                                         onChange={(id, opt) => {
@@ -1600,8 +1725,8 @@ export default function SalesReturnCreatePage() {
                         <div className="mb-2 flex items-center justify-between">
                             <div className="text-sm font-semibold text-slate-800 dark:text-slate-100">Additional notes</div>
                             <div className="text-xs text-muted-foreground">
-                                BS: <span className="font-medium text-foreground">{form.invoiceDate.bs || "â€”"}</span>{" "}
-                                <span className="text-muted-foreground">({form.invoiceDate.ad || "â€”"})</span>
+                                BS: <span className="font-medium text-foreground">{form.invoiceDate.bs || "Ã¢â‚¬â€"}</span>{" "}
+                                <span className="text-muted-foreground">({form.invoiceDate.ad || "Ã¢â‚¬â€"})</span>
                             </div>
                         </div>
 
