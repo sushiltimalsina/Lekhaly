@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { createPortal } from "react-dom";
 import {
     ChevronDown,
     Filter,
@@ -19,7 +20,6 @@ import {
 import { cn } from "@/lib/utils";
 import { Button, Input } from "@lekhaly/ui";
 import { DualDateInput } from "@/components/app/dual-date-input";
-import { Calendar } from "@/components/app/calendar";
 import { adToBs } from "@/lib/dates/convert";
 import {
     DropdownMenu,
@@ -90,8 +90,27 @@ export default function AdvancedFilterBar(props: AdvancedFilterBarProps) {
     const [isFilterBackdropOpen, setIsFilterBackdropOpen] = React.useState(false);
     const [compareEnabled, setCompareEnabled] = React.useState(false);
     const customRangeOpenRef = React.useRef(false);
+    const startDateRef = React.useRef<HTMLInputElement | null>(null);
+    const endDateRef = React.useRef<HTMLInputElement | null>(null);
     const customStartInputRef = React.useRef<HTMLInputElement | null>(null);
     const customEndInputRef = React.useRef<HTMLInputElement | null>(null);
+    const dateTriggerRef = React.useRef<HTMLButtonElement | null>(null);
+    const [datePanelStyle, setDatePanelStyle] = React.useState<React.CSSProperties>({});
+
+    React.useEffect(() => {
+        if (!isCustomDateOpen) return;
+        const btn = dateTriggerRef.current;
+        if (!btn) return;
+        const rect = btn.getBoundingClientRect();
+        const panelWidth = 480;
+        const left = Math.max(8, Math.min(window.innerWidth - panelWidth - 8, rect.right - panelWidth));
+        setDatePanelStyle({
+            position: "fixed",
+            top: rect.bottom + 10,
+            left,
+            zIndex: 99999,
+        });
+    }, [isCustomDateOpen]);
 
     // Initial column visibility
     const defaultColumns = React.useMemo(() => {
@@ -103,8 +122,8 @@ export default function AdvancedFilterBar(props: AdvancedFilterBarProps) {
 
     // Temp custom range state
     const [tempCustomRange, setTempCustomRange] = React.useState<{ from: string, to: string }>({
-        from: new Date().toISOString().split('T')[0],
-        to: new Date().toISOString().split('T')[0]
+        from: "",
+        to: ""
     });
 
     // Notify parent helper
@@ -115,7 +134,12 @@ export default function AdvancedFilterBar(props: AdvancedFilterBarProps) {
         cols: string[],
         searchVal: string
     ) => {
-        const range = getDateRange(rangeKey, dateFormat);
+        const range = rangeKey === "custom"
+            ? {
+                from: tempCustomRange.from ? new Date(`${tempCustomRange.from}T00:00:00`) : null,
+                to: tempCustomRange.to ? new Date(`${tempCustomRange.to}T23:59:59.999`) : null,
+            }
+            : getDateRange(rangeKey, dateFormat);
         const statePayload: FilterValueState = {
             search: searchVal,
             dateRange: { ...range, key: rangeKey },
@@ -134,14 +158,14 @@ export default function AdvancedFilterBar(props: AdvancedFilterBarProps) {
             compare,
             search: searchVal,
         });
-    }, [dateFormat, props.onChange, props.onFilterChange]);
+    }, [dateFormat, props.onChange, props.onFilterChange, tempCustomRange.from, tempCustomRange.to]);
 
     // Initial load sync
     React.useEffect(() => {
-        const range = getDateRange(defaultRangeKey, dateFormat);
+        setActiveDateRange(defaultRangeKey);
         notifyChange(selectedFilters, defaultRangeKey, compareEnabled, visibleColumns, searchValue);
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, []);
+    }, [defaultRangeKey]);
 
     // Handlers
     const handleSearchChange = (val: string) => {
@@ -152,6 +176,7 @@ export default function AdvancedFilterBar(props: AdvancedFilterBarProps) {
 
     const handleDateRangeSelect = (key: DateRangeKey) => {
         if (key === "custom") {
+            setTempCustomRange({ from: "", to: "" });
             setIsCustomDateOpen(true);
             return;
         }
@@ -176,7 +201,10 @@ export default function AdvancedFilterBar(props: AdvancedFilterBarProps) {
 
     React.useEffect(() => {
         if (isCustomDateOpen) {
-            window.requestAnimationFrame(() => customStartInputRef.current?.focus());
+            const timeoutId = window.setTimeout(() => {
+                customStartInputRef.current?.focus();
+            }, 60);
+            return () => window.clearTimeout(timeoutId);
         }
     }, [isCustomDateOpen]);
 
@@ -315,175 +343,211 @@ export default function AdvancedFilterBar(props: AdvancedFilterBarProps) {
                 )}
 
                 {/* 2. Date Range Filter */}
-                {isDateEnabled && (
-                    <div className="relative flex flex-col items-start gap-1.5">
-                        <div className="flex items-center gap-1.5 px-3 py-1 bg-slate-50/80 dark:bg-slate-800/50 rounded-xl border border-slate-200/80 dark:border-slate-700/80 group hover:border-indigo-300 transition-all relative h-9">
-                            <CalendarIcon className="h-3.5 w-3.5 text-slate-400 group-hover:text-indigo-500" />
-                            <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider mr-0.5">Date:</span>
-                            <DropdownMenu onOpenChange={(open) => {
-                                if (!open && customRangeOpenRef.current) {
-                                    customRangeOpenRef.current = false;
-                                    return;
-                                }
-                                setIsFilterBackdropOpen(open);
-                                if (!open) setIsCustomDateOpen(false);
-                            }}>
-                                <DropdownMenuTrigger asChild>
-                                    <button className="flex items-center gap-1.5 text-xs font-bold text-slate-700 dark:text-slate-200 hover:text-indigo-600 transition-colors outline-none">
-                                        {activeDateRange === "custom" ? "Custom Range" : DATE_RANGE_LABELS[activeDateRange]}
-                                        <ChevronDown className="h-3 w-3 text-slate-400" />
-                                    </button>
-                                </DropdownMenuTrigger>
-                                <DropdownMenuContent className="w-52 max-h-[380px] overflow-y-auto z-[80]">
-                                    {DATE_RANGE_ORDER.map((key) => (
-                                        <DropdownMenuItem
-                                            key={key}
-                                            onClick={() => {
-                                                if (key === "custom") {
-                                                    customRangeOpenRef.current = true;
-                                                    setIsFilterBackdropOpen(false);
-                                                    setIsCustomDateOpen(true);
-                                                    return;
-                                                }
-                                                handleDateRangeSelect(key);
-                                            }}
-                                            className={cn(
-                                                activeDateRange === key && key !== "custom" && "text-indigo-600 bg-indigo-50 font-bold dark:bg-indigo-950/40 dark:text-indigo-400",
-                                                key === "custom" && "border-t mt-1 pt-2 font-semibold"
-                                            )}
+                {isDateEnabled && (() => {
+                    const QUICK_RANGES: { key: DateRangeKey; icon: string; desc: string }[] = [
+                        { key: "today",         icon: "⬤",  desc: "Just today" },
+                        { key: "this_week",     icon: "◷",  desc: "Sun – today" },
+                        { key: "this_month",    icon: "◫",  desc: "1st – today" },
+                        { key: "this_year",     icon: "◈",  desc: "Fiscal year" },
+                        { key: "previous_year", icon: "◁",  desc: "Last FY" },
+                    ];
+
+                    return (
+                        <div className="relative">
+                            {/* Trigger button */}
+                            <button
+                                ref={dateTriggerRef}
+                                type="button"
+                                onClick={() => {
+                                    setIsCustomDateOpen((v) => !v);
+                                    setIsFilterBackdropOpen((v) => !v);
+                                }}
+                                className={cn(
+                                    "flex items-center gap-1.5 px-3 h-9 rounded-xl border text-xs font-bold transition-all select-none",
+                                    isCustomDateOpen
+                                        ? "bg-blue-600 border-blue-600 text-white shadow-md shadow-blue-500/30"
+                                        : "bg-slate-50/80 dark:bg-slate-800/50 border-slate-200/80 dark:border-slate-700/80 text-slate-700 dark:text-slate-200 hover:border-blue-300"
+                                )}
+                            >
+                                <CalendarIcon className={cn("h-3.5 w-3.5", isCustomDateOpen ? "text-white" : "text-slate-400")} />
+                                <span className={cn("text-[10px] font-bold uppercase tracking-wider mr-0.5", isCustomDateOpen ? "text-blue-100" : "text-slate-400")}>Date:</span>
+                                {activeDateRange === "custom" ? "Custom Range" : DATE_RANGE_LABELS[activeDateRange]}
+                                <ChevronDown className={cn("h-3 w-3 transition-transform", isCustomDateOpen ? "rotate-180 text-white" : "text-slate-400")} />
+                            </button>
+
+                            {/* Panel rendered via portal to escape stacking contexts */}
+                                                        {typeof document !== "undefined" && createPortal(
+                                <AnimatePresence>
+                                    {isCustomDateOpen && (
+                                        <>
+                                        <div
+                                            className="fixed inset-0"
+                                            style={{ zIndex: 99998 }}
+                                            onClick={() => { setIsCustomDateOpen(false); setIsFilterBackdropOpen(false); }}
+                                        />
+                                        <motion.div
+                                            initial={{ opacity: 0, scale: 0.97, y: 8 }}
+                                            animate={{ opacity: 1, scale: 1, y: 0 }}
+                                            exit={{ opacity: 0, scale: 0.97, y: 8 }}
+                                            transition={{ duration: 0.15, ease: "easeOut" }}
+                                            className="flex overflow-hidden rounded-[20px] border border-slate-200/90 dark:border-slate-700/80 bg-white dark:bg-slate-900 min-w-[200px]"
+                                            style={{ ...datePanelStyle, boxShadow: "0 0 0 1px rgba(99,102,241,0.08), 0 20px 60px rgba(15,23,42,0.18)" }}
                                         >
-                                            <div className="flex items-center justify-between w-full">
-                                                <span>{DATE_RANGE_LABELS[key]}</span>
-                                                {key === "custom" && <ChevronRight className="h-3 w-3 opacity-50" />}
-                                            </div>
-                                        </DropdownMenuItem>
-                                    ))}
-                                </DropdownMenuContent>
-                            </DropdownMenu>
-                        </div>
+                                            {/* Left: list */}
+                                            <div className="w-48 flex flex-col py-2">
+                                                <div className="px-4 pb-2 pt-1">
+                                                    <span className="text-[9px] font-black uppercase tracking-[0.25em] text-slate-400 dark:text-slate-500">Quick Select</span>
+                                                </div>
 
-                        <div className="mt-1.5 flex w-fit items-center gap-2 pl-1.5 text-[10px] leading-none text-indigo-600 dark:text-indigo-400">
-                            <span className="uppercase tracking-[0.18em] font-bold text-slate-500 dark:text-slate-400">Range</span>
-                            <span className="font-semibold text-indigo-600 dark:text-indigo-400">{activeRangeSummary}</span>
-                        </div>
+                                                <div className="flex flex-col gap-0.5 px-2">
+                                                    {QUICK_RANGES.map(({ key, icon, desc }) => {
+                                                        const isActive = activeDateRange === key;
+                                                        return (
+                                                            <button
+                                                                key={key}
+                                                                type="button"
+                                                                onClick={() => {
+                                                                    handleDateRangeSelect(key);
+                                                                    setIsCustomDateOpen(false);
+                                                                    setIsFilterBackdropOpen(false);
+                                                                }}
+                                                                className={cn(
+                                                                    "group flex items-center gap-3 w-full rounded-xl px-3 py-2.5 text-left transition-all",
+                                                                    isActive
+                                                                        ? "bg-blue-600 text-white shadow-sm shadow-blue-500/30"
+                                                                        : "text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
+                                                                )}
+                                                            >
+                                                                <span className={cn("text-base leading-none w-4 text-center shrink-0", isActive ? "text-blue-200" : "text-slate-300 dark:text-slate-600 group-hover:text-blue-400")}>{icon}</span>
+                                                                <div className="flex flex-col items-start min-w-0">
+                                                                    <span className="text-[12px] font-bold leading-tight">{DATE_RANGE_LABELS[key]}</span>
+                                                                    <span className={cn("text-[9px] leading-tight mt-0.5", isActive ? "text-blue-200" : "text-slate-400 dark:text-slate-500")}>{desc}</span>
+                                                                </div>
+                                                                {isActive && <Check className="h-3 w-3 ml-auto shrink-0 text-white" />}
+                                                            </button>
+                                                        );
+                                                    })}
 
-                        <AnimatePresence>
-                            {isCustomDateOpen && (
-                                <>
-                                    <div
-                                        className="fixed inset-0 z-[60] bg-transparent"
-                                        onClick={() => {
-                                            customRangeOpenRef.current = false;
-                                            setIsCustomDateOpen(false);
-                                        }}
-                                    />
-                                    <motion.div
-                                        initial={{ opacity: 0, scale: 0.95, y: 10 }}
-                                        animate={{ opacity: 1, scale: 1, y: 0 }}
-                                        exit={{ opacity: 0, scale: 0.95, y: 10 }}
-                                        className="absolute left-0 top-[calc(100%+8px)] z-[70] bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-[24px] shadow-2xl overflow-hidden flex min-w-[620px]"
-                                    >
-                                        <div className="w-44 border-r border-slate-100 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-900/50 p-2 overflow-y-auto max-h-[460px]">
-                                            {DATE_RANGE_ORDER.filter((key) => key !== "custom").map((key) => (
-                                                <button
-                                                    key={key}
-                                                    onClick={() => {
-                                                        setActiveDateRange(key);
-                                                        const range = getDateRange(key);
-                                                        if (range.from && range.to) {
-                                                            setTempCustomRange({
-                                                                from: range.from.toISOString().split('T')[0],
-                                                                to: range.to.toISOString().split('T')[0]
-                                                            });
-                                                        }
-                                                    }}
-                                                    className={cn(
-                                                        "w-full text-left px-3 py-1.5 rounded-lg text-[11px] font-bold uppercase tracking-wider transition-all mb-1",
-                                                        activeDateRange === key
-                                                            ? theme.buttonPrimary
-                                                            : "text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
-                                                    )}
-                                                >
-                                                    {DATE_RANGE_LABELS[key]}
-                                                </button>
-                                            ))}
-                                            <div className="px-3 py-1.5 rounded-lg text-[11px] font-bold uppercase tracking-wider bg-indigo-50 dark:bg-indigo-950/40 text-indigo-600 mt-1">
-                                                Custom
-                                            </div>
-                                        </div>
-
-                                        <div className="flex-1 flex flex-col p-5 space-y-5 bg-white dark:bg-slate-900">
-                                            <div className="flex items-start gap-4">
-                                                <div className="flex-1">
-                                                    <DualDateInput
-                                                        ref={customStartInputRef}
-                                                        label="From Date"
-                                                        value={{
-                                                            ad: tempCustomRange.from,
-                                                            bs: tempCustomRange.from ? adToBs(tempCustomRange.from) : ""
+                                                    {/* Custom Range */}
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => {
+                                                            setTempCustomRange({ from: "", to: "" });
+                                                            setActiveDateRange("custom");
                                                         }}
-                                                        onChange={(next) => setTempCustomRange(prev => ({ ...prev, from: next.ad }))}
-                                                        accentColor="bg-indigo-600"
-                                                        onEnterNext={() => customEndInputRef.current?.focus()}
-                                                    />
+                                                        className={cn(
+                                                            "group flex items-center gap-3 w-full rounded-xl px-3 py-2.5 text-left transition-all mt-0.5 border",
+                                                            activeDateRange === "custom"
+                                                                ? "bg-blue-600 border-blue-600 text-white shadow-sm shadow-blue-500/30"
+                                                                : "border-dashed border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:border-blue-300 hover:bg-blue-50/50 dark:hover:bg-blue-950/20"
+                                                        )}
+                                                    >
+                                                        <span className={cn("text-base leading-none w-4 text-center shrink-0", activeDateRange === "custom" ? "text-blue-200" : "text-slate-300 dark:text-slate-600 group-hover:text-blue-400")}>⊞</span>
+                                                        <div className="flex flex-col items-start min-w-0">
+                                                            <span className="text-[12px] font-bold leading-tight">Custom Range</span>
+                                                            <span className={cn("text-[9px] leading-tight mt-0.5", activeDateRange === "custom" ? "text-blue-200" : "text-slate-400 dark:text-slate-500")}>Pick any dates</span>
+                                                        </div>
+                                                        {activeDateRange === "custom" && <Check className="h-3 w-3 ml-auto shrink-0 text-white" />}
+                                                    </button>
                                                 </div>
-                                                <div className="pt-7 text-slate-300">
-                                                    <ChevronRight className="h-4 w-4" />
-                                                </div>
-                                                <div className="flex-1">
-                                                    <DualDateInput
-                                                        ref={customEndInputRef}
-                                                        label="To Date"
-                                                        value={{
-                                                            ad: tempCustomRange.to,
-                                                            bs: tempCustomRange.to ? adToBs(tempCustomRange.to) : ""
+
+                                                <div className="mx-4 my-2 border-t border-slate-100 dark:border-slate-800" />
+
+                                                {/* Reset to Default */}
+                                                <div className="px-2">
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => {
+                                                            setActiveDateRange(defaultRangeKey);
+                                                            setTempCustomRange({ from: "", to: "" });
+                                                            notifyChange(selectedFilters, defaultRangeKey, compareEnabled, visibleColumns, searchValue);
+                                                            setIsCustomDateOpen(false);
+                                                            setIsFilterBackdropOpen(false);
                                                         }}
-                                                        onChange={(next) => setTempCustomRange(prev => ({ ...prev, to: next.ad }))}
-                                                        accentColor="bg-indigo-600"
-                                                    />
+                                                        className="flex items-center gap-2.5 w-full rounded-xl px-3 py-2.5 text-left transition-all bg-amber-50 dark:bg-amber-950/30 border border-amber-200/70 dark:border-amber-800/50 text-amber-700 dark:text-amber-400 hover:bg-amber-100 dark:hover:bg-amber-950/50 hover:border-amber-300 dark:hover:border-amber-700 group"
+                                                    >
+                                                        <RotateCcw className="h-3.5 w-3.5 shrink-0 transition-transform group-hover:-rotate-45" />
+                                                        <div className="flex flex-col items-start min-w-0">
+                                                            <span className="text-[12px] font-bold leading-tight">Reset to Default</span>
+                                                            <span className="text-[9px] leading-tight mt-0.5 text-amber-500 dark:text-amber-500">{DATE_RANGE_LABELS[defaultRangeKey]}</span>
+                                                        </div>
+                                                    </button>
                                                 </div>
+                                                <div className="h-2" />
                                             </div>
 
-                                            <div className="grid grid-cols-2 gap-6">
-                                                <div className="space-y-2">
-                                                    <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Start Calendar</span>
-                                                    <Calendar
-                                                        value={tempCustomRange.from}
-                                                        onChange={(ad) => setTempCustomRange(prev => ({ ...prev, from: ad }))}
-                                                        accentColor="bg-indigo-600"
-                                                    />
-                                                </div>
-                                                <div className="space-y-2">
-                                                    <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">End Calendar</span>
-                                                    <Calendar
-                                                        value={tempCustomRange.to}
-                                                        onChange={(ad) => setTempCustomRange(prev => ({ ...prev, to: ad }))}
-                                                        accentColor="bg-indigo-600"
-                                                    />
-                                                </div>
-                                            </div>
+                                            {/* Right: custom date inputs */}
+                                            {activeDateRange === "custom" && (
+                                                <div className="border-l border-slate-100 dark:border-slate-800 flex flex-col bg-slate-50/60 dark:bg-slate-800/30">
+                                                    <div className="px-5 pt-4 pb-2">
+                                                        <span className="text-[9px] font-black uppercase tracking-[0.25em] text-slate-400 dark:text-slate-500">Custom Date Range</span>
+                                                    </div>
+                                                    <div className="flex items-start gap-3 px-5 pb-4">
+                                                        <div className="flex-1 min-w-[140px]">
+                                                            <DualDateInput
+                                                                ref={customStartInputRef}
+                                                                label="From Date"
+                                                                value={{
+                                                                    ad: tempCustomRange.from,
+                                                                    bs: tempCustomRange.from ? adToBs(tempCustomRange.from) : ""
+                                                                }}
+                                                                autoFocus={true}
+                                                                defaultTodayOnEnter={false}
+                                                                onChange={(next) => setTempCustomRange(prev => ({ ...prev, from: next.ad }))}
+                                                                onEnterNext={() => customEndInputRef.current?.focus()}
+                                                                accentColor="bg-blue-600"
+                                                                popupZIndex={199999}
+                                                            />
+                                                        </div>
+                                                        <div className="pt-7 text-slate-300 dark:text-slate-600">
+                                                            <ChevronRight className="h-4 w-4" />
+                                                        </div>
+                                                        <div className="flex-1 min-w-[140px]">
+                                                            <DualDateInput
+                                                                ref={customEndInputRef}
+                                                                label="To Date"
+                                                                value={{
+                                                                    ad: tempCustomRange.to,
+                                                                    bs: tempCustomRange.to ? adToBs(tempCustomRange.to) : ""
+                                                                }}
+                                                                onChange={(next) => setTempCustomRange(prev => ({ ...prev, to: next.ad }))}
+                                                                accentColor="bg-blue-600"
+                                                                popupZIndex={199999}
+                                                            />
+                                                        </div>
+                                                    </div>
 
-                                            <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-100 dark:border-slate-800">
-                                                <button
-                                                    onClick={() => setIsCustomDateOpen(false)}
-                                                    className="px-4 h-8 text-xs font-bold text-slate-500 hover:text-slate-700 dark:text-slate-400 uppercase tracking-wider"
-                                                >
-                                                    Cancel
-                                                </button>
-                                                <button
-                                                    onClick={handleApplyCustomRange}
-                                                    className={cn("px-6 h-8 rounded-lg text-xs font-bold uppercase tracking-wider shadow-sm transition-all active:scale-95", theme.buttonPrimary)}
-                                                >
-                                                    Apply Range
-                                                </button>
-                                            </div>
-                                        </div>
-                                    </motion.div>
-                                </>
+                                                    <div className="mt-auto px-5 pb-4 pt-2 border-t border-slate-100 dark:border-slate-800 flex items-center justify-end gap-2">
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => { setIsCustomDateOpen(false); setIsFilterBackdropOpen(false); }}
+                                                            className="px-4 h-8 text-xs font-bold text-slate-500 hover:text-slate-700 dark:text-slate-400 uppercase tracking-wider"
+                                                        >
+                                                            Cancel
+                                                        </button>
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => {
+                                                                handleApplyCustomRange();
+                                                                setIsCustomDateOpen(false);
+                                                                setIsFilterBackdropOpen(false);
+                                                            }}
+                                                            className={cn("px-6 h-8 rounded-xl text-xs font-bold uppercase tracking-wider shadow-sm transition-all active:scale-95", theme.buttonPrimary)}
+                                                        >
+                                                            Apply Range
+                                                        </button>
+                                                    </div>
+                                                </div>
+                                            )}
+                                        </motion.div>
+                                    </>
+                                    )}
+                                </AnimatePresence>,
+                                document.body
                             )}
-                        </AnimatePresence>
-                    </div>
-                )}
+                        </div>
+                    );
+                })()}
 
                 {/* 3. Date Comparison Toggle */}
                 {config.dateRange?.allowComparison && (
@@ -697,7 +761,7 @@ export default function AdvancedFilterBar(props: AdvancedFilterBarProps) {
             </div>
 
             {/* 8. Active Filter Tags & Clear All */}
-            {(activeFilterCount > 0 || activeDateRange === "custom" || searchValue) && (
+            {(activeFilterCount > 0 || searchValue) && (
                 <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-slate-100 dark:border-slate-800/80">
                     <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider mr-1">Active:</span>
 
@@ -705,15 +769,6 @@ export default function AdvancedFilterBar(props: AdvancedFilterBarProps) {
                         <div className="flex items-center gap-1 px-2 py-0.5 rounded-md bg-indigo-50 border border-indigo-100 dark:bg-indigo-950/40 text-xs font-semibold text-indigo-700 dark:text-indigo-300">
                             <span>Search: "{searchValue}"</span>
                             <button onClick={() => handleSearchChange("")} className="hover:text-indigo-900">
-                                <X className="h-3 w-3" />
-                            </button>
-                        </div>
-                    )}
-
-                    {activeDateRange === "custom" && (
-                        <div className="flex items-center gap-1 px-2 py-0.5 rounded-md bg-indigo-50 border border-indigo-100 dark:bg-indigo-950/40 text-xs font-semibold text-indigo-700 dark:text-indigo-300">
-                            <span>Period: Custom</span>
-                            <button onClick={() => handleDateRangeSelect(defaultRangeKey)} className="hover:text-indigo-900">
                                 <X className="h-3 w-3" />
                             </button>
                         </div>
