@@ -36,15 +36,15 @@ function formatSourceType(source?: string | null) {
 
 function getSourceHref(row: StockLedgerEntry) {
     if (row.sourceDocumentType === "invoice" && row.sourceDocumentId) {
-        if (row.voucherType === "sales_return") return `/sales-return/create?id=${row.sourceDocumentId}`;
+        if (row.voucherType === "sales_return") return `/sales-return/view/${row.sourceDocumentId}`;
         if (row.voucherType === "purchase") return `/purchase/create?id=${row.sourceDocumentId}`;
-        if (row.voucherType === "purchase_return") return `/purchase-return/create?id=${row.sourceDocumentId}`;
+        if (row.voucherType === "purchase_return") return `/purchase-return/view/${row.sourceDocumentId}`;
         return `/sales/view/${row.sourceDocumentId}`;
     }
     if (row.sourceDocumentType === "stock_count" && row.sourceDocumentId) return `/inventory/stock-counts/view/${row.sourceDocumentId}`;
     if (row.sourceDocumentType === "voucher" && row.sourceDocumentId) {
         if (row.voucherType === "purchase") return `/purchase/create?id=${row.sourceDocumentId}`;
-        if (row.voucherType === "purchase_return") return `/purchase-return/create?id=${row.sourceDocumentId}`;
+        if (row.voucherType === "purchase_return") return `/purchase-return/view/${row.sourceDocumentId}`;
     }
     if (row.voucherId) return `/vouchers/view/${row.voucherId}`;
     return null;

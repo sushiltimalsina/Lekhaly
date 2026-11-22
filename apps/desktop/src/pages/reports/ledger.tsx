@@ -5,7 +5,7 @@ import { createPortal } from "react-dom";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import AdvancedFilterBar from "@/components/app/advanced-filter-bar";
 import DataTable, { Column } from "@/components/app/data-table";
-import { MoneyText } from "@/components/app/money";
+import { formatMoney, MoneyText } from "@/components/app/money";
 import DateDisplay from "@/components/app/date-display";
 import { getLedger } from "@/lib/api/reports";
 import { listAccounts } from "@/lib/api/accounts";
@@ -14,20 +14,96 @@ import { useDateFormat } from "@/lib/date-format";
 import { getDateDisplay } from "@/lib/dates/display";
 import { Card, CardContent, Input } from "@lekhaly/ui";
 import { Button } from "@lekhaly/ui";
-import { Printer, FileDown, AlertCircle, BookOpen, Building2, Search, ArrowDownUp, TrendingUp, TrendingDown, Scale, ArrowLeft, FileText, Settings2, X } from "lucide-react";
+import { Printer, FileDown, AlertCircle, BookOpen, Building2, Search, ArrowDownUp, TrendingUp, TrendingDown, Scale, ArrowLeft, FileText, Settings2, X, Check } from "lucide-react";
 import { cn } from "@/lib/utils";
 import SearchableSelect from "@/components/app/searchable-select";
 import { getDateRange } from "@/lib/dates/ranges";
+import { getSettings, setLedgerDisplayPreferences, subscribeSettings, type LedgerBalanceStyle } from "@/lib/store/settings";
+import { getCurrencySettings } from "@/lib/store/ui";
 
 type Row = {
+  voucherId?: string;
+  invoiceId?: string | null;
+  invoiceNumber?: string | null;
+  vendorInvoiceNo?: string | null;
   dateBs?: string;
   date?: string;
   ref?: string;
   memo?: string;
+  voucherType?: string;
+  partyName?: string | null;
   debit?: number;
   credit?: number;
   balance?: number;
 };
+
+function toAmount(value: unknown): number {
+  const amount = Number(value ?? 0);
+  return Number.isFinite(amount) ? amount : 0;
+}
+
+function formatLedgerVoucherType(voucherType?: string) {
+  const labels: Record<string, string> = {
+    sales_invoice: "Sales Invoice",
+    sales_return: "Sales Return Invoice",
+    purchase: "Purchase Invoice",
+    purchase_return: "Purchase Return Invoice",
+    journal: "Journal Entry",
+    contra: "Contra Entry",
+    payment: "Payment Voucher",
+    receipt: "Receipt Voucher",
+    opening: "Opening Entry",
+    reversal: "Reversal Entry",
+  };
+  return voucherType
+    ? labels[voucherType] ?? voucherType.split("_").map((part) => part.charAt(0).toUpperCase() + part.slice(1)).join(" ")
+    : "";
+}
+
+function getLedgerRowPath(row: Row) {
+  if (!row.voucherId) return null;
+  if (row.voucherType === "sales_return" && row.invoiceId) {
+    return `/sales-return/view/${row.invoiceId}`;
+  }
+  if (row.voucherType === "sales_invoice" && row.invoiceId) {
+    return `/sales/view/${row.invoiceId}`;
+  }
+  if (row.voucherType === "purchase_return") {
+    return `/purchase-return/view/${row.voucherId}`;
+  }
+  if (row.voucherType === "purchase") {
+    return `/purchase/view/${row.voucherId}`;
+  }
+  return `/vouchers/view/${row.voucherId}`;
+}
+
+function LedgerBalanceText({
+  value,
+  style,
+  showCurrencySymbol,
+  className,
+}: {
+  value: number;
+  style: LedgerBalanceStyle;
+  showCurrencySymbol: boolean;
+  className?: string;
+}) {
+  const amount = toAmount(value);
+  const isNegativeBracketed = style === "brackets" && amount < 0;
+  return (
+    <span className={cn("inline-flex items-baseline", className)}>
+      {isNegativeBracketed ? "(" : null}
+      <MoneyText
+        value={Math.abs(amount)}
+        currency={showCurrencySymbol ? undefined : ""}
+      />
+      {isNegativeBracketed ? ")" : null}
+      {style === "dr-cr" && amount !== 0 ? (
+        <span className="ml-1 text-[0.8em] font-semibold opacity-70">{amount < 0 ? "Cr" : "Dr"}</span>
+      ) : null}
+    </span>
+  );
+}
 
 function LedgerBackButton({ navigate, onOpenChange }: { navigate: ReturnType<typeof useNavigate>; onOpenChange?: (open: boolean) => void }) {
   const [open, setOpen] = React.useState(false);
@@ -118,6 +194,14 @@ export default function LedgerPage() {
   const [includeClosingBalance, setIncludeClosingBalance] = React.useState(true);
   const [showOnlyNonZeroEntries, setShowOnlyNonZeroEntries] = React.useState(false);
   const [showSecondaryDateColumn, setShowSecondaryDateColumn] = React.useState(false);
+  const [ledgerDisplaySettings, setLedgerDisplaySettings] = React.useState(() => {
+    const settings = getSettings();
+    return {
+      balanceStyle: settings.ledgerBalanceStyle,
+      showCurrencySymbol: settings.ledgerShowCurrencySymbol,
+    };
+  });
+  const { balanceStyle, showCurrencySymbol } = ledgerDisplaySettings;
   const defaultVisibleLedgerColumns = ["sno", "date", "invoiceVoucherNo", "description", "debit", "credit", "balance"];
   const [visibleColumns, setVisibleColumns] = React.useState<string[]>(defaultVisibleLedgerColumns);
   const filterSettingsRef = React.useRef<HTMLDivElement>(null);
@@ -132,6 +216,13 @@ export default function LedgerPage() {
     opacity: 0,
     pointerEvents: "none",
   });
+
+  React.useEffect(() => subscribeSettings((settings) => {
+    setLedgerDisplaySettings({
+      balanceStyle: settings.ledgerBalanceStyle,
+      showCurrencySymbol: settings.ledgerShowCurrencySymbol,
+    });
+  }), []);
 
   React.useEffect(() => {
     if (!filterSettingsOpen || !filterSettingsButtonRef.current) return;
@@ -194,19 +285,25 @@ export default function LedgerPage() {
 
   const sourceLabel = accountId ? "Account" : partyId ? "Party" : "Not Selected";
   const sourceOptions = React.useMemo(() => {
-    const accOptions = accounts.map((a) => ({
-      id: `account-${a.id}`,
-      actualId: a.id,
-      type: "account" as const,
-      name: `${a.code ? a.code + ' - ' : ''}${a.name}`,
-    }));
-    const partyOptions = parties.map((p) => ({
+    const sortedParties = [...parties].sort((a, b) => (a.name || "").localeCompare(b.name || ""));
+    const sortedAccounts = [...accounts].sort((a, b) => (a.name || "").localeCompare(b.name || ""));
+    const partyOptions = sortedParties.map((p) => ({
       id: `party-${p.id}`,
       actualId: p.id,
       type: "party" as const,
       name: p.name,
+      balance: p.closingBalance ?? p.balance ?? p.total_balance ?? 0,
     }));
-    return [...accOptions, ...partyOptions];
+
+    const accOptions = sortedAccounts.map((a) => ({
+      id: `account-${a.id}`,
+      actualId: a.id,
+      type: "account" as const,
+      name: `${a.code ? a.code + ' - ' : ''}${a.name}`,
+      balance: a.closingBalance ?? a.balance ?? a.total_balance ?? a.direct_balance ?? 0,
+    }));
+
+    return [...partyOptions, ...accOptions];
   }, [accounts, parties]);
 
   const selectedSourceValue = React.useMemo(() => {
@@ -229,8 +326,17 @@ export default function LedgerPage() {
     async function init() {
       try {
         const [accs, pts] = await Promise.all([
-          listAccounts({ take: 100 }),
-          listParties({ take: 100 })
+          listAccounts({ take: 100, includeBalance: true }),
+          (async () => {
+            const allParties: any[] = [];
+            for (let skip = 0; ; skip += 100) {
+              const page = await listParties({ skip, take: 100, includeBalance: true });
+              const pageRows = Array.isArray(page) ? page : [];
+              allParties.push(...pageRows);
+              if (pageRows.length < 100) break;
+            }
+            return allParties;
+          })()
         ]);
         setAccounts(Array.isArray(accs) ? accs : []);
         setParties(Array.isArray(pts) ? pts : []);
@@ -244,6 +350,7 @@ export default function LedgerPage() {
   async function run() {
     if (!hasSelection) return;
     setLoading(true);
+    setHasFetched(false);
     setError(null);
     try {
       const res: any = await getLedger({
@@ -254,8 +361,13 @@ export default function LedgerPage() {
       });
 
       const data = Array.isArray(res) ? res : res?.rows ?? res?.data ?? res?.items ?? [];
-      setRows(data as Row[]);
-      setOpeningBalance(Number(res?.openingBalance || 0));
+      setRows(data.map((row: Row) => ({
+        ...row,
+        debit: toAmount(row.debit),
+        credit: toAmount(row.credit),
+        balance: toAmount(row.balance),
+      })));
+      setOpeningBalance(toAmount(res?.openingBalance));
       setHasFetched(true);
     } catch (e: any) {
       setError(e?.message ?? "Failed to load ledger");
@@ -281,7 +393,7 @@ export default function LedgerPage() {
     const query = searchQuery.trim().toLowerCase();
     const baseRows = rows.filter((row) => {
       if (!query) return true;
-      const searchable = `${row.ref ?? ""} ${row.memo ?? ""} ${(row as any)?.paymentMethod ?? ""} ${(row as any)?.additionalNotes ?? ""}`.toLowerCase();
+      const searchable = `${row.ref ?? ""} ${row.memo ?? ""} ${row.voucherType ?? ""} ${row.partyName ?? ""} ${(row as any)?.paymentMethod ?? ""} ${(row as any)?.additionalNotes ?? ""}`.toLowerCase();
       return searchable.includes(query);
     });
 
@@ -292,7 +404,7 @@ export default function LedgerPage() {
 
   const totalDebit = filteredRows.reduce((acc, r) => acc + (r.debit ?? 0), 0);
   const totalCredit = filteredRows.reduce((acc, r) => acc + (r.credit ?? 0), 0);
-  const closingBalance = filteredRows.length > 0 ? (filteredRows[filteredRows.length - 1].balance ?? 0) : openingBalance;
+  const closingBalance = rows.length > 0 ? (rows[rows.length - 1].balance ?? 0) : openingBalance;
 
   const displayRows: Row[] = React.useMemo(() => {
     const rowsToDisplay: Row[] = [...filteredRows];
@@ -319,6 +431,7 @@ export default function LedgerPage() {
   const selectedLabel = (accountId && accounts.find(a => a.id === accountId)?.name)
     || (partyId && parties.find(p => p.id === partyId)?.name)
     || "—";
+  const selectedAccountCode = accountId ? accounts.find((account) => account.id === accountId)?.code : undefined;
 
   const secondaryDateFormat = dateFormat === "bs" ? "ad" : "bs";
   const secondaryDateLabel = secondaryDateFormat === "bs" ? "Date (BS)" : "Date (AD)";
@@ -364,12 +477,16 @@ export default function LedgerPage() {
       key: "invoiceVoucherNo",
       header: "Invoice / Voucher Number",
       width: 180,
-      cell: (r) => (
-        <div className="flex items-center gap-2">
-          <div className="h-2 w-2 rounded-full bg-primary/40" />
-          <span className="mono-numbers font-medium text-slate-700 dark:text-slate-300">{r.ref ?? "—"}</span>
-        </div>
-      )
+      cell: (r) => {
+        const numbers = [r.invoiceNumber || r.vendorInvoiceNo, r.ref]
+          .filter((number, index, values): number is string => !!number && values.indexOf(number) === index);
+        return (
+          <div className="flex items-center gap-2">
+            <div className="h-2 w-2 rounded-full bg-primary/40" />
+            <span className="mono-numbers font-medium text-slate-700 dark:text-slate-300">{numbers.join(" / ") || "—"}</span>
+          </div>
+        );
+      }
     },
     {
       key: "referenceNo",
@@ -389,21 +506,29 @@ export default function LedgerPage() {
       key: "description",
       header: "Description",
       width: 220,
-      cell: (r) => <div className="text-sm text-slate-600 dark:text-slate-400 max-w-md truncate">{r.memo ?? "—"}</div>
+      cell: (r) => {
+        const isControlAccount = selectedAccountCode === "1121" || selectedAccountCode === "3111";
+        const description = partyId
+          ? formatLedgerVoucherType(r.voucherType) || r.memo || "—"
+          : isControlAccount && r.partyName
+            ? r.memo?.includes(r.partyName) ? r.memo : `${r.memo ?? ""}${r.memo ? " - " : ""}${r.partyName}`
+            : r.partyName || r.memo || "—";
+        return <div className="text-sm text-slate-600 dark:text-slate-400 max-w-md truncate">{description}</div>;
+      }
     },
     {
       key: "debit",
       header: <span className="w-full block text-right">Debit</span>,
       align: "right",
       width: 140,
-      cell: (r) => <MoneyText value={Number(r.debit ?? 0)} className={cn(r.debit === 0 && "text-muted-foreground/30")} />
+      cell: (r) => <MoneyText value={Number(r.debit ?? 0)} currency={showCurrencySymbol ? undefined : ""} className={cn(r.debit === 0 && "text-muted-foreground/30")} />
     },
     {
       key: "credit",
       header: <span className="w-full block text-right">Credit</span>,
       align: "right",
       width: 140,
-      cell: (r) => <MoneyText value={Number(r.credit ?? 0)} className={cn(r.credit === 0 && "text-muted-foreground/30")} />
+      cell: (r) => <MoneyText value={Number(r.credit ?? 0)} currency={showCurrencySymbol ? undefined : ""} className={cn(r.credit === 0 && "text-muted-foreground/30")} />
     },
     {
       key: "balance",
@@ -412,7 +537,7 @@ export default function LedgerPage() {
       width: 160,
       cell: (r) => (
         <div className="bg-slate-50 dark:bg-slate-900 px-3 py-1 rounded-lg border border-slate-100 dark:border-slate-800">
-          <MoneyText value={Number(r.balance ?? 0)} className="font-normal text-foreground" />
+          <LedgerBalanceText value={Number(r.balance ?? 0)} style={balanceStyle} showCurrencySymbol={showCurrencySymbol} className="font-normal text-foreground" />
         </div>
       )
     },
@@ -432,10 +557,12 @@ export default function LedgerPage() {
 
   const visibleLedgerColumns = React.useMemo(
     () => ledgerColumnDefinitions.filter((column) => {
+      if (selectedAccountCode === "1121" && column.key === "credit") return false;
+      if (selectedAccountCode === "3111" && column.key === "debit") return false;
       if (column.key === "secondaryDate") return showSecondaryDateColumn;
       return visibleColumns.includes(column.key);
     }),
-    [ledgerColumnDefinitions, showSecondaryDateColumn, visibleColumns]
+    [ledgerColumnDefinitions, selectedAccountCode, showSecondaryDateColumn, visibleColumns]
   );
 
   const ledgerOptionFields = [
@@ -454,6 +581,7 @@ export default function LedgerPage() {
     setShowOnlyNonZeroEntries(false);
     setShowSecondaryDateColumn(false);
     setVisibleColumns([...defaultVisibleLedgerColumns]);
+    setLedgerDisplayPreferences({ ledgerBalanceStyle: "dr-cr", ledgerShowCurrencySymbol: true });
   };
 
   const handlePrint = () => {
@@ -515,6 +643,20 @@ export default function LedgerPage() {
               <SearchableSelect
                 options={sourceOptions}
                 valueId={selectedSourceValue}
+                getDetail={(opt) => {
+                  const balance = opt.id === selectedSourceValue && hasFetched
+                    ? closingBalance
+                    : toAmount(opt.balance);
+                  if (!Number.isFinite(balance)) return "";
+                  const currency = getCurrencySettings();
+                  const amount = formatMoney(Math.abs(balance), {
+                    currency: showCurrencySymbol ? currency.currencyCode : "",
+                    symbol: currency.currencySymbol,
+                    format: currency.numberFormat,
+                  });
+                  if (balanceStyle === "dr-cr") return `${amount} ${balance < 0 ? "Cr" : "Dr"}`;
+                  return balance < 0 ? `(${amount})` : amount;
+                }}
                 onChange={(id) => {
                   const selected = sourceOptions.find((option) => option.id === id);
                   if (!selected) return;
@@ -546,8 +688,9 @@ export default function LedgerPage() {
                 />
               </div>
 
-              <div className="order-1 min-w-[260px] flex-1 xl:ml-auto">
-                <div className="flex items-center justify-end gap-2">
+              <div className="order-1 min-w-[260px] flex-1 xl:ml-auto flex justify-end">
+                <div className="relative flex flex-col items-start w-max z-10">
+                  <div className="flex items-center justify-end gap-2">
                   <AdvancedFilterBar
                     className="border-none shadow-none p-0 bg-transparent"
                     config={{
@@ -591,6 +734,42 @@ export default function LedgerPage() {
 
                             <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden overscroll-contain p-3.5 scrollbar-thin scrollbar-track-transparent scrollbar-thumb-slate-300 dark:scrollbar-thumb-slate-700">
                               <div className="space-y-4">
+                                <div>
+                                  <div className="mb-2 text-[10px] font-black uppercase tracking-[0.2em] text-slate-500">Amount Display</div>
+                                  <div role="group" aria-label="Balance format" className="mb-3 grid grid-cols-2 gap-1 rounded-lg bg-slate-100 p-1 dark:bg-slate-800">
+                                    {([
+                                      ["dr-cr", "Dr / Cr"],
+                                      ["brackets", "Brackets"],
+                                    ] as const).map(([style, label]) => (
+                                      <button
+                                        key={style}
+                                        type="button"
+                                        aria-pressed={balanceStyle === style}
+                                        title={style === "brackets" ? "Negative values use parentheses" : "Balances show Dr or Cr"}
+                                        onClick={() => setLedgerDisplayPreferences({ ledgerBalanceStyle: style })}
+                                        className={cn(
+                                          "flex h-8 items-center justify-center gap-1 rounded-md px-2 text-xs font-semibold transition-colors",
+                                          balanceStyle === style
+                                            ? "bg-white text-blue-700 shadow-sm dark:bg-slate-900 dark:text-blue-300"
+                                            : "text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-100"
+                                        )}
+                                      >
+                                        {balanceStyle === style ? <Check className="h-3.5 w-3.5" /> : null}
+                                        {label}
+                                      </button>
+                                    ))}
+                                  </div>
+                                  <label className="flex cursor-pointer items-center gap-2 text-sm text-slate-700 dark:text-slate-200">
+                                    <input
+                                      type="checkbox"
+                                      checked={showCurrencySymbol}
+                                      onChange={(event) => setLedgerDisplayPreferences({ ledgerShowCurrencySymbol: event.target.checked })}
+                                      className="h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+                                    />
+                                    <span>Show currency symbol</span>
+                                  </label>
+                                </div>
+
                                 <div>
                                   <div className="mb-2 text-[10px] font-black uppercase tracking-[0.2em] text-slate-500">Ledger Options</div>
                                   <div className="space-y-2.5">
@@ -692,6 +871,25 @@ export default function LedgerPage() {
                         )
                       : null}
                   </div>
+                  </div>
+                  {(from || to) && (
+                    <div className="absolute top-[100%] left-0 mt-1.5 flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-blue-50 dark:bg-blue-950/40 border border-blue-200/70 dark:border-blue-800/60 shadow-sm">
+                      <span className="text-[10px] font-bold uppercase tracking-wider text-blue-500 dark:text-blue-400">Range selected:</span>
+                      <span className="text-[10px] font-semibold text-blue-700 dark:text-blue-300 mono-numbers">
+                        {(() => {
+                          const formatDt = (d: Date | string | null) => {
+                            if (!d) return "…";
+                            const adStr = d instanceof Date && !isNaN(d.getTime())
+                              ? `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+                              : String(d).slice(0, 10);
+                            const display = getDateDisplay({ ad: adStr, format: dateFormat });
+                            return display.primary !== "--" ? display.primary : adStr;
+                          };
+                          return `${formatDt(from)} → ${formatDt(to)}`;
+                        })()}
+                      </span>
+                    </div>
+                  )}
                 </div>
               </div>
             </div>
@@ -747,48 +945,48 @@ export default function LedgerPage() {
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4 print:hidden">
             <Card className="border-border/50 bg-slate-500/5 shadow-none overflow-hidden relative text-foreground group hover:bg-slate-500/8 transition-colors">
               <div className="absolute right-0 top-0 h-16 w-16 bg-slate-500/10 blur-2xl rounded-full translate-x-1/2 -translate-y-1/2" />
-              <CardContent className="pt-6">
+              <CardContent className="p-4">
                 <div className="text-[10px] uppercase font-bold tracking-widest text-muted-foreground flex items-center gap-1.5">
                   <Scale className="h-3 w-3" /> Opening Balance
                 </div>
-                <div className="mt-2 text-xl font-bold tracking-tight">
-                  <MoneyText value={openingBalance} />
+                <div className="mt-1.5 text-lg leading-tight font-bold tracking-tight">
+                  <LedgerBalanceText value={openingBalance} style={balanceStyle} showCurrencySymbol={showCurrencySymbol} />
                 </div>
               </CardContent>
             </Card>
 
             <Card className="border-border/50 bg-blue-500/5 shadow-none overflow-hidden relative text-foreground group hover:bg-blue-500/8 transition-colors">
               <div className="absolute right-0 top-0 h-16 w-16 bg-blue-500/10 blur-2xl rounded-full translate-x-1/2 -translate-y-1/2" />
-              <CardContent className="pt-6">
+              <CardContent className="p-4">
                 <div className="text-[10px] uppercase font-bold tracking-widest text-muted-foreground text-blue-600 dark:text-blue-400 flex items-center gap-1.5">
                   <TrendingUp className="h-3 w-3" /> Total Debit
                 </div>
-                <div className="mt-2 text-xl font-bold tracking-tight">
-                  <MoneyText value={totalDebit} />
+                <div className="mt-1.5 text-lg leading-tight font-bold tracking-tight">
+                  <MoneyText value={totalDebit} currency={showCurrencySymbol ? undefined : ""} />
                 </div>
               </CardContent>
             </Card>
 
             <Card className="border-border/50 bg-orange-500/5 shadow-none overflow-hidden relative text-foreground group hover:bg-orange-500/8 transition-colors">
               <div className="absolute right-0 top-0 h-16 w-16 bg-orange-500/10 blur-2xl rounded-full translate-x-1/2 -translate-y-1/2" />
-              <CardContent className="pt-6">
+              <CardContent className="p-4">
                 <div className="text-[10px] uppercase font-bold tracking-widest text-muted-foreground text-orange-600 dark:text-orange-400 flex items-center gap-1.5">
                   <TrendingDown className="h-3 w-3" /> Total Credit
                 </div>
-                <div className="mt-2 text-xl font-bold tracking-tight">
-                  <MoneyText value={totalCredit} />
+                <div className="mt-1.5 text-lg leading-tight font-bold tracking-tight">
+                  <MoneyText value={totalCredit} currency={showCurrencySymbol ? undefined : ""} />
                 </div>
               </CardContent>
             </Card>
 
             <Card className="border-border/50 bg-primary/5 shadow-none overflow-hidden relative text-foreground ring-1 ring-primary/20 group hover:bg-primary/8 transition-colors">
               <div className="absolute right-0 top-0 h-16 w-16 bg-primary/10 blur-2xl rounded-full translate-x-1/2 -translate-y-1/2" />
-              <CardContent className="pt-6">
+              <CardContent className="p-4">
                 <div className="text-[10px] uppercase font-bold tracking-widest text-primary flex items-center gap-1.5">
                   <Scale className="h-3 w-3" /> Closing Balance
                 </div>
-                <div className="mt-2 text-xl font-bold tracking-tight">
-                  <MoneyText value={closingBalance} />
+                <div className="mt-1.5 text-lg leading-tight font-bold tracking-tight">
+                  <LedgerBalanceText value={closingBalance} style={balanceStyle} showCurrencySymbol={showCurrencySymbol} />
                 </div>
               </CardContent>
             </Card>
@@ -817,24 +1015,11 @@ export default function LedgerPage() {
               loading={loading}
               emptyText="No ledger entries found for the selected filters"
               className="border-none"
+              onRowClick={(row) => {
+                const path = getLedgerRowPath(row);
+                if (path) navigate(path);
+              }}
             />
-            {rows.length > 0 && (
-              <div className="flex items-center justify-end gap-x-12 border-t border-border/50 bg-muted/30 px-6 py-4">
-                <div className="flex items-center gap-8">
-                  <div className="text-right">
-                    <div className="text-[10px] font-bold text-muted-foreground uppercase tracking-widest mb-1">Total Periodic</div>
-                    <div className="flex gap-8">
-                      <MoneyText value={totalDebit} className="text-sm font-bold text-foreground" />
-                      <MoneyText value={totalCredit} className="text-sm font-bold text-foreground" />
-                    </div>
-                  </div>
-                  <div className="text-right border-l border-border/50 pl-8">
-                    <div className="text-[10px] font-bold text-primary uppercase tracking-widest mb-1">Final Balance</div>
-                    <MoneyText value={closingBalance} className="text-lg font-black text-foreground" />
-                  </div>
-                </div>
-              </div>
-            )}
           </Card>
         </>
       ) : null}
