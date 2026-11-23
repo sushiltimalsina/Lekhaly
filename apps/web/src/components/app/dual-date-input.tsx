@@ -4,7 +4,7 @@ import * as React from "react";
 import { Calendar as CalendarIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Input } from "@lekhaly/ui";
-import { adToBs, bsToAd } from "@/lib/dates/convert";
+import { adToBs, normalizeAdDate } from "@/lib/dates/convert";
 import { formatDisplayDate } from "@/lib/dates/display";
 import { getSettings, subscribeSettings, type CalendarPreference } from "@/lib/store/settings";
 import { createPortal } from "react-dom";
@@ -20,10 +20,13 @@ type DualDateInputProps = {
   required?: boolean;
   disabled?: boolean;
   onEnterNext?: () => void;
+  onFocus?: React.FocusEventHandler<HTMLInputElement>;
   className?: string;
   accentColor?: string; // Optional accent color class e.g. "bg-rose-600"
   withBackdrop?: boolean;
   popupZIndex?: number;
+  autoFocus?: boolean;
+  defaultTodayOnEnter?: boolean;
 };
 
 function useOutsideClick<T extends HTMLElement>(
@@ -59,10 +62,13 @@ const DualDateInput = React.forwardRef<HTMLInputElement, DualDateInputProps>(
       required,
       disabled,
       onEnterNext,
+      onFocus,
       className,
       accentColor = "bg-primary",
       withBackdrop = false,
       popupZIndex = 1500,
+      autoFocus = false,
+      defaultTodayOnEnter = true,
     } = props;
 
     const [mounted, setMounted] = React.useState(false);
@@ -79,7 +85,7 @@ const DualDateInput = React.forwardRef<HTMLInputElement, DualDateInputProps>(
     }, []);
 
     const [open, setOpen] = React.useState(false);
-    const [localMain, setLocalMain] = React.useState("");
+    const [localMain, setLocalMain] = React.useState<string | null>(null);
     const [error, setError] = React.useState<string | null>(null);
 
     const buttonRef = React.useRef<HTMLButtonElement>(null);
@@ -132,8 +138,6 @@ const DualDateInput = React.forwardRef<HTMLInputElement, DualDateInputProps>(
     }, [open, popupZIndex]);
 
     const todayAd = new Date().toISOString().slice(0, 10);
-    const todayBs = adToBs(todayAd);
-
     const display = React.useMemo(() => {
       const formatted = formatDisplayDate(value, preference);
       return {
@@ -147,32 +151,19 @@ const DualDateInput = React.forwardRef<HTMLInputElement, DualDateInputProps>(
         setError(null);
         window.lekhalyUnsavedChanges?.markDirty();
         onChange({ ad: "", bs: "" });
-        return;
+        return true;
       }
       try {
-        const bs = adToBs(nextAd);
+        const ad = normalizeAdDate(nextAd);
+        if (!ad) throw new Error("Invalid AD date");
+        const bs = adToBs(ad);
         setError(null);
         window.lekhalyUnsavedChanges?.markDirty();
-        onChange({ ad: nextAd, bs });
+        onChange({ ad, bs });
+        return true;
       } catch {
         setError("Invalid AD date");
-      }
-    };
-
-    const handleBsCommit = (nextBs: string) => {
-      if (!nextBs) {
-        setError(null);
-        window.lekhalyUnsavedChanges?.markDirty();
-        onChange({ ad: "", bs: "" });
-        return;
-      }
-      try {
-        const ad = bsToAd(nextBs);
-        setError(null);
-        window.lekhalyUnsavedChanges?.markDirty();
-        onChange({ ad, bs: nextBs });
-      } catch {
-        setError("Invalid BS date");
+        return false;
       }
     };
 
@@ -191,34 +182,37 @@ const DualDateInput = React.forwardRef<HTMLInputElement, DualDateInputProps>(
           <div className="relative">
             <Input
               ref={setInputRef}
+              autoFocus={autoFocus}
               type="text"
-              value={localMain || display.main || ""}
+              value={localMain ?? display.main ?? ""}
               onChange={(e) => setLocalMain(e.target.value)}
               onKeyDown={(e) => {
                 if (e.key === "Enter") {
                   e.preventDefault();
-                  let val = localMain || (preference === "AD" ? value.ad : value.bs);
+                  let val = localMain ?? value.ad;
                   if (!val) {
-                    val = preference === "AD" ? todayAd : todayBs;
+                    if (defaultTodayOnEnter) val = todayAd;
                   }
-                  if (preference === "AD") handleAdCommit(val);
-                  else handleBsCommit(val);
-                  setLocalMain("");
-                  setOpen(false);
-                  onEnterNext?.();
+                  const committed = !val && localMain === null ? true : handleAdCommit(val);
+                  if (committed) {
+                    setLocalMain(null);
+                    setOpen(false);
+                    onEnterNext?.();
+                  }
                 }
               }}
               onBlur={() => {
-                if (localMain) {
-                  if (preference === "AD") handleAdCommit(localMain);
-                  else handleBsCommit(localMain);
-                  setLocalMain("");
+                if (localMain !== null && handleAdCommit(localMain)) {
+                  setLocalMain(null);
                 }
               }}
               placeholder="YYYY-MM-DD"
               disabled={disabled}
               className="h-10 rounded-xl bg-white border-slate-200 pr-10 hover:border-slate-300 focus:ring-2 focus:ring-slate-100 dark:bg-slate-950 dark:border-slate-800 dark:hover:border-slate-700 dark:text-slate-200 transition-all font-mono font-medium"
-              onFocus={() => setOpen(true)}
+              onFocus={(event) => {
+                setOpen(true);
+                onFocus?.(event);
+              }}
             />
             <button
               type="button"
@@ -258,6 +252,8 @@ const DualDateInput = React.forwardRef<HTMLInputElement, DualDateInputProps>(
                   const bs = adToBs(ad);
                   window.lekhalyUnsavedChanges?.markDirty();
                   onChange({ ad, bs });
+                  setLocalMain(null);
+                  setError(null);
                   setOpen(false);
                   onEnterNext?.();
                 }}
