@@ -106,3 +106,21 @@ export async function refreshBankSync() {
     path: "/banking/sync/refresh",
   });
 }
+
+export async function uploadBankStatement(statementId: string, file: File) {
+  const form = new FormData();
+  form.append("file", file);
+  return apiRequest<any>({
+    method: "POST",
+    path: `/banking/statements/${statementId}/upload`,
+    body: form,
+  });
+}
+
+export async function createReconciliation(input: { bankAccountId: string; statementId?: string }) {
+  return apiRequest<any>({ method:"POST", path:"/banking/reconciliation/sessions", body:input });
+}
+
+export async function runReconciliation(sessionId: string) {
+  return apiRequest<any>({ method:"POST", path:`/banking/reconciliation/sessions/${sessionId}/run` });
+}

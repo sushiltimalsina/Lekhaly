@@ -11,6 +11,8 @@ export type PartyRecord = {
   mobile?: string | null;
   address?: string | null;
   pan?: string | null;
+  receivableAccountId?: string | null;
+  payableAccountId?: string | null;
   isActive?: boolean;
 };
 

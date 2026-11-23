@@ -27,6 +27,7 @@ export type InvoiceDraftInput = {
   receivableAccountId: string;
   memo?: string;
   additionalNote?: string;
+  termsText?: string;
   items: InvoiceItemInput[];
   sundries?: Array<{
     billSundryId?: string;
