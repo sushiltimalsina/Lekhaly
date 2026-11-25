@@ -6,7 +6,7 @@ import { Card, CardHeader, CardTitle, CardDescription, CardContent, Switch } fro
 import { cn } from "@/lib/utils";
 import { useDateFormat } from "@/lib/date-format";
 import { getCurrencySettings, setCurrencySymbol, setNumberFormat, subscribeUi } from "@/lib/store/ui";
-import { getSettings, setCalendarPreference, setDefaultDateRange, subscribeSettings } from "@/lib/store/settings";
+import { getSettings, setCalendarPreference, setDefaultDateRange, setLedgerDisplayPreferences, subscribeSettings, type LedgerBalanceStyle } from "@/lib/store/settings";
 import { MoneyText } from "@/components/app/money";
 
 interface RegionalPreferencesProps {
@@ -27,6 +27,8 @@ export function RegionalPreferences({
   const [numberFormat, setNumberFormatState] = React.useState(getCurrencySettings().numberFormat);
   const [calendarPreference, setCalendarPreferenceState] = React.useState<"BS" | "AD">("BS");
   const [defaultDateRange, setDefaultDateRangeState] = React.useState<string>("this_month");
+  const [ledgerBalanceStyle, setLedgerBalanceStyleState] = React.useState<LedgerBalanceStyle>(getSettings().ledgerBalanceStyle);
+  const [ledgerShowCurrencySymbol, setLedgerShowCurrencySymbolState] = React.useState(getSettings().ledgerShowCurrencySymbol);
 
   React.useEffect(() => {
     const unsubscribe = subscribeUi((next) => {
@@ -40,16 +42,20 @@ export function RegionalPreferences({
     const s = getSettings();
     setCalendarPreferenceState(s.calendarPreference);
     setDefaultDateRangeState(s.defaultDateRange);
+    setLedgerBalanceStyleState(s.ledgerBalanceStyle);
+    setLedgerShowCurrencySymbolState(s.ledgerShowCurrencySymbol);
     const unsubscribe = subscribeSettings((next) => {
       setCalendarPreferenceState(next.calendarPreference);
       setDefaultDateRangeState(next.defaultDateRange);
+      setLedgerBalanceStyleState(next.ledgerBalanceStyle);
+      setLedgerShowCurrencySymbolState(next.ledgerShowCurrencySymbol);
     });
     return () => unsubscribe();
   }, []);
 
   return (
     <Card className={cn("glass-card overflow-hidden lg:col-span-2")}>
-      <CardHeader 
+      <CardHeader
         onClick={onToggle}
         className={cn("flex flex-row items-center justify-between cursor-pointer hover:bg-accent/10 transition-colors select-none", expanded ? "pb-2" : "pb-4")}
       >
@@ -86,14 +92,56 @@ export function RegionalPreferences({
                     onClick={() => setCalendarPreference(pref)}
                     className={cn(
                       "flex-1 py-3 rounded-xl text-xs font-bold transition-all duration-200",
-                      calendarPreference === pref 
-                        ? "bg-blue-600 text-white shadow-lg shadow-blue-500/30 ring-1 ring-blue-500/50" 
+                      calendarPreference === pref
+                        ? "bg-blue-600 text-white shadow-lg shadow-blue-500/30 ring-1 ring-blue-500/50"
                         : "text-muted-foreground hover:bg-background/50 hover:text-foreground"
                     )}
                   >
                     {pref}
                   </button>
                 ))}
+              </div>
+            </div>
+
+            <div className="space-y-4">
+              <div>
+                <h4 className="text-sm font-bold uppercase tracking-wider text-foreground flex items-center gap-2">
+                  <Calculator className="h-4 w-4 text-blue-500" />
+                  Report Display Settings
+                </h4>
+                <p className="text-xs text-muted-foreground mt-1">Default ledger balance and currency display</p>
+              </div>
+              <div className="space-y-2 rounded-xl border bg-muted/20 p-3 dark:bg-muted/10">
+                <div role="group" aria-label="Default ledger balance format" className="grid grid-cols-2 gap-1 rounded-lg bg-muted/50 p-1">
+                  {([
+                    ["dr-cr", "Dr / Cr"],
+                    ["brackets", "Brackets"],
+                  ] as const).map(([style, label]) => (
+                    <button
+                      key={style}
+                      type="button"
+                      aria-pressed={ledgerBalanceStyle === style}
+                      onClick={() => setLedgerDisplayPreferences({ ledgerBalanceStyle: style })}
+                      className={cn(
+                        "rounded-md px-2 py-2 text-[10px] font-bold transition-colors",
+                        ledgerBalanceStyle === style
+                          ? "bg-white text-blue-700 shadow-sm dark:bg-slate-900 dark:text-blue-300"
+                          : "text-muted-foreground hover:text-foreground"
+                      )}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+                <label className="flex cursor-pointer items-center gap-2 text-xs text-foreground">
+                  <input
+                    type="checkbox"
+                    checked={ledgerShowCurrencySymbol}
+                    onChange={(event) => setLedgerDisplayPreferences({ ledgerShowCurrencySymbol: event.target.checked })}
+                    className="h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+                  />
+                  <span>Show currency symbol in ledger</span>
+                </label>
               </div>
             </div>
 
@@ -114,8 +162,8 @@ export function RegionalPreferences({
                     onClick={() => setDateFormat(pref)}
                     className={cn(
                       "flex-1 py-3 rounded-xl text-xs font-bold uppercase transition-all duration-200",
-                      dateFormat === pref 
-                        ? "bg-emerald-600 text-white shadow-lg shadow-emerald-500/30 ring-1 ring-emerald-500/50" 
+                      dateFormat === pref
+                        ? "bg-emerald-600 text-white shadow-lg shadow-emerald-500/30 ring-1 ring-emerald-500/50"
                         : "text-muted-foreground hover:bg-background/50 hover:text-foreground"
                     )}
                   >
@@ -142,8 +190,8 @@ export function RegionalPreferences({
                     onClick={() => setDefaultDateRange(range)}
                     className={cn(
                       "py-2 px-2 rounded-xl text-[10px] font-bold uppercase tracking-tight transition-all duration-200 border",
-                      defaultDateRange === range 
-                        ? "bg-orange-500 border-orange-400 text-white shadow-md shadow-orange-500/30" 
+                      defaultDateRange === range
+                        ? "bg-orange-500 border-orange-400 text-white shadow-md shadow-orange-500/30"
                         : "bg-transparent border-transparent text-muted-foreground hover:bg-background/50 hover:text-foreground"
                     )}
                   >
@@ -171,8 +219,8 @@ export function RegionalPreferences({
                       onClick={() => setCurrencySymbol(symbol)}
                       className={cn(
                         "flex-1 py-3 rounded-xl text-[10px] font-bold transition-all duration-200",
-                        currencySymbol === symbol 
-                          ? "bg-indigo-600 text-white shadow-lg shadow-indigo-500/30 ring-1 ring-indigo-500/50" 
+                        currencySymbol === symbol
+                          ? "bg-indigo-600 text-white shadow-lg shadow-indigo-500/30 ring-1 ring-indigo-500/50"
                           : "text-muted-foreground hover:bg-background/50 hover:text-foreground"
                       )}
                     >
@@ -188,8 +236,8 @@ export function RegionalPreferences({
                       onClick={() => setNumberFormat(format)}
                       className={cn(
                         "flex-1 py-3 rounded-xl text-[10px] font-bold transition-all duration-200",
-                        numberFormat === format 
-                          ? "bg-indigo-600 text-white shadow-lg shadow-indigo-500/30 ring-1 ring-indigo-500/50" 
+                        numberFormat === format
+                          ? "bg-indigo-600 text-white shadow-lg shadow-indigo-500/30 ring-1 ring-indigo-500/50"
                           : "text-muted-foreground hover:bg-background/50 hover:text-foreground"
                       )}
                     >
@@ -213,8 +261,8 @@ export function RegionalPreferences({
                 <Monitor className="h-5 w-5 text-indigo-500" />
                 <div className="text-sm font-bold text-foreground">Print Logo on Documents</div>
               </div>
-              <Switch 
-                checked={printLogo} 
+              <Switch
+                checked={printLogo}
                 onCheckedChange={onPrintLogoChange}
               />
             </div>

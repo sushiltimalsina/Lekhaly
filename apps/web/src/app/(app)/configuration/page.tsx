@@ -9,7 +9,7 @@ import { listBillSundries, type BillSundryRecord, deleteBillSundry, reorderBillS
 import { listPaymentMethods, deletePaymentMethod, reorderPaymentMethods } from "@/lib/api/payment-methods";
 import { listSaleTypes, deleteSaleType, reorderSaleTypes } from "@/lib/api/sale-types";
 import { listPurchaseTypes, deletePurchaseType, reorderPurchaseTypes } from "@/lib/api/purchase-types";
-import { AlertCircle, Building2, ChevronDown, ChevronRight } from "lucide-react";
+import { AlertCircle, Building2, ChevronDown, ChevronRight, Printer, ArrowUpRight } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { cn } from "@/lib/utils";
 import DualDateInput from "@/components/app/dual-date-input";
@@ -438,6 +438,10 @@ function ConfigurationContent() {
         title="Configuration"
         description={onboarding ? "Finish your company details before using your workspace." : "Manage company details and operating defaults."}
       />
+
+      <button type="button" onClick={() => router.push("/print-studio")} className="flex w-full items-center justify-between gap-4 rounded-xl border bg-card p-4 text-left transition hover:border-primary/40 hover:bg-muted/20 sm:p-5">
+        <span className="flex items-center gap-3"><span className="grid h-10 w-10 place-items-center rounded-lg bg-primary/10 text-primary"><Printer size={19}/></span><span><span className="block font-semibold">Print Studio</span><span className="mt-0.5 block text-sm text-muted-foreground">Configure document templates, assignments, and printing preferences.</span></span></span><ArrowUpRight size={17} className="shrink-0 text-muted-foreground"/>
+      </button>
 
       <section className="border border-border bg-card">
         <div className="flex items-center justify-between gap-4 p-5 sm:p-6">

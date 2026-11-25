@@ -6,13 +6,14 @@ import QuickActionsRail from "@/components/app/quick-actions";
 import CommandPalette from "@/components/app/command-palette";
 import OfflineSyncBanner from "@/components/app/offline-sync-banner";
 import UnsavedChangesGuard from "@/components/app/unsaved-changes-guard";
-import { useEffect } from "react";
+import { Suspense, useEffect } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { cn } from "@/lib/utils";
 import { useShortcuts } from "@/hooks/use-shortcuts";
 import { getToken } from "@/lib/store/auth";
 import { getCompany, logout } from "@/lib/api/auth";
 import { startBrowserSessionLifecycle } from "@/lib/auth/session-lifecycle";
+import { installPrintStudioPrintBridge } from "@/lib/print-studio-runtime";
 
 const IDLE_LOGOUT_TIMEOUT_MS = 30 * 60 * 1000; // 30 minutes
 
@@ -22,6 +23,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
   const isCreationPage = false;
 
   useEffect(() => startBrowserSessionLifecycle(), []);
+  useEffect(() => installPrintStudioPrintBridge(), []);
 
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -108,7 +110,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
             "mx-auto animate-fade-in flex",
             isCreationPage ? "max-w-none w-full h-full" : "max-w-7xl gap-6"
           )}>
-            <div className="min-w-0 flex-1 h-full">{children}</div>
+            <div className="min-w-0 flex-1 h-full"><Suspense fallback={null}>{children}</Suspense></div>
             {!isCreationPage && <QuickActionsRail />}
           </div>
         </main>
