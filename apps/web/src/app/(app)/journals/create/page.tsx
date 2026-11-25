@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { getCurrencySettings } from "@/lib/store/ui";
 import { useNextVoucherNumber } from "@/hooks/use-next-voucher-number";
 import PageHeader from "@/components/app/page-header";
 import DualDateInput from "@/components/app/dual-date-input";
@@ -214,8 +215,9 @@ function JournalCreateContent() {
             id: a.id,
             name: a.name,
             type: "account" as const,
-            category: a.type
-        }));
+            category: a.type,
+                balance: (a as any).closingBalance ?? (a as any).balance ?? 0
+            }));
         const pts = parties.map(p => ({
             id: p.id,
             name: p.name,
@@ -481,6 +483,7 @@ function JournalCreateContent() {
                                                         onEnterNext={() => safeFocus(rowRefs.current.amount[idx])}
                                                         options={ledgerOptions}
                                                         getLabel={(opt) => opt.name}
+                                                        getDetail={() => ""}
                                                         placeholder="Search Ledger..."
                                                         className="w-full"
                                                         buttonClassName="h-9 rounded-xl border-slate-200 bg-transparent hover:bg-white dark:border-slate-800 dark:hover:bg-slate-900 dark:text-slate-300"
