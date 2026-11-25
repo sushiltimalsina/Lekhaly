@@ -11,7 +11,7 @@ import { useTranslation } from "@/lib/i18n";
 
 const PASSWORD_REQUIREMENTS = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[^\w\s]).{8,}$/;
 
-export default function ResetPasswordPage() {
+function ResetPasswordContent() {
   const t = useTranslation();
   const searchParams = useSearchParams();
   const [showPassword, setShowPassword] = React.useState(false);
@@ -152,5 +152,13 @@ export default function ResetPasswordPage() {
         </CardFooter>
       </Card>
     </div>
+  );
+}
+
+export default function ResetPasswordPage() {
+  return (
+    <React.Suspense fallback={null}>
+      <ResetPasswordContent />
+    </React.Suspense>
   );
 }
