@@ -112,7 +112,7 @@ function SearchableSelect<T extends { id: string; name?: string }>(props: {
 }) {
     const {
         label,
-        placeholder = "Select…",
+        placeholder = "Selectâ€¦",
         valueId,
         onChange,
         options,
@@ -287,7 +287,7 @@ function SearchableSelect<T extends { id: string; name?: string }>(props: {
                                         }
                                         props.onKeyDownCustom?.(e);
                                     }}
-                                    placeholder="Type to search…"
+                                    placeholder="Type to searchâ€¦"
                                     className="w-full rounded-xl border-none bg-slate-50/50 py-2.5 pl-9 pr-3 text-sm outline-none focus:ring-0 dark:bg-slate-800/50"
                                 />
                             </div>
@@ -1019,9 +1019,9 @@ function PurchaseCreateContent() {
         }
     };
 
-    const onPreview = () => setSuccess("Preview: connect to your invoice preview route/API.");
-    const onPrint = () => setSuccess("Print: connect to your PDF + print flow.");
-    const onPrintPreview = () => setSuccess("Print Preview: PDF version loading...");
+    const onPreview = () => window.print();
+    const onPrint = () => window.print();
+    const onPrintPreview = () => window.print();
 
     if (!mounted) return <div className="min-h-screen" />;
 
@@ -1127,7 +1127,7 @@ function PurchaseCreateContent() {
                                 <div className="relative">
                                     <SearchableSelect
                                         buttonRef={paymentMethodRef}
-                                        placeholder="Select payment method…"
+                                        placeholder="Select payment methodâ€¦"
                                         valueId={form.paymentMethodId}
                                         onChange={(id, opt) => setForm((f) => ({ ...f, paymentMethodId: id, paymentMethod: opt?.name }))}
                                         options={paymentMethods}
@@ -1175,7 +1175,7 @@ function PurchaseCreateContent() {
                                     <div className="relative">
                                         <SearchableSelect
                                             buttonRef={purchaseTypeRef}
-                                            placeholder="Select purchase type…"
+                                            placeholder="Select purchase typeâ€¦"
                                             valueId={form.purchaseTypeId}
                                             onChange={(id, opt) => setForm((f) => ({ ...f, purchaseTypeId: id, purchaseType: opt?.name }))}
                                             options={purchaseTypes}
@@ -1211,7 +1211,7 @@ function PurchaseCreateContent() {
                     <div className="relative max-w-[980px]">
                         <SearchableSelect<PartyRecord>
                             buttonRef={vendorSelectRef}
-                            placeholder="Search vendor…"
+                            placeholder="Search vendorâ€¦"
                             valueId={form.partyId}
                             fallbackLabel={(form as any).partyName}
                             onChange={(id) => setForm((f) => ({ ...f, partyId: id }))}
@@ -1300,7 +1300,7 @@ function PurchaseCreateContent() {
                                                     <div className="relative">
                                                         <SearchableSelect<ItemRecord>
                                                             buttonRef={(el) => { rowRefs.current.select[idx] = el; }}
-                                                            placeholder="Search item…"
+                                                            placeholder="Search itemâ€¦"
                                                             valueId={line.itemId}
                                                             onChange={(id, item) => {
                                                                 updateLine(idx, {
@@ -1570,7 +1570,7 @@ function PurchaseCreateContent() {
                                                 <div className="relative">
                                                     <SearchableSelect<BillSundryRecord>
                                                         buttonRef={(el) => { sundryRefs.current.select[i] = el; }}
-                                                        placeholder="Search sundry…"
+                                                        placeholder="Search sundryâ€¦"
                                                         valueId={r.sundryId || ""}
                                                         fallbackLabel={r.name}
                                                         onChange={(id, opt) => {
@@ -1852,8 +1852,8 @@ function PurchaseCreateContent() {
                         <div className="mb-2 flex items-center justify-between">
                             <div className="text-sm font-semibold text-slate-800 dark:text-slate-100">Additional notes</div>
                             <div className="text-xs text-muted-foreground">
-                                BS: <span className="font-medium text-foreground">{form.purchaseDate.bs || "—"}</span>{" "}
-                                <span className="text-muted-foreground">({form.purchaseDate.ad || "—"})</span>
+                                BS: <span className="font-medium text-foreground">{form.purchaseDate.bs || "â€”"}</span>{" "}
+                                <span className="text-muted-foreground">({form.purchaseDate.ad || "â€”"})</span>
                             </div>
                         </div>
 

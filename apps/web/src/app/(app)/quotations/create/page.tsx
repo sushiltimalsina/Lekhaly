@@ -96,7 +96,7 @@ function SearchableSelect<T extends { id: string; name?: string }>(props: {
 }) {
     const {
         label,
-        placeholder = "Select…",
+        placeholder = "Selectâ€¦",
         valueId,
         onChange,
         options,
@@ -268,7 +268,7 @@ function SearchableSelect<T extends { id: string; name?: string }>(props: {
                                         }
                                         props.onKeyDownCustom?.(e);
                                     }}
-                                    placeholder="Type to search…"
+                                    placeholder="Type to searchâ€¦"
                                     className="w-full rounded-xl border border-slate-200 bg-white py-2 pl-8 pr-3 text-sm outline-none focus:ring-2 focus:ring-primary/20 dark:border-slate-700 dark:bg-slate-950"
                                 />
                             </div>
@@ -710,7 +710,7 @@ function QuotationCreateContent() {
         }
     };
 
-    const onPrint = () => setSuccess("Print: connect to your PDF + print flow.");
+    const onPrint = () => window.print();
 
     if (!mounted) return <div className="min-h-screen" />;
 
@@ -976,7 +976,7 @@ function QuotationCreateContent() {
                                                         value={line.unit || ""}
                                                         readOnly
                                                         className="h-11 rounded-2xl bg-slate-50 text-center text-xs font-bold text-slate-500 cursor-not-allowed dark:bg-slate-900/50"
-                                                        placeholder="—"
+                                                        placeholder="â€”"
 
                                                     />
                                                 </td>
