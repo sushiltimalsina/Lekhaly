@@ -5,10 +5,12 @@ import { createPortal } from "react-dom";
 import DualDateInput from "@/components/app/dual-date-input";
 import { Input } from "@lekhaly/ui";
 import { Button } from "@lekhaly/ui";
-import { MoneyText } from "@/components/app/money";
+import { formatMoney, MoneyText } from "@/components/app/money";
+import { getDateDisplay } from "@/lib/dates/display";
+import { useDateFormat } from "@/lib/date-format";
 import { cn } from "@/lib/utils";
 
-import { createVoucherDraft, postVoucher, updateVoucherDraft, getVoucher, type VoucherDraftInput } from "@/lib/api/vouchers";
+import { createVoucherDraft, postVoucher, updateVoucherDraft, getVoucher, listVouchers, type VoucherDraftInput } from "@/lib/api/vouchers";
 import { isOfflineQueuedResponse } from "@/lib/api/client";
 
 import { listParties, type PartyRecord } from "@/lib/api/parties";
@@ -92,7 +94,7 @@ function SearchableSelect<T extends { id: string; name?: string }>(props: {
 }) {
     const {
         label,
-        placeholder = "Select…",
+        placeholder = "Selectâ€¦",
         valueId,
         onChange,
         options,
@@ -263,7 +265,7 @@ function SearchableSelect<T extends { id: string; name?: string }>(props: {
                                         }
                                         props.onKeyDownCustom?.(e);
                                     }}
-                                    placeholder="Type to search…"
+                                    placeholder="Type to searchâ€¦"
                                     className="w-full rounded-xl border-none bg-slate-50/50 py-2.5 pl-9 pr-3 text-sm outline-none focus:ring-0 dark:bg-slate-800/50"
                                 />
                             </div>
@@ -411,6 +413,7 @@ export default function PurchaseReturnCreatePage() {
 }
 
 function PurchaseReturnCreateContent() {
+    const { dateFormat } = useDateFormat();
     const [mounted, setMounted] = React.useState(false);
     const searchParamsForSkip = useSearchParams();
     const isEditModeForSkip = !!searchParamsForSkip.get("id");
@@ -420,9 +423,10 @@ function PurchaseReturnCreateContent() {
     const vendorInvoiceDateRef = React.useRef<HTMLInputElement>(null);
     const invoiceNoRef = React.useRef<HTMLInputElement>(null);
     const vendorInvoiceNoRef = React.useRef<HTMLInputElement>(null);
-    const purchaseTypeRef = React.useRef<HTMLSelectElement>(null);
+    const purchaseTypeRef = React.useRef<HTMLButtonElement>(null);
     const memoRef = React.useRef<HTMLInputElement>(null);
     const vendorSelectRef = React.useRef<HTMLButtonElement>(null);
+    const originalInvoiceRef = React.useRef<HTMLButtonElement>(null);
     const addLineButtonRef = React.useRef<HTMLButtonElement>(null);
     const addSundryButtonRef = React.useRef<HTMLButtonElement>(null);
     const [lineErrors, setLineErrors] = React.useState<Record<number, { qty?: string; rate?: string }>>({});
@@ -454,6 +458,8 @@ function PurchaseReturnCreateContent() {
     const [purchaseTypes, setPurchaseTypes] = React.useState<{ id: string, name: string }[]>([]);
     const [inventorySettings, setInventorySettings] = React.useState<InventorySettings | null>(null);
     const [warehouses, setWarehouses] = React.useState<Warehouse[]>([]);
+    const [originalInvoiceOptions, setOriginalInvoiceOptions] = React.useState<Array<{ id: string; name: string; date?: string; dateBs?: string; total?: number }>>([]);
+    const originalInvoiceLoadRef = React.useRef(0);
 
     const safeFocus = (el: HTMLElement | null) => {
         if (!el) return;
@@ -478,6 +484,7 @@ function PurchaseReturnCreateContent() {
         vendorInvoiceDate: { bs: "", ad: "" },
         referenceNo: "",
         vendorInvoiceNo: "",
+        originalInvoiceId: "",
         purchaseTypeId: "",
         purchaseType: "",
         memo: "",
@@ -518,7 +525,7 @@ function PurchaseReturnCreateContent() {
         setForm((f) => ({
             ...f,
             purchaseDate: { bs, ad },
-            vendorInvoiceDate: { bs, ad },
+            vendorInvoiceDate: { bs: "", ad: "" },
         }));
     }, [searchParams]);
 
@@ -527,6 +534,46 @@ function PurchaseReturnCreateContent() {
             setForm((f) => ({ ...f, payableAccountId: defaultPayable }));
         }
     }, [defaultPayable]);
+
+    React.useEffect(() => {
+        if (!form.partyId) {
+            setOriginalInvoiceOptions([]);
+            setForm((f) => (f.originalInvoiceId || f.vendorInvoiceNo ? { ...f, originalInvoiceId: "", vendorInvoiceNo: "" } : f));
+            return;
+        }
+
+        let alive = true;
+        const loadOriginalInvoices = async () => {
+            try {
+                const response = await listVouchers({ type: "purchase", take: 100 });
+                const items = Array.isArray(response) ? response : response?.items ?? response?.data ?? [];
+                const options = items
+                    .filter((voucher: any) => voucher.partyId === form.partyId || voucher.party?.id === form.partyId)
+                    .map((voucher: any) => ({
+                        id: voucher.id,
+                        name: voucher.vendorInvoiceNo || voucher.referenceNo || voucher.voucherNumber || "Purchase invoice",
+                        date: voucher.voucherDate || voucher.date || "",
+                        dateBs: voucher.voucherDateBs || "",
+                        total: Array.isArray(voucher.lines)
+                            ? voucher.lines.reduce((sum: number, line: any) => sum + Number(line.debit || 0), 0)
+                            : undefined,
+                    }));
+                if (alive) setOriginalInvoiceOptions(options);
+            } catch {
+                if (alive) setOriginalInvoiceOptions([]);
+            }
+        };
+
+        loadOriginalInvoices();
+        return () => { alive = false; };
+    }, [form.partyId]);
+
+    React.useEffect(() => {
+        if (!form.originalInvoiceId) return;
+        if (!originalInvoiceOptions.some((option) => option.id === form.originalInvoiceId)) {
+            setForm((f) => ({ ...f, originalInvoiceId: "", vendorInvoiceNo: "" }));
+        }
+    }, [form.originalInvoiceId, originalInvoiceOptions]);
 
     React.useEffect(() => {
         let alive = true;
@@ -649,9 +696,13 @@ function PurchaseReturnCreateContent() {
         return lines.reduce((sum, l) => sum + Number(l.qty || 0) * Number(l.rate || 0), 0);
     }, [lines]);
 
+    const isVatPurchaseType = form.purchaseType === "vat_13" || /vat\s*13/i.test(
+        purchaseTypes.find((type) => type.id === form.purchaseTypeId)?.name || form.purchaseType
+    );
+
     const billSundryComputed = React.useMemo(() => {
         const filteredRows = billSundries.filter(r => {
-            if (r.id === "vat" && form.purchaseType !== "vat_13") return false;
+            if (r.id === "vat" && !isVatPurchaseType) return false;
             return true;
         });
 
@@ -663,7 +714,7 @@ function PurchaseReturnCreateContent() {
         const add = rows.filter((r) => r.type === "add").reduce((s, r) => s + r.amount, 0);
         const less = rows.filter((r) => r.type === "less").reduce((s, r) => s + r.amount, 0);
         return { rows, net: add - less };
-    }, [billSundries, itemsSubtotal, form.purchaseType]);
+    }, [billSundries, itemsSubtotal, isVatPurchaseType]);
 
     const totalQty = React.useMemo(() => {
         return lines.reduce((sum, l) => sum + Number(l.qty || 0), 0);
@@ -696,6 +747,76 @@ function PurchaseReturnCreateContent() {
     }, [billSundryComputed]);
 
     const total = itemsSubtotal + billSundryComputed.net;
+
+    const selectOriginalInvoice = async (id: string, option?: { name?: string }) => {
+        const requestId = ++originalInvoiceLoadRef.current;
+        setForm((f) => ({ ...f, originalInvoiceId: id, vendorInvoiceNo: option?.name || "", vendorInvoiceDate: { bs: "", ad: "" } }));
+        setLines([{ itemId: "", qty: "", rate: "" }]);
+        setBillSundries([]);
+        setError(null);
+        if (!id) return;
+
+        try {
+            const voucher = await getVoucher(id);
+            if (requestId !== originalInvoiceLoadRef.current) return;
+            const invoiceDateValue = voucher.vendorInvoiceDate || voucher.voucherDate;
+            const invoiceDateAd = invoiceDateValue ? String(invoiceDateValue).split("T")[0] : "";
+            const invoiceDateBs = voucher.vendorInvoiceDateBs || voucher.voucherDateBs || (invoiceDateAd ? toBs(invoiceDateAd) : "");
+            const matchingPurchaseType = purchaseTypes.find((type) => type.id === voucher.purchaseTypeId || type.name === voucher.purchaseType);
+            setForm((f) => ({
+                ...f,
+                vendorInvoiceDate: { ad: invoiceDateAd, bs: invoiceDateBs },
+                purchaseTypeId: voucher.purchaseTypeId || matchingPurchaseType?.id || "",
+                purchaseType: voucher.purchaseType || matchingPurchaseType?.name || "",
+            }));
+            const sourceLines = (voucher.lines || []).filter((line: any) => line.itemId).map((line: any) => {
+                const qty = Number(line.qty || 0);
+                const debit = Number(line.debit || 0);
+                const credit = Number(line.credit || 0);
+                const lineAmount = debit || credit;
+                return {
+                    itemId: line.itemId,
+                    qty: String(qty),
+                    rate: String(qty ? lineAmount / qty : 0),
+                    unit: items.find((item) => item.id === line.itemId)?.unit || "",
+                    description: line.description || "",
+                    expenseAccountId: line.accountId || "",
+                    warehouseId: line.warehouseId || "",
+                    binId: line.binId || "",
+                    batchNo: line.batchNo || "",
+                    lotNo: line.lotNo || "",
+                    expiryDate: line.expiryDate ? String(line.expiryDate).split("T")[0] : "",
+                    expiryDateBs: line.expiryDateBs || "",
+                    serialText: Array.isArray(line.serialNumbers) ? line.serialNumbers.join("\n") : "",
+                };
+            });
+            setLines(sourceLines.length ? sourceLines : [{ itemId: "", qty: "", rate: "" }]);
+            const sourceSundries = (voucher.lines || []).flatMap((line: any) => {
+                if (line.itemId || !line.accountId) return [];
+                const isPartyLine = line.partyId === voucher.partyId;
+                const isLegacyPartyLine = !line.partyId && line.description === voucher.memo;
+                if (isPartyLine || isLegacyPartyLine) return [];
+                const sundry = sundryOptions.find((option) => option.accountId === line.accountId);
+                if (!sundry) return [];
+                const debit = Number(line.debit || 0);
+                const credit = Number(line.credit || 0);
+                return [{
+                    id: Math.random().toString(36).slice(2, 11),
+                    sundryId: sundry.id,
+                    name: line.description || sundry.name,
+                    type: sundry.type as "add" | "less",
+                    ratePct: String(Number(sundry.rate || 0)),
+                    manualAmount: String(debit || credit),
+                    isManual: true,
+                }];
+            });
+            setBillSundries(sourceSundries);
+        } catch (loadError: any) {
+            if (requestId === originalInvoiceLoadRef.current) {
+                setError(loadError?.message || "Failed to load the original invoice.");
+            }
+        }
+    };
 
     const updateLine = (idx: number, patch: Partial<Line>) => {
         if (patch.itemId) {
@@ -749,6 +870,7 @@ function PurchaseReturnCreateContent() {
     const buildPayload = (): VoucherDraftInput => {
         if (!form.vendorInvoiceNo) throw new Error("Vendor Invoice No. is required.");
         if (!form.partyId) throw new Error("Vendor is required.");
+        if (!form.originalInvoiceId) throw new Error("Original invoice is required.");
         if (!form.payableAccountId) throw new Error("Payable account is required.");
 
         lines.forEach((l, idx) => {
@@ -805,6 +927,7 @@ function PurchaseReturnCreateContent() {
 
         payloadLines.push({
             accountId: form.payableAccountId,
+            partyId: form.partyId,
             debit: total,
             credit: 0,
             description: form.memo || "Purchase Return to vendor",
@@ -856,9 +979,9 @@ function PurchaseReturnCreateContent() {
         finally { setSending(false); }
     };
 
-    const onPreview = () => setSuccess("Preview loading...");
-    const onPrint = () => setSuccess("Printing...");
-    const onPrintPreview = () => setSuccess("Print Preview loading...");
+    const onPreview = () => window.print();
+    const onPrint = () => window.print();
+    const onPrintPreview = () => window.print();
 
     if (!mounted) return <div className="min-h-screen" />;
 
@@ -912,7 +1035,7 @@ function PurchaseReturnCreateContent() {
                             value={form.purchaseDate}
                             accentColor="bg-sky-600"
                             onChange={(next) => setForm((f) => ({ ...f, purchaseDate: next }))}
-                            onEnterNext={() => safeFocus(vendorInvoiceDateRef.current)}
+                            onEnterNext={() => safeFocus(vendorSelectRef.current)}
                             disabled={!isEditMode}
                         />
                         <DualDateInput
@@ -920,9 +1043,9 @@ function PurchaseReturnCreateContent() {
                             label="Original Invoice Date"
                             value={form.vendorInvoiceDate}
                             accentColor="bg-sky-600"
-                            onChange={(next) => setForm((f) => ({ ...f, vendorInvoiceDate: next }))}
+                            onChange={() => {}}
                             onEnterNext={() => safeFocus(vendorInvoiceNoRef.current)}
-                            disabled={!isEditMode}
+                            disabled={true}
                         />
                     </div>
 
@@ -938,17 +1061,6 @@ function PurchaseReturnCreateContent() {
                                 />
                             </label>
 
-                            <label className="space-y-1 text-sm">
-                                <span className="text-xs text-muted-foreground">Original Invoice No. <span className="text-red-500">*</span></span>
-                                <Input
-                                    ref={vendorInvoiceNoRef}
-                                    value={form.vendorInvoiceNo}
-                                    onChange={(e) => setForm((f) => ({ ...f, vendorInvoiceNo: e.target.value }))}
-                                    placeholder="Enter physical invoice number"
-                                    className="h-11 rounded-2xl bg-slate-50/60 dark:bg-slate-900/60"
-                                    disabled={!isEditMode}
-                                />
-                            </label>
                         </div>
 
                         <div className="lg:col-span-8 flex items-start lg:justify-center">
@@ -969,6 +1081,7 @@ function PurchaseReturnCreateContent() {
                                     <div className="text-xs text-muted-foreground">Purchase Return Type <span className="text-red-500">*</span></div>
                                     <div className="relative mt-2">
                                         <SearchableSelect<{ id: string; name: string }>
+                                            buttonRef={purchaseTypeRef}
                                             valueId={form.purchaseTypeId}
                                             fallbackLabel={form.purchaseType}
                                             onChange={(id, opt) => setForm((f) => ({ ...f, purchaseTypeId: id, purchaseType: opt?.name ?? "" }))}
@@ -1000,14 +1113,20 @@ function PurchaseReturnCreateContent() {
                     <div className="relative max-w-[980px]">
                         <SearchableSelect<PartyRecord>
                             buttonRef={vendorSelectRef}
-                            placeholder="Search vendor…"
+                            placeholder="Search vendorâ€¦"
                             valueId={form.partyId}
                             fallbackLabel={form.partyName}
-                            onChange={(id) => setForm((f) => ({ ...f, partyId: id }))}
+                            onChange={(id) => {
+                                originalInvoiceLoadRef.current += 1;
+                                setLines([{ itemId: "", qty: "", rate: "" }]);
+                                setBillSundries([]);
+                                setForm((f) => ({ ...f, partyId: id, originalInvoiceId: "", vendorInvoiceNo: "", vendorInvoiceDate: { bs: "", ad: "" } }));
+                            }}
                             options={parties}
                             getLabel={(p) => p.name}
                             leftIcon={<Search className="h-4 w-4" />}
                             disabled={!isEditMode}
+                            onEnterNext={() => safeFocus(originalInvoiceRef.current)}
                             buttonClassName="h-12 rounded-2xl bg-white dark:bg-slate-900 pr-[140px]"
                         />
                         {!form.partyId && isEditMode && (
@@ -1021,6 +1140,30 @@ function PurchaseReturnCreateContent() {
                                 New Vendor
                             </Button>
                         )}
+                    </div>
+                </section>
+
+                <section className="mb-6">
+                    <div className="mb-2 text-sm font-semibold text-slate-700 dark:text-slate-200">Original Invoice No.<span className="ml-1 text-rose-600">*</span></div>
+                    <div className="relative max-w-[640px]">
+                        <SearchableSelect<{ id: string; name: string; date?: string; dateBs?: string; total?: number }>
+                            buttonRef={originalInvoiceRef}
+                            placeholder={form.partyId ? "Search original invoiceâ€¦" : "Select vendor first"}
+                            valueId={form.originalInvoiceId}
+                            onChange={selectOriginalInvoice}
+                            onEnterNext={() => safeFocus(purchaseTypeRef.current)}
+                            options={originalInvoiceOptions}
+                            getLabel={(invoice) => invoice.name}
+                            getDetail={(invoice) => {
+                                const date = invoice.date || invoice.dateBs
+                                    ? getDateDisplay({ ad: invoice.date, bs: invoice.dateBs, format: dateFormat }).primary
+                                    : undefined;
+                                return [invoice.total == null ? undefined : formatMoney(invoice.total), date].filter(Boolean).join(" Â· ") || undefined;
+                            }}
+                            leftIcon={<Search className="h-4 w-4" />}
+                            disabled={!form.partyId || !isEditMode}
+                            buttonClassName={cn("h-12 rounded-2xl bg-white dark:bg-slate-900", !form.originalInvoiceId ? "pr-[120px]" : "pr-4")}
+                        />
                     </div>
                 </section>
 
@@ -1071,7 +1214,7 @@ function PurchaseReturnCreateContent() {
                                                     <div className="relative">
                                                         <SearchableSelect<ItemRecord>
                                                             buttonRef={(el) => { rowRefs.current.select[idx] = el; }}
-                                                            placeholder="Search item…"
+                                                            placeholder="Search itemâ€¦"
                                                             valueId={line.itemId}
                                                             onChange={(id, item) => {
                                                                 updateLine(idx, {
@@ -1122,7 +1265,7 @@ function PurchaseReturnCreateContent() {
                                                         value={line.unit || ""}
                                                         readOnly
                                                         className="h-11 rounded-2xl bg-slate-50 text-center text-xs font-bold text-slate-500 cursor-not-allowed dark:bg-slate-900/50"
-                                                        placeholder="—"
+                                                        placeholder="â€”"
 
 
 
@@ -1219,7 +1362,7 @@ function PurchaseReturnCreateContent() {
                                                 <div className="relative">
                                                     <SearchableSelect<BillSundryRecord>
                                                         buttonRef={(el) => { sundryRefs.current.select[i] = el; }}
-                                                        placeholder="Search sundry…"
+                                                        placeholder="Search sundryâ€¦"
                                                         valueId={r.sundryId || ""}
                                                         fallbackLabel={r.name}
                                                         onChange={(id, opt) => {

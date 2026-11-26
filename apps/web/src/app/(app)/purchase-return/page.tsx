@@ -274,7 +274,7 @@ export default function PurchaseReturnListPage() {
                                                 {visibleColumns.includes("returnNo") && (
                                                     <td className={`px-6 ${py} whitespace-nowrap`}>
                                                         <span
-                                                            onClick={() => router.push(`/purchase-return/create?id=${item.id}`)}
+                                                            onClick={() => router.push(`/purchase-return/${item.id}`)}
                                                             className="font-black text-slate-900 dark:text-white hover:text-sky-600 transition-colors cursor-pointer"
                                                         >
                                                             {item.voucherNumber || `DRAFT-${item.id.slice(0, 4)}`}
