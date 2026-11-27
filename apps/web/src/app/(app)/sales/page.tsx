@@ -13,12 +13,12 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { cn } from "@/lib/utils";
 import AdvancedFilterBar from "@/components/app/advanced-filter-bar";
-import { getSettings, subscribeSettings } from "@/lib/store/settings";
+import { useSettings } from "@/lib/store/settings";
 
 export default function SalesListPage() {
     const router = useRouter();
     const { dateFormat } = useDateFormat();
-    const [settings, setSettings] = React.useState(getSettings());
+    const settings = useSettings();
     const [loading, setLoading] = React.useState(true);
     const [data, setData] = React.useState<any[]>([]);
     const [error, setError] = React.useState<string | null>(null);
@@ -29,11 +29,6 @@ export default function SalesListPage() {
         from: null as Date | null,
         to: null as Date | null,
     });
-
-    React.useEffect(() => {
-        const unsubscribe = subscribeSettings((next) => setSettings(next));
-        return () => { unsubscribe(); };
-    }, []);
 
     const calendarFmt = settings.calendarPreference.toLowerCase() as "ad" | "bs";
 
@@ -201,7 +196,7 @@ export default function SalesListPage() {
                                     return (
                                         <tr
                                             key={item.id}
-                                            onClick={() => router.push(`/sales/create?id=${item.id}`)}
+                                            onClick={() => router.push(`/sales/${item.id}`)}
                                             className="group cursor-pointer hover:bg-emerald-50/20 dark:hover:bg-emerald-900/10 transition-colors"
                                         >
                                             {isVisible("date") && (

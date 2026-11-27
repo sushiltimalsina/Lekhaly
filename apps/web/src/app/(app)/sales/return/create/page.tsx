@@ -92,7 +92,7 @@ function SearchableSelect<T extends { id: string; name?: string }>(props: {
 }) {
     const {
         label,
-        placeholder = "Select…",
+        placeholder = "Selectâ€¦",
         valueId,
         onChange,
         options,
@@ -275,7 +275,7 @@ function SearchableSelect<T extends { id: string; name?: string }>(props: {
                                             }
                                         }
                                     }}
-                                    placeholder="Type to search…"
+                                    placeholder="Type to searchâ€¦"
                                     className="w-full rounded-xl border border-slate-200 bg-white py-2 pl-8 pr-3 text-sm outline-none focus:ring-2 focus:ring-rose-600/20 dark:border-slate-700 dark:bg-slate-950"
                                 />
                             </div>
@@ -901,10 +901,10 @@ function SalesReturnCreateContent() {
         }
     };
 
-    const onPreview = () => setSuccess("Preview: connect to your invoice preview route/API.");
-    const onPrint = () => setSuccess("Print: connect to your PDF + print flow.");
+    const onPreview = () => window.print();
+    const onPrint = () => window.print();
 
-    // ✅ Early return AFTER all hooks are declared
+    // âœ… Early return AFTER all hooks are declared
     if (!mounted) return <div className="min-h-screen" />;
 
     return (
@@ -1000,23 +1000,6 @@ function SalesReturnCreateContent() {
                                 />
                             </label>
 
-                            <label className="space-y-1 text-sm">
-                                <span className="text-xs text-muted-foreground">Original Invoice Ref No.</span>
-                                <Input
-                                    ref={referenceNoRef}
-                                    value={form.referenceNo}
-                                    onChange={(e) => setForm((f) => ({ ...f, referenceNo: e.target.value }))}
-                                    onKeyDown={(e) => {
-                                        if (e.key === "Enter") {
-                                            e.preventDefault();
-                                            customerSelectRef.current?.focus();
-                                        }
-                                    }}
-                                    placeholder="Ref No."
-                                    className="h-11 rounded-2xl bg-slate-50/60 dark:bg-slate-900/60"
-                                    disabled={!isEditMode}
-                                />
-                            </label>
                         </div>
 
                         <div className="lg:col-span-8 flex items-start lg:justify-center">
@@ -1025,7 +1008,7 @@ function SalesReturnCreateContent() {
                                 <div className="relative">
                                     <SearchableSelect
                                         buttonRef={paymentMethodRef}
-                                        placeholder="Select payment method…"
+                                        placeholder="Select payment methodâ€¦"
                                         valueId={form.paymentMethodId}
                                         onChange={(id, opt) => setForm((f) => ({ ...f, paymentMethodId: id, paymentMethod: opt?.name }))}
                                         options={paymentMethods}
@@ -1072,7 +1055,7 @@ function SalesReturnCreateContent() {
                                     <div className="relative">
                                         <SearchableSelect
                                             buttonRef={salesTypeRef}
-                                            placeholder="Select sales type…"
+                                            placeholder="Select sales typeâ€¦"
                                             valueId={form.saleTypeId}
                                             onChange={(id, opt) => setForm((f) => ({ ...f, saleTypeId: id, salesType: opt?.name }))}
                                             options={saleTypes}
@@ -1123,7 +1106,7 @@ function SalesReturnCreateContent() {
                     <div className="relative max-w-[980px]">
                         <SearchableSelect<PartyRecord>
                             buttonRef={customerSelectRef}
-                            placeholder="Search customer…"
+                            placeholder="Search customerâ€¦"
                             valueId={form.partyId}
                             onChange={(id) => setForm((f) => ({ ...f, partyId: id }))}
                             options={parties}
@@ -1209,7 +1192,7 @@ function SalesReturnCreateContent() {
                                                     <div className="relative">
                                                         <SearchableSelect<ItemRecord>
                                                             buttonRef={(el) => { rowRefs.current.select[idx] = el; }}
-                                                            placeholder="Search item…"
+                                                            placeholder="Search itemâ€¦"
                                                             valueId={line.itemId}
                                                             onChange={(id) => updateLine(idx, { itemId: id })}
                                                             options={items}
@@ -1478,7 +1461,7 @@ function SalesReturnCreateContent() {
                                                 <div className="relative">
                                                     <SearchableSelect<BillSundryRecord>
                                                         buttonRef={(el) => { sundryRefs.current.select[i] = el; }}
-                                                        placeholder="Search sundry…"
+                                                        placeholder="Search sundryâ€¦"
                                                         valueId={r.sundryId || ""}
                                                         fallbackLabel={r.name}
                                                         onChange={(id, opt) => {
@@ -1809,8 +1792,8 @@ function SalesReturnCreateContent() {
                         <div className="mb-2 flex items-center justify-between">
                             <div className="text-sm font-semibold text-slate-800 dark:text-slate-100">Additional notes</div>
                             <div className="text-xs text-muted-foreground">
-                                BS: <span className="font-medium text-foreground">{form.invoiceDate.bs || "—"}</span>{" "}
-                                <span className="text-muted-foreground">({form.invoiceDate.ad || "—"})</span>
+                                BS: <span className="font-medium text-foreground">{form.invoiceDate.bs || "â€”"}</span>{" "}
+                                <span className="text-muted-foreground">({form.invoiceDate.ad || "â€”"})</span>
                             </div>
                         </div>
 

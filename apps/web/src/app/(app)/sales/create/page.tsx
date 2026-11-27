@@ -19,7 +19,7 @@ import AddCustomerDialog from "@/components/app/add-customer-dialog";
 import { listBillSundries, type BillSundryRecord } from "@/lib/api/bill-sundries";
 import { listPaymentMethods } from "@/lib/api/payment-methods";
 import { listSaleTypes } from "@/lib/api/sale-types";
-import { getInventorySettings, type InventorySettings } from "@/lib/api/inventory";
+import { getInventorySettings, getStockReport, type InventorySettings, type StockReportRow } from "@/lib/api/inventory";
 import { listWarehouses, type Warehouse } from "@/lib/api/warehouses";
 import AddPaymentMethodDialog from "@/components/app/add-payment-method-dialog";
 import AddSaleTypeDialog from "@/components/app/add-sale-type-dialog";
@@ -110,7 +110,7 @@ function SearchableSelect<T extends { id: string; name?: string }>(props: {
 }) {
   const {
     label,
-    placeholder = "Select…",
+    placeholder = "Selectâ€¦",
     valueId,
     onChange,
     options,
@@ -299,7 +299,7 @@ function SearchableSelect<T extends { id: string; name?: string }>(props: {
                       }
                     }
                   }}
-                  placeholder="Type to search…"
+                  placeholder="Type to searchâ€¦"
                   className="w-full rounded-xl border border-slate-200 bg-white py-2 pl-8 pr-3 text-sm outline-none focus:ring-2 focus:ring-emerald-500/20 dark:border-zinc-700 dark:bg-zinc-950"
                 />
               </div>
@@ -565,7 +565,7 @@ function SalesCreateContent() {
       if (!query) return null;
 
       // Find item by name, sku, code, or hscode
-      const item = allItems.find(it => 
+      const item = allItems.find(it =>
         it.name?.toLowerCase() === query ||
         it.sku?.toLowerCase() === query ||
         it.code?.toLowerCase() === query ||
@@ -647,13 +647,23 @@ function SalesCreateContent() {
       listPaymentMethods({ isActive: true }),
       listSaleTypes({ isActive: true }),
       getInventorySettings(),
-      listWarehouses({ isActive: true })
+      listWarehouses({ isActive: true }),
+      getStockReport().catch(() => []),
     ])
-      .then(([p, a, i, s, pm, st, inv, wh]) => {
+      .then(([p, a, i, s, pm, st, inv, wh, stockReport]) => {
         if (!alive) return;
         setParties(normalizeList<PartyRecord>(p));
         setAccounts(normalizeList<AccountRecord>(a));
-        setItems(normalizeList<ItemRecord>(i));
+        const stockByItemId = new Map<string, number>(
+          normalizeList<StockReportRow>(stockReport).map((row) => [
+            row.id,
+            Number(row.availableQty ?? row.onHandQty ?? row.closingQty ?? 0),
+          ])
+        );
+        setItems(normalizeList<ItemRecord>(i).map((item) => ({
+          ...item,
+          stock: stockByItemId.get(item.id) ?? 0,
+        })));
         const opts = normalizeList<BillSundryRecord>(s);
         setSundryOptions(opts);
         setPaymentMethods(normalizeList<any>(pm));
@@ -920,8 +930,11 @@ function SalesCreateContent() {
         }
 
         const item = items.find(i => i.id === l.itemId);
-        if (item && item.type !== 'services' && (item.stock !== undefined) && qty > item.stock) {
-          throw new Error(`Line ${idx + 1}: Quantity exceeds available stock (${item.stock}).`);
+        const tracksStock = Boolean(
+          item && item.type !== "services" && item.trackInventory !== false && inventorySettings?.inventoryTrackingEnabled
+        );
+        if (tracksStock && !inventorySettings?.allowNegativeStock && qty > Number(item?.stock ?? 0)) {
+          throw new Error(`Line ${idx + 1}: Quantity exceeds available stock (${item?.stock ?? 0}).`);
         }
         const tracked = item && item.type !== "services" && item.trackInventory !== false && inventorySettings?.inventoryTrackingEnabled;
         const serialNumbers = (l.serialText || "")
@@ -1052,17 +1065,17 @@ function SalesCreateContent() {
     }
   };
 
-  const onPreview = () => setSuccess("Preview: connect to your invoice preview route/API.");
-  const onPrint = () => setSuccess("Print: connect to your PDF + print flow.");
-  const onPrintPreview = () => setSuccess("Print Preview: PDF version loading...");
+  const onPreview = () => window.print();
+  const onPrint = () => window.print();
+  const onPrintPreview = () => window.print();
 
-  // ✅ Early return AFTER all hooks are declared
+  // âœ… Early return AFTER all hooks are declared
   if (!mounted) return <div className="min-h-screen" />;
 
   return (
     <div className="space-y-6" onPaste={handlePaste}>
       <div className="rounded-[28px] border bg-white p-6 shadow-sm dark:border-zinc-800 dark:bg-zinc-950">
-        {/* Hover-dropdown back button — same pattern as PageHeader */}
+        {/* Hover-dropdown back button â€” same pattern as PageHeader */}
         <SalesBackButton router={router} />
 
         <div className="flex items-center justify-between mb-6">
@@ -1178,7 +1191,7 @@ function SalesCreateContent() {
                 <div className="relative">
                   <SearchableSelect
                     buttonRef={paymentMethodRef}
-                    placeholder="Select payment method…"
+                    placeholder="Select payment methodâ€¦"
                     valueId={form.paymentMethodId}
                     onChange={(id, opt) => setForm((f) => ({ ...f, paymentMethodId: id, paymentMethod: opt?.name }))}
                     options={paymentMethods}
@@ -1226,7 +1239,7 @@ function SalesCreateContent() {
                   <div className="relative">
                     <SearchableSelect
                       buttonRef={salesTypeRef}
-                      placeholder="Select sales type…"
+                      placeholder="Select sales typeâ€¦"
                       valueId={form.saleTypeId}
                       onChange={(id, opt) => setForm((f) => ({ ...f, saleTypeId: id, salesType: opt?.name }))}
                       options={saleTypes}
@@ -1282,7 +1295,7 @@ function SalesCreateContent() {
           <div className="relative max-w-[980px]">
             <SearchableSelect<PartyRecord>
               buttonRef={customerSelectRef}
-              placeholder="Search customer…"
+              placeholder="Search customerâ€¦"
               valueId={form.partyId}
               onChange={(id) => setForm((f) => ({ ...f, partyId: id }))}
               options={parties}
@@ -1377,7 +1390,7 @@ function SalesCreateContent() {
                           <div className="relative">
                             <SearchableSelect<ItemRecord>
                               buttonRef={(el) => { rowRefs.current.select[idx] = el; }}
-                              placeholder="Search item…"
+                              placeholder="Search itemâ€¦"
                               valueId={line.itemId}
                               onChange={(id, item) => {
                                 updateLine(idx, {
@@ -1425,7 +1438,10 @@ function SalesCreateContent() {
                             onChange={(e) => {
                               const val = e.target.value;
                               const currentItem = items.find(i => i.id === line.itemId);
-                              if (currentItem && currentItem.type !== "services" && Number(val) > (currentItem.stock ?? 0)) {
+                              const tracksStock = Boolean(
+                                currentItem && currentItem.type !== "services" && currentItem.trackInventory !== false && inventorySettings?.inventoryTrackingEnabled
+                              );
+                              if (tracksStock && !inventorySettings?.allowNegativeStock && Number(val) > Number(currentItem?.stock ?? 0)) {
                                 setLineErrors(prev => ({ ...prev, [idx]: { ...prev[idx], qty: "Exceeds stock" } }));
                               } else {
                                 setLineErrors(prev => ({ ...prev, [idx]: { ...prev[idx], qty: undefined } }));
@@ -1493,7 +1509,7 @@ function SalesCreateContent() {
                             value={line.unit || ""}
                             readOnly
                             className="h-11 rounded-2xl bg-slate-50 text-center text-xs font-bold text-slate-500 cursor-not-allowed dark:bg-zinc-900/50"
-                            placeholder="—"
+                            placeholder="â€”"
                           />
                         </td>
 
@@ -1693,7 +1709,7 @@ function SalesCreateContent() {
                         <div className="relative">
                           <SearchableSelect<BillSundryRecord>
                             buttonRef={(el) => { sundryRefs.current.select[i] = el; }}
-                            placeholder="Search sundry…"
+                            placeholder="Search sundryâ€¦"
                             valueId={r.sundryId || ""}
                             fallbackLabel={r.name}
                             onChange={(id, opt) => {
@@ -2025,8 +2041,8 @@ function SalesCreateContent() {
             <div className="mb-2 flex items-center justify-between">
               <div className="text-sm font-semibold text-slate-800 dark:text-slate-100">Additional notes</div>
               <div className="text-xs text-muted-foreground">
-                BS: <span className="font-medium text-foreground">{form.invoiceDate.bs || "—"}</span>{" "}
-                <span className="text-muted-foreground">({form.invoiceDate.ad || "—"})</span>
+                BS: <span className="font-medium text-foreground">{form.invoiceDate.bs || "â€”"}</span>{" "}
+                <span className="text-muted-foreground">({form.invoiceDate.ad || "â€”"})</span>
               </div>
             </div>
 
