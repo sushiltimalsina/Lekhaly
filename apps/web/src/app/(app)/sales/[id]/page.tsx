@@ -11,7 +11,8 @@ import { getInvoice, postInvoice, voidInvoice } from "@/lib/api/invoices";
 import { generateInvoicePdf, getPdfJobUrl } from "@/lib/api/pdf";
 import { useDateFormat } from "@/lib/date-format";
 import { getDateDisplay, getDateLabel } from "@/lib/dates/display";
-import { ArrowLeft, Printer, MoreVertical, Trash2, CheckCircle2, Receipt, Building2, Calendar, FileText, Download } from "lucide-react";
+import RegisterBackButton from "@/components/app/register-back-button";
+import { ArrowLeft, Printer, MoreVertical, Trash2, CheckCircle2, Receipt, UserRound, Calendar, FileText, Download } from "lucide-react";
 import { Button } from "@lekhaly/ui";
 import { cn } from "@/lib/utils";
 
@@ -23,6 +24,7 @@ export default function SalesDetailPage() {
 
     const [loading, setLoading] = React.useState(true);
     const [actionLoading, setActionLoading] = React.useState(false);
+    const [backHovered, setBackHovered] = React.useState(false);
     const [invoice, setInvoice] = React.useState<any>(null);
     const [error, setError] = React.useState<string | null>(null);
 
@@ -49,8 +51,18 @@ export default function SalesDetailPage() {
     }, [id]);
 
     const status: DocStatus = (invoice?.status ?? "draft") as DocStatus;
+    const invoiceNumber = invoice?.invoiceNumber || invoice?.invoiceNo || invoice?.voucher?.voucherNumber || "Invoice Draft";
+    const customerName = invoice?.partyName || invoice?.party?.name || invoice?.customer?.name || invoice?.customerName || invoice?.voucher?.party?.name || "—";
     const invoiceDate = getDateDisplay({ ad: invoice?.date, bs: invoice?.dateBs, format: dateFormat });
     const dueDate = getDateDisplay({ ad: invoice?.dueDate, bs: invoice?.dueDateBs, format: dateFormat });
+    const taxableTotal = (invoice?.items ?? []).reduce((total: number, item: any) => {
+        const isTaxable = Boolean(item.taxCodeId || item.taxBreakdown?.length || item.taxes?.length);
+        return total + (isTaxable ? Number(item.amount ?? 0) : 0);
+    }, 0);
+    const nonTaxableTotal = (invoice?.items ?? []).reduce((total: number, item: any) => {
+        const isTaxable = Boolean(item.taxCodeId || item.taxBreakdown?.length || item.taxes?.length);
+        return total + (isTaxable ? 0 : Number(item.amount ?? 0));
+    }, 0);
 
     async function onPost() {
         if (!id) return;
@@ -67,7 +79,7 @@ export default function SalesDetailPage() {
     }
 
     async function onVoid() {
-        if (!id) return;
+        if (!id || status !== "draft") return;
         setActionLoading(true);
         try {
             await voidInvoice(id);
@@ -123,23 +135,23 @@ export default function SalesDetailPage() {
         <div className="space-y-6">
             <div className="rounded-[28px] border bg-gradient-to-br from-slate-50 via-white to-slate-50 p-6 shadow-xl shadow-slate-200/40 dark:from-slate-900 dark:via-slate-900 dark:to-slate-950 dark:shadow-black/20">
                 <div className="flex flex-col gap-6 sm:flex-row sm:items-center sm:justify-between mb-8">
-                    <div className="flex items-center gap-4">
-                        <button
-                            onClick={() => router.push("/sales")}
-                            className="h-12 w-12 flex items-center justify-center rounded-2xl border bg-white shadow-sm hover:bg-slate-50 transition-all dark:bg-slate-800 dark:border-slate-700 dark:hover:bg-slate-700"
-                        >
-                            <ArrowLeft className="h-5 w-5" />
-                        </button>
-                        <div>
+                    <div className="flex flex-col items-start gap-3">
+                        <RegisterBackButton registerPath="/sales" registerLabel="Back to Sales Register" onHoverChange={setBackHovered} />
+                        <div className={cn("flex items-center gap-4 transition-transform duration-200", backHovered && "translate-y-12")}>
+                            <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-emerald-600 text-white shadow-lg shadow-emerald-500/20">
+                                <UserRound className="h-5 w-5" />
+                            </div>
+                            <div>
                             <div className="flex items-center gap-3">
                                 <h1 className="text-2xl font-bold tracking-tight text-foreground sm:text-3xl">
-                                    {invoice?.invoiceNo || "Invoice Draft"}
+                                    {customerName}
                                 </h1>
                                 <StatusBadge status={status} />
                             </div>
                             <p className="text-sm text-muted-foreground mt-1">
-                                Sales Invoice • Created on {new Date(invoice.createdAt).toLocaleDateString()}
+                                Sales Invoice • {invoiceNumber} • Created on {new Date(invoice.createdAt).toLocaleDateString()}
                             </p>
+                            </div>
                         </div>
                     </div>
 
@@ -228,9 +240,7 @@ export default function SalesDetailPage() {
                                                 <td className="py-4 text-right">
                                                     {invoice.items.reduce((s: number, i: any) => s + Number(i.qty || 0), 0)}
                                                 </td>
-                                                <td className="py-4 text-right">
-                                                    <MoneyText value={invoice.items.reduce((s: number, i: any) => s + Number(i.rate || 0), 0)} />
-                                                </td>
+                                                <td className="py-4 text-right" />
                                                 <td className="py-4 text-right">
                                                     <MoneyText value={invoice.items.reduce((s: number, i: any) => s + Number(i.amount ?? (Number(i.qty || 0) * Number(i.rate || 0))), 0)} />
                                                 </td>
@@ -240,11 +250,44 @@ export default function SalesDetailPage() {
                                 </table>
                             </div>
 
+                            {invoice?.sundries?.length > 0 && (
+                                <div className="mt-8 border-t border-slate-100 pt-6 dark:border-slate-800/50">
+                                    <div className="mb-4 flex items-center justify-between">
+                                        <div className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Bill Sundries</div>
+                                        <div className="text-xs font-medium text-muted-foreground">{invoice.sundries.length} entries</div>
+                                    </div>
+                                    <div className="divide-y divide-slate-100 dark:divide-slate-800/50">
+                                        {invoice.sundries.map((sundry: any) => (
+                                            <div key={sundry.id} className="flex items-center justify-between gap-4 py-3 text-sm">
+                                                <div className="min-w-0">
+                                                    <div className="truncate font-semibold text-foreground">{sundry.name}</div>
+                                                    <div className="mt-0.5 text-xs text-muted-foreground">
+                                                        {sundry.type === "less" ? "Less" : "Add"}
+                                                        {sundry.rate != null ? ` · ${Number(sundry.rate)}%` : ""}
+                                                    </div>
+                                                </div>
+                                                <div className="shrink-0 font-semibold text-foreground">
+                                                    <MoneyText value={Math.abs(Number(sundry.amount ?? 0))} />
+                                                </div>
+                                            </div>
+                                        ))}
+                                    </div>
+                                </div>
+                            )}
+
                             <div className="mt-12 pt-8 border-t border-slate-50 dark:border-slate-800/50 flex flex-col items-end">
                                 <div className="w-full sm:w-80 space-y-4">
                                     <div className="flex justify-between text-sm text-muted-foreground">
                                         <span>Subtotal</span>
                                         <span className="font-semibold text-foreground"><MoneyText value={Number(invoice.subtotal || 0)} /></span>
+                                    </div>
+                                    <div className="flex justify-between text-sm text-muted-foreground">
+                                        <span>Taxable Total</span>
+                                        <span className="font-semibold text-foreground"><MoneyText value={taxableTotal} /></span>
+                                    </div>
+                                    <div className="flex justify-between text-sm text-muted-foreground">
+                                        <span>Non-taxable Total</span>
+                                        <span className="font-semibold text-foreground"><MoneyText value={nonTaxableTotal} /></span>
                                     </div>
                                     <div className="flex justify-between text-sm text-muted-foreground">
                                         <span>VAT Amount</span>
@@ -268,16 +311,6 @@ export default function SalesDetailPage() {
                             <div className="text-xs font-bold uppercase tracking-wider text-slate-400 mb-6">Customer & Schedule</div>
                             <div className="space-y-6">
                                 <div className="flex items-start gap-4">
-                                    <div className="h-10 w-10 flex items-center justify-center rounded-xl bg-emerald-50 text-emerald-600 dark:bg-emerald-900/20 dark:text-emerald-400 shrink-0">
-                                        <Building2 className="h-5 w-5" />
-                                    </div>
-                                    <div>
-                                        <div className="text-[10px] font-bold text-slate-400 uppercase tracking-tight">Customer</div>
-                                        <div className="text-sm font-bold text-foreground mt-0.5">{invoice?.partyName || invoice?.party?.name || "—"}</div>
-                                    </div>
-                                </div>
-
-                                <div className="flex items-start gap-4">
                                     <div className="h-10 w-10 flex items-center justify-center rounded-xl bg-amber-50 text-amber-600 dark:bg-amber-900/20 dark:text-amber-400 shrink-0">
                                         <Calendar className="h-5 w-5" />
                                     </div>
@@ -298,6 +331,46 @@ export default function SalesDetailPage() {
                                         <div className="text-[10px] text-muted-foreground mt-0.5">{dueDate.secondary}</div>
                                     </div>
                                 </div>
+
+                                <div className="flex items-start gap-4">
+                                    <div className="h-10 w-10 flex items-center justify-center rounded-xl bg-indigo-50 text-indigo-600 dark:bg-indigo-900/20 dark:text-indigo-400 shrink-0">
+                                        <FileText className="h-5 w-5" />
+                                    </div>
+                                    <div>
+                                        <div className="text-[10px] font-bold text-slate-400 uppercase tracking-tight">Invoice Number</div>
+                                        <div className="text-sm font-bold text-foreground mt-0.5 break-all">{invoiceNumber}</div>
+                                    </div>
+                                </div>
+
+                                <div className="flex items-start gap-4">
+                                    <div className="h-10 w-10 flex items-center justify-center rounded-xl bg-blue-50 text-blue-600 dark:bg-blue-900/20 dark:text-blue-400 shrink-0">
+                                        <FileText className="h-5 w-5" />
+                                    </div>
+                                    <div className="min-w-0">
+                                        <div className="text-[10px] font-bold text-slate-400 uppercase tracking-tight">Reference Number</div>
+                                        <div className="text-sm font-bold text-foreground mt-0.5 break-all">{invoice?.referenceNo || "—"}</div>
+                                    </div>
+                                </div>
+
+                                <div className="flex items-start gap-4">
+                                    <div className="h-10 w-10 flex items-center justify-center rounded-xl bg-violet-50 text-violet-600 dark:bg-violet-900/20 dark:text-violet-400 shrink-0">
+                                        <Receipt className="h-5 w-5" />
+                                    </div>
+                                    <div>
+                                        <div className="text-[10px] font-bold text-slate-400 uppercase tracking-tight">Sales Type</div>
+                                        <div className="text-sm font-bold text-foreground mt-0.5">{invoice?.saleType?.name || invoice?.saleTypeName || "—"}</div>
+                                    </div>
+                                </div>
+
+                                <div className="flex items-start gap-4">
+                                    <div className="h-10 w-10 flex items-center justify-center rounded-xl bg-emerald-50 text-emerald-600 dark:bg-emerald-900/20 dark:text-emerald-400 shrink-0">
+                                        <Receipt className="h-5 w-5" />
+                                    </div>
+                                    <div>
+                                        <div className="text-[10px] font-bold text-slate-400 uppercase tracking-tight">Payment Method</div>
+                                        <div className="text-sm font-bold text-foreground mt-0.5">{invoice?.paymentMethod?.name || invoice?.paymentMethodName || "—"}</div>
+                                    </div>
+                                </div>
                             </div>
                         </div>
 
@@ -311,7 +384,7 @@ export default function SalesDetailPage() {
                             </div>
                         </div>
 
-                        {status !== "void" && (
+                        {status === "draft" && (
                             <Button
                                 variant="outline"
                                 onClick={() => setConfirmVoid(true)}
@@ -335,16 +408,18 @@ export default function SalesDetailPage() {
                 loading={actionLoading}
             />
 
-            <ConfirmDialog
-                open={confirmVoid}
-                title="Void Invoice?"
-                description="Voiding will revert the accounting impact. This action is irreversible."
-                confirmText="Void Invoice"
-                variant="danger"
-                onConfirm={onVoid}
-                onCancel={() => setConfirmVoid(false)}
-                loading={actionLoading}
-            />
+            {status === "draft" && (
+                <ConfirmDialog
+                    open={confirmVoid}
+                    title="Void Invoice?"
+                    description="Voiding will revert the accounting impact. This action is irreversible."
+                    confirmText="Void Invoice"
+                    variant="danger"
+                    onConfirm={onVoid}
+                    onCancel={() => setConfirmVoid(false)}
+                    loading={actionLoading}
+                />
+            )}
         </div>
     );
 }
