@@ -1,0 +1,3329 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  ActivityIndicator,
+  Alert,
+  AppState,
+  KeyboardAvoidingView,
+  Modal,
+  Platform,
+  Pressable,
+  RefreshControl,
+  SafeAreaView,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+  useColorScheme,
+} from "react-native";
+import { StatusBar } from "expo-status-bar";
+import { LinearGradient } from "expo-linear-gradient";
+import { Ionicons } from "@expo/vector-icons";
+import * as Crypto from "expo-crypto";
+import * as SecureStore from "expo-secure-store";
+import * as Network from "expo-network";
+import * as Print from "expo-print";
+import * as Sharing from "expo-sharing";
+import * as Notifications from "expo-notifications";
+import * as FileSystem from "expo-file-system/legacy";
+import * as DocumentPicker from "expo-document-picker";
+import * as ImagePicker from "expo-image-picker";
+import NepaliDate from "nepali-date-converter";
+import { api, apiMessage, clearSession, money as baseMoney, pingApi, readToken, revokeSession, saveSession, setSessionExpiredHandler, signIn, signInWithTotp, uploadStatementDocument } from "./api";
+import {
+  listOfflineSales,
+  listPendingSales,
+  loadCachedWorkspace,
+  loadCachedData,
+  loadLastSyncAt,
+  loadSaleCatalog,
+  saveLastSyncAt,
+  saveOfflineSale,
+  saveSaleCatalog,
+  saveCachedWorkspace,
+  saveCachedData,
+  clearUserCache,
+  type LocalSale,
+  type SaleCatalog,
+  type AlertPreferences,
+  DEFAULT_ALERT_PREFERENCES,
+  loadAlertPreferences,
+  saveAlertPreferences
+} from "./offline-store";
+import { syncPendingSales } from "./offline-sync";
+import { DEFAULT_PREFERENCES, loadPreferences, localizeDigits, resolveTheme, savePreferences, translate, type AppPreferences } from "./preferences";
+import { CalendarDatePicker } from "./components/CalendarDatePicker";
+import { BarcodeScannerSheet } from "./components/BarcodeScannerSheet";
+
+type Tab = "Home" | "Sales" | "Stock" | "More";
+type Stats = {
+  revenue?: number; expenses?: number; revenueTrend?: number; receivables?: number; payables?: number;
+  cashAtHand?: number; quickRatio?: number; recentActivity?: any[];
+  todaySales?: number; todayCollections?: number; overdueReceivables?: number;
+  overdueCustomers?: { id: string; name: string; amount: number }[];
+};
+type RecordRow = Record<string, any>;
+type ReportKind = "trial-balance" | "profit-loss" | "balance-sheet" | "party-aging" | "ledger" | "stock-summary";
+type OrderKind = "quotation" | "sales-order" | "purchase-order";
+type TransactionCategory = "sales" | "purchases" | "quotations" | "sales-orders" | "purchase-orders" | "vouchers";
+type SaleLine = { item: RecordRow; qty: number; rate: number; taxCodeIds: string[] };
+type InvoiceDraftInput = {
+  type: "sales" | "sales_return";
+  partyId: string;
+  date: string;
+  dateBs?: string;
+  receivableAccountId: string;
+  items: Array<{ itemId: string; description: string; qty: number; rate: number; taxCodeIds?: string[] }>;
+  sundries?: Array<{ billSundryId: string; name: string; type: "less"; amount: number }>;
+  memo?: string;
+  additionalNote?: string;
+  paymentMethodId?: string;
+  saleTypeId?: string;
+};
+
+const LIGHT_COLORS = {
+  ink: "#1B1838", navy: "#15122E", blue: "#5B4BDB", blueSoft: "#EFECFF",
+  muted: "#7A7794", pale: "#F6F5FB", line: "#E8E6F2", white: "#FFFFFF",
+  green: "#16A06E", greenSoft: "#E4F6EE", amber: "#C27A10", amberSoft: "#FFF3DF",
+  red: "#D14B5A", purple: "#D6458A",
+};
+const DARK_COLORS = {
+  ink: "#F1F0FA", navy: "#0C0A1B", blue: "#A99BFF", blueSoft: "#2B2450",
+  muted: "#B0ADC4", pale: "#11101A", line: "#302D3D", white: "#1D1B28",
+  green: "#55D6A5", greenSoft: "#18392E", amber: "#F2B85C", amberSoft: "#3C2D19",
+  red: "#FF8791", purple: "#F07EB2",
+};
+const C: { -readonly [K in keyof typeof LIGHT_COLORS]: string } = { ...LIGHT_COLORS };
+let styleVersion = 0;
+let styleCache: { version: number; value: ReturnType<typeof createStyles> } | null = null;
+let appliedColorScheme: "light" | "dark" = "light";
+let useDevanagariDigits = false;
+function money(value: number | string | null | undefined) {
+  return localizeDigits(baseMoney(value), useDevanagariDigits);
+}
+function localIsoDate(date = new Date()) {
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+}
+function bsDateForAd(value: string) {
+  return new NepaliDate(new Date(`${value}T12:00:00.000Z`)).format("YYYY-MM-DD", "en");
+}
+function applyColorScheme(mode: "light" | "dark") {
+  if (appliedColorScheme === mode) return;
+  appliedColorScheme = mode;
+  Object.assign(C, mode === "dark" ? DARK_COLORS : LIGHT_COLORS);
+  styleVersion += 1;
+}
+
+const TABS: { name: Tab; icon: keyof typeof Ionicons.glyphMap }[] = [
+  { name: "Home", icon: "grid-outline" }, { name: "Sales", icon: "receipt-outline" },
+  { name: "Stock", icon: "cube-outline" }, { name: "More", icon: "ellipsis-horizontal-circle-outline" },
+];
+const BIOMETRIC_LOCK_KEY = "lekhaly.mobile-biometric-lock";
+const BIOMETRIC_SENTINEL_KEY = "lekhaly.mobile-biometric-sentinel";
+Notifications.setNotificationHandler({ handleNotification: async () => ({ shouldShowBanner: true, shouldShowList: true, shouldPlaySound: false, shouldSetBadge: false }) });
+
+export default function App() {
+  const systemColorScheme = useColorScheme();
+  const [preferences, setPreferences] = useState<AppPreferences>(DEFAULT_PREFERENCES);
+  const resolvedTheme = resolveTheme(preferences.theme, systemColorScheme === "dark");
+  useDevanagariDigits = preferences.devanagariDigits;
+  applyColorScheme(resolvedTheme);
+  const [token, setToken] = useState<string | null>(null);
+  const [booting, setBooting] = useState(true);
+  const [tab, setTab] = useState<Tab>("Home");
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [stats, setStats] = useState<Stats | null>(null);
+  const [chart, setChart] = useState<RecordRow[]>([]);
+  const [invoices, setInvoices] = useState<RecordRow[]>([]);
+  const [transactionRows, setTransactionRows] = useState<RecordRow[]>([]);
+  const [hasMoreSales, setHasMoreSales] = useState(false);
+  const [loadingMoreSales, setLoadingMoreSales] = useState(false);
+  const [dashboardCacheAt, setDashboardCacheAt] = useState<string | null>(null);
+  const [salesCacheAt, setSalesCacheAt] = useState<string | null>(null);
+  const [reportsOpen, setReportsOpen] = useState(false);
+  const [reportsUpdatedAt, setReportsUpdatedAt] = useState<string | null>(null);
+  const [reportsError, setReportsError] = useState("");
+  const [reportsExporting, setReportsExporting] = useState(false);
+  const [reportsStepUpRequired, setReportsStepUpRequired] = useState(false);
+  const [items, setItems] = useState<RecordRow[]>([]);
+  const [warehouses, setWarehouses] = useState<RecordRow[]>([]);
+  const [selectedWarehouseId, setSelectedWarehouseId] = useState("");
+  const [selectedItemStock, setSelectedItemStock] = useState<RecordRow | null>(null);
+  const [company, setCompany] = useState<RecordRow | null>(null);
+  const [profile, setProfile] = useState<RecordRow | null>(null);
+  const [userPermissions, setUserPermissions] = useState<string[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+  const [actionOpen, setActionOpen] = useState(false);
+  const [saleOpen, setSaleOpen] = useState(false);
+  const [saleDocumentType, setSaleDocumentType] = useState<InvoiceDraftInput["type"]>("sales");
+  const [transactionOpen, setTransactionOpen] = useState(false);
+  const [transactionKind, setTransactionKind] = useState<"receipt" | "payment" | "purchase">("receipt");
+  const [orderKind, setOrderKind] = useState<OrderKind>("quotation");
+  const [orderOpen, setOrderOpen] = useState(false);
+  const [savingOrder, setSavingOrder] = useState(false);
+  const [saleCatalog, setSaleCatalog] = useState<SaleCatalog | null>(null);
+  const [partyList, setPartyList] = useState<RecordRow[]>([]);
+  const [itemList, setItemList] = useState<RecordRow[]>([]);
+  const [savingSale, setSavingSale] = useState(false);
+  const [savingTransaction, setSavingTransaction] = useState(false);
+  const [saleAttemptId, setSaleAttemptId] = useState(() => Crypto.randomUUID());
+  const [saleAttemptedOnline, setSaleAttemptedOnline] = useState(false);
+  const [transactionAttemptId, setTransactionAttemptId] = useState(() => Crypto.randomUUID());
+  const [transactionAttemptedOnline, setTransactionAttemptedOnline] = useState(false);
+  const [stockCountOpen, setStockCountOpen] = useState(false);
+  const [savingStockCount, setSavingStockCount] = useState(false);
+  const [voucherOpen, setVoucherOpen] = useState(false);
+  const [voucherType, setVoucherType] = useState<"journal" | "contra">("journal");
+  const [savingVoucher, setSavingVoucher] = useState(false);
+  const [inventoryAction, setInventoryAction] = useState<"adjustment" | "transfer" | null>(null);
+  const [savingInventoryAction, setSavingInventoryAction] = useState(false);
+  const [isOnline, setIsOnline] = useState(false);
+  const [syncing, setSyncing] = useState(false);
+  const [offlineSales, setOfflineSales] = useState<LocalSale[]>([]);
+  const [alertPreferences, setAlertPreferences] = useState<AlertPreferences>(DEFAULT_ALERT_PREFERENCES);
+  const [alertsOpen, setAlertsOpen] = useState(false);
+  const [pendingApprovals, setPendingApprovals] = useState<RecordRow[]>([]);
+  const [collectionRows, setCollectionRows] = useState<RecordRow[]>([]);
+  const [collectionsOpen, setCollectionsOpen] = useState(false);
+  const [lastSyncAt, setLastSyncAt] = useState<string | null>(null);
+  const [syncNotice, setSyncNotice] = useState("");
+  const [selectedRecord, setSelectedRecord] = useState<RecordRow | null>(null);
+  const [selectedCustomer, setSelectedCustomer] = useState<RecordRow | null>(null);
+  const [partyDirectoryOpen, setPartyDirectoryOpen] = useState(false);
+  const [reportInitialPartyId, setReportInitialPartyId] = useState("");
+  const [reportInitialKind, setReportInitialKind] = useState<ReportKind | null>(null);
+  const [ledgerOpen, setLedgerOpen] = useState(false);
+  const [ledgerParty, setLedgerParty] = useState<RecordRow | null>(null);
+  const [ledgerData, setLedgerData] = useState<RecordRow | null>(null);
+  const [partyVouchers, setPartyVouchers] = useState<RecordRow[]>([]);
+  const [selectedItem, setSelectedItem] = useState<RecordRow | null>(null);
+  const syncLock = useRef(false);
+  const previousLowStockIds = useRef<Set<string>>(new Set());
+  const [loginEmail, setLoginEmail] = useState("");
+  const [loginPassword, setLoginPassword] = useState("");
+  const [companyCode, setCompanyCode] = useState("");
+  const [challenge, setChallenge] = useState("");
+  const [totpCode, setTotpCode] = useState("");
+  const [authBusy, setAuthBusy] = useState(false);
+  const [authError, setAuthError] = useState("");
+  const [biometricEnabled, setBiometricEnabled] = useState(false);
+  const [locked, setLocked] = useState(false);
+  const [lockMessage, setLockMessage] = useState("");
+
+  const updatePreferences = async (next: AppPreferences) => {
+    setPreferences(next);
+    try { await savePreferences(next); }
+    catch (error) { Alert.alert("Settings could not be saved", apiMessage(error)); }
+  };
+
+  useEffect(() => {
+    Promise.all([readToken(), loadPreferences()]).then(async ([stored, savedPreferences]) => {
+      setPreferences(savedPreferences);
+      if (!stored) return;
+      const shouldLock = await SecureStore.getItemAsync(BIOMETRIC_LOCK_KEY) === "true";
+      setBiometricEnabled(shouldLock);
+      try {
+        const workspace = await loadCachedWorkspace();
+        if (workspace) {
+          setCompany(workspace.company);
+          setProfile(workspace.profile);
+          setUserPermissions(workspace.permissions || []);
+        }
+      } catch (error) {
+        setSyncNotice(`Offline workspace could not be restored: ${apiMessage(error)}`);
+      }
+      if (shouldLock) setLocked(true);
+      setToken(stored);
+    }).catch((error) => {
+      setAuthError(apiMessage(error));
+    }).catch((error) => {
+      setAuthError(apiMessage(error));
+    }).finally(() => setBooting(false));
+  }, []);
+
+  const unlockDevice = async () => {
+    setLockMessage("");
+    try {
+      const sentinel = await SecureStore.getItemAsync(BIOMETRIC_SENTINEL_KEY, {
+        requireAuthentication: true,
+        authenticationPrompt: "Unlock Lekhaly"
+      });
+      if (sentinel === "enabled") setLocked(false);
+      else setLockMessage("App lock could not be verified. Try again or sign out.");
+    } catch (error) {
+      setLockMessage(apiMessage(error));
+    }
+  };
+
+  useEffect(() => {
+    if (token && biometricEnabled && locked) void unlockDevice();
+  }, [biometricEnabled, locked, token]);
+
+  useEffect(() => {
+    if (!token || !biometricEnabled) return;
+    let backgrounded = false;
+    const subscription = AppState.addEventListener("change", (state) => {
+      if (state !== "active") backgrounded = true;
+      else if (backgrounded) {
+        backgrounded = false;
+        setLocked(true);
+      }
+    });
+    return () => subscription.remove();
+  }, [biometricEnabled, token]);
+
+  useEffect(() => {
+    const current = new Set(items.filter((item) => item.isLowStock).map((item) => String(item.id)));
+    const newlyLow = items.filter((item) => item.isLowStock && !previousLowStockIds.current.has(String(item.id)));
+    previousLowStockIds.current = current;
+    if (!token || !alertPreferences.lowStock || !newlyLow.length) return;
+    void (async () => {
+      const permission = await Notifications.getPermissionsAsync();
+      const granted = permission.granted || (await Notifications.requestPermissionsAsync()).granted;
+      if (!granted) return;
+      await Notifications.scheduleNotificationAsync({ content: {
+        title: newlyLow.length === 1 ? "Low stock alert" : `${newlyLow.length} low stock alerts`,
+        body: newlyLow.length === 1 ? `${newlyLow[0].name} is below its reorder level.` : `${newlyLow.slice(0, 3).map((item) => item.name).join(", ")}${newlyLow.length > 3 ? " and more" : ""} need restocking.`,
+        data: { screen: "Stock" }
+      }, trigger: null });
+    })().catch((error) => setSyncNotice(`Stock notification could not be shown: ${apiMessage(error)}`));
+  }, [items, token, alertPreferences.lowStock]);
+
+  const toggleBiometricLock = async () => {
+    try {
+      if (biometricEnabled) {
+        const sentinel = await SecureStore.getItemAsync(BIOMETRIC_SENTINEL_KEY, {
+          requireAuthentication: true,
+          authenticationPrompt: "Disable Lekhaly app lock"
+        });
+        if (sentinel !== "enabled") return;
+        await SecureStore.deleteItemAsync(BIOMETRIC_SENTINEL_KEY);
+        await SecureStore.deleteItemAsync(BIOMETRIC_LOCK_KEY);
+        setBiometricEnabled(false);
+        return;
+      }
+      await SecureStore.setItemAsync(BIOMETRIC_SENTINEL_KEY, "enabled", {
+        requireAuthentication: true,
+        authenticationPrompt: "Enable Lekhaly app lock"
+      });
+      const sentinel = await SecureStore.getItemAsync(BIOMETRIC_SENTINEL_KEY, {
+        requireAuthentication: true,
+        authenticationPrompt: "Confirm Lekhaly app lock"
+      });
+      if (sentinel !== "enabled") throw new Error("Biometric authentication could not be confirmed.");
+      await SecureStore.setItemAsync(BIOMETRIC_LOCK_KEY, "true");
+      setBiometricEnabled(true);
+    } catch (error) {
+      Alert.alert("Couldn't enable app lock", apiMessage(error));
+    }
+  };
+
+  useEffect(() => {
+    setSessionExpiredHandler(() => {
+      setToken(null);
+      setLocked(false);
+      setStats(null);
+      setCompany(null);
+      setProfile(null);
+      setUserPermissions([]);
+      setAuthError("Your session has expired. Sign in again.");
+    });
+    return () => setSessionExpiredHandler(null);
+  }, []);
+
+  const companyId = String(company?.id || profile?.companyId || "");
+  const hasPermission = (permission: string) => userPermissions.includes(permission);
+  const alertCount =
+    (alertPreferences.lowStock ? items.filter((item) => item.isLowStock).length : 0) +
+    (alertPreferences.overdue ? stats?.overdueCustomers?.length || 0 : 0) +
+    (alertPreferences.approvals ? pendingApprovals.length : 0) +
+    (alertPreferences.syncProblems ? offlineSales.filter((record) => record.syncState === "error").length : 0);
+
+  const refreshOfflineSales = useCallback(async (id = companyId) => {
+    if (!id) return;
+    const [savedSales, savedSyncAt, cachedCatalog] = await Promise.all([
+      listOfflineSales(id),
+      loadLastSyncAt(id),
+      loadSaleCatalog(id)
+    ]);
+    setOfflineSales(savedSales);
+    setLastSyncAt(savedSyncAt);
+    if (cachedCatalog) {
+      setSaleCatalog(cachedCatalog);
+      setPartyList(cachedCatalog.parties);
+      setItemList(cachedCatalog.items);
+    }
+  }, [companyId]);
+
+  const refreshSaleCatalog = useCallback(async (authToken: string, id: string) => {
+    const [partiesResult, goodsResult, accountsResult, taxesResult, methodsResult, typesResult, sundriesResult] = await Promise.allSettled([
+      api<any>("/parties?isActive=true&includeBalance=true&take=1000", {}, authToken),
+      api<any>("/items?isActive=true&take=1000", {}, authToken),
+      api<any>("/accounts?take=1000", {}, authToken),
+      api<any>("/taxes?isActive=true&take=1000", {}, authToken),
+      api<any>("/payment-methods?isActive=true&take=100", {}, authToken),
+      api<any>("/sale-types?isActive=true&take=100", {}, authToken),
+      api<any>("/bill-sundries?isActive=true&take=100", {}, authToken)
+    ]);
+    const cached = await loadSaleCatalog(id);
+    const rows = <T,>(result: PromiseSettledResult<any>, fallback: T[]): T[] => {
+      if (result.status !== "fulfilled") return fallback;
+      const value = result.value;
+      return Array.isArray(value) ? value : value?.items || value?.data || fallback;
+    };
+    const catalog: SaleCatalog = {
+      parties: rows(partiesResult, cached?.parties || []),
+      items: rows(goodsResult, cached?.items || []),
+      accounts: rows(accountsResult, cached?.accounts || []),
+      taxes: rows(taxesResult, cached?.taxes || []),
+      paymentMethods: rows(methodsResult, cached?.paymentMethods || []),
+      saleTypes: rows(typesResult, cached?.saleTypes || []),
+      billSundries: rows(sundriesResult, cached?.billSundries || [])
+    };
+    const failed = [partiesResult, goodsResult, accountsResult, taxesResult, methodsResult, typesResult, sundriesResult]
+      .filter((result) => result.status === "rejected");
+    if (failed.length === 7 && !cached) {
+      throw new Error("Sale options could not be loaded or cached. Connect to the internet and try again.");
+    }
+    await saveSaleCatalog(id, catalog);
+    setSaleCatalog(catalog);
+    setPartyList(catalog.parties);
+    setItemList(catalog.items);
+    if (failed.length) setSyncNotice("Some sale options could not refresh; cached values are being used.");
+  }, []);
+
+  const checkConnection = useCallback(async () => {
+    try {
+      const state = await Network.getNetworkStateAsync();
+      if (!state.isConnected || state.isInternetReachable === false) {
+        setIsOnline(false);
+        return false;
+      }
+      await pingApi();
+      setIsOnline(true);
+      return true;
+    } catch {
+      setIsOnline(false);
+      return false;
+    }
+  }, []);
+
+  const syncNow = useCallback(async (silent = false) => {
+    if (!token || !companyId || syncLock.current) return;
+    syncLock.current = true;
+    setSyncing(true);
+    try {
+      const hasPendingSales = (await listPendingSales(companyId)).some((record) => record.kind === "sales");
+      const result = await syncPendingSales(companyId, token);
+      await refreshOfflineSales(companyId);
+      if (result.failed === 0 && result.pending === 0) {
+        const syncedAt = new Date().toISOString();
+        await saveLastSyncAt(companyId, syncedAt);
+        setLastSyncAt(syncedAt);
+        setSyncNotice(result.synced ? `${result.synced} offline record${result.synced === 1 ? "" : "s"} synced and posted.` : "Everything is synced.");
+      } else {
+        setSyncNotice(`${result.failed} offline record${result.failed === 1 ? "" : "s"} need attention. Open More to review and retry.`);
+      }
+      if (result.synced && hasPendingSales && userPermissions.includes("voucher.preview")) {
+        try {
+          const invoicesResult = await api<any>("/invoices?type=sales&take=30", {}, token);
+          const refreshedInvoices: RecordRow[] = (Array.isArray(invoicesResult) ? invoicesResult : invoicesResult?.items || [])
+            .map((invoice: RecordRow) => ({ ...invoice, category: "sales" as TransactionCategory }));
+          setInvoices(refreshedInvoices);
+          setTransactionRows((current) => [
+            ...current.filter((record) => record.category !== "sales"),
+            ...refreshedInvoices
+          ]);
+        } catch (error) {
+          setSyncNotice(`Sales posted, but the invoice list could not refresh: ${apiMessage(error)}`);
+        }
+      }
+      if (!silent && result.failed) {
+        Alert.alert("Some records could not sync", `${result.failed} offline record${result.failed === 1 ? "" : "s"} need attention. Open More to review each error.`);
+      }
+    } catch (error) {
+      const message = apiMessage(error);
+      setSyncNotice(`Sync failed: ${message}`);
+      if (!silent) Alert.alert("Sync failed", message);
+    } finally {
+      syncLock.current = false;
+      setSyncing(false);
+    }
+  }, [companyId, refreshOfflineSales, token, userPermissions]);
+
+  useEffect(() => {
+    if (!token) return;
+    let active = true;
+    const check = async () => {
+      if (!active) return;
+      await checkConnection();
+    };
+    void check();
+    const networkSubscription = Network.addNetworkStateListener((state) => {
+      if (state.isConnected && state.isInternetReachable !== false) void check();
+      else setIsOnline(false);
+    });
+    const appStateSubscription = AppState.addEventListener("change", (state) => {
+      if (state === "active") void check();
+    });
+    const interval = setInterval(check, 20000);
+    return () => {
+      active = false;
+      networkSubscription.remove();
+      appStateSubscription.remove();
+      clearInterval(interval);
+    };
+  }, [checkConnection, token]);
+
+  useEffect(() => {
+    if (!companyId) return;
+    void refreshOfflineSales(companyId).catch((error) => setSyncNotice(apiMessage(error)));
+    void loadAlertPreferences(companyId).then(setAlertPreferences).catch((error) => setSyncNotice(apiMessage(error)));
+    void Promise.all([
+      loadCachedData<{ stats: Stats; chart: RecordRow[] }>(companyId, "dashboard"),
+      loadCachedData<RecordRow[]>(companyId, "sales")
+    ]).then(([dashboardCache, salesCache]) => {
+      if (dashboardCache) {
+        setStats({
+          recentActivity: recentWithinDays(dashboardCache.data.stats.recentActivity || [], 3)
+        });
+        setChart([]);
+        setDashboardCacheAt(dashboardCache.updatedAt);
+      }
+      if (salesCache) {
+        const recentSales = recentWithinDays(salesCache.data, 3);
+        setInvoices(recentSales.map((invoice) => ({ ...invoice, isCachedRecord: true })));
+        setSalesCacheAt(salesCache.updatedAt);
+      }
+    }).catch((error) => setSyncNotice(apiMessage(error)));
+  }, [companyId, refreshOfflineSales]);
+
+  useEffect(() => {
+    if (!isOnline || !token || !companyId) return;
+    void refreshSaleCatalog(token, companyId).catch((error) => setSyncNotice(apiMessage(error)));
+  }, [companyId, isOnline, refreshSaleCatalog, token]);
+
+  useEffect(() => {
+    if (isOnline && token && companyId) void syncNow(true);
+  }, [companyId, isOnline, syncNow, token]);
+
+  const loadData = useCallback(async (authToken: string, showSpinner = true) => {
+    if (showSpinner) setLoading(true);
+    try {
+      const [dash, trend, business, user, authUser] = await Promise.all([
+        api<Stats>("/reports/dashboard/stats?calendar=BS", {}, authToken),
+        api<RecordRow[]>("/reports/dashboard/charts", {}, authToken),
+        api<RecordRow>("/auth/company", {}, authToken),
+        api<RecordRow>("/auth/profile", {}, authToken),
+        api<{ perms?: string[] }>("/auth/me", {}, authToken),
+      ]);
+      setStats(dash);
+      setChart(Array.isArray(trend) ? trend : []);
+      const refreshedAt = new Date().toISOString();
+      setDashboardCacheAt(refreshedAt);
+      if (companyId) {
+        setLastSyncAt(refreshedAt);
+        try {
+          await Promise.all([
+            saveCachedData(companyId, "dashboard", {
+              stats: { recentActivity: recentWithinDays(dash.recentActivity || [], 3) },
+              chart: []
+            }, refreshedAt),
+            saveLastSyncAt(companyId, refreshedAt)
+          ]);
+        } catch (error) {
+          setSyncNotice(`Latest dashboard data loaded but could not be cached: ${apiMessage(error)}`);
+        }
+      }
+      setCompany(business);
+      setProfile(user);
+      const permissions = Array.isArray(authUser.perms) ? authUser.perms : [];
+      setUserPermissions(permissions);
+      try {
+        await saveCachedWorkspace({ company: business, profile: user, permissions });
+      } catch (error) {
+        setSyncNotice(`Workspace cache failed: ${apiMessage(error)}`);
+      }
+      if (permissions.includes("masters.read")) {
+        try {
+          const [itemResult, stockReport] = await Promise.all([
+            api<any>("/items?isActive=true&take=1000", {}, authToken),
+            api<any>("/inventory/report", {}, authToken)
+          ]);
+          const itemRows: RecordRow[] = Array.isArray(itemResult) ? itemResult : itemResult?.items || [];
+          const stockRows: RecordRow[] = Array.isArray(stockReport) ? stockReport : stockReport?.items || [];
+          const stockById = new Map(stockRows.map((row) => [row.id, row]));
+          setItems(itemRows.map((row) => ({ ...row, ...(stockById.get(row.id) || {}) })));
+        } catch (error) {
+          setSyncNotice(`Stock alerts could not refresh: ${apiMessage(error)}`);
+        }
+      } else {
+        setItems([]);
+      }
+      if (permissions.includes("masters.read")) {
+        try {
+          const approvals = await api<any>("/inventory/movement-approvals?status=pending&take=100", {}, authToken);
+          setPendingApprovals(Array.isArray(approvals) ? approvals : approvals?.items || []);
+        } catch (error) {
+          setSyncNotice(`Pending approvals could not refresh: ${apiMessage(error)}`);
+        }
+      } else {
+        setPendingApprovals([]);
+      }
+    } catch (error) {
+      if ((error as any)?.status === 401) {
+        await clearSession();
+        setToken(null);
+        setAuthError("Your session has expired. Sign in again.");
+      } else {
+        Alert.alert("Couldn't refresh", apiMessage(error));
+      }
+    } finally {
+      setLoading(false);
+      setRefreshing(false);
+    }
+  }, [companyId]);
+
+  const loadInvoices = useCallback(async () => {
+    if (!token) return;
+    setLoading(true);
+    try {
+      const local = companyId ? await listOfflineSales(companyId) : [];
+      setOfflineSales(local);
+      const localRows = local.filter((sale) => sale.kind === "sales" && sale.syncState !== "synced").map((sale) => ({
+        id: sale.id,
+        localId: sale.id,
+        category: "sales" as TransactionCategory,
+        localNumber: sale.localNumber,
+        invoiceNumber: sale.invoiceNumber,
+        status: "proforma",
+        syncState: sale.syncState,
+        syncError: sale.syncError,
+        partyId: sale.payload.partyId,
+        party: { name: saleCatalog?.parties.find((party) => party.id === sale.payload.partyId)?.name || "Customer" },
+        date: sale.payload.date,
+        grandTotal: sale.payload.items.reduce((sum: number, line: RecordRow) => sum + Number(line.qty) * Number(line.rate), 0),
+        payload: sale.payload,
+        isLocalProforma: true
+      }));
+      if (!isOnline) {
+        const cached = companyId ? await loadCachedData<RecordRow[]>(companyId, "sales") : null;
+        const recentSales = cached ? recentWithinDays(cached.data, 3).map((invoice) => ({ ...invoice, isCachedRecord: true })) : [];
+        setSalesCacheAt(cached?.updatedAt || null);
+        setHasMoreSales(false);
+        setInvoices([...localRows, ...recentSales]);
+        setTransactionRows([...localRows, ...recentSales.map((row) => ({ ...row, category: "sales" as TransactionCategory }))]);
+        return;
+      }
+
+      const [invoiceResult, purchaseResult, voucherResult, quotationResult, salesOrderResult, purchaseOrderResult] = await Promise.allSettled([
+        api<any>("/invoices?type=sales&take=200&skip=0", {}, token),
+        api<any>("/vouchers?voucherType=purchase&take=100", {}, token),
+        api<any>("/vouchers?take=100", {}, token),
+        api<any>("/quotations?take=100", {}, token),
+        api<any>("/sales-orders?take=100", {}, token),
+        api<any>("/purchase-orders?take=100", {}, token)
+      ]);
+      if (invoiceResult.status === "rejected") throw invoiceResult.reason;
+      const rows = (value: any): RecordRow[] => Array.isArray(value) ? value : value?.data || value?.items || [];
+      const serverInvoices = rows(invoiceResult.value).map((row) => ({ ...row, category: "sales" as TransactionCategory }));
+      setHasMoreSales(serverInvoices.length === 200);
+      setInvoices([...localRows, ...serverInvoices]);
+      const purchases = purchaseResult.status === "fulfilled"
+        ? rows(purchaseResult.value).map((row) => ({ ...row, category: "purchases" as TransactionCategory }))
+        : [];
+      const voucherRecords = voucherResult.status === "fulfilled"
+        ? rows(voucherResult.value)
+          .filter((row) => !["purchase", "sales_invoice"].includes(String(row.voucherType || "").toLowerCase()))
+          .map((row) => ({ ...row, category: "vouchers" as TransactionCategory }))
+        : [];
+      const quotations = quotationResult.status === "fulfilled"
+        ? rows(quotationResult.value).map((row) => ({ ...row, category: "quotations" as TransactionCategory }))
+        : [];
+      const salesOrders = salesOrderResult.status === "fulfilled"
+        ? rows(salesOrderResult.value).map((row) => ({ ...row, category: "sales-orders" as TransactionCategory }))
+        : [];
+      const purchaseOrders = purchaseOrderResult.status === "fulfilled"
+        ? rows(purchaseOrderResult.value).map((row) => ({ ...row, category: "purchase-orders" as TransactionCategory }))
+        : [];
+      const allRows: RecordRow[] = [
+        ...localRows,
+        ...serverInvoices,
+        ...purchases,
+        ...voucherRecords,
+        ...quotations,
+        ...salesOrders,
+        ...purchaseOrders
+      ];
+      setTransactionRows(allRows.sort((a, b) => {
+        const dateValue = (row: RecordRow) => row.date || row.voucherDate || row.orderDate || row.quotationDate || row.createdAt || 0;
+        return new Date(dateValue(b)).getTime() - new Date(dateValue(a)).getTime();
+      }));
+      const auxiliaryFailures = [purchaseResult, voucherResult, quotationResult, salesOrderResult, purchaseOrderResult]
+        .filter((result) => result.status === "rejected").length;
+      if (auxiliaryFailures) setSyncNotice(`${auxiliaryFailures} transaction list${auxiliaryFailures === 1 ? "" : "s"} could not refresh. Check your role access or connection.`);
+      const refreshedAt = new Date().toISOString();
+      if (companyId) {
+        setSalesCacheAt(refreshedAt);
+        try {
+          await Promise.all([
+            saveCachedData(companyId, "sales", recentWithinDays(serverInvoices, 3), refreshedAt),
+            saveLastSyncAt(companyId, refreshedAt)
+          ]);
+          setLastSyncAt(refreshedAt);
+        } catch (error) {
+          setSyncNotice(`Sales refreshed but could not be cached: ${apiMessage(error)}`);
+        }
+      }
+    } catch (error) {
+      Alert.alert("Sales unavailable", apiMessage(error));
+    }
+    finally { setLoading(false); setRefreshing(false); }
+  }, [companyId, isOnline, saleCatalog, token]);
+
+  const loadMoreSales = async () => {
+    if (!token || !isOnline || loadingMoreSales || !hasMoreSales) return;
+    setLoadingMoreSales(true);
+    try {
+      const skip = invoices.filter((invoice) => !invoice.isLocalProforma).length;
+      const result = await api<any>(`/invoices?type=sales&take=200&skip=${skip}`, {}, token);
+      const rows: RecordRow[] = (Array.isArray(result) ? result : result?.items || [])
+        .map((row: RecordRow) => ({ ...row, category: "sales" as TransactionCategory }));
+      setInvoices((current) => {
+        const existingIds = new Set(current.map((invoice) => invoice.id));
+        return [...current, ...rows.filter((invoice) => !existingIds.has(invoice.id))];
+      });
+      setTransactionRows((current) => {
+        const existingIds = new Set(current.filter((row) => row.category === "sales").map((row) => row.id));
+        return [...current, ...rows.filter((row) => !existingIds.has(row.id))];
+      });
+      setHasMoreSales(rows.length === 200);
+      if (companyId) {
+        const refreshedAt = new Date().toISOString();
+        const merged = [...invoices.filter((invoice) => !invoice.isLocalProforma), ...rows];
+        setSalesCacheAt(refreshedAt);
+        try {
+          await saveCachedData(companyId, "sales", recentWithinDays(merged, 3), refreshedAt);
+        } catch (error) {
+          setSyncNotice(`More sales loaded but could not be cached: ${apiMessage(error)}`);
+        }
+      }
+    } catch (error) {
+      Alert.alert("Couldn't load more sales", apiMessage(error));
+    } finally {
+      setLoadingMoreSales(false);
+    }
+  };
+
+  const openReports = async () => {
+    if (!hasPermission("reports.view")) {
+      Alert.alert("Permission required", "Your role does not allow viewing reports.");
+      return;
+    }
+    setReportsOpen(true);
+    setReportsUpdatedAt(null);
+    setReportsError("");
+    setReportsStepUpRequired(false);
+  };
+
+  const createParty = async (payload: { type: "customer" | "supplier"; name: string; phone?: string; email?: string; address?: string }) => {
+    if (!token || !isOnline) throw new Error("Connect to the internet to add a customer or vendor.");
+    if (!hasPermission("masters.write")) throw new Error("Your role does not allow adding customers or suppliers.");
+    const created = await api<RecordRow>("/parties", { method: "POST", body: JSON.stringify(payload) }, token);
+    const refreshed = await api<any>("/parties?isActive=true&includeBalance=true&take=1000", {}, token);
+    setPartyList(Array.isArray(refreshed) ? refreshed : refreshed?.items || []);
+    Alert.alert("Party added", `${created.name || payload.name} is ready to use.`);
+  };
+
+  const previewReport = async (report: ReportKind, from?: string, to?: string, filters?: { partyId?: string; accountId?: string }) => {
+    if (!token) throw new Error("Sign in again to load report data.");
+    const params = new URLSearchParams();
+    if (from) params.set("from", `${from}T00:00:00.000Z`);
+    if (to) params.set("to", `${to}T23:59:59.999Z`);
+    if (filters?.partyId) params.set("partyId", filters.partyId);
+    if (filters?.accountId) params.set("accountId", filters.accountId);
+    return api<RecordRow>(`/reports/${report}${params.size ? `?${params.toString()}` : ""}`, {}, token);
+  };
+
+  const exportReport = async (report: ReportKind, stepUpCode: string, from?: string, to?: string, filters?: { partyId?: string; accountId?: string }, action: "export" | "share" = "export") => {
+    if (!hasPermission("export.pdf")) {
+      setReportsError("Your role does not allow PDF exports.");
+      return;
+    }
+    if (!isOnline || !token) {
+      setReportsError("Connect to the internet to export the latest report.");
+      return;
+    }
+    setReportsExporting(true);
+    setReportsError("");
+    try {
+      const reportToken = stepUpCode.trim()
+        ? (await api<{ stepUpToken: string }>("/auth/step-up", {
+            method: "POST",
+            body: JSON.stringify({ code: stepUpCode.trim() })
+          }, token)).stepUpToken
+        : token;
+      const request: Record<string, string> = { report, format: "pdf" };
+      if (from) request.from = `${from}T00:00:00.000Z`;
+      if (to) request.to = `${to}T23:59:59.999Z`;
+      if (filters?.partyId) request.partyId = filters.partyId;
+      if (filters?.accountId) request.accountId = filters.accountId;
+      const stockParams = new URLSearchParams();
+      if (report === "stock-summary" && selectedWarehouseId) stockParams.set("warehouseId", selectedWarehouseId);
+      if (report === "stock-summary" && from) stockParams.set("from", `${from}T00:00:00.000Z`);
+      if (report === "stock-summary" && to) stockParams.set("to", `${to}T23:59:59.999Z`);
+      const stockQuery = stockParams.size ? `?${stockParams.toString()}` : "";
+      const result = await api<RecordRow>(report === "stock-summary" ? `/inventory/report/export${stockQuery}` : "/reports/export", {
+        method: "POST",
+        body: report === "stock-summary" ? undefined : JSON.stringify(request)
+      }, reportToken);
+      const html = report === "stock-summary"
+        ? buildStockReportHtml(company?.name || "Lekhaly", Array.isArray(result) ? result : result?.items || [], selectedWarehouseId ? warehouses.find((row) => row.id === selectedWarehouseId)?.name : undefined)
+        : buildReportHtml(report, result.data, company?.name || "Lekhaly", result.generatedAt, result.period);
+      const file = await Print.printToFileAsync({ html });
+      const fileUri = file.uri;
+      if (action === "share") {
+        if (!await Sharing.isAvailableAsync()) throw new Error("Sharing is not available on this device.");
+        await Sharing.shareAsync(fileUri, { mimeType: "application/pdf", dialogTitle: `Share ${reportTitle(report)} PDF`, UTI: "com.adobe.pdf" });
+      } else if (Platform.OS === "android") {
+        const access = await FileSystem.StorageAccessFramework.requestDirectoryPermissionsAsync();
+        if (!access.granted) throw new Error("Choose a folder to save the PDF.");
+        const destination = await FileSystem.StorageAccessFramework.createFileAsync(access.directoryUri, result.fileName || `${report}.pdf`, "application/pdf");
+        const encoded = await FileSystem.readAsStringAsync(fileUri, { encoding: FileSystem.EncodingType.Base64 });
+        await FileSystem.writeAsStringAsync(destination, encoded, { encoding: FileSystem.EncodingType.Base64 });
+      } else {
+        await Print.printAsync({ uri: fileUri });
+      }
+      setReportsUpdatedAt(result.generatedAt || new Date().toISOString());
+      setReportsStepUpRequired(false);
+      setReportsError("");
+      Alert.alert(action === "share" ? "PDF ready to share" : "PDF exported", `${result.fileName || `${report}.pdf`} was generated from current server data.`);
+    } catch (error) {
+      const message = apiMessage(error);
+      if (/step-up required/i.test(message)) {
+        setReportsStepUpRequired(true);
+        setReportsError("Verify with your authenticator code to continue this sensitive export.");
+      } else {
+        setReportsError(`Report export failed: ${message}`);
+      }
+    } finally {
+      setReportsExporting(false);
+    }
+  };
+
+
+  const loadItems = useCallback(async (search = "") => {
+    if (!token) return;
+    setLoading(true);
+    try {
+      const [result, stockReport, warehouseResult] = await Promise.all([
+        api<any>(`/items?isActive=true&take=30${search.trim() ? `&q=${encodeURIComponent(search.trim())}` : ""}`, {}, token),
+        api<any>(`/inventory/report${selectedWarehouseId ? `?warehouseId=${encodeURIComponent(selectedWarehouseId)}` : ""}`, {}, token),
+        api<any>("/warehouses?isActive=true", {}, token),
+      ]);
+      const itemRows: RecordRow[] = Array.isArray(result) ? result : result?.items || [];
+      const stockRows: RecordRow[] = Array.isArray(stockReport) ? stockReport : stockReport?.items || [];
+      const stockById = new Map(stockRows.map((row) => [row.id, row]));
+      setItems(itemRows.map((row) => ({ ...row, ...(stockById.get(row.id) || {}) })));
+      const warehouseRows: RecordRow[] = Array.isArray(warehouseResult) ? warehouseResult : warehouseResult?.items || [];
+      setWarehouses(warehouseRows);
+      if (selectedWarehouseId && !warehouseRows.some((warehouse) => warehouse.id === selectedWarehouseId)) {
+        setSelectedWarehouseId("");
+      }
+    } catch (error) { Alert.alert("Inventory unavailable", apiMessage(error)); }
+    finally { setLoading(false); setRefreshing(false); }
+  }, [selectedWarehouseId, token]);
+
+  const openItem = async (item: RecordRow) => {
+    setSelectedItem(item);
+    setSelectedItemStock(null);
+    if (!token || !isOnline || !hasPermission("masters.read")) return;
+    try {
+      const query = selectedWarehouseId ? `?warehouseId=${encodeURIComponent(selectedWarehouseId)}` : "";
+      const stock = await api<RecordRow>(`/items/${item.id}/stock${query}`, {}, token);
+      setSelectedItemStock(stock);
+    } catch (error) {
+      Alert.alert("Warehouse stock unavailable", apiMessage(error));
+    }
+  };
+
+  const updateAlertPreference = async (key: keyof AlertPreferences, enabled: boolean) => {
+    const next = { ...alertPreferences, [key]: enabled };
+    setAlertPreferences(next);
+    if (!companyId) return;
+    try {
+      await saveAlertPreferences(companyId, next);
+    } catch (error) {
+      Alert.alert("Couldn't save alert preferences", apiMessage(error));
+    }
+  };
+
+  const createStockCount = async (body: RecordRow) => {
+    if (!token || !isOnline) {
+      Alert.alert("Connect to create a stock count", "Stock counts require a live connection so current system quantities can be checked.");
+      return;
+    }
+    if (!hasPermission("masters.write")) {
+      Alert.alert("Permission required", "Your role does not allow creating or completing stock counts.");
+      return;
+    }
+    setSavingStockCount(true);
+    try {
+      const count = await api<RecordRow>("/inventory/stock-counts", {
+        method: "POST",
+        body: JSON.stringify(body)
+      }, token);
+      if (!count?.id) throw new Error("The server did not return the stock count ID.");
+      await api(`/inventory/stock-counts/${count.id}/complete`, {
+        method: "POST",
+        body: JSON.stringify({ adjustmentAccountId: body.adjustmentAccountId })
+      }, token);
+      setStockCountOpen(false);
+      await loadItems();
+      Alert.alert("Stock count completed", "The system stock quantities have been reconciled with your count.");
+    } catch (error) {
+      Alert.alert("Couldn't complete stock count", apiMessage(error));
+    } finally {
+      setSavingStockCount(false);
+    }
+  };
+
+  const openVoucher = async (kind: "journal" | "contra") => {
+    if (!hasPermission("voucher.draft.create")) {
+      Alert.alert("Permission required", "Your role does not allow creating transaction drafts.");
+      return;
+    }
+    if (!isOnline || !token) {
+      Alert.alert("Connection required", "Journal and contra vouchers require an internet connection.");
+      return;
+    }
+    setActionOpen(false);
+    setVoucherType(kind);
+    setVoucherOpen(true);
+    if (!companyId) return;
+    try {
+      const cached = await loadSaleCatalog(companyId);
+      if (cached) setSaleCatalog(cached);
+      await refreshSaleCatalog(token, companyId);
+    } catch (error) { Alert.alert("Voucher options unavailable", apiMessage(error)); }
+  };
+
+  const saveGeneralVoucher = async (payload: RecordRow) => {
+    if (!token || !hasPermission("voucher.draft.create")) return;
+    setSavingVoucher(true);
+    const id = Crypto.randomUUID();
+    try {
+      const draft = await api<RecordRow>("/vouchers/draft", {
+        method: "POST", headers: { "Idempotency-Key": id }, body: JSON.stringify(payload),
+      }, token);
+      setVoucherOpen(false);
+      await loadInvoices();
+      Alert.alert("Draft saved", `${draft.voucherNumber || "Voucher draft"} is ready to review and post.`);
+    } catch (error) { Alert.alert("Couldn't save voucher", apiMessage(error)); }
+    finally { setSavingVoucher(false); }
+  };
+
+  const saveInventoryAction = async (endpoint: "adjustment" | "transfer", payload: RecordRow) => {
+    if (!token || !hasPermission("masters.write")) {
+      Alert.alert("Permission required", "Your role does not allow inventory changes.");
+      return;
+    }
+    if (!isOnline) {
+      Alert.alert("Connection required", "Stock adjustments and transfers require an internet connection.");
+      return;
+    }
+    setSavingInventoryAction(true);
+    try {
+      await api(`/inventory/${endpoint}`, { method: "POST", body: JSON.stringify(payload) }, token);
+      setInventoryAction(null);
+      await loadItems();
+      Alert.alert(endpoint === "adjustment" ? "Stock adjusted" : "Stock transferred", "The inventory movement was recorded.");
+    } catch (error) { Alert.alert("Inventory movement failed", apiMessage(error)); }
+    finally { setSavingInventoryAction(false); }
+  };
+
+  useEffect(() => {
+    if (!token) return;
+    if ((tab === "Home" || tab === "More") && isOnline) void loadData(token, tab === "Home");
+    if (tab === "Sales") void loadInvoices();
+    if (tab === "Stock" && isOnline) void loadItems();
+  }, [token, tab, isOnline, loadData, loadInvoices, loadItems]);
+
+  const refresh = useCallback(() => {
+    if (!token) return;
+    setRefreshing(true);
+    if ((tab === "Home" || tab === "More") && isOnline) void loadData(token, false);
+    else if ((tab === "Home" || tab === "More") && !isOnline) {
+      setRefreshing(false);
+      Alert.alert("You're offline", "Connect to refresh current dashboard and report data.");
+    }
+    else if (tab === "Sales") void loadInvoices();
+    else if (isOnline) void loadItems();
+    else {
+      setRefreshing(false);
+      Alert.alert("You're offline", "Connect to refresh current inventory and warehouse stock.");
+    }
+  }, [isOnline, loadData, loadInvoices, loadItems, tab, token]);
+
+  const handleSignIn = async () => {
+    setAuthError(""); setAuthBusy(true);
+    try {
+      const result = challenge
+        ? await signInWithTotp(challenge, totpCode)
+        : await signIn(loginEmail.trim(), loginPassword, companyCode.trim() || undefined);
+      if (result?.requiresTotp) { setChallenge(result.challengeToken); return; }
+      if (!result?.accessToken || !result?.refreshToken) throw new Error("The server returned an incomplete session.");
+      await saveSession(result.accessToken, result.refreshToken);
+      setToken(result.accessToken); setLocked(biometricEnabled); setChallenge(""); setTotpCode(""); setAuthError("");
+    } catch (error) { setAuthError(apiMessage(error)); }
+    finally { setAuthBusy(false); }
+  };
+
+  const openSale = async (documentType: InvoiceDraftInput["type"] = "sales") => {
+    if (!hasPermission("voucher.draft.create")) {
+      Alert.alert("Permission required", "Your role does not allow creating sales drafts.");
+      return;
+    }
+    if (documentType === "sales" && !isOnline && !hasPermission("voucher.post")) {
+      Alert.alert("Permission required", "Offline sales sync posts the proforma to the books. Your role does not allow posting invoices.");
+      return;
+    }
+    if (documentType === "sales_return" && (!isOnline || !token)) {
+      Alert.alert("Connection required", "Sales returns require an internet connection.");
+      return;
+    }
+    setSaleDocumentType(documentType);
+    setSaleAttemptId(Crypto.randomUUID());
+    setSaleAttemptedOnline(false);
+    setActionOpen(false); setSaleOpen(true);
+    if (!companyId) return;
+    try {
+      const cached = await loadSaleCatalog(companyId);
+      if (cached) {
+        setSaleCatalog(cached);
+        setPartyList(cached.parties);
+        setItemList(cached.items);
+      }
+      if (isOnline && token) await refreshSaleCatalog(token, companyId);
+      else if (!cached) throw new Error("Connect to the internet once to cache customers, items, prices, and taxes for offline sales.");
+    } catch (error) {
+      Alert.alert("Sale options unavailable", apiMessage(error));
+    }
+  };
+
+  const openOrder = async (kind: OrderKind) => {
+    if (!hasPermission("voucher.draft.create")) {
+      Alert.alert("Permission required", "Your role does not allow creating transaction drafts.");
+      return;
+    }
+    if (!isOnline || !token) {
+      Alert.alert("Connection required", "Quotations and orders are created online. Sales invoices and receipts can still be saved offline.");
+      return;
+    }
+    setActionOpen(false);
+    setOrderKind(kind);
+    setOrderOpen(true);
+    if (!companyId) return;
+    try {
+      const cached = await loadSaleCatalog(companyId);
+      if (cached) {
+        setSaleCatalog(cached);
+        setPartyList(cached.parties);
+        setItemList(cached.items);
+      }
+      await refreshSaleCatalog(token, companyId);
+    } catch (error) {
+      Alert.alert("Transaction options unavailable", apiMessage(error));
+    }
+  };
+
+  const createOrder = async (payload: RecordRow) => {
+    if (!token || !isOnline) {
+      Alert.alert("Connection required", "Connect to the internet before saving this document.");
+      return;
+    }
+    setSavingOrder(true);
+    const endpoint = orderKind === "quotation" ? "/quotations" :
+      orderKind === "sales-order" ? "/sales-orders" : "/purchase-orders";
+    try {
+      const saved = await api<RecordRow>(endpoint, { method: "POST", body: JSON.stringify(payload) }, token);
+      setOrderOpen(false);
+      await loadInvoices();
+      Alert.alert(`${orderTitle(orderKind)} saved`, `Created ${saved.quotationNo || saved.orderNo || "draft"}.`);
+    } catch (error) {
+      Alert.alert(`Couldn't save ${orderTitle(orderKind).toLowerCase()}`, `${apiMessage(error)} If the connection dropped, refresh the list before trying again.`);
+    } finally {
+      setSavingOrder(false);
+    }
+  };
+
+  const createSaleDraft = async (draft: InvoiceDraftInput) => {
+    if (!companyId) return;
+    setSavingSale(true);
+    const id = saleAttemptId;
+    try {
+      if (!isOnline || !token) {
+        if (draft.type !== "sales") {
+          Alert.alert("Connection required", "Sales returns require an internet connection.");
+          return;
+        }
+        if (saleAttemptedOnline) {
+          Alert.alert("Check the saved draft first", "A previous online save could not be confirmed. Reconnect and refresh Sales before trying again.");
+          return;
+        }
+        await saveOfflineSale({
+          id,
+          companyId,
+          kind: "sales",
+          localNumber: `PRF-LOCAL-${id.slice(0, 8).toUpperCase()}`,
+          payload: draft,
+          createdAt: new Date().toISOString()
+        });
+        await refreshOfflineSales(companyId);
+        setSaleOpen(false);
+        Alert.alert("Proforma saved on this device", "This sale will be posted and assigned an invoice number when it syncs with the server.");
+        setTab("Sales");
+        return;
+      }
+
+      setSaleAttemptedOnline(true);
+      await api("/invoices/draft", {
+        method: "POST",
+        headers: { "Idempotency-Key": id },
+        body: JSON.stringify(draft)
+      }, token);
+      setSaleOpen(false);
+      await loadInvoices();
+      Alert.alert("Draft saved", "Your sales invoice is ready to review and post.");
+      setTab("Sales");
+    } catch (error) {
+      const status = error instanceof Error && "status" in error
+        ? (error as Error & { status?: number }).status
+        : undefined;
+      if (status && status < 500) {
+        setSaleAttemptId(Crypto.randomUUID());
+        setSaleAttemptedOnline(false);
+      }
+      Alert.alert(
+        status ? "Couldn't save draft" : "Draft save not confirmed",
+        status ? apiMessage(error) : "The server may have saved this draft. Reconnect and refresh Sales before retrying to avoid a duplicate."
+      );
+    }
+    finally { setSavingSale(false); }
+  };
+
+  const openTransaction = (kind: "receipt" | "payment" | "purchase") => {
+    if (!hasPermission("voucher.draft.create")) {
+      Alert.alert("Permission required", "Your role does not allow creating transaction drafts.");
+      return;
+    }
+    if (!isOnline && !hasPermission("voucher.post")) {
+      Alert.alert("Permission required", "Offline transactions sync by posting to the books. Your role does not allow posting vouchers.");
+      return;
+    }
+    if (kind === "purchase" && (!isOnline || !token)) {
+      Alert.alert("Connection required", "Purchase bills require an internet connection.");
+      return;
+    }
+    setActionOpen(false);
+    setTransactionAttemptId(Crypto.randomUUID());
+    setTransactionAttemptedOnline(false);
+    setTransactionKind(kind);
+    setTransactionOpen(true);
+  };
+
+  const saveTransaction = async (payload: RecordRow) => {
+    if (!companyId) return;
+    if (!hasPermission("voucher.draft.create")) {
+      Alert.alert("Permission required", "Your role does not allow creating transaction drafts.");
+      return;
+    }
+    setSavingTransaction(true);
+    const id = transactionAttemptId;
+    const label = transactionKind === "receipt" ? "Receipt" : transactionKind === "purchase" ? "Purchase bill" : "Payment";
+    let savedDraft: RecordRow | null = null;
+    try {
+      if (!isOnline || !token) {
+        if (transactionKind === "purchase") {
+          Alert.alert("Connection required", "Purchase bills require an internet connection.");
+          return;
+        }
+        if (transactionAttemptedOnline) {
+          Alert.alert("Check the saved draft first", "A previous online save could not be confirmed. Reconnect and review the transaction before trying again.");
+          return;
+        }
+        await saveOfflineSale({
+          id,
+          companyId,
+          kind: transactionKind,
+          localNumber: `${transactionKind === "receipt" ? "RCT" : "PAY"}-LOCAL-${id.slice(0, 8).toUpperCase()}`,
+          payload,
+          createdAt: new Date().toISOString()
+        });
+        await refreshOfflineSales(companyId);
+        setTransactionOpen(false);
+        Alert.alert(`${label} saved offline`, "This proforma will post when it syncs with the server.");
+        return;
+      }
+
+      setTransactionAttemptedOnline(true);
+      const draft = await api<RecordRow>("/vouchers/draft", {
+        method: "POST",
+        headers: { "Idempotency-Key": id },
+        body: JSON.stringify(payload)
+      }, token);
+      if (!draft?.id) throw new Error("The server did not return the saved draft ID.");
+      savedDraft = draft;
+      if (!hasPermission("voucher.post")) {
+        setTransactionOpen(false);
+        setSelectedRecord({
+          ...draft, isVoucherDraft: true, kind: transactionKind, items: draft.lines || payload.lines,
+          idempotencyKey: id
+        });
+        await loadInvoices();
+        Alert.alert(`${label} draft saved`, "Your role can create the draft but cannot post it. Ask an administrator to post it.");
+        return;
+      }
+      const posted = await api<RecordRow>(`/vouchers/${draft.id}/post`, {
+        method: "POST",
+        headers: { "Idempotency-Key": `${id}-post` }
+      }, token);
+      setTransactionOpen(false);
+      await refreshOfflineSales(companyId);
+      await loadInvoices();
+      Alert.alert(`${label} posted`, `The server confirmed ${posted.voucherNumber || "the transaction"}.`);
+    } catch (error) {
+      if (savedDraft?.id) {
+        setTransactionOpen(false);
+        setSelectedRecord({
+          ...savedDraft, isVoucherDraft: true, kind: transactionKind, items: savedDraft.lines || payload.lines,
+          idempotencyKey: id
+        });
+        await loadInvoices();
+        Alert.alert(`${label} draft saved`, `Posting did not complete: ${apiMessage(error)}. Open the draft and retry.`);
+        return;
+      }
+      const status = error instanceof Error && "status" in error
+        ? (error as Error & { status?: number }).status
+        : undefined;
+      if (status && status < 500) {
+        setTransactionAttemptId(Crypto.randomUUID());
+        setTransactionAttemptedOnline(false);
+      }
+      Alert.alert(
+        status ? `Couldn't save ${label.toLowerCase()}` : `${label} save not confirmed`,
+        status ? apiMessage(error) : "The server may have saved a draft. Reconnect and review it before retrying to avoid a duplicate."
+      );
+    } finally {
+      setSavingTransaction(false);
+    }
+  };
+
+  const openInvoice = async (row: RecordRow) => {
+    setSelectedRecord(row);
+    if (row.isLocalProforma || !token || !isOnline) return;
+    try {
+      const invoice = await api<RecordRow>(`/invoices/${row.id}`, {}, token);
+      setSelectedRecord({ ...invoice, transactionCategory: "sales" });
+    } catch (error) {
+      Alert.alert("Invoice details unavailable", apiMessage(error));
+    }
+  };
+
+  const openTransactionRecord = async (row: RecordRow) => {
+    if (row.isLocalProforma) {
+      const local = offlineSales.find((record) => record.id === row.id);
+      if (local) openPendingRecord(local);
+      else setSelectedRecord(row);
+      return;
+    }
+    if (row.category === "sales") {
+      await openInvoice(row);
+      return;
+    }
+    const routes: Partial<Record<TransactionCategory, string>> = {
+      purchases: "/vouchers",
+      vouchers: "/vouchers",
+      quotations: "/quotations",
+      "sales-orders": "/sales-orders",
+      "purchase-orders": "/purchase-orders"
+    };
+    const route = routes[row.category as TransactionCategory];
+    setSelectedRecord({ ...row, transactionCategory: row.category });
+    if (!route || !token || !isOnline) return;
+    try {
+      const detail = await api<RecordRow>(`${route}/${row.id}`, {}, token);
+      setSelectedRecord({
+        ...detail,
+        kind: detail.voucherType === "receipt" ? "receipt" : detail.voucherType === "payment" ? "payment" : undefined,
+        transactionCategory: row.category
+      });
+    } catch (error) {
+      Alert.alert("Transaction details unavailable", apiMessage(error));
+    }
+  };
+
+  const openCustomer = async (customer: RecordRow) => {
+    const party = { ...partyList.find((entry) => entry.id === customer.id), ...customer };
+    setSelectedCustomer(party);
+    setPartyVouchers([]);
+    if (!token || !isOnline) return;
+    const [invoiceResult, voucherResult] = await Promise.allSettled([
+      api<any>("/invoices?type=sales&take=100", {}, token),
+      api<any>(`/vouchers?partyId=${encodeURIComponent(customer.id)}&take=100`, {}, token)
+    ]);
+    if (invoiceResult.status === "fulfilled") {
+      const rows = Array.isArray(invoiceResult.value) ? invoiceResult.value : invoiceResult.value?.items || [];
+      setInvoices(rows);
+    } else {
+      Alert.alert("Customer invoices unavailable", apiMessage(invoiceResult.reason));
+    }
+    if (voucherResult.status === "fulfilled") {
+      const rows = Array.isArray(voucherResult.value) ? voucherResult.value : voucherResult.value?.items || [];
+      setPartyVouchers(rows);
+    } else {
+      Alert.alert("Party transactions unavailable", apiMessage(voucherResult.reason));
+    }
+  };
+
+  const openPartyLedger = async (party: RecordRow) => {
+    if (!hasPermission("reports.view")) { Alert.alert("Permission required", "Your role does not allow viewing ledgers."); return; }
+    if (!token || !isOnline) { Alert.alert("Connection required", "Connect to load the latest party ledger."); return; }
+    setLedgerParty(party); setLedgerData(null); setLedgerOpen(true);
+    try { setLedgerData(await api<RecordRow>(`/reports/ledger?partyId=${encodeURIComponent(party.id)}`, {}, token)); }
+    catch (error) { Alert.alert("Ledger unavailable", apiMessage(error)); }
+  };
+
+  const openTodayCollections = async () => {
+    if (!hasPermission("voucher.preview")) {
+      Alert.alert("Permission required", "Your role does not allow viewing receipt records.");
+      return;
+    }
+    if (!token || !isOnline) {
+      Alert.alert("Connect to view collections", "The dashboard total is available, but receipt details need an internet connection.");
+      return;
+    }
+    const from = new Date();
+    from.setHours(0, 0, 0, 0);
+    const to = new Date();
+    to.setHours(23, 59, 59, 999);
+    try {
+      const result = await api<any>(`/vouchers?status=posted&voucherType=receipt&from=${encodeURIComponent(from.toISOString())}&to=${encodeURIComponent(to.toISOString())}&take=100`, {}, token);
+      setCollectionRows(Array.isArray(result) ? result : result?.items || []);
+      setCollectionsOpen(true);
+    } catch (error) {
+      Alert.alert("Collections unavailable", apiMessage(error));
+    }
+  };
+
+  const postInvoice = async () => {
+    if (!selectedRecord?.id || !token || !isOnline) return;
+    if (!hasPermission("voucher.post")) {
+      Alert.alert("Permission required", "Your role does not allow posting invoices.");
+      return;
+    }
+    try {
+      if (selectedRecord.isVoucherDraft) {
+        const postedVoucher = await api<RecordRow>(`/vouchers/${selectedRecord.id}/post`, {
+          method: "POST",
+          headers: { "Idempotency-Key": `${selectedRecord.idempotencyKey || selectedRecord.id}-post` }
+        }, token);
+        setSelectedRecord({ ...postedVoucher, isVoucherDraft: false, kind: selectedRecord.kind, items: selectedRecord.items });
+        Alert.alert("Voucher posted", `The server confirmed ${postedVoucher.voucherNumber || "the transaction"}.`);
+        return;
+      }
+      const posted = await api<RecordRow>(`/invoices/${selectedRecord.id}/post`, { method: "POST" }, token);
+      setSelectedRecord(posted);
+      await loadInvoices();
+      Alert.alert("Invoice posted", `The server confirmed invoice ${posted.invoiceNo || posted.invoiceNumber || ""}.`);
+    } catch (error) {
+      Alert.alert(`Couldn't post ${selectedRecord.isVoucherDraft ? "voucher" : "invoice"}`, apiMessage(error));
+    }
+  };
+
+  const maintainTransaction = async () => {
+    if (!selectedRecord?.id || !token || !isOnline) {
+      Alert.alert("Connection required", "Connect to the internet to update this document.");
+      return;
+    }
+    if (!hasPermission("voucher.draft.create")) {
+      Alert.alert("Permission required", "Your role does not allow converting transaction documents.");
+      return;
+    }
+    const category = selectedRecord.transactionCategory as TransactionCategory | undefined;
+    const route = category === "quotations" ? `/quotations/${selectedRecord.id}/convert-to-sales-order`
+      : category === "sales-orders" ? `/sales-orders/${selectedRecord.id}/convert-to-invoice`
+        : category === "purchase-orders" ? `/purchase-orders/${selectedRecord.id}/convert-to-purchase`
+          : null;
+    if (!route) return;
+    try {
+      const result = await api<RecordRow>(route, { method: "POST" }, token);
+      await loadInvoices();
+      setSelectedRecord(null);
+      const reference = result.quotationNo || result.orderNo || result.voucherNumber || result.invoiceNo;
+      Alert.alert("Document converted", reference ? `Created ${reference}.` : "The server created the next document.");
+    } catch (error) {
+      Alert.alert("Couldn't convert document", apiMessage(error));
+    }
+  };
+
+  const openPendingRecord = (record: LocalSale) => {
+    const party = partyList.find((entry) => entry.id === record.payload.partyId);
+    setSelectedRecord({
+      ...record,
+      localId: record.id,
+      isLocalProforma: true,
+      status: "proforma",
+      partyId: record.payload.partyId,
+      party,
+      date: record.payload.date || record.payload.voucherDate,
+      localNumber: record.localNumber
+    });
+  };
+
+  const shareInvoice = async () => {
+    if (!selectedRecord) return;
+    try {
+      const localSales = selectedRecord.isLocalProforma && selectedRecord.kind === "sales";
+      const lines = selectedRecord.isLocalProforma
+        ? localSales ? selectedRecord.payload.items : selectedRecord.payload.lines || []
+        : selectedRecord.items || [];
+      const lineRows = lines.map((line: RecordRow) => {
+        const label = line.itemName || line.item?.name || line.description || "Item";
+        const qty = Number(line.qty || 0);
+        const rate = Number(line.rate || 0);
+        const lineAmount = qty ? qty * rate : Number(line.debit || line.credit || 0);
+        return `<tr><td>${escapeHtml(label)}</td><td>${qty || "—"}</td><td>${qty ? escapeHtml(money(rate)) : "—"}</td><td>${escapeHtml(money(lineAmount))}</td></tr>`;
+      }).join("");
+      const number = selectedRecord.voucherNumber || selectedRecord.invoiceNo || selectedRecord.invoiceNumber || selectedRecord.localNumber || "Draft (not numbered)";
+      const partyName = selectedRecord.party?.name || saleCatalog?.parties.find((party) => party.id === selectedRecord.partyId)?.name || "Cash transaction";
+      const total = selectedRecord.grandTotal ?? selectedRecord.total ?? (localSales
+        ? selectedRecord.payload.items.reduce((sum: number, line: RecordRow) => sum + Number(line.qty) * Number(line.rate), 0)
+        : (selectedRecord.payload?.lines || selectedRecord.items || []).reduce((sum: number, line: RecordRow) => sum + Number(line.debit || 0), 0));
+      const documentType = selectedRecord.transactionCategory === "quotations" ? "quotation"
+        : selectedRecord.transactionCategory === "sales-orders" ? "sales order"
+          : selectedRecord.transactionCategory === "purchase-orders" ? "purchase order"
+            : selectedRecord.transactionCategory === "purchases" ? "purchase bill"
+              : selectedRecord.kind === "receipt" ? "receipt" : selectedRecord.kind === "payment" ? "payment" : "sales invoice";
+      let printSettings: any = null;
+      if (token && isOnline) {
+        try { printSettings = await api<any>("/print-studio", {}, token); } catch { printSettings = null; }
+      }
+      const studioDocType = selectedRecord.kind === "receipt" ? "Receipt Entry" : selectedRecord.kind === "payment" ? "Payment Entry / Voucher" : "Sales Invoice";
+      const studioTemplate = printSettings?.templates?.find((item: any) => item.id === printSettings?.assignments?.[studioDocType])
+        || printSettings?.templates?.find((item: any) => item.default)
+        || null;
+      const visibleFields = new Set<string>(studioTemplate?.fields || ["Company name", "Address", "Phone", "PAN / VAT", "Document title", "Document number", "Customer / vendor details", "Items", "Grand total"]);
+      const visibleColumns = new Set<string>(studioTemplate?.columns || ["Item name", "Quantity", "Rate", "Amount"]);
+      const columnCss = [!visibleColumns.has("Item name") && "th:nth-child(1),td:nth-child(1){display:none}", !visibleColumns.has("Quantity") && "th:nth-child(2),td:nth-child(2){display:none}", !visibleColumns.has("Rate") && "th:nth-child(3),td:nth-child(3){display:none}", !visibleColumns.has("Amount") && "th:nth-child(4),td:nth-child(4){display:none}"].filter(Boolean).join("");
+      const paper = studioTemplate?.paper || "A4";
+      const thermal = studioTemplate?.layout === "Thermal" || String(paper).startsWith("Thermal");
+      const companyHeader = [
+        visibleFields.has("Company name") ? `<h1>${escapeHtml(company?.name || "Lekhaly")}</h1>` : "",
+        visibleFields.has("Address") && company?.address ? `<p>${escapeHtml(company.address)}</p>` : "",
+        visibleFields.has("Phone") && company?.phone ? `<p>${escapeHtml(company.phone)}</p>` : "",
+        visibleFields.has("PAN / VAT") && (company?.panVatNumber || company?.panNumber || company?.vatNumber) ? `<p>PAN / VAT: ${escapeHtml(company.panVatNumber || company.panNumber || company.vatNumber)}</p>` : ""
+      ].join("");
+      const pageSize = paper === "Thermal 58 mm" ? "58mm auto" : paper === "Thermal 80 mm" ? "80mm auto" : paper === "A5" ? "148mm 210mm" : paper === "A3" ? "297mm 420mm" : "210mm 297mm";
+      const file = await Print.printToFileAsync({
+        html: `<html><head><meta name="viewport" content="width=device-width,initial-scale=1"><style>@page{size:${pageSize};margin:${thermal ? "2mm" : "10mm"}}body{font-family:Arial,sans-serif;padding:${thermal ? "3mm" : "20px"};color:#1B1838;font-size:${thermal ? "11px" : "13px"};max-width:${thermal ? (paper.includes("58") ? "58mm" : "80mm") : "none"};margin:0 auto}.company{border-bottom:1px solid #cbd5e1;padding-bottom:10px;margin-bottom:16px}.company h1{font-size:18px;margin:0 0 5px}.company p{margin:2px 0;color:#526176;font-size:10px}table{width:100%;border-collapse:collapse}th,td{border-bottom:1px solid #dbe2ea;padding:7px 4px;font-size:10px}th{background:#f1f5f9}${columnCss}h2{text-align:right;font-size:15px}</style></head><body>${companyHeader ? `<header class="company">${companyHeader}</header>` : ""}${visibleFields.has("Document title") ? `<h1>Lekhaly ${selectedRecord.isLocalProforma ? "proforma " : ""}${escapeHtml(documentType)}</h1>` : ""}${visibleFields.has("Document number") ? `<p><strong>${escapeHtml(number)}</strong></p>` : ""}${visibleFields.has("Customer / vendor details") ? `<p>Party: ${escapeHtml(partyName)}</p>` : ""}<table><thead><tr><th align="left">Description</th><th>Qty</th><th>Rate</th><th>Amount</th></tr></thead><tbody>${lineRows}</tbody></table>${visibleFields.has("Grand total") ? `<h2>Total: ${escapeHtml(money(total))}</h2>` : ""}${visibleFields.has("Status") ? `<p>Status: ${escapeHtml(invoiceState(selectedRecord))}</p>` : ""}</body></html>`
+      });
+      if (!await Sharing.isAvailableAsync()) throw new Error("Sharing is not available on this device.");
+      await Sharing.shareAsync(file.uri, { mimeType: "application/pdf", dialogTitle: "Share sales document" });
+    } catch (error) {
+      Alert.alert("Couldn't share document", apiMessage(error));
+    }
+  };
+
+  const doLogout = () => Alert.alert("Sign out?", "Your account will be removed from this device.", [
+    { text: "Cancel", style: "cancel" },
+    { text: "Sign out", style: "destructive", onPress: async () => {
+      let revokeError = "";
+      try {
+        await revokeSession();
+      } catch (error) {
+        revokeError = apiMessage(error);
+      }
+      try {
+        await clearSession();
+      } catch (error) {
+        Alert.alert("Couldn't clear this device session", apiMessage(error));
+        return;
+      }
+      setToken(null);
+      setLocked(false);
+      setBiometricEnabled(false);
+      setUserPermissions([]);
+      setStats(null);
+      setCompany(null);
+      setProfile(null);
+      setTab("Home");
+      try {
+        await clearUserCache();
+      } catch (error) {
+        Alert.alert("Workspace cache not cleared", apiMessage(error));
+      }
+      try {
+        await SecureStore.deleteItemAsync(BIOMETRIC_LOCK_KEY);
+        await SecureStore.deleteItemAsync(BIOMETRIC_SENTINEL_KEY);
+      } catch (error) {
+        Alert.alert("App lock setting not cleared", apiMessage(error));
+      }
+      if (revokeError) {
+        Alert.alert("Signed out on this device", `The server session could not be revoked: ${revokeError}`);
+      }
+    } },
+  ]);
+
+  if (booting) return <View style={s.boot}><StatusBar style={resolvedTheme === "dark" ? "light" : "dark"} /><ActivityIndicator color={C.blue} size="large" /></View>;
+  if (token && locked) return <DeviceLockScreen message={lockMessage} onUnlock={() => void unlockDevice()} onSignOut={doLogout} />;
+  if (!token) return <SignInScreen email={loginEmail} setEmail={setLoginEmail} password={loginPassword} setPassword={setLoginPassword}
+    companyCode={companyCode} setCompanyCode={setCompanyCode} challenge={challenge} code={totpCode} setCode={setTotpCode}
+    error={authError} busy={authBusy} onSubmit={handleSignIn} />;
+
+  return (
+    <SafeAreaView style={s.app}>
+      <StatusBar style={resolvedTheme === "dark" ? "light" : "dark"} />
+      <View style={s.topbar}>
+        <View style={s.topbarLeading}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Open navigation menu" style={s.menuButton} onPress={() => setDrawerOpen(true)}>
+            <Ionicons name="menu-outline" size={22} color={C.ink} />
+          </Pressable>
+          <View style={s.brandLockup}>
+            <View style={s.logoMark}><Ionicons name="receipt-outline" size={19} color={C.white} /></View>
+            <View><Text style={s.wordmark}>Lekhaly</Text><Text style={s.companyName} numberOfLines={1}>{company?.name || "Your business"}</Text></View>
+          </View>
+        </View>
+        <Pressable accessibilityLabel="Notifications" style={s.bellButton} onPress={() => setAlertsOpen(true)}>
+          <Ionicons name="notifications-outline" size={21} color={C.ink} />
+          {alertCount > 0 && <View style={s.notificationDot} />}
+        </Pressable>
+      </View>
+      <SyncStatusBar online={isOnline} pending={offlineSales.filter((sale) => sale.syncState !== "synced").length}
+        lastSyncAt={lastSyncAt} syncing={syncing} notice={syncNotice} onSync={() => void syncNow(false)} />
+      <ScrollView style={s.scroll} contentContainerStyle={s.content} showsVerticalScrollIndicator={false}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={C.blue} />}>
+        {tab === "Home" && <Dashboard stats={stats} chart={chart} profile={profile} loading={loading} offline={!isOnline}
+          calendar={preferences.calendar} devanagariDigits={preferences.devanagariDigits}
+          lastUpdatedAt={dashboardCacheAt || lastSyncAt} lowStockItems={items.filter((item) => item.isLowStock)}
+          onCreate={openSale} onMoreActions={() => setActionOpen(true)} onParties={() => { if (hasPermission("masters.read")) setPartyDirectoryOpen(true); else Alert.alert("Permission required", "Your role does not allow viewing parties."); }} onViewSales={() => setTab("Sales")} onViewReports={() => void openReports()} onViewStock={() => setTab("Stock")}
+          onReceipt={() => openTransaction("receipt")} onPayment={() => openTransaction("payment")}
+          onPurchase={() => openTransaction("purchase")} onQuotation={() => void openOrder("quotation")}
+          onSalesOrder={() => void openOrder("sales-order")} onPurchaseOrder={() => void openOrder("purchase-order")}
+          onSalesReturn={() => void openSale("sales_return")} onJournal={() => void openVoucher("journal")} onContra={() => void openVoucher("contra")}
+          onViewCollections={() => void openTodayCollections()}
+          onViewCustomer={openCustomer} onViewItem={setSelectedItem}
+          onViewActivity={(row) => {
+            if (row.invoiceId && isOnline) void openInvoice({ id: row.invoiceId, invoiceNo: row.invoiceNumber });
+            else if (row.partyId) void openCustomer({ id: row.partyId, name: row.partyName });
+            else setTab("Sales");
+          }} />}
+        {tab === "Sales" && <SalesScreen records={transactionRows} stats={stats} loading={loading} online={isOnline} cachedAt={salesCacheAt}
+          hasMore={hasMoreSales} loadingMore={loadingMoreSales} onLoadMore={() => void loadMoreSales()}
+          onCreate={openSale} onRefresh={refresh}
+          onOpenRecord={openTransactionRecord} onSync={() => void syncNow(false)}
+          onCreateTransaction={() => setActionOpen(true)} />}
+        {tab === "Stock" && <StockScreen items={items} warehouses={warehouses} selectedWarehouseId={selectedWarehouseId}
+          canCount={hasPermission("masters.write")} loading={loading} onWarehouseChange={setSelectedWarehouseId}
+          onSearch={(query) => void loadItems(query)}
+          onExportReport={() => { setReportInitialKind("stock-summary"); setReportInitialPartyId(""); setReportsOpen(true); setReportsError(""); setReportsStepUpRequired(false); }}
+          onCreateCount={() => {
+            if (!hasPermission("masters.write")) {
+              Alert.alert("Permission required", "Your role does not allow creating stock counts.");
+              return;
+            }
+            setStockCountOpen(true);
+          }} onOpenItem={(item) => void openItem(item)} />}
+        {tab === "More" && <MoreScreen company={company} profile={profile} biometricEnabled={biometricEnabled}
+          preferences={preferences} onPreferencesChange={updatePreferences}
+          onToggleBiometric={() => void toggleBiometricLock()} pendingRecords={offlineSales.filter((record) => record.syncState !== "synced")}
+          syncedRecords={offlineSales.filter((record) => record.syncState === "synced").slice(0, 5)}
+          onOpenPending={openPendingRecord} onLogout={doLogout} onCreate={() => setActionOpen(true)} onReports={() => void openReports()}
+          onParties={() => {
+            if (!hasPermission("masters.read")) {
+              Alert.alert("Permission required", "Your role does not allow viewing customer or supplier records.");
+              return;
+            }
+            setPartyDirectoryOpen(true);
+          }} />}
+      </ScrollView>
+      <NavigationDrawer visible={drawerOpen} tab={tab} company={company} profile={profile} online={isOnline}
+        pending={offlineSales.filter((sale) => sale.syncState !== "synced").length}
+        onClose={() => setDrawerOpen(false)}
+        onNavigate={(nextTab) => { setTab(nextTab); setDrawerOpen(false); }}
+        onReports={() => { setDrawerOpen(false); void openReports(); }}
+        onParties={() => {
+          setDrawerOpen(false);
+          if (!hasPermission("masters.read")) {
+            Alert.alert("Permission required", "Your role does not allow viewing customer or supplier records.");
+            return;
+          }
+          setPartyDirectoryOpen(true);
+        }}
+        onAlerts={() => { setDrawerOpen(false); setAlertsOpen(true); }}
+        onLogout={() => { setDrawerOpen(false); doLogout(); }} />
+      <ActionSheet visible={actionOpen} onClose={() => setActionOpen(false)} onSale={openSale}
+        onSalesReturn={() => void openSale("sales_return")}
+        onPurchase={() => openTransaction("purchase")} onReceipt={() => openTransaction("receipt")}
+        onPayment={() => openTransaction("payment")} onQuotation={() => void openOrder("quotation")}
+        onSalesOrder={() => void openOrder("sales-order")} onPurchaseOrder={() => void openOrder("purchase-order")}
+        onJournal={() => void openVoucher("journal")} onContra={() => void openVoucher("contra")}
+        onStockAdjustment={() => { setActionOpen(false); setInventoryAction("adjustment"); }}
+        onStockTransfer={() => { setActionOpen(false); setInventoryAction("transfer"); }} />
+      <SaleSheet visible={saleOpen} documentType={saleDocumentType} calendar={preferences.calendar} language={preferences.language} devanagariDigits={preferences.devanagariDigits} palette={{ ...C }} onClose={() => setSaleOpen(false)} catalog={saleCatalog} parties={partyList} items={itemList}
+        online={isOnline} saving={savingSale} onSave={createSaleDraft} />
+      <TransactionSheet visible={transactionOpen} onClose={() => setTransactionOpen(false)} kind={transactionKind}
+        calendar={preferences.calendar} language={preferences.language} devanagariDigits={preferences.devanagariDigits} palette={{ ...C }} catalog={saleCatalog} parties={partyList} online={isOnline} saving={savingTransaction}
+        canPost={hasPermission("voucher.post")} onSave={saveTransaction} />
+      <OrderDraftSheet visible={orderOpen} kind={orderKind} onClose={() => setOrderOpen(false)}
+        calendar={preferences.calendar} language={preferences.language} devanagariDigits={preferences.devanagariDigits} palette={{ ...C }}
+        parties={partyList} items={itemList} saving={savingOrder} onSave={createOrder} />
+      <StockCountSheet visible={stockCountOpen} onClose={() => setStockCountOpen(false)} items={items}
+        calendar={preferences.calendar} language={preferences.language} devanagariDigits={preferences.devanagariDigits} palette={{ ...C }}
+        warehouses={warehouses} accounts={saleCatalog?.accounts || []} saving={savingStockCount}
+        onSave={createStockCount} />
+      <GeneralVoucherSheet visible={voucherOpen} kind={voucherType} onClose={() => setVoucherOpen(false)}
+        calendar={preferences.calendar} language={preferences.language} devanagariDigits={preferences.devanagariDigits} palette={{ ...C }} accounts={saleCatalog?.accounts || []} saving={savingVoucher} onSave={saveGeneralVoucher} />
+      {inventoryAction && <InventoryMovementSheet visible kind={inventoryAction} onClose={() => setInventoryAction(null)}
+        calendar={preferences.calendar} language={preferences.language} devanagariDigits={preferences.devanagariDigits} palette={{ ...C }} items={items} warehouses={warehouses} accounts={saleCatalog?.accounts || []} saving={savingInventoryAction}
+        onSave={(payload) => void saveInventoryAction(inventoryAction, payload)} />}
+      {selectedRecord && <InvoiceDetailsSheet record={selectedRecord} online={isOnline} onClose={() => setSelectedRecord(null)}
+        onPost={postInvoice} onShare={() => void shareInvoice()} onRetry={() => void syncNow(false)}
+        onAction={() => void maintainTransaction()} actionLabel={transactionActionLabel(selectedRecord)} />}
+      {selectedCustomer && <CustomerActivitySheet customer={selectedCustomer}
+        invoices={invoices.filter((invoice) => invoice.partyId === selectedCustomer.id || invoice.party?.id === selectedCustomer.id)}
+        vouchers={partyVouchers}
+        onClose={() => setSelectedCustomer(null)} onOpenInvoice={openInvoice}
+        onLedger={() => { const party = selectedCustomer; setSelectedCustomer(null); void openPartyLedger(party); }} />}
+      {ledgerOpen && ledgerParty && <PartyLedgerSheet party={ledgerParty} data={ledgerData} onClose={() => setLedgerOpen(false)} onExport={() => { setLedgerOpen(false); setReportInitialPartyId(ledgerParty.id); setReportsOpen(true); setReportsError(""); }} />}
+      {partyDirectoryOpen && <PartyDirectorySheet parties={partyList} online={isOnline} canCreate={hasPermission("masters.write")} onCreate={createParty} onClose={() => setPartyDirectoryOpen(false)}
+        onSelect={(party) => { setPartyDirectoryOpen(false); void openCustomer(party); }} onLedger={(party) => { setPartyDirectoryOpen(false); void openPartyLedger(party); }} />}
+      {alertsOpen && <AlertCenterSheet preferences={alertPreferences} lowStockItems={items.filter((item) => item.isLowStock)}
+        overdueCustomers={stats?.overdueCustomers || []} approvals={pendingApprovals}
+        pendingRecords={offlineSales.filter((record) => record.syncState !== "synced")}
+        onToggle={updateAlertPreference} onClose={() => setAlertsOpen(false)} onOpenItem={(item) => { setAlertsOpen(false); void openItem(item); }}
+        onOpenParty={(party) => { setAlertsOpen(false); void openCustomer(party); }}
+        onOpenPending={(record) => { setAlertsOpen(false); openPendingRecord(record); }} />}
+      {collectionsOpen && <CollectionsSheet rows={collectionRows} onClose={() => setCollectionsOpen(false)}
+        onOpenParty={(party) => { setCollectionsOpen(false); void openCustomer(party); }} />}
+      {reportsOpen && <ReportsSheet calendar={preferences.calendar} language={preferences.language} devanagariDigits={preferences.devanagariDigits} palette={{ ...C }} online={isOnline} canExport={hasPermission("export.pdf")}
+        parties={partyList} accounts={saleCatalog?.accounts || []}
+        exporting={reportsExporting} stepUpRequired={reportsStepUpRequired} error={reportsError}
+        updatedAt={reportsUpdatedAt} initialPartyId={reportInitialPartyId} initialReport={reportInitialKind} onClose={() => { setReportsOpen(false); setReportInitialPartyId(""); setReportInitialKind(null); }}
+        onPreview={previewReport}
+        onExport={(report, code, from, to, filters, action) => void exportReport(report, code, from, to, filters, action)} />}
+      {selectedItem && <ItemDetailsSheet item={selectedItem} stock={selectedItemStock}
+        warehouseName={warehouses.find((warehouse) => warehouse.id === selectedWarehouseId)?.name}
+        onClose={() => { setSelectedItem(null); setSelectedItemStock(null); }} />}
+    </SafeAreaView>
+  );
+}
+
+function SignInScreen(props: {
+  email: string; setEmail: (v: string) => void; password: string; setPassword: (v: string) => void;
+  companyCode: string; setCompanyCode: (v: string) => void; challenge: string; code: string; setCode: (v: string) => void;
+  error: string; busy: boolean; onSubmit: () => void;
+}) {
+  return <SafeAreaView style={{ flex: 1 }}><KeyboardAvoidingView style={s.signInPage} behavior={Platform.OS === "ios" ? "padding" : undefined}>
+    <StatusBar style={appliedColorScheme === "dark" ? "light" : "dark"} />
+    <View style={s.signInBrand}><View style={s.logoMarkLarge}><Ionicons name="receipt-outline" size={27} color={C.white} /></View><Text style={s.signInWordmark}>Lekhaly</Text><Text style={s.signInTagline}>A clearer view of your business.</Text></View>
+    <View style={s.signInCard}>
+      <Text style={s.eyebrow}>{props.challenge ? "SECURE SIGN IN" : "WELCOME BACK"}</Text>
+      <Text style={s.signInTitle}>{props.challenge ? "Verify it’s you" : "Sign in to Lekhaly"}</Text>
+      <Text style={s.signInCopy}>{props.challenge ? "Enter the 6-digit code from your authenticator app." : "Your business, wherever work takes you."}</Text>
+      {!props.challenge ? <>
+        <Field label="Email address" value={props.email} onChangeText={props.setEmail} placeholder="you@company.com" keyboardType="email-address" autoCapitalize="none" />
+        <Field label="Password" value={props.password} onChangeText={props.setPassword} placeholder="Enter your password" secureTextEntry />
+        <Field label="COMPANY CODE · OPTIONAL" value={props.companyCode} onChangeText={props.setCompanyCode} placeholder="Use if you have more than one company" autoCapitalize="none" />
+      </> : <Field label="AUTHENTICATOR CODE" value={props.code} onChangeText={props.setCode} placeholder="000000" keyboardType="number-pad" />}
+      {!!props.error && <Text style={s.errorText}>{props.error}</Text>}
+      <PrimaryButton label={props.challenge ? "Verify & continue" : "Sign in"} onPress={props.onSubmit} busy={props.busy} />
+      <Text style={s.secureNote}><Ionicons name="shield-checkmark-outline" size={14} color={C.green} />  Your session is encrypted and stored securely</Text>
+    </View>
+    <Text style={s.signInFooter}>NEPAL'S BUSINESS ACCOUNTING PLATFORM</Text>
+  </KeyboardAvoidingView></SafeAreaView>;
+}
+
+function Dashboard({ stats, chart, profile, loading, offline, lastUpdatedAt, lowStockItems, onCreate, onMoreActions, onParties, onViewSales, onViewReports, onViewStock, onReceipt, onPayment, onPurchase, onQuotation, onSalesOrder, onPurchaseOrder, onSalesReturn, onJournal, onContra, onViewCollections, onViewCustomer, onViewItem, onViewActivity, calendar, devanagariDigits }: {
+  stats: Stats | null; chart: RecordRow[]; profile: RecordRow | null; loading: boolean; offline: boolean; lastUpdatedAt: string | null;
+  calendar: AppPreferences["calendar"]; devanagariDigits: boolean;
+  lowStockItems: RecordRow[];
+  onCreate: () => void; onMoreActions: () => void; onParties: () => void; onViewSales: () => void; onViewReports: () => void; onViewStock: () => void;
+  onReceipt: () => void; onPayment: () => void; onPurchase: () => void; onQuotation: () => void;
+  onSalesOrder: () => void; onPurchaseOrder: () => void; onSalesReturn: () => void; onJournal: () => void; onContra: () => void;
+  onViewCollections: () => void;
+  onViewCustomer: (customer: RecordRow) => void; onViewItem: (item: RecordRow) => void;
+  onViewActivity: (row: RecordRow) => void;
+}) {
+  const first = (profile?.name || "there").trim().split(/\s+/)[0];
+  const today = useMemo(() => calendar === "BS"
+    ? new NepaliDate().format("ddd DD, MMMM YYYY", "en")
+    : new Date().toLocaleDateString("en-NP", { weekday: "short", day: "numeric", month: "long", year: "numeric" }), [calendar]);
+  const displayToday = localizeDigits(today, devanagariDigits);
+  const greeting = new Date().getHours() < 12 ? "Good morning" : new Date().getHours() < 17 ? "Good afternoon" : "Good evening";
+  const bars = chart.length ? chart.slice(-6) : [];
+  const max = Math.max(1, ...bars.map((b) => Number(b.revenue || 0)), ...bars.map((b) => Number(b.expense || 0)));
+  if (offline) {
+    const recent = recentWithinDays(stats?.recentActivity || [], 3);
+    return <>
+      <View style={s.greetingRow}><View><Text style={s.greeting}>{greeting}, {first} <Text style={s.wave}>✦</Text></Text><Text style={s.today}>{displayToday} <Text style={s.calendarMark}>· {calendar} calendar</Text></Text></View></View>
+      <View style={s.offlineNotice}>
+        <Ionicons name="cloud-offline-outline" size={18} color={C.amber} />
+        <View style={{ flex: 1 }}><Text style={s.offlineNoticeTitle}>Offline · limited cached activity</Text><Text style={s.offlineNoticeText}>Showing activity from the last 3 days. Connect to fetch full history and current figures. Reports require a connection.</Text>
+          <Text style={s.offlineNoticeText}>Last data refresh: {lastUpdatedAt ? new Date(lastUpdatedAt).toLocaleString() : "No cached refresh"}</Text></View>
+      </View>
+      <View style={s.sectionHeading}><Text style={s.sectionTitle}>Recent activity · last 3 days</Text></View>
+      <View style={s.activityCard}>{recent.length ? recent.map((row, i) => <ActivityRow key={row.id || i} row={row} last={i === recent.length - 1} onPress={() => onViewActivity(row)} />) :
+        <View style={s.emptySmall}><Text style={s.emptyTitle}>No recent activity cached</Text><Text style={s.emptyCopy}>Connect to load current business activity. Pending offline proformas remain available under More.</Text></View>}</View>
+      <View style={s.sectionHeading}><Text style={s.sectionTitle}>This month</Text><Text style={s.caption}>Last synced totals</Text></View>
+      <View style={s.metricGrid}><Metric icon="trending-up-outline" label="Revenue" amount={stats?.revenue} tint={C.blueSoft} color={C.blue} /><Metric icon="wallet-outline" label="Expenses" amount={stats?.expenses} tint={C.amberSoft} color={C.amber} /></View>
+      <View style={s.sectionHeading}><Text style={s.sectionTitle}>Quick actions</Text></View>
+      <View style={s.quickGrid}><QuickAction icon="add" label="Sales invoice" tone="blue" onPress={onCreate} /><QuickAction icon="arrow-down" label="Receipt" tone="green" onPress={onReceipt} /><QuickAction icon="arrow-up" label="Payment" tone="amber" onPress={onPayment} /><QuickAction icon="apps-outline" label="More actions" tone="purple" onPress={onMoreActions} /></View>
+      <View style={s.sectionHeading}><Text style={s.sectionTitle}>Reports</Text></View>
+      <Pressable style={s.primaryWide} onPress={onViewReports}><Ionicons name="bar-chart-outline" size={18} color={C.white} /><Text style={s.primaryWideText}>Check report availability</Text></Pressable>
+      <View style={s.bottomNote}><Ionicons name="lock-closed-outline" size={13} color="#8A96A9" /><Text style={s.bottomNoteText}>Cached activity may be out of date</Text></View>
+    </>;
+  }
+  return <>
+    <View style={s.greetingRow}><View><Text style={s.greeting}>{greeting}, {first} <Text style={s.wave}>✦</Text></Text><Text style={s.today}>{displayToday} <Text style={s.calendarMark}>· {calendar} calendar</Text></Text></View>
+      <Pressable style={s.datePill} onPress={() => Alert.alert("Fiscal calendar", "Your dashboard uses the Bikram Sambat calendar.")}><Ionicons name="calendar-outline" size={14} color={C.blue} /><Text style={s.datePillText}>This month</Text><Ionicons name="chevron-down" size={13} color={C.muted} /></Pressable></View>
+
+    <LinearGradient colors={["#1E1650", "#3B2FA8", "#6B5CF0"]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={s.heroCard}>
+      <View style={s.heroGlow} /><View style={s.heroLabelRow}><View style={s.heroLabel}><View style={s.heroLiveDot} /><Text style={s.heroLabelText}>TOTAL REVENUE</Text></View><Ionicons name="ellipsis-horizontal" size={22} color="rgba(255,255,255,.74)" /></View>
+      <Text style={s.heroValue}>{loading && !stats ? "········" : money(stats?.revenue)}</Text>
+      <View style={s.heroTrendRow}><View style={s.heroTrend}><Ionicons name="trending-up" size={14} color="#9FF0C8" /><Text style={s.heroTrendText}>{Number(stats?.revenueTrend || 0) >= 0 ? "+" : ""}{Number(stats?.revenueTrend || 0).toFixed(1)}%</Text></View><Text style={s.heroCompare}>versus last month</Text></View>
+      <View style={s.heroDivider} /><View style={s.heroFoot}><Text style={s.heroFootLabel}>Total expenses</Text><Text style={{ color: C.white, fontSize: fs(13), fontWeight: "700" }}>{loading && !stats ? "····" : money(stats?.expenses)}</Text></View>
+    </LinearGradient>
+
+    <View style={s.sectionHeading}><Text style={s.sectionTitle}>Today</Text><Text style={s.caption}>Live business activity</Text></View>
+    <View style={s.metricGrid}>
+      <Metric icon="receipt-outline" label="Today's sales" amount={stats?.todaySales} tint={C.blueSoft} color={C.blue} onPress={onViewSales} />
+      <Metric icon="cash-outline" label="Collections" amount={stats?.todayCollections} tint={C.greenSoft} color={C.green} onPress={onViewCollections} />
+      <Metric icon="alert-circle-outline" label="Overdue receivables" amount={stats?.overdueReceivables} tint={C.amberSoft} color={C.amber}
+        onPress={() => stats?.overdueCustomers?.[0] && onViewCustomer(stats.overdueCustomers[0])} />
+      <Metric icon="cube-outline" label="Low stock alerts" amount={lowStockItems.length} isCount tint="#FDEBF3" color={C.purple} onPress={onViewStock} />
+    </View>
+    {!!stats?.overdueCustomers?.length && <View style={s.alertList}>
+      {stats.overdueCustomers.slice(0, 3).map((customer) => <Pressable key={customer.id} style={s.alertRow} onPress={() => onViewCustomer(customer)}>
+        <View style={s.alertMark}><Ionicons name="person-outline" size={15} color={C.amber} /></View>
+        <Text style={s.alertName} numberOfLines={1}>{customer.name}</Text>
+        <Text style={s.alertAmount}>{money(customer.amount)}</Text>
+        <Ionicons name="chevron-forward" size={14} color={C.muted} />
+      </Pressable>)}
+    </View>}
+    {!!lowStockItems.length && <View style={s.alertList}>
+      <View style={s.alertHeading}><Text style={s.alertHeadingText}>Needs restocking</Text><Pressable onPress={onViewStock}><Text style={s.linkText}>See all</Text></Pressable></View>
+      {lowStockItems.slice(0, 3).map((item) => <Pressable key={item.id} style={s.alertRow} onPress={() => onViewItem(item)}>
+        <View style={s.alertMark}><Ionicons name="cube-outline" size={15} color={C.amber} /></View>
+        <Text style={s.alertName} numberOfLines={1}>{item.name}</Text>
+        <Text style={s.alertAmount}>{Number(item.closingQty ?? 0).toLocaleString()} {item.unit || ""}</Text>
+        <Ionicons name="chevron-forward" size={14} color={C.muted} />
+      </Pressable>)}
+    </View>}
+
+    <View style={s.sectionHeading}><Text style={s.sectionTitle}>Your money, at a glance</Text><Pressable onPress={onViewReports}><Text style={s.linkText}>View reports <Ionicons name="arrow-forward" size={13} color={C.blue} /></Text></Pressable></View>
+    <View style={s.metricGrid}>
+      <Metric icon="arrow-down-circle-outline" label="Receivables" amount={stats?.receivables} tint={C.blueSoft} color={C.blue} />
+      <Metric icon="arrow-up-circle-outline" label="Payables" amount={stats?.payables} tint={C.amberSoft} color={C.amber} />
+      <Metric icon="wallet-outline" label="Cash at hand" amount={stats?.cashAtHand} tint={C.greenSoft} color={C.green} />
+      <Metric icon="pulse-outline" label="Quick ratio" amount={stats?.quickRatio} isRatio tint="#FDEBF3" color={C.purple} />
+    </View>
+
+    <View style={s.sectionHeading}><Text style={s.sectionTitle}>Quick actions</Text><Text style={s.caption}>A little less admin</Text></View>
+    <View style={s.quickGrid}>
+      <QuickAction icon="add" label="Sales invoice" tone="blue" onPress={onCreate} />
+      <QuickAction icon="cart-outline" label="Purchase invoice" tone="amber" onPress={onPurchase} />
+      <QuickAction icon="document-text-outline" label="Quotation" tone="purple" onPress={onQuotation} />
+      <QuickAction icon="list-outline" label="Sales order" tone="blue" onPress={onSalesOrder} />
+      <QuickAction icon="file-tray-outline" label="Purchase order" tone="amber" onPress={onPurchaseOrder} />
+      <QuickAction icon="return-down-back-outline" label="Sales return" tone="purple" onPress={onSalesReturn} />
+      <QuickAction icon="arrow-down" label="Receive money" tone="green" onPress={onReceipt} />
+      <QuickAction icon="arrow-up" label="Record expense or payment" tone="amber" onPress={onPayment} />
+      <QuickAction icon="book-outline" label="Journal voucher" tone="blue" onPress={onJournal} />
+      <QuickAction icon="swap-horizontal-outline" label="Contra voucher" tone="green" onPress={onContra} />
+      <QuickAction icon="people-outline" label="Customers & vendors" tone="purple" onPress={onParties} />
+      <QuickAction icon="apps-outline" label="More actions" tone="blue" onPress={onMoreActions} />
+    </View>
+
+    <View style={s.sectionHeading}><View><Text style={s.sectionTitle}>Cash flow</Text><Text style={s.caption}>Revenue and expenses · last 6 months</Text></View><Pressable style={s.chartMenu}><Ionicons name="ellipsis-horizontal" size={18} color={C.muted} /></Pressable></View>
+    <View style={s.chartCard}><View style={s.chartTop}><Text style={s.chartTotal}>{bars.length ? money(bars.reduce((sum, b) => sum + Number(b.revenue || 0), 0)) : "—"}</Text><View style={s.chartLegend}><View style={s.legendItem}><View style={[s.legendDot, { backgroundColor: C.blue }]} /><Text style={s.legendLabel}>Revenue</Text></View><View style={s.legendItem}><View style={[s.legendDot, { backgroundColor: "#C9C3E8" }]} /><Text style={s.legendLabel}>Expenses</Text></View></View></View>
+      {bars.length ? <View style={s.chartBars}>{bars.map((b, i) => {
+        const revenue = Number(b.revenue || 0);
+        const expense = Number(b.expense || 0);
+        const h = Math.max(4, 82 * revenue / max);
+        const eh = Math.max(4, 82 * expense / max);
+        return <View key={`${b.name}-${i}`} style={s.chartColumn}><View style={s.barPair}><View style={[s.chartBar, { height: eh, backgroundColor: "#E1DDF3" }]} /><View style={[s.chartBar, { height: h, backgroundColor: i === bars.length - 1 ? C.blue : "#9C90EE" }]} /></View><Text style={s.chartMonth}>{b.name}</Text></View>;
+      })}</View> : <View style={s.chartEmpty}><Ionicons name="bar-chart-outline" size={20} color="#B4BFCE" /><Text style={s.caption}>Chart data will appear as transactions are posted</Text></View>}
+    </View>
+
+    <View style={s.sectionHeading}><Text style={s.sectionTitle}>Recent activity</Text><Pressable onPress={onViewSales}><Text style={s.linkText}>See all <Ionicons name="arrow-forward" size={13} color={C.blue} /></Text></Pressable></View>
+    <View style={s.activityCard}>{(stats?.recentActivity || []).slice(0, 4).map((row, i) => <ActivityRow key={row.id || i} row={row} last={i === Math.min((stats?.recentActivity?.length || 1), 4) - 1} onPress={() => onViewActivity(row)} />)}
+      {!loading && !stats?.recentActivity?.length && <View style={s.emptySmall}><View style={s.emptyIcon}><Ionicons name="receipt-outline" size={19} color={C.muted} /></View><Text style={s.emptyTitle}>Nothing here yet</Text><Text style={s.emptyCopy}>Your latest sales and payments will show up here.</Text></View>}
+      {loading && !stats && <View style={s.loadingRow}><ActivityIndicator color={C.blue} /><Text style={s.caption}>Loading your business numbers…</Text></View>}
+    </View>
+    <View style={s.bottomNote}><Ionicons name="lock-closed-outline" size={13} color="#8A96A9" /><Text style={s.bottomNoteText}>Your financial data stays private to your company</Text></View>
+  </>;
+}
+
+function Metric({ icon, label, amount, tint, color, isRatio, isCount, onPress }: { icon: keyof typeof Ionicons.glyphMap; label: string; amount?: number; tint: string; color: string; isRatio?: boolean; isCount?: boolean; onPress?: () => void }) {
+  const value = isRatio ? Number(amount || 0).toFixed(1) : isCount ? Number(amount || 0).toLocaleString() : money(amount);
+  const content = <><View style={[s.metricIcon, { backgroundColor: tint }]}><Ionicons name={icon} size={17} color={color} /></View><Text style={s.metricLabel}>{label}</Text><Text style={s.metricValue}>{value}</Text><View style={s.metricAccent} /></>;
+  return onPress
+    ? <Pressable accessibilityRole="button" onPress={onPress} style={s.metricCard}>{content}</Pressable>
+    : <View style={s.metricCard}>{content}</View>;
+}
+
+function QuickAction({ icon, label, tone, onPress }: { icon: keyof typeof Ionicons.glyphMap; label: string; tone: "blue" | "green" | "amber" | "purple"; onPress: () => void }) {
+  const colors = { blue: [C.blueSoft, C.blue], green: [C.greenSoft, C.green], amber: [C.amberSoft, C.amber], purple: ["#FDEBF3", C.purple] } as const;
+  return <Pressable onPress={onPress} style={({ pressed }) => [s.quickAction, pressed && s.pressed]}><View style={[s.quickIcon, { backgroundColor: colors[tone][0] }]}><Ionicons name={icon} size={20} color={colors[tone][1]} /></View><Text style={s.quickLabel}>{label}</Text><Ionicons name="chevron-forward" size={15} color="#A4AEBD" /></Pressable>;
+}
+
+function ActivityRow({ row, last, onPress }: { row: RecordRow; last: boolean; onPress: () => void }) {
+  const type = String(row.type || "transaction").replaceAll("_", " ");
+  return <Pressable accessibilityRole="button" onPress={onPress} style={[s.activityRow, last && s.activityLast]}><View style={s.activityIcon}><Ionicons name={String(row.type).includes("payment") ? "arrow-up" : "receipt-outline"} size={17} color={C.blue} /></View><View style={s.activityInfo}><Text style={s.activityTitle} numberOfLines={1}>{type.charAt(0).toUpperCase() + type.slice(1)} · {row.number || "Draft"}</Text><Text style={s.activitySubtitle} numberOfLines={1}>{row.partyName || "Walk-in customer"}</Text></View><View style={s.activityAmount}><Text style={s.activityValue}>{money(row.amount)}</Text><Text style={[s.activityStatus, row.status === "posted" && { color: C.green }]}>{row.status || "Posted"}</Text></View></Pressable>;
+}
+
+function recentWithinDays<T extends RecordRow>(rows: T[], days: number, now = Date.now()): T[] {
+  const cutoff = now - days * 24 * 60 * 60 * 1000;
+  return rows.filter((row) => {
+    const rawDate = row.date || row.voucherDate || row.createdAt || row.postedAt;
+    const timestamp = rawDate ? new Date(rawDate).getTime() : Number.NaN;
+    return Number.isFinite(timestamp) && timestamp >= cutoff && timestamp <= now;
+  });
+}
+
+function SalesScreen({ records, stats, loading, online, cachedAt, hasMore, loadingMore, onLoadMore, onCreate, onRefresh, onOpenRecord, onSync, onCreateTransaction }: {
+  records: RecordRow[]; stats: Stats | null; loading: boolean; online: boolean; cachedAt: string | null;
+  hasMore: boolean; loadingMore: boolean; onLoadMore: () => void; onCreate: () => void; onRefresh: () => void;
+  onOpenRecord: (record: RecordRow) => void; onSync: () => void; onCreateTransaction: () => void;
+}) {
+  const [filter, setFilter] = useState("All");
+  const [query, setQuery] = useState("");
+  const filters = [
+    { key: "All", label: "All" },
+    { key: "sales", label: "Sales" },
+    { key: "purchases", label: "Purchases" },
+    { key: "quotations", label: "Quotes" },
+    { key: "sales-orders", label: "Sales orders" },
+    { key: "purchase-orders", label: "Purchase orders" },
+    { key: "vouchers", label: "Vouchers" }
+  ];
+  const filtered = records.filter((row) => {
+    const matchesType = filter === "All" || row.category === filter;
+    const matchesQuery = `${transactionNumber(row)} ${row.party?.name || row.partyName || ""} ${row.memo || ""}`
+      .toLowerCase().includes(query.trim().toLowerCase());
+    return matchesType && matchesQuery;
+  });
+  const retryCount = records.filter((row) => row.isLocalProforma && row.syncState === "error").length;
+  const draftCount = records.filter((row) => ["draft", "proforma"].includes(String(row.status || "").toLowerCase())).length;
+  return <>
+    <View style={s.pageHeading}><View style={s.transactionHeadingRow}><View><Text style={s.pageTitle}>Transactions</Text><Text style={s.pageSubtitle}>Sales, purchases, orders and vouchers</Text></View><Pressable accessibilityRole="button" onPress={onRefresh} style={s.transactionRefresh}><Ionicons name="refresh-outline" size={17} color={C.blue} /></Pressable></View></View>
+    {!online && <View style={s.offlineNotice}><Ionicons name="cloud-offline-outline" size={18} color={C.amber} /><View style={{ flex: 1 }}><Text style={s.offlineNoticeTitle}>Offline · recent sales only</Text><Text style={s.offlineNoticeText}>Showing sales cached from the last 3 days and your pending proformas. Connect to load purchases, orders, vouchers and full history. Cached at: {cachedAt ? new Date(cachedAt).toLocaleString() : "No cached sales"}</Text></View></View>}
+    <View style={s.transactionSummary}>
+      <View style={s.transactionSummaryCard}><Text style={s.transactionSummaryLabel}>THIS MONTH</Text><Text style={s.transactionSummaryValue}>{online ? money(stats?.revenue) : "—"}</Text><Text style={s.transactionSummaryHint}>Sales revenue</Text></View>
+      <View style={[s.transactionSummaryCard, s.transactionSummaryCardAlt]}><Text style={s.transactionSummaryLabel}>DOCUMENTS</Text><Text style={s.transactionSummaryValue}>{records.length}</Text><Text style={s.transactionSummaryHint}>{draftCount} drafts to review</Text></View>
+    </View>
+    <Pressable style={s.transactionCreateButton} onPress={onCreateTransaction}><View style={s.transactionCreateIcon}><Ionicons name="add" size={20} color={C.white} /></View><View style={s.transactionCreateCopy}><Text style={s.transactionCreateTitle}>New transaction</Text><Text style={s.transactionCreateHint}>Invoice, purchase, quote, order, receipt or payment</Text></View><Ionicons name="chevron-forward" size={17} color={C.white} /></Pressable>
+    <TextInput value={query} onChangeText={setQuery} style={s.transactionSearch} placeholder="Search number, party or memo" placeholderTextColor="#A7B0BF" />
+    <View style={s.sectionHeading}><Text style={s.sectionTitle}>Documents</Text><Text style={s.caption}>{filtered.length} shown</Text></View>
+    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.filterRow}>{filters.map((value) => <Pressable onPress={() => setFilter(value.key)} key={value.key} style={[s.filterChip, filter === value.key && s.filterChipActive]}><Text style={[s.filterText, filter === value.key && s.filterTextActive]}>{value.label}</Text></Pressable>)}</ScrollView>
+    {retryCount > 0 && <Pressable style={s.retryBanner} onPress={onSync}><Ionicons name="alert-circle-outline" size={17} color={C.red} /><Text style={s.retryText}>{retryCount} proforma{retryCount === 1 ? "" : "s"} need retry</Text><Text style={s.retryAction}>Sync now</Text></Pressable>}
+    <View style={s.listCard}>{loading ? <LoadingBlock label="Loading transactions…" /> : filtered.length ? filtered.map((row, i) => <TransactionRow key={`${row.category}-${row.id || i}`} row={row} last={i === filtered.length - 1} onPress={() => onOpenRecord(row)} />) : <EmptyBlock icon="receipt-outline" title="No documents to show" copy="Create a transaction or switch to another category." />}</View>
+    {hasMore && <Pressable onPress={onLoadMore} disabled={loadingMore} style={s.refreshLink}>{loadingMore ? <ActivityIndicator size="small" color={C.blue} /> : <Ionicons name="chevron-down-outline" size={15} color={C.blue} />}<Text style={s.refreshLinkText}>{loadingMore ? "Loading…" : "Load more sales history"}</Text></Pressable>}
+    <Pressable onPress={onCreate} style={s.refreshLink}><Ionicons name="add-circle-outline" size={15} color={C.blue} /><Text style={s.refreshLinkText}>Create sales invoice</Text></Pressable>
+  </>;
+}
+
+function transactionNumber(row: RecordRow) {
+  return row.localNumber || row.invoiceNo || row.invoiceNumber || row.voucherNumber ||
+    row.quotationNo || row.orderNo || row.referenceNo || "Draft";
+}
+
+function transactionLabel(category: TransactionCategory, voucherType?: string) {
+  if (category === "sales") return "Sales invoice";
+  if (category === "purchases") return "Purchase bill";
+  if (category === "quotations") return "Quotation";
+  if (category === "sales-orders") return "Sales order";
+  if (category === "purchase-orders") return "Purchase order";
+  return String(voucherType || "Voucher").replaceAll("_", " ");
+}
+
+function TransactionRow({ row, last, onPress }: { row: RecordRow; last: boolean; onPress: () => void }) {
+  const category = (row.category || "sales") as TransactionCategory;
+  const label = transactionLabel(category, row.voucherType);
+  const state = category === "sales" ? invoiceState(row) : String(row.status || "Draft");
+  const date = row.dateBs || row.orderDateBs || row.quotationDateBs ||
+    row.date || row.orderDate || row.quotationDate || row.voucherDate || row.createdAt;
+  const total = row.grandTotal ?? row.total ?? row.amount ??
+    row.items?.reduce((sum: number, item: RecordRow) => sum + Number(item.qty || 0) * Number(item.rate || 0), 0) ??
+    row.lines?.reduce((sum: number, line: RecordRow) => sum + Number(line.debit || 0), 0);
+  const icon: keyof typeof Ionicons.glyphMap = category === "quotations" ? "document-text-outline"
+    : category.includes("orders") ? "cart-outline"
+      : category === "purchases" ? "bag-outline"
+        : category === "vouchers" ? "swap-horizontal-outline" : "receipt-outline";
+  const party = row.party?.name || row.partyName || "No party";
+  return <Pressable onPress={onPress} style={[s.invoiceRow, last && s.activityLast]}>
+    <View style={[s.invoiceIcon, { backgroundColor: row.isLocalProforma ? C.amberSoft : C.blueSoft }]}><Ionicons name={icon} size={18} color={row.isLocalProforma ? C.amber : C.blue} /></View>
+    <View style={s.invoiceInfo}><Text style={s.activityTitle} numberOfLines={1}>{transactionNumber(row)}</Text><Text style={s.activitySubtitle} numberOfLines={1}>{label} · {party}</Text><Text style={s.transactionRowDate}>{date ? String(date).slice(0, 10) : "Date not set"}</Text></View>
+    <View style={s.activityAmount}><Text style={s.activityValue}>{money(total)}</Text><Text style={[s.statusBadge, ["posted", "paid", "accepted", "fulfilled", "open"].includes(state.toLowerCase()) ? s.statusPosted : s.statusDraft]}>{state}</Text></View>
+  </Pressable>;
+}
+
+function invoiceState(row: RecordRow) {
+  if (row.isLocalProforma || row.status === "proforma") return "Proforma";
+  if (["paid"].includes(String(row.status || "").toLowerCase()) ||
+    String(row.paymentStatus || "").toLowerCase() === "paid") return "Paid";
+  return String(row.status || "draft").toLowerCase() === "posted" ? "Posted" : "Draft";
+}
+
+function transactionActionLabel(record: RecordRow) {
+  if (record.transactionCategory === "quotations") return "Create sales order";
+  if (record.transactionCategory === "sales-orders") return "Create invoice";
+  if (record.transactionCategory === "purchase-orders") return "Create purchase bill";
+  return "";
+}
+
+function InvoiceRow({ row, last, onPress }: { row: RecordRow; last: boolean; onPress: () => void }) {
+  const state = invoiceState(row);
+  const draft = state === "Draft" || state === "Proforma";
+  return <Pressable onPress={onPress} style={[s.invoiceRow, last && s.activityLast]}><View style={[s.invoiceIcon, { backgroundColor: draft ? C.amberSoft : C.blueSoft }]}><Ionicons name="document-text-outline" size={18} color={draft ? C.amber : C.blue} /></View><View style={s.invoiceInfo}><Text style={s.activityTitle} numberOfLines={1}>{row.localNumber || row.invoiceNumber || row.invoiceNo || "Sales invoice"}</Text><Text style={s.activitySubtitle}>{row.party?.name || row.partyName || "Customer"} · {row.dateBs || String(row.date || "").slice(0, 10)}</Text>{row.syncError ? <Text style={s.syncErrorText} numberOfLines={2}>{row.syncError}</Text> : null}</View><View style={s.activityAmount}><Text style={s.activityValue}>{money(row.grandTotal ?? row.total ?? row.amount)}</Text><Text style={[s.statusBadge, draft ? s.statusDraft : s.statusPosted]}>{state}</Text></View></Pressable>;
+}
+
+function StockScreen({ items, warehouses, selectedWarehouseId, canCount, loading, onWarehouseChange, onSearch, onCreateCount, onOpenItem, onExportReport }: {
+  items: RecordRow[]; warehouses: RecordRow[]; selectedWarehouseId: string; canCount: boolean; loading: boolean;
+  onWarehouseChange: (id: string) => void; onSearch: (query: string) => void;
+  onCreateCount: () => void; onOpenItem: (item: RecordRow) => void; onExportReport: () => void;
+}) {
+  const [query, setQuery] = useState("");
+  const visibleItems = items.filter((item) => `${item.name} ${item.sku || ""} ${item.hsCode || ""}`
+    .toLowerCase().includes(query.trim().toLowerCase()));
+  return <>
+    <View style={s.pageHeading}><Text style={s.pageTitle}>Inventory</Text><Text style={s.pageSubtitle}>A clear view of the products you carry</Text></View>
+    <View style={s.inventoryStatRow}><View style={s.inventoryStat}><Text style={s.inventoryStatLabel}>PRODUCTS</Text><Text style={s.inventoryStatValue}>{items.length}</Text><Text style={s.inventoryStatSub}>Active items</Text></View><View style={s.inventoryDivider} /><View style={s.inventoryStat}><Text style={s.inventoryStatLabel}>LOW STOCK</Text><Text style={[s.inventoryStatValue, { color: C.amber }]}>{items.filter((item) => Boolean(item.isLowStock)).length}</Text><Text style={s.inventoryStatSub}>Need a look</Text></View></View>
+    <Pressable onPress={onExportReport} style={[s.secondaryAction, { marginTop: 11, minHeight: 44, flex: 0 }]}><Ionicons name="download-outline" size={17} color={C.blue} /><Text style={s.secondaryActionText}>Export stock report PDF</Text></Pressable>
+    <TextInput value={query} onChangeText={setQuery} onSubmitEditing={() => onSearch(query)} returnKeyType="search"
+      style={s.searchInput} placeholder="Search items by name, SKU or HS code" placeholderTextColor="#A7B0BF" />
+    {!!warehouses.length && <><Text style={[s.formSection, { marginTop: 16 }]}>STOCK BY WAREHOUSE</Text><ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.choiceRail}>
+      <Pressable onPress={() => onWarehouseChange("")} style={[s.choiceChip, !selectedWarehouseId && s.choiceChipActive]}><Text style={[s.choiceText, !selectedWarehouseId && s.choiceTextActive]}>All locations</Text></Pressable>
+      {warehouses.map((warehouse) => <Pressable key={warehouse.id} onPress={() => onWarehouseChange(warehouse.id)} style={[s.choiceChip, selectedWarehouseId === warehouse.id && s.choiceChipActive]}><Text style={[s.choiceText, selectedWarehouseId === warehouse.id && s.choiceTextActive]}>{warehouse.name}</Text></Pressable>)}
+    </ScrollView></>}
+    {canCount && <Pressable style={[s.primaryWide, { marginTop: 13 }]} onPress={onCreateCount}><Ionicons name="clipboard-outline" size={18} color={C.white} /><Text style={s.primaryWideText}>Record stock count</Text></Pressable>}
+    <View style={s.sectionHeading}><Text style={s.sectionTitle}>Products</Text><Text style={s.caption}>{items.length} items</Text></View>
+    <View style={s.listCard}>{loading ? <LoadingBlock label="Loading inventory…" /> : visibleItems.length ? visibleItems.map((item, i) => <ItemRow key={item.id || i} item={item} last={i === visibleItems.length - 1} onPress={() => onOpenItem(item)} />) : <EmptyBlock icon="cube-outline" title="No matching items" copy="Try a different search or refresh inventory." />}</View>
+  </>;
+}
+
+function StockCountSheet({ visible, onClose, items, warehouses, accounts, saving, onSave, calendar, language, devanagariDigits, palette }: {
+  visible: boolean; onClose: () => void; items: RecordRow[]; warehouses: RecordRow[]; accounts: RecordRow[];
+  calendar: AppPreferences["calendar"]; language: AppPreferences["language"]; devanagariDigits: boolean; palette: typeof C;
+  saving: boolean; onSave: (body: RecordRow) => void;
+}) {
+  const [query, setQuery] = useState("");
+  const [date, setDate] = useState(localIsoDate());
+  const [selected, setSelected] = useState<Record<string, { qty: string; batchNo: string; lotNo: string }>>({});
+  const [warehouseId, setWarehouseId] = useState("");
+  const [adjustmentAccountId, setAdjustmentAccountId] = useState("");
+  const stockItems = items.filter((item) => item.type !== "services" && item.trackInventory !== false);
+  const filtered = stockItems.filter((item) => `${item.name} ${item.sku || ""}`.toLowerCase().includes(query.trim().toLowerCase()));
+  const adjustmentAccounts = accounts.filter((account) =>
+    (account.type === "expense" || account.type === "income") && account.isActive !== false && account.isPostable !== false
+  );
+
+  useEffect(() => {
+    if (visible) return;
+    setQuery("");
+    setDate(localIsoDate());
+    setSelected({});
+    setWarehouseId("");
+    setAdjustmentAccountId("");
+  }, [visible]);
+
+  const toggleItem = (itemId: string) => {
+    setSelected((current) => {
+      if (itemId in current) {
+        const next = { ...current };
+        delete next[itemId];
+        return next;
+      }
+      return { ...current, [itemId]: { qty: "", batchNo: "", lotNo: "" } };
+    });
+  };
+
+  const submit = () => {
+    const lines = Object.entries(selected).map(([itemId, value]) => {
+      const item = stockItems.find((entry) => entry.id === itemId);
+      return {
+        itemId,
+        countedQty: Number(value.qty),
+        ...(value.batchNo.trim() ? { batchNo: value.batchNo.trim() } : {}),
+        ...(value.lotNo.trim() ? { lotNo: value.lotNo.trim() } : {}),
+        needsBatch: Boolean(item?.tracksBatch),
+        needsLot: Boolean(item?.tracksLot),
+        batchValue: value.batchNo,
+        lotValue: value.lotNo
+      };
+    });
+    if (!lines.length || lines.some((line) =>
+      !valueIsCount(line.countedQty) ||
+      (line.needsBatch && !line.batchValue.trim()) ||
+      (line.needsLot && !line.lotValue.trim())
+    )) {
+      Alert.alert("Complete the count lines", "Enter a valid count of zero or more, plus any required batch or lot number.");
+      return;
+    }
+    if (!adjustmentAccountId) {
+      Alert.alert("Adjustment account required", "Choose an income or expense account for any stock variance.");
+      return;
+    }
+    onSave({
+      reference: `MOBILE-${Date.now()}`,
+      countDate: new Date(`${date}T12:00:00.000Z`).toISOString(),
+      countDateBs: bsDateForAd(date),
+      ...(warehouseId ? { warehouseId } : {}),
+      lines: lines.map(({ needsBatch: _needsBatch, needsLot: _needsLot, batchValue: _batchValue, lotValue: _lotValue, ...line }) => line),
+      adjustmentAccountId
+    });
+  };
+
+  return <Modal transparent visible={visible} animationType="slide" onRequestClose={onClose}>
+    <View style={s.formModal}><KeyboardAvoidingView style={s.formKeyboard} behavior={Platform.OS === "ios" ? "padding" : undefined}>
+      <View style={s.formSheet}><View style={s.sheetHandle} />
+        <View style={s.sheetHeading}><View><Text style={s.sheetTitle}>Record stock count</Text><Text style={s.sheetSubtitle}>Count stock physically, then reconcile the selected items.</Text></View><Pressable onPress={onClose} style={s.closeButton}><Ionicons name="close" size={19} color={C.muted} /></Pressable></View>
+        <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={s.formScroll}>
+          <CalendarDatePicker value={date} calendar={calendar} language={language} devanagariDigits={devanagariDigits} palette={palette} onChange={setDate} label="Count date" />
+          {!!warehouses.length && <><Text style={s.formSection}>WAREHOUSE</Text><ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.choiceRail}>
+            <Pressable onPress={() => setWarehouseId("")} style={[s.choiceChip, !warehouseId && s.choiceChipActive]}><Text style={[s.choiceText, !warehouseId && s.choiceTextActive]}>All locations</Text></Pressable>
+            {warehouses.map((warehouse) => <Pressable key={warehouse.id} onPress={() => setWarehouseId(warehouse.id)} style={[s.choiceChip, warehouseId === warehouse.id && s.choiceChipActive]}><Text style={[s.choiceText, warehouseId === warehouse.id && s.choiceTextActive]}>{warehouse.name}</Text></Pressable>)}
+          </ScrollView></>}
+          <Text style={[s.formSection, { marginTop: 15 }]}>ITEMS TO COUNT</Text>
+          <TextInput value={query} onChangeText={setQuery} style={s.searchInput} placeholder="Search item name or SKU" placeholderTextColor="#A7B0BF" />
+          {filtered.slice(0, 60).map((item) => {
+            const checked = item.id in selected;
+            return <View key={item.id} style={s.itemChoice}>
+              <Pressable onPress={() => toggleItem(item.id)} style={s.itemChoiceMark}><Ionicons name={checked ? "checkbox" : "square-outline"} size={19} color={checked ? C.blue : C.muted} /></Pressable>
+              <Pressable onPress={() => toggleItem(item.id)} style={s.itemChoiceCopy}><Text style={s.itemChoiceName} numberOfLines={1}>{item.name}</Text><Text style={s.itemChoicePrice}>{item.sku || item.unit || "Item"}</Text></Pressable>
+              {checked && <View style={{ flexDirection: "row", gap: 5 }}>
+                <TextInput value={selected[item.id].qty} onChangeText={(value) => setSelected((current) => ({ ...current, [item.id]: { ...current[item.id], qty: value } }))}
+                  keyboardType="decimal-pad" placeholder="Count" placeholderTextColor="#A7B0BF" style={[s.smallInput, { width: 72 }]} />
+                {item.tracksBatch && <TextInput value={selected[item.id].batchNo} onChangeText={(value) => setSelected((current) => ({ ...current, [item.id]: { ...current[item.id], batchNo: value } }))}
+                  placeholder="Batch" placeholderTextColor="#A7B0BF" style={[s.smallInput, { width: 72 }]} />}
+                {item.tracksLot && <TextInput value={selected[item.id].lotNo} onChangeText={(value) => setSelected((current) => ({ ...current, [item.id]: { ...current[item.id], lotNo: value } }))}
+                  placeholder="Lot" placeholderTextColor="#A7B0BF" style={[s.smallInput, { width: 72 }]} />}
+              </View>}
+            </View>;
+          })}
+          <Text style={[s.formSection, { marginTop: 16 }]}>VARIANCE ACCOUNT</Text>
+          {adjustmentAccounts.length ? <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.choiceRail}>
+            {adjustmentAccounts.map((account) => <Pressable key={account.id} onPress={() => setAdjustmentAccountId(account.id)} style={[s.choiceChip, adjustmentAccountId === account.id && s.choiceChipActive]}><Text style={[s.choiceText, adjustmentAccountId === account.id && s.choiceTextActive]}>{account.name}</Text></Pressable>)}
+          </ScrollView> : <Text style={s.emptyFieldHint}>No active income or expense accounts are cached.</Text>}
+        </ScrollView>
+        <PrimaryButton label="Complete stock count" onPress={submit} busy={saving}
+          disabled={!Object.keys(selected).length || !adjustmentAccountId || Object.entries(selected).some(([itemId, value]) => {
+            const item = stockItems.find((entry) => entry.id === itemId);
+            return value.qty === "" || (item?.tracksBatch && !value.batchNo.trim()) || (item?.tracksLot && !value.lotNo.trim());
+          })} />
+      </View>
+    </KeyboardAvoidingView></View>
+  </Modal>;
+}
+
+function valueIsCount(value: number) {
+  return Number.isFinite(value) && value >= 0;
+}
+
+function ItemRow({ item, last, onPress }: { item: RecordRow; last: boolean; onPress: () => void }) {
+  const stock = Number(item.closingQty ?? 0);
+  const low = Boolean(item.isLowStock);
+  return <Pressable onPress={onPress} style={[s.invoiceRow, last && s.activityLast]}><View style={s.productIcon}><Ionicons name="cube-outline" size={18} color={C.blue} /></View><View style={s.invoiceInfo}><Text style={s.activityTitle} numberOfLines={1}>{item.name}</Text><Text style={s.activitySubtitle}>{item.sku || item.unit || "Product"}</Text></View><View style={s.activityAmount}><Text style={s.activityValue}>{stock.toLocaleString()} <Text style={s.stockUnit}>{item.unit || "units"}</Text></Text><Text style={[s.activityStatus, low && { color: C.amber }]}>{low ? "Low stock" : "In stock"}</Text></View></Pressable>;
+}
+
+function MoreScreen({ company, profile, biometricEnabled, onToggleBiometric, pendingRecords, syncedRecords, onOpenPending, onLogout, onCreate, onParties, onReports, preferences, onPreferencesChange }: {
+  company: RecordRow | null; profile: RecordRow | null; pendingRecords: LocalSale[];
+  syncedRecords: LocalSale[];
+  preferences: AppPreferences; onPreferencesChange: (preferences: AppPreferences) => void;
+  biometricEnabled: boolean; onToggleBiometric: () => void;
+  onOpenPending: (record: LocalSale) => void; onLogout: () => void; onCreate: () => void; onParties: () => void; onReports: () => void;
+}) {
+  const [statementId,setStatementId]=useState("");
+  const [uploading,setUploading]=useState(false);
+  const [uploadResult,setUploadResult]=useState("");
+  const pickAndUpload = async (source: "document"|"camera") => {
+    if (!statementId.trim()) { Alert.alert("Statement ID required","Enter the bank statement ID before selecting a file."); return; }
+    setUploading(true); setUploadResult("");
+    try {
+      let file: {uri:string;name:string;type:string}|null=null;
+      if (source==="camera") {
+        const permission=await ImagePicker.requestCameraPermissionsAsync();
+        if (!permission.granted) throw new Error("Camera permission was not granted");
+        const picked=await ImagePicker.launchCameraAsync({mediaTypes:["images"],quality:0.85});
+        if (!picked.canceled && picked.assets[0]) file={uri:picked.assets[0].uri,name:"statement.jpg",type:"image/jpeg"};
+      } else {
+        const picked=await DocumentPicker.getDocumentAsync({type:["text/csv","application/vnd.ms-excel","application/vnd.openxmlformats-officedocument.spreadsheetml.sheet","application/pdf","image/jpeg","image/png"],copyToCacheDirectory:true});
+        if (!picked.canceled) file={uri:picked.assets[0].uri,name:picked.assets[0].name,type:picked.assets[0].mimeType||"application/octet-stream"};
+      }
+      if (!file) return;
+      const result=await uploadStatementDocument(statementId.trim(),file);
+      setUploadResult(`${result.imported||0} transaction(s) imported${result.errors?.length?`, ${result.errors.length} row issue(s)`:""}`);
+      Alert.alert("Statement processed",`${result.imported||0} transaction(s) imported`);
+    } catch(error) {
+      const message=apiMessage(error); setUploadResult(message); Alert.alert("Upload failed",message);
+    } finally { setUploading(false); }
+  };
+  const options: { icon: keyof typeof Ionicons.glyphMap; title: string; detail: string; action: () => void }[] = [
+    { icon: "bar-chart-outline", title: "Reports", detail: "Fetch current performance and financial data", action: onReports },
+    { icon: "people-outline", title: "Customers & suppliers", detail: "Balances, invoices, receipts and payments", action: onParties },
+    { icon: "add-circle-outline", title: "New transaction", detail: "Create a sales invoice draft", action: onCreate },
+    { icon: "help-circle-outline", title: "Help & support", detail: "Get help with your account", action: () => Alert.alert("Lekhaly support", "Ask your company administrator for help getting started.") },
+  ];
+  return <>
+    <View style={s.pageHeading}><Text style={s.pageTitle}>More</Text><Text style={s.pageSubtitle}>Your workspace and account</Text></View>
+    <View style={s.profileCard}><View style={s.avatar}><Text style={s.avatarText}>{String(profile?.name || "L").split(/\s+/).map((part) => part[0]).slice(0, 2).join("").toUpperCase()}</Text></View><View style={s.profileInfo}><Text style={s.profileName}>{profile?.name || "Your profile"}</Text><Text style={s.profileEmail}>{profile?.email || "Signed in to Lekhaly"}</Text></View><Ionicons name="chevron-forward" size={17} color="#A4AEBD" /></View>
+    <View style={s.companyCard}><View style={s.companyIcon}><Ionicons name="business-outline" size={18} color={C.blue} /></View><View><Text style={s.companyCaption}>CURRENT COMPANY</Text><Text style={s.companyValue}>{company?.name || "Your company"}</Text></View><View style={s.companyCheck}><Ionicons name="checkmark" size={13} color={C.green} /></View></View>
+    <View style={s.sectionHeading}><Text style={s.sectionTitle}>{translate(preferences.language, "settings")}</Text></View>
+    <View style={s.preferencesCard}>
+      <PreferenceGroup label={translate(preferences.language, "theme")} values={[
+        { value: "system", label: translate(preferences.language, "system") },
+        { value: "light", label: translate(preferences.language, "light") },
+        { value: "dark", label: translate(preferences.language, "dark") },
+      ]} selected={preferences.theme} onSelect={(theme) => onPreferencesChange({ ...preferences, theme: theme as AppPreferences["theme"] })} />
+      <PreferenceGroup label={translate(preferences.language, "language")} values={[
+        { value: "en", label: translate(preferences.language, "english") },
+        { value: "ne", label: translate(preferences.language, "nepali") },
+      ]} selected={preferences.language} onSelect={(language) => onPreferencesChange({ ...preferences, language: language as AppPreferences["language"] })} />
+      <PreferenceGroup label={translate(preferences.language, "calendar")} values={[
+        { value: "BS", label: translate(preferences.language, "bs") },
+        { value: "AD", label: translate(preferences.language, "ad") },
+      ]} selected={preferences.calendar} onSelect={(calendar) => onPreferencesChange({ ...preferences, calendar: calendar as AppPreferences["calendar"] })} />
+      <Pressable accessibilityRole="switch" accessibilityState={{ checked: preferences.devanagariDigits }} style={s.preferenceSwitch} onPress={() => onPreferencesChange({ ...preferences, devanagariDigits: !preferences.devanagariDigits })}>
+        <View style={s.preferenceSwitchCopy}><Text style={s.moreTitle}>{translate(preferences.language, "digits")}</Text><Text style={s.moreSubtitle}>{translate(preferences.language, "digitsHint")}</Text></View>
+        <Ionicons name={preferences.devanagariDigits ? "checkmark-circle" : "ellipse-outline"} size={21} color={preferences.devanagariDigits ? C.green : C.muted} />
+      </Pressable>
+    </View>
+    {!!(pendingRecords.length || syncedRecords.length) && <>
+      <View style={s.sectionHeading}><Text style={s.sectionTitle}>Offline records</Text><Text style={s.caption}>{pendingRecords.length} waiting · {syncedRecords.length} synced</Text></View>
+      <View style={s.listCard}>{pendingRecords.map((record, index) => <Pressable key={record.id} onPress={() => onOpenPending(record)} style={[s.invoiceRow, index === pendingRecords.length - 1 && !syncedRecords.length && s.activityLast]}>
+        <View style={[s.invoiceIcon, { backgroundColor: record.syncState === "error" ? C.amberSoft : C.blueSoft }]}><Ionicons name={record.kind === "sales" ? "receipt-outline" : record.kind === "receipt" ? "arrow-down-outline" : "arrow-up-outline"} size={18} color={record.syncState === "error" ? C.amber : C.blue} /></View>
+        <View style={s.invoiceInfo}><Text style={s.activityTitle}>{record.localNumber}</Text><Text style={s.activitySubtitle}>{record.kind === "sales" ? "Sales proforma" : record.kind === "receipt" ? "Receipt proforma" : "Payment proforma"} · {record.syncState}</Text>{record.syncError ? <Text style={s.syncErrorText} numberOfLines={2}>{record.syncError}</Text> : null}</View>
+        <Ionicons name="chevron-forward" size={15} color={C.muted} />
+      </Pressable>)}{syncedRecords.map((record, index) => <View key={record.id} style={[s.invoiceRow, index === syncedRecords.length - 1 && s.activityLast]}>
+        <View style={[s.invoiceIcon, { backgroundColor: C.greenSoft }]}><Ionicons name="checkmark-circle-outline" size={18} color={C.green} /></View>
+        <View style={s.invoiceInfo}><Text style={s.activityTitle}>{record.localNumber}</Text><Text style={s.activitySubtitle}>{record.kind === "sales" ? "Invoice" : record.kind === "receipt" ? "Receipt" : "Payment"} · synced · {record.invoiceNumber || "Server confirmed"}</Text></View>
+      </View>)}</View>
+    </>}
+    <View style={[s.companyCard,{marginTop:12,marginBottom:12,alignItems:"flex-start"}]}>
+      <View style={{flex:1,gap:8}}>
+        <Text style={s.companyCaption}>BANK STATEMENT DOCUMENT</Text>
+        <TextInput value={statementId} onChangeText={setStatementId} placeholder="Statement ID" placeholderTextColor={C.muted} style={[s.input,{marginTop:4}]} />
+        <View style={{flexDirection:"row",gap:8}}>
+          <Pressable disabled={uploading} onPress={()=>pickAndUpload("document")} style={s.primaryButtonSmall}><Text style={s.primaryButtonText}>{uploading?"Uploading...":"Choose CSV/XLS/PDF/JPG"}</Text></Pressable>
+          <Pressable disabled={uploading} onPress={()=>pickAndUpload("camera")} style={s.secondaryButtonSmall}><Text style={s.secondaryButtonText}>Camera</Text></Pressable>
+        </View>
+        {!!uploadResult && <Text style={s.activitySubtitle}>{uploadResult}</Text>}
+      </View>
+    </View>
+    <View style={s.moreList}>{options.map((item, i) => <Pressable key={item.title} style={[s.moreRow, i === options.length - 1 && s.activityLast]} onPress={item.action}><View style={s.moreIcon}><Ionicons name={item.icon} size={19} color={C.blue} /></View><View style={s.moreCopy}><Text style={s.moreTitle}>{item.title}</Text><Text style={s.moreSubtitle}>{item.detail}</Text></View><Ionicons name="chevron-forward" size={16} color="#A4AEBD" /></Pressable>)}</View>
+    <View style={[s.moreList, { marginTop: 12 }]}><Pressable style={s.moreRow} onPress={onToggleBiometric}>
+      <View style={s.moreIcon}><Ionicons name="finger-print-outline" size={19} color={C.blue} /></View>
+      <View style={s.moreCopy}><Text style={s.moreTitle}>Biometric app lock</Text><Text style={s.moreSubtitle}>{biometricEnabled ? "Unlock required when returning to the app" : "Protect this device with Face ID or biometrics"}</Text></View>
+      <Ionicons name={biometricEnabled ? "checkmark-circle" : "ellipse-outline"} size={19} color={biometricEnabled ? C.green : "#A4AEBD"} />
+    </Pressable></View>
+    <Pressable onPress={onLogout} style={s.signOutButton}><Ionicons name="log-out-outline" size={18} color={C.red} /><Text style={s.signOutText}>Sign out</Text></Pressable>
+    <Text style={s.versionLabel}>LEKHALY MOBILE · VERSION 0.1.0</Text>
+  </>;
+}
+
+function PreferenceGroup({ label, values, selected, onSelect }: {
+  label: string; values: { value: string; label: string }[]; selected: string; onSelect: (value: string) => void;
+}) {
+  return <View style={s.preferenceGroup}>
+    <Text style={s.companyCaption}>{label}</Text>
+    <View style={s.preferenceChoices}>{values.map((option) => <Pressable key={option.value}
+      accessibilityRole="button" accessibilityState={{ selected: selected === option.value }}
+      onPress={() => onSelect(option.value)} style={[s.preferenceChoice, selected === option.value && s.preferenceChoiceActive]}>
+      <Text style={[s.preferenceChoiceText, selected === option.value && s.preferenceChoiceTextActive]}>{option.label}</Text>
+    </Pressable>)}</View>
+  </View>;
+}
+
+function NavigationDrawer({ visible, tab, company, profile, online, pending, onClose, onNavigate, onReports, onParties, onAlerts, onLogout }: {
+  visible: boolean; tab: Tab; company: RecordRow | null; profile: RecordRow | null; online: boolean; pending: number;
+  onClose: () => void; onNavigate: (tab: Tab) => void; onReports: () => void; onParties: () => void; onAlerts: () => void; onLogout: () => void;
+}) {
+  const tools: { title: string; icon: keyof typeof Ionicons.glyphMap; action: () => void }[] = [
+    { title: "Reports", icon: "bar-chart-outline", action: onReports },
+    { title: "Customers & suppliers", icon: "people-outline", action: onParties },
+    { title: "Alerts", icon: "notifications-outline", action: onAlerts }
+  ];
+  return <Modal transparent visible={visible} animationType="fade" onRequestClose={onClose} statusBarTranslucent>
+    <View style={s.drawerOverlay}>
+      <Pressable accessibilityRole="button" accessibilityLabel="Close navigation" style={s.drawerBackdrop} onPress={onClose} />
+      <SafeAreaView style={s.drawerPanel}>
+        <View style={s.drawerHeader}>
+          <View style={s.drawerBrand}>
+            <View style={s.drawerLogo}><Ionicons name="receipt-outline" size={21} color={C.white} /></View>
+            <View style={s.drawerBrandCopy}><Text style={s.drawerBrandName}>Lekhaly</Text><Text style={s.drawerBrandSubtitle}>Accounting workspace</Text></View>
+          </View>
+          <Pressable accessibilityRole="button" accessibilityLabel="Close navigation" onPress={onClose} style={s.closeButton}><Ionicons name="close" size={19} color={C.muted} /></Pressable>
+        </View>
+        <View style={s.drawerCompany}>
+          <View style={s.drawerCompanyIcon}><Ionicons name="business-outline" size={17} color={C.blue} /></View>
+          <View style={s.drawerCompanyCopy}><Text style={s.drawerCompanyLabel}>CURRENT COMPANY</Text><Text numberOfLines={1} style={s.drawerCompanyName}>{company?.name || "Your business"}</Text></View>
+        </View>
+        <View style={s.drawerConnection}>
+          <View style={[s.connectionDot, { backgroundColor: online ? C.green : C.amber }]} />
+          <Text style={s.drawerConnectionText}>{online ? "Online" : "Offline"}</Text>
+          {pending > 0 && <Text style={s.drawerPending}>{pending} pending</Text>}
+        </View>
+        <ScrollView style={s.drawerNavigation} showsVerticalScrollIndicator={false}>
+          <Text style={s.drawerSectionLabel}>WORKSPACE</Text>
+          {TABS.map(({ name, icon }) => {
+            const active = name === tab;
+            return <Pressable key={name} onPress={() => onNavigate(name)} style={[s.drawerNavRow, active && s.drawerNavRowActive]}>
+              <Ionicons name={icon} size={19} color={active ? C.blue : C.muted} />
+              <Text style={[s.drawerNavText, active && s.drawerNavTextActive]}>{name === "Sales" ? "Transactions" : name === "Stock" ? "Inventory" : name}</Text>
+              {active && <View style={s.drawerActiveMark} />}
+            </Pressable>;
+          })}
+          <Text style={[s.drawerSectionLabel, { marginTop: 19 }]}>TOOLS</Text>
+          {tools.map((tool) => <Pressable key={tool.title} onPress={tool.action} style={s.drawerNavRow}>
+            <Ionicons name={tool.icon} size={19} color={C.muted} />
+            <Text style={s.drawerNavText}>{tool.title}</Text>
+            {tool.title === "Alerts" && <Ionicons name="chevron-forward" size={15} color="#A4AEBD" />}
+          </Pressable>)}
+        </ScrollView>
+        <View style={s.drawerFooter}>
+          <View style={s.drawerProfile}>
+            <View style={s.drawerAvatar}><Text style={s.drawerAvatarText}>{String(profile?.name || "L").split(/\s+/).map((part) => part[0]).slice(0, 2).join("").toUpperCase()}</Text></View>
+            <View style={s.drawerProfileCopy}><Text numberOfLines={1} style={s.drawerProfileName}>{profile?.name || "Your profile"}</Text><Text numberOfLines={1} style={s.drawerProfileEmail}>{profile?.email || "Signed in to Lekhaly"}</Text></View>
+          </View>
+          <Pressable onPress={onLogout} style={s.drawerSignOut}><Ionicons name="log-out-outline" size={18} color={C.red} /><Text style={s.drawerSignOutText}>Sign out</Text></Pressable>
+        </View>
+      </SafeAreaView>
+    </View>
+  </Modal>;
+}
+
+function DeviceLockScreen({ message, onUnlock, onSignOut }: { message: string; onUnlock: () => void; onSignOut: () => void }) {
+  return <SafeAreaView style={s.lockScreen}><StatusBar style={appliedColorScheme === "dark" ? "light" : "dark"} /><View style={s.logoMarkLarge}><Ionicons name="receipt-outline" size={27} color={C.white} /></View>
+    <Text style={s.signInTitle}>Lekhaly is locked</Text><Text style={s.signInCopy}>Verify your identity to view business information.</Text>
+    {!!message && <Text style={s.errorText}>{message}</Text>}<PrimaryButton label="Unlock with biometrics" onPress={onUnlock} />
+    <Pressable onPress={onSignOut} style={s.signOutButton}><Ionicons name="log-out-outline" size={18} color={C.red} /><Text style={s.signOutText}>Sign out instead</Text></Pressable>
+  </SafeAreaView>;
+}
+
+function PartyDirectorySheet({ parties, online, canCreate, onCreate, onLedger, onClose, onSelect }: {
+  parties: RecordRow[]; online: boolean; canCreate: boolean;
+  onCreate: (payload: { type: "customer" | "supplier"; name: string; phone?: string; email?: string; address?: string }) => Promise<void>;
+  onLedger: (party: RecordRow) => void; onClose: () => void; onSelect: (party: RecordRow) => void;
+}) {
+  const [query, setQuery] = useState("");
+  const [creating, setCreating] = useState(false);
+  const [kind, setKind] = useState<"customer" | "supplier">("customer");
+  const [name, setName] = useState(""); const [phone, setPhone] = useState(""); const [email, setEmail] = useState(""); const [address, setAddress] = useState(""); const [saving, setSaving] = useState(false);
+  const filtered = parties.filter((party) => `${party.name} ${party.email || ""} ${party.phone || ""}`
+    .toLowerCase().includes(query.trim().toLowerCase()));
+  return <Modal transparent visible animationType="slide" onRequestClose={onClose}>
+    <View style={s.formModal}><View style={s.detailsSheet}><View style={s.sheetHandle} />
+      <View style={s.sheetHeading}><View><Text style={s.sheetTitle}>Customers & suppliers</Text><Text style={s.sheetSubtitle}>Open a party to review activity and balances.</Text></View><Pressable onPress={onClose} style={s.closeButton}><Ionicons name="close" size={19} color={C.muted} /></Pressable></View>
+      {!creating && canCreate && <Pressable style={[s.secondaryAction, { marginBottom: 10, minHeight: 44, flex: 0 }]} onPress={() => setCreating(true)} disabled={!online}><Ionicons name="person-add-outline" size={17} color={C.blue} /><Text style={s.secondaryActionText}>Add customer or vendor</Text></Pressable>}
+      {creating && <View style={s.preferencesCard}><Text style={s.formSection}>NEW PARTY</Text><View style={s.choiceRail}>{(["customer", "supplier"] as const).map((value) => <Pressable key={value} onPress={() => setKind(value)} style={[s.choiceChip, kind === value && s.choiceChipActive]}><Text style={[s.choiceText, kind === value && s.choiceTextActive]}>{value === "customer" ? "Customer" : "Vendor"}</Text></Pressable>)}</View><TextInput value={name} onChangeText={setName} style={s.searchInput} placeholder="Name *" placeholderTextColor={C.muted} /><TextInput value={phone} onChangeText={setPhone} style={s.searchInput} placeholder="Phone" keyboardType="phone-pad" placeholderTextColor={C.muted} /><TextInput value={email} onChangeText={setEmail} style={s.searchInput} placeholder="Email" keyboardType="email-address" autoCapitalize="none" placeholderTextColor={C.muted} /><TextInput value={address} onChangeText={setAddress} style={s.searchInput} placeholder="Address" placeholderTextColor={C.muted} /><View style={{ flexDirection: "row", gap: 8 }}><Pressable style={[s.secondaryAction, { flex: 1, minHeight: 44 }]} onPress={() => setCreating(false)}><Text style={s.secondaryActionText}>Cancel</Text></Pressable><Pressable style={[s.primaryWide, { flex: 1, minHeight: 44, marginTop: 0 }]} disabled={saving || !name.trim() || !online} onPress={() => { setSaving(true); void onCreate({ type: kind, name: name.trim(), phone: phone.trim() || undefined, email: email.trim() || undefined, address: address.trim() || undefined }).then(() => { setCreating(false); setName(""); setPhone(""); setEmail(""); setAddress(""); }).catch((error) => Alert.alert("Could not add party", apiMessage(error))).finally(() => setSaving(false)); }}><Text style={s.primaryWideText}>{saving ? "Saving…" : "Save"}</Text></Pressable></View></View>}
+      <TextInput value={query} onChangeText={setQuery} style={s.searchInput} placeholder="Search parties" placeholderTextColor="#A7B0BF" />
+      <ScrollView showsVerticalScrollIndicator={false}>
+        {filtered.length ? filtered.map((party) => <View key={party.id} style={[s.documentLine, { gap: 8 }]}><Pressable onPress={() => onSelect(party)} style={{ flex: 1, flexDirection: "row", alignItems: "center" }}>
+          <View style={s.documentLineCopy}><Text style={s.itemChoiceName}>{party.name}</Text><Text style={s.activitySubtitle}>{party.type === "supplier" ? "Supplier" : party.type === "both" ? "Customer & supplier" : "Customer"}</Text></View>
+          <Text style={s.activityValue}>{money(Math.abs(Number(party.closingBalance || 0)))}</Text>
+        </Pressable><Pressable accessibilityLabel={`Open ${party.name} ledger`} onPress={() => onLedger(party)} style={s.closeButton}><Ionicons name="book-outline" size={18} color={C.blue} /></Pressable></View>) : <Text style={s.emptyFieldHint}>No matching parties. Connect to refresh cached party data.</Text>}
+      </ScrollView>
+    </View></View>
+  </Modal>;
+}
+
+function PartyLedgerSheet({ party, data, onClose, onExport }: { party: RecordRow; data: RecordRow | null; onClose: () => void; onExport: () => void }) {
+  return <Modal transparent visible animationType="slide" onRequestClose={onClose}><View style={s.formModal}><View style={s.detailsSheet}><View style={s.sheetHandle} />
+    <View style={s.sheetHeading}><View><Text style={s.sheetTitle}>{party.name} ledger</Text><Text style={s.sheetSubtitle}>Posted general-ledger entries for this party</Text></View><Pressable onPress={onClose} style={s.closeButton}><Ionicons name="close" size={19} color={C.muted} /></Pressable></View>
+    {!data ? <LoadingBlock label="Loading ledger…" /> : <><View style={s.customerBalance}><Text style={s.totalLabel}>OPENING BALANCE</Text><Text style={s.totalAmount}>{money(data.openingBalance)}</Text></View>
+      <ScrollView style={{ maxHeight: 400 }} showsVerticalScrollIndicator={false}>{(data.rows || []).length ? data.rows.map((row: RecordRow, index: number) => <View key={`${row.voucherId}-${index}`} style={s.documentLine}><View style={s.documentLineCopy}><Text style={s.itemChoiceName}>{row.ref || row.voucherType || "Ledger entry"}</Text><Text style={s.activitySubtitle}>{String(row.dateBs || row.date || "").slice(0, 10)} · {row.memo || row.partyName || ""}</Text></View><View style={{ alignItems: "flex-end" }}><Text style={s.activityValue}>{money(row.debit)} / {money(row.credit)}</Text><Text style={s.activitySubtitle}>Balance {money(row.balance)}</Text></View></View>) : <EmptyBlock icon="book-outline" title="No ledger entries" copy="No posted activity was found for this party." />}</ScrollView>
+      <View style={s.documentLine}><Text style={s.activitySubtitle}>Closing balance</Text><Text style={s.activityValue}>{money(data.balance)}</Text></View>
+      <Pressable onPress={onExport} style={[s.primaryWide, { marginTop: 12 }]}><Ionicons name="document-text-outline" size={17} color={C.white} /><Text style={s.primaryWideText}>Export or share PDF</Text></Pressable>
+    </>}
+  </View></View></Modal>;
+}
+
+function CollectionsSheet({ rows, onClose, onOpenParty }: {
+  rows: RecordRow[]; onClose: () => void; onOpenParty: (party: RecordRow) => void;
+}) {
+  return <Modal transparent visible animationType="slide" onRequestClose={onClose}>
+    <View style={s.formModal}><View style={s.detailsSheet}><View style={s.sheetHandle} />
+      <View style={s.sheetHeading}><View><Text style={s.sheetTitle}>Today's collections</Text><Text style={s.sheetSubtitle}>{rows.length} posted receipts</Text></View><Pressable onPress={onClose} style={s.closeButton}><Ionicons name="close" size={19} color={C.muted} /></Pressable></View>
+      <ScrollView showsVerticalScrollIndicator={false}>
+        {rows.length ? rows.map((row, index) => {
+          const amount = row.amount ?? row.totalDebit ?? row.lines?.reduce((sum: number, line: RecordRow) => sum + Number(line.debit || 0), 0);
+          return <Pressable key={row.id || index} onPress={() => row.partyId && onOpenParty({ id: row.partyId, name: row.party?.name || row.partyName || "Customer" })} style={s.documentLine}>
+            <View style={s.documentLineCopy}><Text style={s.itemChoiceName}>{row.party?.name || row.partyName || "Customer receipt"}</Text><Text style={s.activitySubtitle}>{row.voucherNumber || "Receipt"} · {String(row.voucherDate || "").slice(0, 10)}</Text></View>
+            <Text style={s.activityValue}>{money(amount)}</Text>
+          </Pressable>;
+        }) : <EmptyBlock icon="cash-outline" title="No receipts yet today" copy="Posted customer receipts will appear here." />}
+      </ScrollView>
+    </View></View>
+  </Modal>;
+}
+
+function ReportsSheet({ calendar, language, devanagariDigits, palette, online, canExport, exporting, stepUpRequired, error, updatedAt, initialPartyId, initialReport, parties, accounts, onClose, onPreview, onExport }: {
+  calendar: AppPreferences["calendar"]; language: AppPreferences["language"]; devanagariDigits: boolean; palette: typeof C;
+  online: boolean; canExport: boolean; exporting: boolean; stepUpRequired: boolean; error: string;
+  updatedAt: string | null; initialPartyId: string; initialReport: ReportKind | null; parties: RecordRow[]; accounts: RecordRow[]; onClose: () => void;
+  onPreview: (report: ReportKind, from?: string, to?: string, filters?: { partyId?: string; accountId?: string }) => Promise<RecordRow>;
+  onExport: (report: ReportKind, stepUpCode: string, from?: string, to?: string, filters?: { partyId?: string; accountId?: string }, action?: "export" | "share") => void;
+}) {
+  const [report, setReport] = useState<ReportKind>("profit-loss");
+  const [from, setFrom] = useState("");
+  const [to, setTo] = useState("");
+  const [stepUpCode, setStepUpCode] = useState("");
+  const [validationError, setValidationError] = useState("");
+  const [rangePreset, setRangePreset] = useState("Custom");
+  const [previewBusy, setPreviewBusy] = useState(false);
+  const [previewData, setPreviewData] = useState<RecordRow | null>(null);
+  const [previewError, setPreviewError] = useState("");
+  const [previewSearch, setPreviewSearch] = useState("");
+  const [previewLimit, setPreviewLimit] = useState(20);
+  const [partyId, setPartyId] = useState("");
+  const [accountId, setAccountId] = useState("");
+  useEffect(() => { if (initialPartyId) { setReport("ledger"); setPartyId(initialPartyId); } }, [initialPartyId]);
+  useEffect(() => { if (initialReport) setReport(initialReport); }, [initialReport]);
+  const previewRows = useMemo<Array<{ section: string; name: string; value: string }>>(() => {
+    if (!previewData) return [];
+    if (report === "trial-balance") return (previewData.rows || []).map((row: RecordRow) => ({ section: "", name: `${row.accountCode || ""} ${row.accountName || ""}`.trim(), value: `${money(row.debit)} / ${money(row.credit)}` }));
+    if (report === "profit-loss") return [
+      ...(previewData.income || []).map((row: RecordRow) => ({ section: "Income", name: row.label, value: money(row.amount) })),
+      ...(previewData.expense || []).map((row: RecordRow) => ({ section: "Expense", name: row.label, value: money(row.amount) })),
+    ];
+    if (report === "party-aging") return (previewData.rows || []).map((row: RecordRow) => ({ section: "Party aging", name: row.partyName, value: money(row.total) }));
+    if (report === "ledger") return [
+      { section: "Opening balance", name: "Opening balance", value: money(previewData.openingBalance) },
+      ...(previewData.rows || []).map((row: RecordRow) => ({ section: row.ref || "Ledger entry", name: `${row.date ? new Date(row.date).toLocaleDateString() : ""} ${row.partyName || ""} ${row.memo || ""}`.trim(), value: `${money(row.debit)} / ${money(row.credit)} · ${money(row.balance)}` })),
+      { section: "Closing balance", name: "Closing balance", value: money(previewData.balance) }
+    ];
+    return [
+      ...(previewData.assets || []).map((row: RecordRow) => ({ section: "Assets", name: row.label, value: money(row.amount) })),
+      ...(previewData.liabilities || []).map((row: RecordRow) => ({ section: "Liabilities", name: row.label, value: money(row.amount) })),
+      ...(previewData.equity || []).map((row: RecordRow) => ({ section: "Equity", name: row.label, value: money(row.amount) })),
+    ];
+  }, [previewData, report]);
+  const filteredPreviewRows = previewRows.filter((row: { section: string; name: string; value: string }) => `${row.section} ${row.name}`.toLowerCase().includes(previewSearch.toLowerCase()));
+  const reportOptions: { key: ReportKind; title: string; detail: string }[] = [
+    { key: "profit-loss", title: "Profit & loss", detail: "Income, expenses and net profit" },
+    { key: "trial-balance", title: "Trial balance", detail: "Debits and credits by account" },
+    { key: "balance-sheet", title: "Balance sheet", detail: "Assets, liabilities and equity" },
+    { key: "party-aging", title: "Receivable aging", detail: "Customer balances by age" },
+    { key: "ledger", title: "Ledger", detail: "Account or party transactions" },
+    { key: "stock-summary", title: "Stock summary", detail: "Current quantities, valuation and reorder status" }
+  ];
+  const setRangePresetDates = (preset: string) => {
+    setRangePreset(preset);
+    const dateString = (date: Date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+    const today = new Date();
+    let start = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+    let end = new Date(start);
+    if (preset === "This week") start.setDate(start.getDate() - ((start.getDay() + 6) % 7));
+    else if (preset === "This month") start = new Date(today.getFullYear(), today.getMonth(), 1);
+    else if (preset === "Last month") { start = new Date(today.getFullYear(), today.getMonth() - 1, 1); end = new Date(today.getFullYear(), today.getMonth(), 0); }
+    else if (preset === "This quarter") start = new Date(today.getFullYear(), Math.floor(today.getMonth() / 3) * 3, 1);
+    else if (preset === "This fiscal year") { setFrom(""); setTo(""); return; }
+    setFrom(dateString(start)); setTo(dateString(end));
+  };
+  const submit = (action: "export" | "share" = "export") => {
+    const validDate = (value: string) => {
+      if (!value) return true;
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+      const date = new Date(`${value}T00:00:00.000Z`);
+      return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value;
+    };
+    if (!validDate(from) || !validDate(to)) {
+      setValidationError("Enter dates in YYYY-MM-DD format.");
+      return;
+    }
+    if (from && to && from > to) {
+      setValidationError("The start date must be before the end date.");
+      return;
+    }
+    setValidationError("");
+    if (report === "ledger" && !partyId && !accountId) { setValidationError("Choose a party or account for the ledger."); return; }
+    onExport(report, stepUpCode, from || undefined, to || undefined, { partyId: partyId || undefined, accountId: accountId || undefined }, action);
+  };
+  const showPreview = async () => {
+    setValidationError(""); setPreviewError(""); setPreviewBusy(true); setPreviewData(null); setPreviewLimit(20);
+    if (report === "ledger" && !partyId && !accountId) { setValidationError("Choose a party or account for the ledger."); setPreviewBusy(false); return; }
+    try { setPreviewData(await onPreview(report, from || undefined, to || undefined, { partyId: partyId || undefined, accountId: accountId || undefined })); }
+    catch (previewFailure) { setPreviewError(apiMessage(previewFailure)); }
+    finally { setPreviewBusy(false); }
+  };
+  return <Modal transparent visible animationType="slide" onRequestClose={onClose}>
+    <View style={s.formModal}><View style={s.detailsSheet}><View style={s.sheetHandle} />
+      <View style={s.sheetHeading}><View><Text style={s.sheetTitle}>Export a report</Text><Text style={s.sheetSubtitle}>Generate a fresh file from server data</Text></View><Pressable onPress={onClose} style={s.closeButton}><Ionicons name="close" size={19} color={C.muted} /></Pressable></View>
+      <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+        {!online && <View style={s.offlineNotice}><Ionicons name="cloud-offline-outline" size={18} color={C.amber} /><View style={{ flex: 1 }}><Text style={s.offlineNoticeTitle}>Reports need an internet connection</Text><Text style={s.offlineNoticeText}>Offline report data is not used. Reconnect to fetch current figures and export.</Text></View></View>}
+        {!canExport && <View style={s.offlineNotice}><Ionicons name="lock-closed-outline" size={17} color={C.amber} /><View style={{ flex: 1 }}><Text style={s.offlineNoticeTitle}>Export permission required</Text><Text style={s.offlineNoticeText}>Ask your company administrator to grant PDF export access.</Text></View></View>}
+        <Text style={s.formSection}>CHOOSE REPORT</Text>
+        <View style={s.reportOptionList}>{reportOptions.map((option) => <Pressable key={option.key} onPress={() => { setReport(option.key); setPreviewData(null); }}
+          style={[s.reportOption, report === option.key && s.reportOptionActive]}>
+          <View style={[s.reportOptionIcon, report === option.key && s.reportOptionIconActive]}><Ionicons name={report === option.key ? "checkmark" : "document-text-outline"} size={16} color={report === option.key ? C.white : C.blue} /></View>
+          <View style={s.moreCopy}><Text style={s.moreTitle}>{option.title}</Text><Text style={s.moreSubtitle}>{option.detail}</Text></View>
+        </Pressable>)}</View>
+        {report === "ledger" && <View style={{ marginTop: 12 }}><Text style={s.fieldLabel}>PARTY (OPTIONAL)</Text><ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.choiceRail}><Pressable onPress={() => setPartyId("")} style={[s.choiceChip, !partyId && s.choiceChipActive]}><Text style={[s.choiceText, !partyId && s.choiceTextActive]}>Any party</Text></Pressable>{parties.map((party) => <Pressable key={party.id} onPress={() => setPartyId(party.id)} style={[s.choiceChip, partyId === party.id && s.choiceChipActive]}><Text style={[s.choiceText, partyId === party.id && s.choiceTextActive]}>{party.name}</Text></Pressable>)}</ScrollView><Text style={[s.fieldLabel, { marginTop: 10 }]}>ACCOUNT (OPTIONAL)</Text><ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.choiceRail}><Pressable onPress={() => setAccountId("")} style={[s.choiceChip, !accountId && s.choiceChipActive]}><Text style={[s.choiceText, !accountId && s.choiceTextActive]}>Any account</Text></Pressable>{accounts.map((account) => <Pressable key={account.id} onPress={() => setAccountId(account.id)} style={[s.choiceChip, accountId === account.id && s.choiceChipActive]}><Text style={[s.choiceText, accountId === account.id && s.choiceTextActive]}>{account.code ? `${account.code} ` : ""}{account.name}</Text></Pressable>)}</ScrollView></View>}
+        <Text style={[s.formSection, { marginTop: 17 }]}>DATE RANGE · OPTIONAL</Text>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={[s.choiceRail, { marginBottom: 10 }]}>{["Today", "This week", "This month", "Last month", "This quarter", "This fiscal year", "Custom"].map((preset) => <Pressable key={preset} onPress={() => preset === "Custom" ? setRangePreset(preset) : setRangePresetDates(preset)} style={[s.choiceChip, rangePreset === preset && s.choiceChipActive]}><Text style={[s.choiceText, rangePreset === preset && s.choiceTextActive]}>{preset}</Text></Pressable>)}</ScrollView>
+        <View style={{ flexDirection: "row", gap: 9 }}>
+          <View style={{ flex: 1 }}><CalendarDatePicker value={from} calendar={calendar} language={language} devanagariDigits={devanagariDigits} palette={palette} label="From" onChange={(value) => { setFrom(value); setRangePreset("Custom"); setPreviewData(null); }} /></View>
+          <View style={{ flex: 1 }}><CalendarDatePicker value={to} calendar={calendar} language={language} devanagariDigits={devanagariDigits} palette={palette} label="To" onChange={(value) => { setTo(value); setRangePreset("Custom"); setPreviewData(null); }} /></View>
+        </View>
+        <View style={s.offlineNotice}><Ionicons name="document-text-outline" size={17} color={C.blue} /><View style={{ flex: 1 }}><Text style={s.offlineNoticeTitle}>PDF report</Text><Text style={s.offlineNoticeText}>Mobile exports use the report data and company print settings. Preview is available in browser or desktop.</Text></View></View>
+        {false && <Pressable onPress={() => void showPreview()} disabled={!online || previewBusy} style={[s.secondaryAction, { marginTop: 10, minHeight: 44, flex: 0 }]}>{previewBusy ? <ActivityIndicator size="small" color={C.blue} /> : <Ionicons name="eye-outline" size={17} color={C.blue} />}<Text style={s.secondaryActionText}>{previewBusy ? "Loading preview..." : "Preview report"}</Text></Pressable>}
+        {false && !!previewError && <Text style={[s.errorText, { marginTop: 8 }]}>{previewError}</Text>}
+        {previewData && <View style={{ marginTop: 14 }}><Text style={s.formSection}>REPORT PREVIEW · {filteredPreviewRows.length} ROWS</Text><TextInput value={previewSearch} onChangeText={(value) => { setPreviewSearch(value); setPreviewLimit(20); }} placeholder="Search this report" placeholderTextColor={C.muted} style={s.searchInput} />
+          <View style={s.reportOptionList}>{filteredPreviewRows.slice(0, previewLimit).map((row, index) => <View key={`${row.section}-${row.name}-${index}`} style={s.documentLine}><View style={s.documentLineCopy}><Text style={s.itemChoiceName}>{row.name || "—"}</Text>{!!row.section && <Text style={s.activitySubtitle}>{row.section}</Text>}</View><Text style={s.activityValue}>{row.value}</Text></View>)}</View>
+          {filteredPreviewRows.length > previewLimit && <Pressable style={s.refreshLink} onPress={() => setPreviewLimit((limit) => limit + 20)}><Text style={s.refreshLinkText}>Load more rows</Text></Pressable>}
+        </View>}
+        {false && <View><Text style={[s.formSection, { marginTop: 16 }]}>FILE FORMAT</Text><View style={s.choiceRail}><Text>PDF</Text></View></View>}
+        {stepUpRequired && <View style={{ marginTop: 14 }}><Text style={s.fieldLabel}>AUTHENTICATOR CODE</Text><TextInput value={stepUpCode} onChangeText={setStepUpCode} placeholder="Enter your 6-digit code" placeholderTextColor="#A7B0BF" style={s.input} keyboardType="number-pad" maxLength={10} /></View>}
+        {!!validationError && <Text style={[s.errorText, { marginTop: 8 }]}>{validationError}</Text>}
+        {!!error && <Text style={[s.errorText, { marginTop: 8 }]}>{error}</Text>}
+        {updatedAt && <Text style={[s.caption, { marginTop: 12 }]}>Last exported {new Date(updatedAt).toLocaleString()}</Text>}
+        <Text style={s.reportFootnote}>Exports are recorded to your company audit log with your user account.</Text>
+        <View style={{ flexDirection: "row", gap: 9, marginTop: 16 }}>
+          <Pressable onPress={() => submit("export")} disabled={!online || !canExport || exporting || (stepUpRequired && !stepUpCode.trim())} style={[s.reportExportButton, { flex: 1 }, (!online || !canExport || exporting || (stepUpRequired && !stepUpCode.trim())) && { opacity: 0.5 }]}>
+            {exporting ? <ActivityIndicator size="small" color={C.white} /> : <Ionicons name="download-outline" size={17} color={C.white} />}<Text style={s.reportExportButtonText}>{exporting ? "Preparing PDF..." : "Export PDF"}</Text>
+          </Pressable>
+          <Pressable onPress={() => submit("share")} disabled={!online || !canExport || exporting || (stepUpRequired && !stepUpCode.trim())} style={[s.secondaryAction, { flex: 1, marginTop: 0, minHeight: 48, opacity: (!online || !canExport || exporting || (stepUpRequired && !stepUpCode.trim())) ? 0.5 : 1 }]}><Ionicons name="share-outline" size={17} color={C.blue} /><Text style={s.secondaryActionText}>Share PDF</Text></Pressable>
+        </View>
+      </ScrollView>
+    </View></View>
+  </Modal>;
+}
+
+function AlertCenterSheet({ preferences, lowStockItems, overdueCustomers, approvals, pendingRecords, onToggle, onClose, onOpenItem, onOpenParty, onOpenPending }: {
+  preferences: AlertPreferences; lowStockItems: RecordRow[]; overdueCustomers: RecordRow[]; approvals: RecordRow[]; pendingRecords: LocalSale[];
+  onToggle: (key: keyof AlertPreferences, enabled: boolean) => void; onClose: () => void;
+  onOpenItem: (item: RecordRow) => void; onOpenParty: (party: RecordRow) => void; onOpenPending: (record: LocalSale) => void;
+}) {
+  const hasActiveAlerts =
+    (preferences.lowStock && lowStockItems.length > 0) ||
+    (preferences.overdue && overdueCustomers.length > 0) ||
+    (preferences.approvals && approvals.length > 0) ||
+    (preferences.syncProblems && pendingRecords.some((record) => record.syncState === "error"));
+  const categories: { key: keyof AlertPreferences; title: string; detail: string }[] = [
+    { key: "lowStock", title: "Low stock", detail: "Items at or below reorder levels" },
+    { key: "overdue", title: "Overdue balances", detail: "Customers with overdue receivables" },
+    { key: "approvals", title: "Pending approvals", detail: "Inventory movements awaiting review" },
+    { key: "syncProblems", title: "Sync problems", detail: "Offline records that need a retry" }
+  ];
+  return <Modal transparent visible animationType="slide" onRequestClose={onClose}>
+    <View style={s.formModal}><View style={s.detailsSheet}><View style={s.sheetHandle} />
+      <View style={s.sheetHeading}><View><Text style={s.sheetTitle}>Alerts</Text><Text style={s.sheetSubtitle}>Choose which business alerts to show on this device.</Text></View><Pressable onPress={onClose} style={s.closeButton}><Ionicons name="close" size={19} color={C.muted} /></Pressable></View>
+      <View style={s.moreList}>{categories.map((category, index) => <Pressable key={category.key} onPress={() => onToggle(category.key, !preferences[category.key])} style={[s.moreRow, index === categories.length - 1 && s.activityLast]}>
+        <View style={s.moreIcon}><Ionicons name="notifications-outline" size={18} color={C.blue} /></View><View style={s.moreCopy}><Text style={s.moreTitle}>{category.title}</Text><Text style={s.moreSubtitle}>{category.detail}</Text></View>
+        <View style={[s.connectionDot, { width: 22, height: 22, borderRadius: 12, backgroundColor: preferences[category.key] ? C.green : "#B9C1CD", justifyContent: "center", alignItems: "center" }]}><Ionicons name={preferences[category.key] ? "checkmark" : "close"} size={14} color={C.white} /></View>
+      </Pressable>)}</View>
+      <ScrollView style={{ marginTop: 16 }} showsVerticalScrollIndicator={false}>
+        {preferences.lowStock && lowStockItems.slice(0, 4).map((item) => <Pressable key={`stock-${item.id}`} onPress={() => onOpenItem(item)} style={s.documentLine}>
+          <View style={s.documentLineCopy}><Text style={s.itemChoiceName}>Low stock · {item.name}</Text><Text style={s.activitySubtitle}>{Number(item.closingQty ?? 0).toLocaleString()} {item.unit || "units"} remaining</Text></View><Ionicons name="chevron-forward" size={15} color={C.muted} />
+        </Pressable>)}
+        {preferences.overdue && overdueCustomers.slice(0, 4).map((party) => <Pressable key={`overdue-${party.id}`} onPress={() => onOpenParty(party)} style={s.documentLine}>
+          <View style={s.documentLineCopy}><Text style={s.itemChoiceName}>Overdue · {party.name}</Text><Text style={s.activitySubtitle}>{money(party.amount)}</Text></View><Ionicons name="chevron-forward" size={15} color={C.muted} />
+        </Pressable>)}
+        {preferences.approvals && approvals.slice(0, 4).map((approval, index) => <View key={`approval-${approval.id || index}`} style={s.documentLine}>
+          <View style={s.documentLineCopy}><Text style={s.itemChoiceName}>Approval needed · {approval.movementType || "Inventory movement"}</Text><Text style={s.activitySubtitle}>{approval.requestedAt ? new Date(approval.requestedAt).toLocaleDateString() : "Pending review"}</Text></View>
+        </View>)}
+        {preferences.syncProblems && pendingRecords.filter((record) => record.syncState === "error").slice(0, 5).map((record) => <Pressable key={`sync-${record.id}`} onPress={() => onOpenPending(record)} style={s.documentLine}>
+          <View style={s.documentLineCopy}><Text style={s.itemChoiceName}>Sync needs retry · {record.localNumber}</Text><Text style={s.activitySubtitle} numberOfLines={2}>{record.syncError || "Tap to review and retry."}</Text></View><Ionicons name="chevron-forward" size={15} color={C.muted} />
+        </Pressable>)}
+        {!hasActiveAlerts &&
+          <View style={s.emptySmall}><Text style={s.emptyTitle}>No active alerts</Text><Text style={s.emptyCopy}>New business alerts will appear here.</Text></View>}
+      </ScrollView>
+    </View></View>
+  </Modal>;
+}
+
+function ActionSheet({ visible, onClose, onSale, onSalesReturn, onPurchase, onReceipt, onPayment, onQuotation, onSalesOrder, onPurchaseOrder, onJournal, onContra, onStockAdjustment, onStockTransfer }: {
+  visible: boolean; onClose: () => void; onSale: () => void; onPurchase: () => void;
+  onReceipt: () => void; onPayment: () => void; onQuotation: () => void;
+  onSalesOrder: () => void; onPurchaseOrder: () => void;
+  onJournal: () => void; onContra: () => void; onStockAdjustment: () => void; onStockTransfer: () => void;
+  onSalesReturn: () => void;
+}) {
+  const actions = [
+    { title: "Sales invoice", note: "Bill a customer", icon: "receipt-outline" as const, color: C.blue, tint: C.blueSoft, press: onSale },
+    { title: "Sales return", note: "Credit a customer for returned goods", icon: "return-down-back-outline" as const, color: C.purple, tint: C.blueSoft, press: onSalesReturn },
+    { title: "Purchase bill", note: "Record a supplier bill", icon: "bag-add-outline" as const, color: C.amber, tint: C.amberSoft, press: onPurchase },
+    { title: "Quotation", note: "Prepare a customer quote", icon: "document-text-outline" as const, color: C.purple, tint: "#FDEBF3", press: onQuotation },
+    { title: "Sales order", note: "Track a customer order", icon: "cart-outline" as const, color: C.green, tint: C.greenSoft, press: onSalesOrder },
+    { title: "Purchase order", note: "Order items from a supplier", icon: "cube-outline" as const, color: C.amber, tint: C.amberSoft, press: onPurchaseOrder },
+    { title: "Receive money", note: "Record a customer receipt", icon: "arrow-down-circle-outline" as const, color: C.green, tint: C.greenSoft, press: onReceipt },
+    { title: "Payment or expense", note: "Pay a vendor or record an expense", icon: "card-outline" as const, color: C.blue, tint: C.blueSoft, press: onPayment },
+    { title: "Journal voucher", note: "Record a balanced accounting entry", icon: "book-outline" as const, color: C.blue, tint: C.blueSoft, press: onJournal },
+    { title: "Contra voucher", note: "Move funds between cash and bank accounts", icon: "swap-horizontal-outline" as const, color: C.green, tint: C.greenSoft, press: onContra },
+    { title: "Stock adjustment", note: "Correct item quantity on hand", icon: "construct-outline" as const, color: C.amber, tint: C.amberSoft, press: onStockAdjustment },
+    { title: "Stock transfer", note: "Move stock between warehouses", icon: "move-outline" as const, color: C.purple, tint: C.blueSoft, press: onStockTransfer },
+  ];
+  return <Modal transparent visible={visible} animationType="slide" onRequestClose={onClose}><Pressable style={s.modalScrim} onPress={onClose}><Pressable style={s.actionSheet} onPress={(event) => event.stopPropagation()}><View style={s.sheetHandle} /><View style={s.sheetHeading}><View><Text style={s.sheetTitle}>New transaction</Text><Text style={s.sheetSubtitle}>Choose a document or money movement.</Text></View><Pressable onPress={onClose} style={s.closeButton}><Ionicons name="close" size={19} color={C.muted} /></Pressable></View><ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 16 }}>{actions.map((action) => <Pressable key={action.title} style={s.actionRow} onPress={action.press}><View style={[s.actionIcon, { backgroundColor: action.tint }]}><Ionicons name={action.icon} size={21} color={action.color} /></View><View style={s.actionCopy}><Text style={s.actionTitle}>{action.title}</Text><Text style={s.actionNote}>{action.note}</Text></View><Ionicons name="chevron-forward" size={16} color="#A4AEBD" /></Pressable>)}</ScrollView></Pressable></Pressable></Modal>;
+}
+
+function orderTitle(kind: OrderKind) {
+  if (kind === "quotation") return "Quotation";
+  if (kind === "sales-order") return "Sales order";
+  return "Purchase order";
+}
+
+function OrderDraftSheet({ visible, kind, calendar, language, devanagariDigits, palette, onClose, parties, items, saving, onSave }: {
+  visible: boolean; kind: OrderKind; onClose: () => void; parties: RecordRow[]; items: RecordRow[];
+  calendar: AppPreferences["calendar"]; language: AppPreferences["language"]; devanagariDigits: boolean; palette: typeof C;
+  saving: boolean; onSave: (payload: RecordRow) => void;
+}) {
+  const [partyId, setPartyId] = useState("");
+  const [date, setDate] = useState(localIsoDate());
+  const [search, setSearch] = useState("");
+  const [scannerOpen, setScannerOpen] = useState(false);
+  const [memo, setMemo] = useState("");
+  const [lines, setLines] = useState<Array<{ item: RecordRow; qty: number; rate: number }>>([]);
+  const supplierFlow = kind === "purchase-order";
+  const eligibleParties = parties.filter((party) => supplierFlow
+    ? party.type === "supplier" || party.type === "both"
+    : party.type === "customer" || party.type === "both");
+  const filteredItems = items.filter((item) => `${item.name} ${item.sku || ""} ${item.code || ""} ${item.barcode || ""}`
+    .toLowerCase().includes(search.trim().toLowerCase()));
+  const total = lines.reduce((sum, line) => sum + line.qty * line.rate, 0);
+
+  useEffect(() => {
+    if (visible) return;
+    setPartyId("");
+    setDate(localIsoDate());
+    setSearch("");
+    setMemo("");
+    setLines([]);
+  }, [visible, kind]);
+
+  const addItem = (item: RecordRow) => setLines((current) => {
+    const found = current.find((line) => line.item.id === item.id);
+    return found
+      ? current.map((line) => line.item.id === item.id ? { ...line, qty: line.qty + 1 } : line)
+      : [...current, { item, qty: 1, rate: Number(supplierFlow ? item.purchasePrice ?? item.costPrice ?? item.salesPrice : item.salesPrice) || 0 }];
+  });
+  const updateLine = (index: number, patch: Partial<{ qty: number; rate: number }>) =>
+    setLines((current) => current.map((line, i) => i === index ? { ...line, ...patch } : line));
+  const submit = () => {
+    if (!partyId || !lines.length) return;
+    if (lines.some((line) => !Number.isFinite(line.qty) || line.qty <= 0 || !Number.isFinite(line.rate) || line.rate < 0)) {
+      Alert.alert("Check item quantities", "Each item needs a positive quantity and a valid price.");
+      return;
+    }
+    const dateKey = kind === "quotation" ? "quotationDate" : "orderDate";
+    onSave({
+      partyId,
+      [dateKey]: new Date(`${date}T12:00:00.000Z`).toISOString(),
+      [`${dateKey}Bs`]: bsDateForAd(date),
+      ...(memo.trim() ? { memo: memo.trim() } : {}),
+      items: lines.map((line) => {
+        const taxCodeId = line.item.taxCodeId || line.item.taxCodeIds?.[0];
+        return {
+          itemId: line.item.id,
+          description: line.item.name,
+          qty: line.qty,
+          rate: line.rate,
+          ...(taxCodeId ? { taxCodeId } : {})
+        };
+      })
+    });
+  };
+  const partyLabel = supplierFlow ? "SUPPLIER" : "CUSTOMER";
+  return <><Modal transparent visible={visible} animationType="slide" onRequestClose={onClose}>
+    <View style={s.formModal}><KeyboardAvoidingView style={s.formKeyboard} behavior={Platform.OS === "ios" ? "padding" : undefined}>
+      <View style={s.formSheet}><View style={s.sheetHandle} />
+        <View style={s.sheetHeading}><View><Text style={s.sheetTitle}>New {orderTitle(kind).toLowerCase()}</Text><Text style={s.sheetSubtitle}>Choose a {supplierFlow ? "supplier" : "customer"} and add items.</Text></View><Pressable onPress={onClose} style={s.closeButton}><Ionicons name="close" size={19} color={C.muted} /></Pressable></View>
+        <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={s.formScroll}>
+          <CalendarDatePicker value={date} calendar={calendar} language={language} devanagariDigits={devanagariDigits} palette={palette} label={`${orderTitle(kind)} date`} onChange={setDate} />
+          <Text style={s.formSection}>{partyLabel}</Text>
+          {eligibleParties.length ? <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.choiceRail}>
+            {eligibleParties.map((party) => <Pressable key={party.id} onPress={() => setPartyId(party.id)} style={[s.choiceChip, partyId === party.id && s.choiceChipActive]}><Text numberOfLines={1} style={[s.choiceText, partyId === party.id && s.choiceTextActive]}>{party.name}</Text></Pressable>)}
+          </ScrollView> : <Text style={s.emptyFieldHint}>No {supplierFlow ? "suppliers" : "customers"} are loaded. Refresh while online and try again.</Text>}
+          <Text style={[s.formSection, { marginTop: 16 }]}>ITEMS · {lines.length} SELECTED</Text>
+          <View style={{ flexDirection: "row", gap: 8 }}><TextInput value={search} onChangeText={setSearch} style={[s.searchInput, { flex: 1 }]} placeholder="Search item, SKU or barcode" placeholderTextColor="#A7B0BF" /><Pressable style={s.secondaryButtonSmall} accessibilityLabel="Scan barcode" onPress={() => setScannerOpen(true)}><Ionicons name="barcode-outline" size={20} color={C.blue} /></Pressable></View>
+          <View style={s.itemChoices}>{filteredItems.slice(0, 40).map((item) => <Pressable key={item.id} onPress={() => addItem(item)} style={s.itemChoice}>
+            <View style={s.itemChoiceMark}><Ionicons name="add" size={17} color={C.blue} /></View><View style={s.itemChoiceCopy}><Text style={s.itemChoiceName} numberOfLines={1}>{item.name}</Text><Text style={s.itemChoicePrice}>{money(supplierFlow ? item.purchasePrice ?? item.costPrice ?? item.salesPrice : item.salesPrice)} · Tap to add</Text></View>
+          </Pressable>)}</View>
+          {lines.map((line, index) => <View key={line.item.id} style={s.orderLine}>
+            <View style={s.orderLineHeading}><Text style={s.itemChoiceName} numberOfLines={1}>{line.item.name}</Text><Pressable onPress={() => setLines((current) => current.filter((_, i) => i !== index))}><Ionicons name="close-circle-outline" size={19} color={C.red} /></Pressable></View>
+            <View style={s.orderLineInputs}><TextInput value={String(line.qty)} onChangeText={(value) => updateLine(index, { qty: Number(value) || 0 })} keyboardType="decimal-pad" style={s.smallInput} placeholder="Qty" /><TextInput value={String(line.rate)} onChangeText={(value) => updateLine(index, { rate: Number(value) || 0 })} keyboardType="decimal-pad" style={[s.smallInput, { flex: 1 }]} placeholder="Rate" /><Text style={s.orderLineTotal}>{money(line.qty * line.rate)}</Text></View>
+          </View>)}
+          <Field label="NOTE" value={memo} onChangeText={setMemo} placeholder="Optional note" />
+          <View style={s.totalPreview}><Text style={s.totalLabel}>ESTIMATED TOTAL</Text><Text style={s.totalAmount}>{money(total)}</Text></View>
+        </ScrollView>
+        <PrimaryButton label={`Save ${orderTitle(kind).toLowerCase()}`} onPress={submit} busy={saving} disabled={!partyId || !lines.length} />
+      </View>
+    </KeyboardAvoidingView></View>
+  </Modal><BarcodeScannerSheet visible={scannerOpen} onClose={() => setScannerOpen(false)} palette={palette} onScan={(barcode) => {
+    const matched = items.find((item) => [item.barcode, item.sku, item.code].some((value) => String(value || "").toLowerCase() === barcode.toLowerCase()));
+    if (matched) addItem(matched); else { setSearch(barcode); Alert.alert("Barcode not matched", "No cached item matches this barcode. Search the catalog after reconnecting."); }
+  }} /></>;
+}
+
+type VoucherDraftLine = { accountId: string; amount: string; side: "debit" | "credit"; description: string };
+
+function GeneralVoucherSheet({ visible, kind, calendar, language, devanagariDigits, palette, onClose, accounts, saving, onSave }: {
+  visible: boolean; kind: "journal" | "contra"; calendar: AppPreferences["calendar"]; language: AppPreferences["language"]; devanagariDigits: boolean; palette: typeof C; onClose: () => void; accounts: RecordRow[];
+  saving: boolean; onSave: (payload: RecordRow) => void;
+}) {
+  const [date, setDate] = useState(localIsoDate());
+  const [memo, setMemo] = useState("");
+  const [referenceNo, setReferenceNo] = useState("");
+  const [search, setSearch] = useState("");
+  const [lines, setLines] = useState<VoucherDraftLine[]>([
+    { accountId: "", amount: "", side: "debit", description: "" },
+    { accountId: "", amount: "", side: "credit", description: "" },
+  ]);
+  useEffect(() => {
+    if (visible) return;
+    setDate(localIsoDate()); setMemo(""); setReferenceNo(""); setSearch("");
+    setLines([{ accountId: "", amount: "", side: "debit", description: "" }, { accountId: "", amount: "", side: "credit", description: "" }]);
+  }, [visible, kind]);
+  const debit = lines.reduce((sum, line) => sum + (line.side === "debit" ? Number(line.amount || 0) : 0), 0);
+  const credit = lines.reduce((sum, line) => sum + (line.side === "credit" ? Number(line.amount || 0) : 0), 0);
+  const filteredAccounts = accounts.filter((account) => `${account.name} ${account.code || ""}`.toLowerCase().includes(search.toLowerCase()));
+  const updateLine = (index: number, patch: Partial<VoucherDraftLine>) => setLines((current) => current.map((line, i) => i === index ? { ...line, ...patch } : line));
+  const submit = () => {
+    const validLines = lines.filter((line) => line.accountId && Number(line.amount) > 0);
+    if (!date || validLines.length < 2 || debit <= 0 || Math.abs(debit - credit) > 0.005) {
+      Alert.alert("Voucher is not balanced", "Choose accounts and enter equal debit and credit totals before saving."); return;
+    }
+    if (kind === "contra" && new Set(validLines.map((line) => line.accountId)).size < 2) {
+      Alert.alert("Choose two accounts", "A contra voucher must move funds between different accounts."); return;
+    }
+    onSave({ voucherType: kind, voucherDate: new Date(`${date}T12:00:00.000Z`).toISOString(), voucherDateBs: bsDateForAd(date), memo: memo.trim() || undefined, referenceNo: referenceNo.trim() || undefined,
+      lines: validLines.map((line) => ({ accountId: line.accountId, description: line.description || undefined,
+        debit: line.side === "debit" ? Number(line.amount) : 0, credit: line.side === "credit" ? Number(line.amount) : 0 })) });
+  };
+  return <Modal transparent visible={visible} animationType="slide" onRequestClose={onClose}><View style={s.formModal}><KeyboardAvoidingView style={s.formKeyboard} behavior={Platform.OS === "ios" ? "padding" : undefined}><View style={s.formSheet}><View style={s.sheetHandle} /><View style={s.sheetHeading}><View><Text style={s.sheetTitle}>{kind === "journal" ? "Journal voucher" : "Contra voucher"}</Text><Text style={s.sheetSubtitle}>Draft a balanced accounting entry</Text></View><Pressable onPress={onClose} style={s.closeButton}><Ionicons name="close" size={19} color={C.muted} /></Pressable></View><ScrollView contentContainerStyle={s.formScroll} keyboardShouldPersistTaps="handled">
+    <Text style={s.formSection}>DOCUMENT DETAILS</Text><CalendarDatePicker value={date} calendar={calendar} language={language} devanagariDigits={devanagariDigits} palette={palette} onChange={setDate} label="Voucher date" /><Field label="Reference number" value={referenceNo} onChangeText={setReferenceNo} placeholder="Optional reference" /><Field label="Memo" value={memo} onChangeText={setMemo} placeholder="Purpose of this entry" />
+    <Text style={[s.formSection, { marginTop: 14 }]}>ACCOUNT LINES</Text>
+    {lines.map((line, index) => <View key={index} style={s.saleLineCard}><View style={s.saleLineHeading}><Text style={s.itemChoiceName}>Line {index + 1}</Text>{lines.length > 2 && <Pressable onPress={() => setLines((current) => current.filter((_, i) => i !== index))}><Ionicons name="trash-outline" size={17} color={C.red} /></Pressable>}</View>
+      <TextInput style={s.searchInput} value={search} onChangeText={setSearch} placeholder="Search accounts" placeholderTextColor={C.muted} />
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.choiceRail}>{filteredAccounts.slice(0, 12).map((account) => <Pressable key={account.id} style={[s.choiceChip, line.accountId === account.id && s.choiceChipActive]} onPress={() => updateLine(index, { accountId: account.id })}><Text style={[s.choiceText, line.accountId === account.id && s.choiceTextActive]} numberOfLines={1}>{account.code ? `${account.code} · ` : ""}{account.name}</Text></Pressable>)}</ScrollView>
+      <View style={s.orderLineInputs}><View style={s.saleLineField}><Text style={s.qtyLabel}>SIDE</Text><View style={s.choiceRail}><Pressable style={[s.choiceChip, line.side === "debit" && s.choiceChipActive]} onPress={() => updateLine(index, { side: "debit" })}><Text style={[s.choiceText, line.side === "debit" && s.choiceTextActive]}>Debit</Text></Pressable><Pressable style={[s.choiceChip, line.side === "credit" && s.choiceChipActive]} onPress={() => updateLine(index, { side: "credit" })}><Text style={[s.choiceText, line.side === "credit" && s.choiceTextActive]}>Credit</Text></Pressable></View></View><View style={s.saleLineField}><Text style={s.qtyLabel}>AMOUNT</Text><TextInput value={line.amount} onChangeText={(value) => updateLine(index, { amount: value })} keyboardType="decimal-pad" style={s.smallInput} placeholder="0.00" placeholderTextColor={C.muted} /></View></View>
+    </View>)}
+    <Pressable style={s.refreshLink} onPress={() => setLines((current) => [...current, { accountId: "", amount: "", side: current.length % 2 ? "debit" : "credit", description: "" }])}><Ionicons name="add-circle-outline" size={17} color={C.blue} /><Text style={s.refreshLinkText}>Add account line</Text></Pressable>
+    <View style={s.totalPreview}><View><Text style={s.totalLabel}>DEBITS · CREDITS</Text><Text style={s.totalCaption}>{debit.toFixed(2)} · {credit.toFixed(2)}</Text></View><Text style={[s.totalAmount, { color: Math.abs(debit - credit) < 0.005 && debit > 0 ? C.green : C.amber }]}>{debit > 0 && Math.abs(debit - credit) < 0.005 ? "Balanced" : "Unbalanced"}</Text></View>
+    <Pressable disabled={saving} style={[s.primaryButton, saving && s.primaryDisabled]} onPress={submit}><Text style={s.primaryButtonText}>{saving ? "Saving..." : "Save draft"}</Text></Pressable>
+  </ScrollView></View></KeyboardAvoidingView></View></Modal>;
+}
+
+function InventoryMovementSheet({ visible, kind, calendar, language, devanagariDigits, palette, onClose, items, warehouses, accounts, saving, onSave }: {
+  visible: boolean; kind: "adjustment" | "transfer"; calendar: AppPreferences["calendar"]; language: AppPreferences["language"]; devanagariDigits: boolean; palette: typeof C; onClose: () => void; items: RecordRow[]; warehouses: RecordRow[]; accounts: RecordRow[];
+  saving: boolean; onSave: (payload: RecordRow) => void;
+}) {
+  const [date, setDate] = useState(localIsoDate()); const [itemId, setItemId] = useState(""); const [qty, setQty] = useState(""); const [rate, setRate] = useState("");
+  const [warehouseId, setWarehouseId] = useState(""); const [toWarehouseId, setToWarehouseId] = useState("");
+  const [accountId, setAccountId] = useState(""); const [memo, setMemo] = useState(""); const [search, setSearch] = useState("");
+  useEffect(() => { if (!visible) { setDate(localIsoDate()); setItemId(""); setQty(""); setRate(""); setWarehouseId(""); setToWarehouseId(""); setAccountId(""); setMemo(""); setSearch(""); } }, [visible, kind]);
+  const filtered = items.filter((item) => `${item.name} ${item.sku || ""} ${item.code || ""}`.toLowerCase().includes(search.toLowerCase()));
+  const submit = () => {
+    const amount = Number(qty); const item = items.find((row) => row.id === itemId);
+    if (!item || !Number.isFinite(amount) || amount === 0 || (kind === "transfer" && amount < 0)) { Alert.alert("Check the movement", "Select an item and enter a valid non-zero quantity."); return; }
+    if (kind === "transfer" && (!warehouseId || !toWarehouseId || warehouseId === toWarehouseId)) { Alert.alert("Choose warehouses", "Select different source and destination warehouses."); return; }
+    if (kind === "adjustment") onSave({ itemId, date: new Date(`${date}T12:00:00.000Z`).toISOString(), dateBs: bsDateForAd(date), qty: amount, rate: Number(rate || 0) || undefined, accountId: accountId || undefined, warehouseId: warehouseId || undefined, memo: memo.trim() || undefined });
+    else onSave({ itemId, date: new Date(`${date}T12:00:00.000Z`).toISOString(), dateBs: bsDateForAd(date), qty: amount, rate: Number(rate || 0) || undefined, fromWarehouseId: warehouseId, toWarehouseId, memo: memo.trim() || undefined });
+  };
+  const choose = (rows: RecordRow[], selected: string, setter: (id: string) => void) => <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.choiceRail}>{rows.slice(0, 16).map((row) => <Pressable key={row.id} style={[s.choiceChip, selected === row.id && s.choiceChipActive]} onPress={() => setter(row.id)}><Text style={[s.choiceText, selected === row.id && s.choiceTextActive]} numberOfLines={1}>{row.name || row.code}</Text></Pressable>)}</ScrollView>;
+  return <Modal transparent visible={visible} animationType="slide" onRequestClose={onClose}><View style={s.formModal}><KeyboardAvoidingView style={s.formKeyboard} behavior={Platform.OS === "ios" ? "padding" : undefined}><View style={s.formSheet}><View style={s.sheetHandle} /><View style={s.sheetHeading}><View><Text style={s.sheetTitle}>{kind === "adjustment" ? "Stock adjustment" : "Stock transfer"}</Text><Text style={s.sheetSubtitle}>Record an inventory movement</Text></View><Pressable onPress={onClose} style={s.closeButton}><Ionicons name="close" size={19} color={C.muted} /></Pressable></View><ScrollView contentContainerStyle={s.formScroll} keyboardShouldPersistTaps="handled">
+    <CalendarDatePicker value={date} calendar={calendar} language={language} devanagariDigits={devanagariDigits} palette={palette} onChange={setDate} label="Movement date" /><Text style={[s.formSection, { marginTop: 14 }]}>ITEM</Text><TextInput style={s.searchInput} value={search} onChangeText={setSearch} placeholder="Search item or SKU" placeholderTextColor={C.muted} />{choose(filtered, itemId, setItemId)}
+    <Field label={kind === "adjustment" ? "Quantity change (+/-)" : "Quantity to transfer"} value={qty} onChangeText={setQty} placeholder="0" keyboardType="decimal-pad" /><Field label="Unit cost (optional)" value={rate} onChangeText={setRate} placeholder="0.00" keyboardType="decimal-pad" />
+    <Text style={s.formSection}>{kind === "adjustment" ? "WAREHOUSE" : "SOURCE WAREHOUSE"}</Text>{choose(warehouses, warehouseId, setWarehouseId)}
+    {kind === "transfer" && <><Text style={s.formSection}>DESTINATION WAREHOUSE</Text>{choose(warehouses, toWarehouseId, setToWarehouseId)}</>}
+    {kind === "adjustment" && <><Text style={s.formSection}>ADJUSTMENT ACCOUNT (OPTIONAL)</Text>{choose(accounts, accountId, setAccountId)}</>}
+    <Field label="Memo" value={memo} onChangeText={setMemo} placeholder="Reason for movement" />
+    <Pressable disabled={saving} style={[s.primaryButton, saving && s.primaryDisabled]} onPress={submit}><Text style={s.primaryButtonText}>{saving ? "Saving..." : kind === "adjustment" ? "Record adjustment" : "Transfer stock"}</Text></Pressable>
+  </ScrollView></View></KeyboardAvoidingView></View></Modal>;
+}
+
+function SaleSheet({ visible, documentType, calendar, language, devanagariDigits, palette, onClose, catalog, parties, items, online, saving, onSave }: {
+  documentType: InvoiceDraftInput["type"];
+  calendar: AppPreferences["calendar"]; language: AppPreferences["language"]; devanagariDigits: boolean; palette: typeof C;
+  visible: boolean; onClose: () => void; catalog: SaleCatalog | null; parties: RecordRow[]; items: RecordRow[];
+  online: boolean; saving: boolean; onSave: (draft: InvoiceDraftInput) => void;
+}) {
+  const [party, setParty] = useState<RecordRow | null>(null);
+  const [date, setDate] = useState(localIsoDate());
+  const [lines, setLines] = useState<SaleLine[]>([]);
+  const [itemSearch, setItemSearch] = useState("");
+  const [scannerOpen, setScannerOpen] = useState(false);
+  const [discountId, setDiscountId] = useState("");
+  const [discountAmount, setDiscountAmount] = useState("");
+  const [memo, setMemo] = useState("");
+  const [additionalNote, setAdditionalNote] = useState("");
+  const [paymentMethodId, setPaymentMethodId] = useState("");
+  const [saleTypeId, setSaleTypeId] = useState("");
+  const customers = parties.filter((entry) => entry.type === "customer" || entry.type === "both");
+  const discounts = (catalog?.billSundries || []).filter((entry) => entry.type === "less" && entry.accountId);
+  const subtotal = lines.reduce((sum, line) => sum + line.qty * line.rate, 0);
+  const selectedDiscount = discounts.find((entry) => entry.id === discountId);
+  const filteredItems = items.filter((entry) => `${entry.name} ${entry.sku || ""} ${entry.code || ""} ${entry.barcode || ""}`.toLowerCase().includes(itemSearch.trim().toLowerCase()));
+
+  useEffect(() => {
+    if (visible) return;
+    setParty(null);
+    setDate(localIsoDate());
+    setLines([]);
+    setItemSearch("");
+    setScannerOpen(false);
+    setDiscountId("");
+    setDiscountAmount("");
+    setMemo("");
+    setAdditionalNote("");
+    setPaymentMethodId("");
+    setSaleTypeId("");
+  }, [visible]);
+
+  const addItem = (item: RecordRow) => {
+    setLines((current) => {
+      const existing = current.find((line) => line.item.id === item.id);
+      if (existing) return current.map((line) => line.item.id === item.id ? { ...line, qty: line.qty + 1 } : line);
+      const taxCodeIds = Array.isArray(item.taxCodeIds) ? item.taxCodeIds : item.taxCodeId ? [item.taxCodeId] : [];
+      return [...current, { item, qty: 1, rate: Number(item.salesPrice || 0), taxCodeIds }];
+    });
+  };
+
+  const setLine = (index: number, patch: Partial<SaleLine>) => {
+    setLines((current) => current.map((line, lineIndex) => lineIndex === index ? { ...line, ...patch } : line));
+  };
+
+  const toggleTax = (index: number, taxId: string) => {
+    const line = lines[index];
+    if (!line) return;
+    const taxCodeIds = line.taxCodeIds.includes(taxId)
+      ? line.taxCodeIds.filter((id) => id !== taxId)
+      : [...line.taxCodeIds, taxId];
+    setLine(index, { taxCodeIds });
+  };
+
+  const submit = () => {
+    if (!party || !lines.length) return;
+    const receivableAccountId = party.receivableAccountId || catalog?.accounts.find((account) => account.code === "1121" || /accounts receivable/i.test(account.name || ""))?.id;
+    if (!receivableAccountId) {
+      Alert.alert("Customer account required", "Add a receivable account to this customer in Lekhaly before creating a sale.");
+      return;
+    }
+    if (lines.some((line) => !Number.isFinite(line.qty) || line.qty <= 0 || !Number.isFinite(line.rate) || line.rate < 0)) {
+      Alert.alert("Check item quantities", "Each item needs a quantity above zero and a valid non-negative price.");
+      return;
+    }
+    const discount = Number(discountAmount || 0);
+    if (!Number.isFinite(discount) || discount < 0 || discount > subtotal) {
+      Alert.alert("Check discount", "The discount must be a valid amount no greater than the item subtotal.");
+      return;
+    }
+    if (discount > 0 && !selectedDiscount) {
+      Alert.alert("Discount account required", "Choose a configured discount charge before applying a discount.");
+      return;
+    }
+
+    onSave({
+      type: documentType,
+      partyId: party.id,
+      date: new Date(`${date}T12:00:00.000Z`).toISOString(),
+      dateBs: bsDateForAd(date),
+      receivableAccountId,
+      items: lines.map((line) => ({
+        itemId: line.item.id,
+        description: line.item.name,
+        qty: line.qty,
+        rate: line.rate,
+        ...(line.taxCodeIds.length ? { taxCodeIds: line.taxCodeIds } : {})
+      })),
+      ...(discount > 0 && selectedDiscount ? {
+        sundries: [{ billSundryId: selectedDiscount.id, name: selectedDiscount.name, type: "less" as const, amount: discount }]
+      } : {}),
+      ...(memo.trim() ? { memo: memo.trim() } : {}),
+      ...(additionalNote.trim() ? { additionalNote: additionalNote.trim() } : {}),
+      ...(paymentMethodId ? { paymentMethodId } : {}),
+      ...(saleTypeId ? { saleTypeId } : {})
+    });
+  };
+
+  return <><Modal transparent visible={visible} animationType="slide" onRequestClose={onClose}><View style={s.formModal}><KeyboardAvoidingView style={s.formKeyboard} behavior={Platform.OS === "ios" ? "padding" : undefined}><View style={s.formSheet}><View style={s.sheetHandle} /><View style={s.sheetHeading}><View><Text style={s.sheetTitle}>{documentType === "sales_return" ? "New sales return" : "New sales invoice"}</Text><Text style={s.sheetSubtitle}>{documentType === "sales_return" ? "Prepare a customer credit draft." : online ? "Save a draft, then review and post it." : "Offline mode · this sale will be saved as a proforma."}</Text></View><Pressable onPress={onClose} style={s.closeButton}><Ionicons name="close" size={19} color={C.muted} /></Pressable></View>
+    <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={s.formScroll}>
+      {!online && <View style={s.offlineFormNotice}><Ionicons name="cloud-offline-outline" size={16} color={C.amber} /><Text style={s.offlineFormText}>Prices and tax options are from the last successful cache.</Text></View>}
+    <CalendarDatePicker value={date} calendar={calendar} language={language} devanagariDigits={devanagariDigits} palette={palette} onChange={setDate} label="Invoice date" />
+    <Text style={[s.formSection, { marginTop: 14 }]}>CUSTOMER</Text>
+      {customers.length ? <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.choiceRail}>{customers.map((entry) => <Pressable key={entry.id} onPress={() => setParty(entry)} style={[s.choiceChip, party?.id === entry.id && s.choiceChipActive]}><Text numberOfLines={1} style={[s.choiceText, party?.id === entry.id && s.choiceTextActive]}>{entry.name}</Text></Pressable>)}</ScrollView> : <Text style={s.emptyFieldHint}>No cached customers. Connect once to load sale options.</Text>}
+      <Text style={[s.formSection, { marginTop: 19 }]}>ITEMS</Text>
+      <View style={{ flexDirection: "row", gap: 8 }}><TextInput value={itemSearch} onChangeText={setItemSearch} style={[s.searchInput, { flex: 1 }]} placeholder="Search item, SKU or barcode" placeholderTextColor="#A7B0BF" /><Pressable style={s.secondaryButtonSmall} accessibilityLabel="Scan barcode" onPress={() => setScannerOpen(true)}><Ionicons name="barcode-outline" size={20} color={C.blue} /></Pressable></View>
+      {filteredItems.length ? <View style={s.itemChoices}>{filteredItems.slice(0, 40).map((entry) => <Pressable key={entry.id} onPress={() => addItem(entry)} style={s.itemChoice}><View style={s.itemChoiceMark}><Ionicons name="add-circle-outline" size={17} color={C.blue} /></View><View style={s.itemChoiceCopy}><Text style={s.itemChoiceName} numberOfLines={1}>{entry.name}</Text><Text style={s.itemChoicePrice}>{entry.sku || entry.code || entry.unit || "Product"}</Text></View><Text style={s.itemChoicePrice}>{money(entry.salesPrice)}</Text></Pressable>)}</View> : <Text style={s.emptyFieldHint}>No matching cached products.</Text>}
+      {lines.map((line, index) => <View key={line.item.id} style={s.saleLineCard}>
+        <View style={s.saleLineHeading}><Text style={s.itemChoiceName} numberOfLines={1}>{line.item.name}</Text><Pressable onPress={() => setLines((current) => current.filter((_, i) => i !== index))}><Ionicons name="trash-outline" size={16} color={C.red} /></Pressable></View>
+        <View style={s.saleLineInputs}>
+          <View style={s.saleLineField}><Text style={s.fieldLabel}>QTY</Text><TextInput keyboardType="decimal-pad" value={String(line.qty)} onChangeText={(value) => setLine(index, { qty: Number(value) })} style={s.smallInput} /></View>
+          <View style={s.saleLineField}><Text style={s.fieldLabel}>RATE</Text><TextInput keyboardType="decimal-pad" value={String(line.rate)} onChangeText={(value) => setLine(index, { rate: Number(value) })} style={s.smallInput} /></View>
+          <Text style={s.saleLineAmount}>{money(line.qty * line.rate)}</Text>
+        </View>
+        {!!catalog?.taxes.length && <View style={s.taxChoices}>{catalog.taxes.map((tax) => <Pressable key={tax.id} onPress={() => toggleTax(index, tax.id)} style={[s.taxChip, line.taxCodeIds.includes(tax.id) && s.taxChipActive]}><Text style={[s.taxChipText, line.taxCodeIds.includes(tax.id) && s.choiceTextActive]}>{tax.name} · {Number(tax.rate)}%</Text></Pressable>)}</View>}
+      </View>)}
+      <Text style={[s.formSection, { marginTop: 18 }]}>DISCOUNT</Text>
+      {discounts.length ? <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.choiceRail}>{discounts.map((entry) => <Pressable key={entry.id} onPress={() => setDiscountId(entry.id)} style={[s.choiceChip, discountId === entry.id && s.choiceChipActive]}><Text style={[s.choiceText, discountId === entry.id && s.choiceTextActive]}>{entry.name}</Text></Pressable>)}</ScrollView> : <Text style={s.emptyFieldHint}>Configure a discount account to apply invoice discounts.</Text>}
+      {!!discountId && <Field label="DISCOUNT AMOUNT" value={discountAmount} onChangeText={setDiscountAmount} placeholder="0.00" keyboardType="decimal-pad" />}
+      <Text style={[s.formSection, { marginTop: 16 }]}>PAYMENT METHOD</Text>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.choiceRail}>
+        {(catalog?.paymentMethods || []).map((method) => <Pressable key={method.id} onPress={() => setPaymentMethodId(method.id)} style={[s.choiceChip, paymentMethodId === method.id && s.choiceChipActive]}><Text style={[s.choiceText, paymentMethodId === method.id && s.choiceTextActive]}>{method.name}</Text></Pressable>)}
+        {!!paymentMethodId && <Pressable onPress={() => setPaymentMethodId("")} style={s.choiceChip}><Text style={s.choiceText}>Clear</Text></Pressable>}
+      </ScrollView>
+      {!!catalog?.saleTypes.length && <>
+        <Text style={[s.formSection, { marginTop: 14 }]}>SALE TYPE</Text>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.choiceRail}>{catalog.saleTypes.map((type) => <Pressable key={type.id} onPress={() => setSaleTypeId(type.id)} style={[s.choiceChip, saleTypeId === type.id && s.choiceChipActive]}><Text style={[s.choiceText, saleTypeId === type.id && s.choiceTextActive]}>{type.name}</Text></Pressable>)}</ScrollView>
+      </>}
+      <Field label="MEMO" value={memo} onChangeText={setMemo} placeholder="Invoice reference or short memo" />
+      <Field label="NOTES" value={additionalNote} onChangeText={setAdditionalNote} placeholder="Additional customer-facing notes" />
+      <View style={s.totalPreview}><View><Text style={s.totalLabel}>ESTIMATED TOTAL</Text><Text style={s.totalCaption}>{lines.length} line{lines.length === 1 ? "" : "s"} · tax calculated by Lekhaly</Text></View><Text style={s.totalAmount}>{money(subtotal - Number(discountAmount || 0))}</Text></View>
+    </ScrollView>
+    <PrimaryButton label={online ? "Save invoice draft" : "Save proforma offline"} onPress={submit} busy={saving} disabled={!party || !lines.length} />
+    <Text style={s.draftHint}><Ionicons name={online ? "cloud-outline" : "cloud-offline-outline"} size={14} color={online ? C.muted : C.amber} />  {online ? "The draft will not receive an invoice number until posted" : "Queued for automatic sync; the final invoice number comes from the server"}</Text>
+  </View></KeyboardAvoidingView></View></Modal><BarcodeScannerSheet visible={scannerOpen} onClose={() => setScannerOpen(false)} palette={palette} onScan={(barcode) => {
+    const matched = items.find((entry) => [entry.barcode, entry.sku, entry.code].some((value) => String(value || "").toLowerCase() === barcode.toLowerCase()));
+    if (matched) addItem(matched); else { setItemSearch(barcode); Alert.alert("Barcode not matched", "No cached item matches this barcode. Search the catalog after reconnecting."); }
+  }} /></>;
+}
+
+function TransactionSheet({ visible, onClose, kind, calendar, language, devanagariDigits, palette, catalog, parties, online, saving, canPost, onSave }: {
+  visible: boolean;
+  onClose: () => void;
+  kind: "receipt" | "payment" | "purchase";
+  calendar: AppPreferences["calendar"]; language: AppPreferences["language"]; devanagariDigits: boolean; palette: typeof C;
+  catalog: SaleCatalog | null;
+  parties: RecordRow[];
+  online: boolean;
+  saving: boolean;
+  canPost: boolean;
+  onSave: (payload: RecordRow) => void;
+}) {
+  const [party, setParty] = useState<RecordRow | null>(null);
+  const [date, setDate] = useState(localIsoDate());
+  const [cashAccountId, setCashAccountId] = useState("");
+  const [expenseAccountId, setExpenseAccountId] = useState("");
+  const [amount, setAmount] = useState("");
+  const [memo, setMemo] = useState("");
+  const accounts = catalog?.accounts || [];
+  const controlCode = kind === "receipt" ? "1121" : "3111";
+  const controlAccount = accounts.find((account) => account.code === controlCode);
+  const cashAccounts = accounts.filter((account) =>
+    account.type === "asset" &&
+    account.isActive !== false &&
+    account.isPostable !== false &&
+    account.code !== "1121" &&
+    (/cash|bank/i.test(account.name || "") || /^111/.test(String(account.code || "")))
+  );
+  const expenseAccounts = accounts.filter((account) =>
+    account.type === "expense" && account.isActive !== false && account.isPostable !== false
+  );
+  const eligibleParties = parties.filter((entry) => kind === "receipt"
+    ? entry.type === "customer" || entry.type === "both"
+    : entry.type === "supplier" || entry.type === "both");
+
+  useEffect(() => {
+    if (visible) return;
+    setParty(null);
+    setDate(localIsoDate());
+    setCashAccountId("");
+    setExpenseAccountId("");
+    setAmount("");
+    setMemo("");
+  }, [visible, kind]);
+
+  const submit = () => {
+    const value = Number(amount);
+    if (!Number.isFinite(value) || value <= 0) {
+      Alert.alert("Check amount", "Enter an amount greater than zero.");
+      return;
+    }
+    const cashAccount = cashAccounts.find((account) => account.id === cashAccountId);
+    if (!cashAccount) {
+      Alert.alert("Cash or bank account required", "Choose the account where money is received or paid.");
+      return;
+    }
+    if ((kind === "receipt" || kind === "purchase") && !party) {
+      Alert.alert("Customer required", "Choose the customer who made this payment.");
+      return;
+    }
+    if (kind === "purchase" && !expenseAccountId) {
+      Alert.alert("Purchase account required", "Choose an expense or inventory account for the supplier bill.");
+      return;
+    }
+    if (kind === "receipt" && !controlAccount?.id && !party?.receivableAccountId) {
+      Alert.alert("Receivables account unavailable", "Configure an Accounts Receivable account before recording customer receipts.");
+      return;
+    }
+    if (kind === "payment" && !party && !expenseAccountId) {
+      Alert.alert("Expense account required", "Choose a vendor or an expense account for this payment.");
+      return;
+    }
+    if (kind === "payment" && party && !controlAccount?.id && !party.payableAccountId) {
+      Alert.alert("Payables account unavailable", "Configure an Accounts Payable account before recording vendor payments.");
+      return;
+    }
+
+    const partyAccountId = kind === "receipt"
+      ? party?.receivableAccountId || controlAccount?.id
+      : party?.payableAccountId || controlAccount?.id;
+    const lines = kind === "receipt"
+      ? [
+          { accountId: cashAccount.id, debit: value, credit: 0, description: "Customer receipt" },
+          { accountId: partyAccountId, partyId: party?.id, debit: 0, credit: value, description: `Receipt from ${party?.name}` }
+        ]
+      : kind === "purchase"
+        ? [
+            { accountId: expenseAccountId, debit: value, credit: 0, description: "Supplier purchase" },
+            { accountId: partyAccountId, partyId: party?.id, debit: 0, credit: value, description: `Payable to ${party?.name}` }
+          ]
+        : party
+        ? [
+            { accountId: partyAccountId, partyId: party.id, debit: value, credit: 0, description: `Payment to ${party.name}` },
+            { accountId: cashAccount.id, debit: 0, credit: value, description: "Vendor payment" }
+          ]
+        : [
+            { accountId: expenseAccountId, debit: value, credit: 0, description: "Expense" },
+            { accountId: cashAccount.id, debit: 0, credit: value, description: "Expense payment" }
+          ];
+    onSave({
+      voucherType: kind,
+      voucherDate: new Date(`${date}T12:00:00.000Z`).toISOString(),
+      voucherDateBs: bsDateForAd(date),
+      ...(party ? { partyId: party.id } : {}),
+      memo: memo.trim() || (kind === "receipt" ? "Customer receipt" : kind === "purchase" ? "Supplier purchase" : party ? "Vendor payment" : "Expense payment"),
+      lines
+    });
+  };
+
+  const title = kind === "receipt" ? "Receive money" : kind === "purchase" ? "Purchase bill" : "Record expense or payment";
+  const needsCashAccount = kind !== "purchase";
+  const needsExpenseAccount = kind === "purchase" || (kind === "payment" && !party);
+  return <Modal transparent visible={visible} animationType="slide" onRequestClose={onClose}>
+    <View style={s.formModal}><KeyboardAvoidingView style={s.formKeyboard} behavior={Platform.OS === "ios" ? "padding" : undefined}>
+      <View style={s.formSheet}><View style={s.sheetHandle} />
+      <View style={s.sheetHeading}><View><Text style={s.sheetTitle}>{title}</Text><Text style={s.sheetSubtitle}>{online ? "Review the details before saving this voucher." : "Offline mode · saved locally as a proforma."}</Text></View><Pressable onPress={onClose} style={s.closeButton}><Ionicons name="close" size={19} color={C.muted} /></Pressable></View>
+        <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={s.formScroll}>
+          {!online && <View style={s.offlineFormNotice}><Ionicons name="cloud-offline-outline" size={16} color={C.amber} /><Text style={s.offlineFormText}>This transaction will not affect balances until the server confirms the sync.</Text></View>}
+        <CalendarDatePicker value={date} calendar={calendar} language={language} devanagariDigits={devanagariDigits} palette={palette} onChange={setDate} label="Transaction date" />
+        <Text style={s.formSection}>{kind === "receipt" ? "CUSTOMER" : kind === "purchase" ? "SUPPLIER" : "VENDOR · OPTIONAL FOR EXPENSES"}</Text>
+          {eligibleParties.length ? <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.choiceRail}>
+            {eligibleParties.map((entry) => <Pressable key={entry.id} onPress={() => setParty(party?.id === entry.id ? null : entry)} style={[s.choiceChip, party?.id === entry.id && s.choiceChipActive]}><Text numberOfLines={1} style={[s.choiceText, party?.id === entry.id && s.choiceTextActive]}>{entry.name}</Text></Pressable>)}
+          </ScrollView> : <Text style={s.emptyFieldHint}>No cached {kind === "receipt" ? "customers" : "vendors"}. Connect to load party data.</Text>}
+          {kind === "payment" && <Text style={s.draftHint}>Choose a vendor to reduce its payable balance, or leave blank to record an expense.</Text>}
+          {kind === "purchase" && <Text style={s.draftHint}>This records a supplier bill against one expense or inventory account. Use a purchase order for item-by-item ordering.</Text>}
+          {needsCashAccount && <><Text style={[s.formSection, { marginTop: 16 }]}>CASH OR BANK ACCOUNT</Text>
+          {cashAccounts.length ? <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.choiceRail}>
+            {cashAccounts.map((account) => <Pressable key={account.id} onPress={() => setCashAccountId(account.id)} style={[s.choiceChip, cashAccountId === account.id && s.choiceChipActive]}><Text style={[s.choiceText, cashAccountId === account.id && s.choiceTextActive]}>{account.name}</Text></Pressable>)}
+          </ScrollView> : <Text style={s.emptyFieldHint}>No active cash or bank accounts are cached.</Text>}
+          </>}
+          {needsExpenseAccount && <>
+            <Text style={[s.formSection, { marginTop: 16 }]}>EXPENSE ACCOUNT</Text>
+            {(kind === "purchase" ? accounts.filter((account) =>
+              (account.type === "expense" || account.type === "asset") && account.isActive !== false && account.isPostable !== false
+            ) : expenseAccounts).length ? <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.choiceRail}>
+              {(kind === "purchase" ? accounts.filter((account) =>
+                (account.type === "expense" || account.type === "asset") && account.isActive !== false && account.isPostable !== false
+              ) : expenseAccounts).map((account) => <Pressable key={account.id} onPress={() => setExpenseAccountId(account.id)} style={[s.choiceChip, expenseAccountId === account.id && s.choiceChipActive]}><Text style={[s.choiceText, expenseAccountId === account.id && s.choiceTextActive]}>{account.name}</Text></Pressable>)}
+            </ScrollView> : <Text style={s.emptyFieldHint}>No active expense accounts are cached.</Text>}
+          </>}
+          <Field label="AMOUNT" value={amount} onChangeText={setAmount} placeholder="0.00" keyboardType="decimal-pad" />
+          <Field label="NOTE" value={memo} onChangeText={setMemo} placeholder="Optional transaction note" />
+        </ScrollView>
+        <PrimaryButton label={online ? canPost ? "Save and post" : "Save draft" : "Save proforma offline"} onPress={submit} busy={saving}
+          disabled={!amount || (needsCashAccount && !cashAccountId) || ((kind === "receipt" || kind === "purchase") && !party) || (needsExpenseAccount && !expenseAccountId)} />
+        <Text style={s.draftHint}><Ionicons name={online ? "cloud-done-outline" : "cloud-offline-outline"} size={14} color={online ? C.muted : C.amber} />  Offline records update account balances only after the server confirms posting.</Text>
+      </View>
+    </KeyboardAvoidingView></View>
+  </Modal>;
+}
+
+function SyncStatusBar({ online, pending, lastSyncAt, syncing, notice, onSync }: {
+  online: boolean; pending: number; lastSyncAt: string | null; syncing: boolean; notice: string; onSync: () => void;
+}) {
+  const lastSync = lastSyncAt ? new Date(lastSyncAt).toLocaleString() : "Not synced yet";
+  return <View style={s.syncBar}>
+    <View style={s.syncBarTop}>
+      <View style={s.connectionState}>
+        <View style={[s.connectionDot, { backgroundColor: online ? C.green : C.amber }]} />
+        <Text style={s.connectionText}>{online ? "Online" : "Offline"}</Text>
+      </View>
+      <Text style={s.syncMeta}>{pending} pending · Last sync: {lastSync}</Text>
+      <Pressable onPress={onSync} disabled={syncing || !online} style={[s.syncButton, (!online || syncing) && s.syncButtonDisabled]}>
+        {syncing ? <ActivityIndicator size="small" color={C.blue} /> : <><Ionicons name="sync-outline" size={14} color={C.blue} /><Text style={s.syncButtonText}>Sync now</Text></>}
+      </Pressable>
+    </View>
+    {!online && <View style={s.offlineNoticeInline}>
+      <Ionicons name="information-circle-outline" size={14} color={C.amber} />
+      <Text style={s.offlineNoticeInlineText}>Showing cached activity from the last 3 days. Connect to fetch full history and the latest data; reports need a connection.</Text>
+    </View>}
+    {!!notice && <Text numberOfLines={2} style={[s.syncNotice, notice.toLowerCase().includes("failed") || notice.toLowerCase().includes("attention") ? s.syncNoticeError : null]}>{notice}</Text>}
+  </View>;
+}
+
+function InvoiceDetailsSheet({ record, online, onClose, onPost, onShare, onRetry, onAction, actionLabel }: {
+  record: RecordRow; online: boolean; onClose: () => void; onPost: () => void; onShare: () => void; onRetry: () => void;
+  onAction: () => void; actionLabel: string;
+}) {
+  const local = Boolean(record.isLocalProforma);
+  const sales = record.kind === "sales" || (!record.kind && !record.voucherType);
+  const lines = local
+    ? sales ? record.payload.items || [] : record.payload.lines || []
+    : record.items || record.lines || [];
+  const total = record.grandTotal ?? record.total ?? (local
+    ? lines.reduce((sum: number, line: RecordRow) => sum + (sales ? Number(line.qty) * Number(line.rate) : Number(line.debit || 0)), 0)
+    : record.isVoucherDraft
+      ? lines.reduce((sum: number, line: RecordRow) => sum + Number(line.debit || 0), 0)
+      : 0);
+  const number = record.localNumber || record.voucherNumber || record.invoiceNumber || record.invoiceNo ||
+    record.quotationNo || record.orderNo || "Draft · no document number";
+  const customerName = record.party?.name || (sales ? "Customer" : "Cash transaction");
+  const state = record.isLocalProforma ? "Proforma" :
+    record.transactionCategory && record.transactionCategory !== "sales"
+      ? String(record.status || "draft").replace(/^\w/, (letter: string) => letter.toUpperCase())
+      : invoiceState(record);
+  const documentTitle = record.transactionCategory === "quotations" ? "Quotation"
+    : record.transactionCategory === "sales-orders" ? "Sales order"
+      : record.transactionCategory === "purchase-orders" ? "Purchase order"
+        : record.transactionCategory === "purchases" ? "Purchase bill"
+          : record.kind === "receipt" ? "Receipt" : record.kind === "payment" ? "Payment" : "Sales invoice";
+  return <Modal transparent visible animationType="slide" onRequestClose={onClose}><View style={s.formModal}><View style={s.detailsSheet}>
+    <View style={s.sheetHandle} />
+    <View style={s.sheetHeading}><View><Text style={s.sheetTitle}>{local ? `${documentTitle} proforma` : record.isVoucherDraft ? `${documentTitle} draft` : documentTitle}</Text><Text style={s.sheetSubtitle}>{number}</Text></View><Pressable onPress={onClose} style={s.closeButton}><Ionicons name="close" size={19} color={C.muted} /></Pressable></View>
+    <ScrollView showsVerticalScrollIndicator={false}>
+      <View style={s.documentMeta}><Text style={s.documentMetaLabel}>PARTY</Text><Text style={s.documentMetaValue}>{customerName}</Text><Text style={s.documentMetaLabel}>STATUS</Text><Text style={s.statusBadge}>{state}</Text></View>
+      {local && <View style={s.offlineFormNotice}><Ionicons name={record.syncState === "error" ? "alert-circle-outline" : "cloud-offline-outline"} size={16} color={record.syncState === "error" ? C.red : C.amber} /><Text style={s.offlineFormText}>{record.syncError || "Saved on this device. The invoice number will appear after the server confirms posting."}</Text></View>}
+      <Text style={[s.formSection, { marginTop: 18 }]}>ITEMS</Text>
+      {lines.map((line: RecordRow, index: number) => <View key={line.id || line.itemId || index} style={s.documentLine}>
+        <View style={s.documentLineCopy}><Text style={s.itemChoiceName}>{line.itemName || line.item?.name || line.description || "Transaction line"}</Text><Text style={s.activitySubtitle}>{line.qty ? `${line.qty} × ${money(line.rate)}` : `Account ${String(line.accountId || "").slice(0, 8)}`}</Text></View>
+        <Text style={s.activityValue}>{money(line.qty ? Number(line.qty) * Number(line.rate || 0) + Number(line.taxAmount || 0) : Number(line.debit || line.credit || 0))}</Text>
+      </View>)}
+      {record.memo ? <View style={s.documentNote}><Text style={s.formSection}>MEMO</Text><Text style={s.documentMetaValue}>{record.memo}</Text></View> : null}
+      {record.additionalNote ? <View style={s.documentNote}><Text style={s.formSection}>NOTES</Text><Text style={s.documentMetaValue}>{record.additionalNote}</Text></View> : null}
+      <View style={s.totalPreview}><Text style={s.totalLabel}>TOTAL</Text><Text style={s.totalAmount}>{money(total)}</Text></View>
+    </ScrollView>
+    <View style={s.documentActions}>
+      <Pressable onPress={onShare} style={s.secondaryAction}><Ionicons name="share-outline" size={16} color={C.blue} /><Text style={s.secondaryActionText}>Share PDF</Text></Pressable>
+      {local && record.syncState === "error" && <Pressable onPress={onRetry} disabled={!online} style={[s.postAction, !online && s.syncButtonDisabled]}><Ionicons name="refresh-outline" size={16} color={C.white} /><Text style={s.postActionText}>Retry sync</Text></Pressable>}
+      {!!actionLabel && <Pressable onPress={onAction} disabled={!online} style={[s.postAction, !online && s.syncButtonDisabled]}><Ionicons name="arrow-forward-circle-outline" size={16} color={C.white} /><Text style={s.postActionText}>{actionLabel}</Text></Pressable>}
+      {record.isVoucherDraft && <Pressable onPress={onPost} disabled={!online} style={[s.postAction, !online && s.syncButtonDisabled]}><Ionicons name="checkmark-circle-outline" size={16} color={C.white} /><Text style={s.postActionText}>Post voucher</Text></Pressable>}
+      {state === "Draft" && sales && <Pressable onPress={onPost} disabled={!online} style={[s.postAction, !online && s.syncButtonDisabled]}><Ionicons name="checkmark-circle-outline" size={16} color={C.white} /><Text style={s.postActionText}>Post invoice</Text></Pressable>}
+    </View>
+  </View></View></Modal>;
+}
+
+function CustomerActivitySheet({ customer, invoices, vouchers, onClose, onOpenInvoice, onLedger }: {
+  customer: RecordRow; invoices: RecordRow[]; vouchers: RecordRow[]; onClose: () => void; onOpenInvoice: (invoice: RecordRow) => void; onLedger: () => void;
+}) {
+  const isSupplier = customer.type === "supplier";
+  const balance = customer.amount ?? customer.closingBalance;
+  return <Modal transparent visible animationType="slide" onRequestClose={onClose}><View style={s.formModal}><View style={s.detailsSheet}>
+    <View style={s.sheetHandle} />
+    <View style={s.sheetHeading}><View><Text style={s.sheetTitle}>{customer.name || "Party"}</Text><Text style={s.sheetSubtitle}>{isSupplier ? "Supplier activity" : "Customer activity"}</Text></View><Pressable onPress={onClose} style={s.closeButton}><Ionicons name="close" size={19} color={C.muted} /></Pressable></View>
+    <View style={s.customerBalance}><Text style={s.totalLabel}>{customer.amount != null ? "OVERDUE RECEIVABLES" : isSupplier ? "CURRENT PAYABLE BALANCE" : "CURRENT RECEIVABLE BALANCE"}</Text><Text style={s.totalAmount}>{money(Math.abs(Number(balance || 0)))}</Text></View>
+    <Pressable onPress={onLedger} style={[s.secondaryAction, { marginTop: 12, minHeight: 44, flex: 0 }]}><Ionicons name="book-outline" size={17} color={C.blue} /><Text style={s.secondaryActionText}>View and export general ledger</Text></Pressable>
+    {!isSupplier && <><Text style={[s.formSection, { marginTop: 18 }]}>RECENT INVOICES</Text>
+    {invoices.length ? invoices.slice(0, 8).map((invoice, index) => <Pressable key={invoice.id || index} onPress={() => onOpenInvoice(invoice)} style={s.documentLine}>
+      <View style={s.documentLineCopy}><Text style={s.itemChoiceName}>{invoice.localNumber || invoice.invoiceNo || invoice.invoiceNumber || "Sales invoice"}</Text><Text style={s.activitySubtitle}>{invoiceState(invoice)} · {String(invoice.date || "").slice(0, 10)}</Text></View>
+      <Text style={s.activityValue}>{money(invoice.total ?? invoice.grandTotal ?? invoice.amount)}</Text>
+    </Pressable>) : <Text style={s.emptyFieldHint}>No recent invoices are loaded for this customer.</Text>}
+    </>}
+    {isSupplier && <>
+      <Text style={[s.formSection, { marginTop: 18 }]}>RECENT PURCHASE BILLS</Text>
+      {vouchers.filter((voucher) => voucher.voucherType === "purchase").slice(0, 8).map((voucher, index) => <View key={`purchase-${voucher.id || index}`} style={s.documentLine}>
+        <View style={s.documentLineCopy}><Text style={s.itemChoiceName}>{voucher.voucherNumber || "Purchase bill"}</Text><Text style={s.activitySubtitle}>{String(voucher.voucherDate || "").slice(0, 10)} · {voucher.status || "draft"}</Text></View>
+        <Text style={s.activityValue}>{money(voucher.amount ?? voucher.lines?.reduce((sum: number, line: RecordRow) => sum + Number(line.debit || 0), 0))}</Text>
+      </View>)}
+      {!vouchers.some((voucher) => voucher.voucherType === "purchase") && <Text style={s.emptyFieldHint}>No recent purchase bills are available.</Text>}
+    </>}
+    <Text style={[s.formSection, { marginTop: 18 }]}>RECENT RECEIPTS & PAYMENTS</Text>
+    {vouchers.length ? vouchers.filter((voucher) => voucher.voucherType === "receipt" || voucher.voucherType === "payment").slice(0, 10).map((voucher, index) => <View key={voucher.id || index} style={s.documentLine}>
+      <View style={s.documentLineCopy}><Text style={s.itemChoiceName}>{voucher.voucherType === "receipt" ? "Receipt" : "Payment"} · {voucher.voucherNumber || "Draft"}</Text><Text style={s.activitySubtitle}>{String(voucher.voucherDate || "").slice(0, 10)} · {voucher.status || "draft"}</Text></View>
+      <Text style={s.activityValue}>{money(voucher.totalDebit ?? voucher.amount ?? voucher.lines?.[0]?.debit ?? voucher.lines?.[0]?.credit)}</Text>
+    </View>) : <Text style={s.emptyFieldHint}>No recent receipts or payments are available.</Text>}
+  </View></View></Modal>;
+}
+
+function ItemDetailsSheet({ item, stock, warehouseName, onClose }: {
+  item: RecordRow; stock: RecordRow | null; warehouseName?: string; onClose: () => void;
+}) {
+  const quantity = stock?.closingQty ?? item.closingQty ?? 0;
+  return <Modal transparent visible animationType="slide" onRequestClose={onClose}><View style={s.formModal}><View style={s.detailsSheet}>
+    <View style={s.sheetHandle} />
+    <View style={s.sheetHeading}><View><Text style={s.sheetTitle}>{item.name}</Text><Text style={s.sheetSubtitle}>{item.sku || item.code || "Inventory item"}</Text></View><Pressable onPress={onClose} style={s.closeButton}><Ionicons name="close" size={19} color={C.muted} /></Pressable></View>
+    <View style={s.customerBalance}><Text style={s.totalLabel}>{warehouseName ? `STOCK · ${warehouseName.toUpperCase()}` : "AVAILABLE STOCK"}</Text><Text style={s.totalAmount}>{Number(quantity).toLocaleString()} {item.unit || "units"}</Text></View>
+    {!stock && <Text style={s.draftHint}>Showing cached total stock. Open this item online to refresh warehouse-specific quantities.</Text>}
+    <View style={s.documentLine}><Text style={s.activitySubtitle}>Sales price</Text><Text style={s.activityValue}>{money(item.salesPrice)}</Text></View>
+    <View style={s.documentLine}><Text style={s.activitySubtitle}>Stock status</Text><Text style={[s.activityValue, item.isLowStock && { color: C.amber }]}>{item.isLowStock ? "Low stock" : "In stock"}</Text></View>
+  </View></View></Modal>;
+}
+
+function reportTitle(report: ReportKind) {
+  if (report === "trial-balance") return "Trial balance";
+  if (report === "balance-sheet") return "Balance sheet";
+  if (report === "party-aging") return "Receivable aging";
+  if (report === "ledger") return "Ledger";
+  if (report === "stock-summary") return "Stock summary";
+  return "Profit and loss";
+}
+
+function buildStockReportHtml(companyName: string, rows: RecordRow[], warehouseName?: string) {
+  const cell = (value: unknown) => escapeHtml(value ?? "");
+  const body = rows.map((row) => `<tr><td>${cell(row.name || row.itemName || row.sku || "Item")}</td><td>${cell(row.sku || row.code || "")}</td><td>${Number(row.closingQty ?? row.quantity ?? 0).toLocaleString()}</td><td>${cell(row.unit || "")}</td><td>${money(row.stockValue ?? row.valuation ?? 0)}</td><td>${row.isLowStock ? "Low" : "In stock"}</td></tr>`).join("");
+  return `<html><head><meta name="viewport" content="width=device-width,initial-scale=1"><style>@page{size:A4;margin:14mm}body{font:12px Arial;color:#1B1838}header{border-bottom:2px solid #5B4BDB;padding-bottom:12px;margin-bottom:18px}h1{font-size:20px;margin:0 0 5px}p{color:#748198;margin:0}table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:7px;border-bottom:1px solid #E9EDF4}th{background:#F5F7FB;text-transform:uppercase;font-size:9px;color:#526176}</style></head><body><header><h1>${cell(companyName)}</h1><p>Stock summary${warehouseName ? ` · ${cell(warehouseName)}` : " · All warehouses"} · Generated ${cell(new Date().toLocaleString())}</p></header><table><thead><tr><th>Item</th><th>SKU</th><th>On hand</th><th>Unit</th><th>Value</th><th>Status</th></tr></thead><tbody>${body}</tbody></table></body></html>`;
+}
+
+function buildReportHtml(
+  report: ReportKind,
+  data: RecordRow,
+  companyName: string,
+  generatedAt: string,
+  period?: { from?: string | null; to?: string | null }
+) {
+  if (!data || typeof data !== "object") throw new Error("The server did not return report data.");
+  const amount = (value: unknown) => `Rs ${new Intl.NumberFormat("en-IN", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2
+  }).format(Number(value || 0))}`;
+  const table = (headers: string[], rows: string[][]) =>
+    `<table><thead><tr>${headers.map((header) => `<th>${escapeHtml(header)}</th>`).join("")}</tr></thead><tbody>${rows.map((row) =>
+      `<tr>${row.map((cell) => `<td>${escapeHtml(cell)}</td>`).join("")}</tr>`
+    ).join("")}</tbody></table>`;
+  const section = (title: string, rows: RecordRow[], totalLabel: string, totalValue: unknown) =>
+    `<h2>${escapeHtml(title)}</h2>${table(["Account", "Amount"], rows.map((row) => [String(row.label || ""), amount(row.amount)]))}<p class="total">${escapeHtml(totalLabel)} <strong>${amount(totalValue)}</strong></p>`;
+
+  let content = "";
+  if (report === "trial-balance") {
+    const rows = Array.isArray(data.rows) ? data.rows : [];
+    content = `${table(["Code", "Account", "Debit", "Credit"], rows.map((row: RecordRow) => [
+      String(row.accountCode || ""),
+      String(row.accountName || ""),
+      amount(row.debit),
+      amount(row.credit)
+    ]))}<div class="summary"><span>Total debits <strong>${amount(data.totalDebit)}</strong></span><span>Total credits <strong>${amount(data.totalCredit)}</strong></span><span>Status <strong>${data.balanced ? "Balanced" : "Out of balance"}</strong></span></div>`;
+  } else if (report === "profit-loss") {
+    content = `${section("Income", Array.isArray(data.income) ? data.income : [], "Total income", data.totalIncome)}
+      ${section("Expenses", Array.isArray(data.expense) ? data.expense : [], "Total expenses", data.totalExpense)}
+      <p class="net">Net profit <strong>${amount(data.netProfit)}</strong></p>`;
+  } else if (report === "party-aging") {
+    const rows = Array.isArray(data.rows) ? data.rows : [];
+    content = `${table(["Party", "0–30", "31–60", "61–90", "91+", "Total"], rows.map((row: RecordRow) => [String(row.partyName || ""), amount(row.buckets?.["0-30"]), amount(row.buckets?.["31-60"]), amount(row.buckets?.["61-90"]), amount(row.buckets?.["91+"]), amount(row.total)]))}`;
+  } else if (report === "ledger") {
+    const rows = Array.isArray(data.rows) ? data.rows : [];
+    content = `<p>Opening balance: <strong>${amount(data.openingBalance)}</strong></p>${table(["Date", "Reference", "Party", "Memo", "Debit", "Credit", "Balance"], rows.map((row: RecordRow) => [row.date ? new Date(row.date).toLocaleDateString() : "", String(row.ref || ""), String(row.partyName || ""), String(row.memo || ""), amount(row.debit), amount(row.credit), amount(row.balance)]))}<p class="total">Closing balance <strong>${amount(data.balance)}</strong></p>`;
+  } else {
+    content = `${section("Assets", Array.isArray(data.assets) ? data.assets : [], "Total assets", data.totalAssets)}
+      ${section("Liabilities", Array.isArray(data.liabilities) ? data.liabilities : [], "Total liabilities", data.totalLiabilities)}
+      ${section("Equity", Array.isArray(data.equity) ? data.equity : [], "Total equity", data.totalEquity)}
+      <div class="summary"><span>Net profit <strong>${amount(data.netProfit)}</strong></span><span>Balance check <strong>${data.balanced ? "Balanced" : "Out of balance"}</strong></span></div>`;
+  }
+  const dateLabel = generatedAt ? new Date(generatedAt).toLocaleString() : new Date().toLocaleString();
+  const dateOnly = (value?: string | null) => value ? value.slice(0, 10) : null;
+  const periodLabel = period?.from || period?.to
+    ? `${dateOnly(period.from) || "Start"} – ${dateOnly(period.to) || "End"}`
+    : "All dates";
+  return `<html><head><meta name="viewport" content="width=device-width,initial-scale=1"><style>
+    @page{size:A4;margin:16mm}body{font-family:Arial,sans-serif;color:#1B1838;font-size:12px}
+    header{border-bottom:2px solid #5B4BDB;padding-bottom:12px;margin-bottom:20px}
+    h1{font-size:21px;margin:0 0 6px}header p{color:#748198;margin:0;font-size:11px}
+    h2{font-size:14px;margin:22px 0 8px}table{width:100%;border-collapse:collapse}
+    th,td{text-align:left;padding:8px 7px;border-bottom:1px solid #E9EDF4}
+    th{background:#F5F7FB;color:#526176;font-size:10px;text-transform:uppercase}
+    td:nth-last-child(-n+2){text-align:right}th:nth-last-child(-n+2){text-align:right}
+    .total,.net{text-align:right;margin:9px 0;color:#526176}
+    .net{margin-top:24px;padding-top:12px;border-top:2px solid #5B4BDB;color:#1B1838;font-size:16px}
+    .summary{display:flex;justify-content:space-between;gap:12px;margin-top:18px;padding:12px;background:#F5F7FB}
+    .summary span{display:flex;flex-direction:column;gap:6px;color:#748198}.summary strong{color:#1B1838}
+  </style></head><body><header><h1>${escapeHtml(companyName)}</h1><p>${escapeHtml(reportTitle(report))} · ${escapeHtml(periodLabel)} · Generated ${escapeHtml(dateLabel)}</p></header>${content}</body></html>`;
+}
+
+function escapeHtml(value: unknown) {
+  return String(value ?? "").replace(/[&<>"']/g, (character) => ({
+    "&": "&amp;",
+    "<": "&lt;",
+    ">": "&gt;",
+    "\"": "&quot;",
+    "'": "&#39;"
+  }[character] || character));
+}
+
+function Field(props: { label: string; value: string; onChangeText: (value: string) => void; placeholder: string; secureTextEntry?: boolean; keyboardType?: any; autoCapitalize?: any }) {
+  return <View style={s.fieldGroup}><Text style={s.fieldLabel}>{props.label}</Text><TextInput {...props} style={s.fieldInput} placeholderTextColor="#A7B0BF" autoCapitalize={props.autoCapitalize || "sentences"} /></View>;
+}
+
+function PrimaryButton({ label, onPress, busy, disabled }: { label: string; onPress: () => void; busy?: boolean; disabled?: boolean }) {
+  return <Pressable onPress={onPress} disabled={busy || disabled} style={({ pressed }) => [s.primaryButton, (busy || disabled) && s.primaryDisabled, pressed && !busy && !disabled && s.pressed]}>{busy ? <ActivityIndicator color={C.white} /> : <><Text style={s.primaryButtonText}>{label}</Text><Ionicons name="arrow-forward" size={17} color={C.white} /></>}</Pressable>;
+}
+
+function EmptyBlock({ icon, title, copy }: { icon: keyof typeof Ionicons.glyphMap; title: string; copy: string }) {
+  return <View style={s.emptyBlock}><View style={s.emptyIconLarge}><Ionicons name={icon} size={23} color={C.blue} /></View><Text style={s.emptyTitle}>{title}</Text><Text style={s.emptyCopy}>{copy}</Text></View>;
+}
+
+function LoadingBlock({ label }: { label: string }) {
+  return <View style={s.loadingRow}><ActivityIndicator color={C.blue} /><Text style={s.caption}>{label}</Text></View>;
+}
+
+const fs = (n: number) => Math.round(n * 1.2 * 10) / 10;
+
+function createStyles() { return StyleSheet.create({
+  app: { flex: 1, backgroundColor: C.pale }, boot: { flex: 1, backgroundColor: C.pale, alignItems: "center", justifyContent: "center" },
+  input: { height:44,borderRadius:10,borderWidth:1,borderColor:C.line,backgroundColor:C.white,paddingHorizontal:12,color:C.ink,fontSize: fs(11) },
+  primaryButtonSmall: { minHeight:38,borderRadius:9,backgroundColor:C.blue,alignItems:"center",justifyContent:"center",paddingHorizontal:10 },
+  secondaryButtonSmall: { minHeight:38,borderRadius:9,borderWidth:1,borderColor:C.line,backgroundColor:C.white,alignItems:"center",justifyContent:"center",paddingHorizontal:10 },
+  secondaryButtonText: { color:C.ink,fontSize: fs(10),fontWeight:"700" },
+  lockScreen: { flex: 1, backgroundColor: C.pale, alignItems: "center", justifyContent: "center", paddingHorizontal: 28 },
+  syncBar: { backgroundColor: C.white, borderTopWidth: 1, borderBottomWidth: 1, borderColor: C.line, paddingHorizontal: 16, paddingVertical: 8 },
+  syncBarTop: { flexDirection: "row", alignItems: "center", gap: 8 },
+  connectionState: { flexDirection: "row", alignItems: "center", gap: 5 },
+  connectionDot: { width: 7, height: 7, borderRadius: 4 },
+  connectionText: { color: C.ink, fontSize: fs(9), fontWeight: "700" },
+  syncMeta: { flex: 1, color: C.muted, fontSize: fs(8), minWidth: 0 },
+  syncButton: { height: 28, paddingHorizontal: 8, borderRadius: 8, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 4, backgroundColor: C.blueSoft },
+  syncButtonDisabled: { opacity: .48 },
+  syncButtonText: { color: C.blue, fontSize: fs(8.5), fontWeight: "700" },
+  syncNotice: { color: C.muted, fontSize: fs(8), marginTop: 5 },
+  syncNoticeError: { color: C.red },
+  offlineNotice: { flexDirection: "row", alignItems: "flex-start", gap: 9, backgroundColor: C.amberSoft, borderRadius: 12, borderWidth: 1, borderColor: "#F4E4C5", padding: 12, marginBottom: 12 },
+  offlineNoticeTitle: { color: C.ink, fontSize: fs(10), fontWeight: "700", marginBottom: 3 },
+  offlineNoticeText: { color: C.muted, fontSize: fs(9), lineHeight: 14, marginTop: 2 },
+  offlineNoticeInline: { flexDirection: "row", alignItems: "flex-start", gap: 5, marginTop: 6 },
+  offlineNoticeInlineText: { flex: 1, color: C.amber, fontSize: fs(8), lineHeight: 12 },
+  topbar: { height: 76, paddingHorizontal: 14, paddingTop: 8, backgroundColor: C.pale, flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
+  topbarLeading: { flex: 1, flexDirection: "row", alignItems: "center", gap: 9, minWidth: 0 },
+  menuButton: { width: 36, height: 36, borderRadius: 12, backgroundColor: C.white, borderWidth: 1, borderColor: C.line, alignItems: "center", justifyContent: "center" },
+  brandLockup: { flexDirection: "row", alignItems: "center", gap: 8, minWidth: 0 }, logoMark: { width: 34, height: 34, borderRadius: 11, backgroundColor: C.blue, alignItems: "center", justifyContent: "center", shadowColor: C.blue, shadowOpacity: .22, shadowRadius: 8, shadowOffset: { width: 0, height: 4 }, elevation: 3 }, wordmark: { color: C.ink, fontSize: fs(17), fontWeight: "800", letterSpacing: -.4 }, companyName: { color: C.muted, fontSize: fs(10), marginTop: 0, maxWidth: 150 },
+  bellButton: { width: 38, height: 38, borderRadius: 13, backgroundColor: C.white, borderWidth: 1, borderColor: C.line, alignItems: "center", justifyContent: "center" }, notificationDot: { width: 7, height: 7, borderRadius: 5, backgroundColor: "#F06F67", borderWidth: 1.5, borderColor: C.white, position: "absolute", right: 8, top: 8 },
+  drawerOverlay: { flex: 1, flexDirection: "row", backgroundColor: "rgba(15,28,49,.38)" },
+  drawerBackdrop: { position: "absolute", top: 0, right: 0, bottom: 0, left: 0 },
+  drawerPanel: { width: "82%", maxWidth: 320, height: "100%", backgroundColor: C.white, paddingHorizontal: 17, shadowColor: "#142238", shadowOpacity: .18, shadowRadius: 18, shadowOffset: { width: 5, height: 0 }, elevation: 14 },
+  drawerHeader: { minHeight: 69, flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
+  drawerBrand: { flexDirection: "row", alignItems: "center", gap: 10 },
+  drawerLogo: { width: 38, height: 38, borderRadius: 12, backgroundColor: C.blue, alignItems: "center", justifyContent: "center" },
+  drawerBrandCopy: { gap: 2 },
+  drawerBrandName: { color: C.ink, fontSize: fs(15), fontWeight: "800" },
+  drawerBrandSubtitle: { color: C.muted, fontSize: fs(8.5) },
+  drawerCompany: { flexDirection: "row", alignItems: "center", gap: 10, padding: 11, borderRadius: 12, backgroundColor: C.pale, marginTop: 10 },
+  drawerCompanyIcon: { width: 32, height: 32, borderRadius: 10, backgroundColor: C.blueSoft, alignItems: "center", justifyContent: "center" },
+  drawerCompanyCopy: { flex: 1, minWidth: 0 },
+  drawerCompanyLabel: { color: C.muted, fontSize: fs(7), letterSpacing: .9, fontWeight: "800" },
+  drawerCompanyName: { color: C.ink, fontSize: fs(10), fontWeight: "700", marginTop: 3 },
+  drawerConnection: { minHeight: 38, flexDirection: "row", alignItems: "center", gap: 7, paddingHorizontal: 4 },
+  drawerConnectionText: { color: C.muted, fontSize: fs(9), fontWeight: "600" },
+  drawerPending: { color: C.amber, fontSize: fs(9), fontWeight: "700", marginLeft: "auto" },
+  drawerNavigation: { flex: 1, marginTop: 12 },
+  drawerSectionLabel: { color: "#97A1B1", fontSize: fs(7), letterSpacing: 1.1, fontWeight: "800", marginBottom: 8, marginLeft: 10 },
+  drawerNavRow: { minHeight: 45, flexDirection: "row", alignItems: "center", gap: 13, paddingHorizontal: 11, borderRadius: 11, marginBottom: 3 },
+  drawerNavRowActive: { backgroundColor: C.blueSoft },
+  drawerNavText: { flex: 1, color: C.muted, fontSize: fs(10.5), fontWeight: "600" },
+  drawerNavTextActive: { color: C.blue, fontWeight: "700" },
+  drawerActiveMark: { width: 5, height: 5, borderRadius: 3, backgroundColor: C.blue },
+  drawerFooter: { borderTopWidth: 1, borderTopColor: C.line, paddingTop: 13, paddingBottom: 7 },
+  drawerProfile: { flexDirection: "row", alignItems: "center", gap: 9 },
+  drawerAvatar: { width: 34, height: 34, borderRadius: 12, backgroundColor: C.blueSoft, alignItems: "center", justifyContent: "center" },
+  drawerAvatarText: { color: C.blue, fontSize: fs(10), fontWeight: "800" },
+  drawerProfileCopy: { flex: 1, minWidth: 0 },
+  drawerProfileName: { color: C.ink, fontSize: fs(9.5), fontWeight: "700" },
+  drawerProfileEmail: { color: C.muted, fontSize: fs(8), marginTop: 2 },
+  drawerSignOut: { minHeight: 40, flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 8, marginTop: 8 },
+  drawerSignOutText: { color: C.red, fontSize: fs(9.5), fontWeight: "700" },
+  scroll: { flex: 1 }, content: { width: "100%", maxWidth: 900, alignSelf: "center", paddingHorizontal: 22, paddingTop: 13, paddingBottom: 30 },
+  greetingRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 17 }, greeting: { color: C.ink, fontSize: fs(21), letterSpacing: -.55, fontWeight: "800" }, wave: { color: C.blue, fontSize: fs(17) }, today: { color: C.muted, fontSize: fs(11.5), marginTop: 5, fontWeight: "500" }, calendarMark: { color: "#A2ABBA" }, datePill: { flexDirection: "row", alignItems: "center", gap: 5, paddingHorizontal: 10, height: 31, borderRadius: 9, borderWidth: 1, borderColor: C.line, backgroundColor: C.white }, datePillText: { fontSize: fs(10.5), color: C.ink, fontWeight: "600" },
+  heroCard: { borderRadius: 20, paddingHorizontal: 20, paddingTop: 18, paddingBottom: 15, overflow: "hidden", shadowColor: "#5B4BDB", shadowOpacity: .2, shadowRadius: 16, shadowOffset: { width: 0, height: 8 }, elevation: 6 }, heroGlow: { position: "absolute", width: 200, height: 200, borderRadius: 100, borderWidth: 1, borderColor: "rgba(255,255,255,.10)", right: -72, top: -105 }, heroLabelRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" }, heroLabel: { flexDirection: "row", gap: 7, alignItems: "center" }, heroLiveDot: { width: 6, height: 6, borderRadius: 4, backgroundColor: "#8EE5BC" }, heroLabelText: { color: "rgba(255,255,255,.73)", fontSize: fs(9), letterSpacing: 1.4, fontWeight: "700" }, heroValue: { color: C.white, fontSize: fs(32), fontWeight: "800", letterSpacing: -1.1, marginTop: 15 }, heroTrendRow: { flexDirection: "row", gap: 8, alignItems: "center", marginTop: 8 }, heroTrend: { flexDirection: "row", alignItems: "center", gap: 3, backgroundColor: "rgba(134,235,189,.14)", paddingHorizontal: 7, paddingVertical: 4, borderRadius: 6 }, heroTrendText: { color: "#A9F0CE", fontSize: fs(10.5), fontWeight: "700" }, heroCompare: { color: "rgba(255,255,255,.62)", fontSize: fs(10.5) }, heroDivider: { height: 1, backgroundColor: "rgba(255,255,255,.15)", marginTop: 15, marginBottom: 10 }, heroFoot: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" }, heroFootLabel: { color: "rgba(255,255,255,.78)", fontSize: fs(10.5) }, heroSpark: { height: 32, flexDirection: "row", alignItems: "flex-end", gap: 4 }, sparkBar: { width: 5, borderRadius: 3, backgroundColor: "rgba(255,255,255,.58)" },
+  sectionHeading: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginTop: 23, marginBottom: 11 }, sectionTitle: { color: C.ink, fontSize: fs(14), fontWeight: "700" }, linkText: { color: C.blue, fontSize: fs(10.5), fontWeight: "700" }, caption: { color: C.muted, fontSize: fs(10.5) }, metricGrid: { flexDirection: "row", flexWrap: "wrap", gap: 9 }, metricCard: { width: "48.5%", flexGrow: 1, backgroundColor: C.white, borderRadius: 20, paddingHorizontal: 12, paddingVertical: 12, borderWidth: 1, borderColor: C.line, minHeight: 105, overflow: "hidden" }, metricIcon: { width: 28, height: 28, borderRadius: 9, alignItems: "center", justifyContent: "center", marginBottom: 8 }, metricLabel: { color: C.muted, fontSize: fs(10), fontWeight: "600" }, metricValue: { color: C.ink, fontSize: fs(15), letterSpacing: -.35, fontWeight: "700", marginTop: 4 }, metricAccent: { width: 22, height: 2, borderRadius: 3, backgroundColor: C.blue, opacity: .38, marginTop: 9 },
+  alertList: { backgroundColor: C.white, borderRadius: 13, borderWidth: 1, borderColor: C.line, marginTop: 8, paddingHorizontal: 11 },
+  alertHeading: { minHeight: 38, flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
+  alertHeadingText: { color: C.ink, fontSize: fs(10), fontWeight: "700" },
+  alertRow: { minHeight: 43, flexDirection: "row", alignItems: "center", gap: 8, borderTopWidth: 1, borderTopColor: C.line },
+  alertMark: { width: 27, height: 27, borderRadius: 9, backgroundColor: C.amberSoft, alignItems: "center", justifyContent: "center" },
+  alertName: { flex: 1, color: C.ink, fontSize: fs(9.5), fontWeight: "600" },
+  alertAmount: { color: C.ink, fontSize: fs(9), fontWeight: "700" },
+  quickGrid: { backgroundColor: C.white, borderRadius: 15, borderWidth: 1, borderColor: C.line, overflow: "hidden" }, quickAction: { height: 54, flexDirection: "row", alignItems: "center", paddingHorizontal: 12, gap: 11, borderBottomWidth: 1, borderBottomColor: "#F1F3F7" }, quickIcon: { width: 31, height: 31, borderRadius: 10, alignItems: "center", justifyContent: "center" }, quickLabel: { color: C.ink, fontSize: fs(11.5), fontWeight: "600", flex: 1 }, pressed: { opacity: .76, transform: [{ scale: .99 }] },
+  chartMenu: { width: 29, height: 27, alignItems: "center", justifyContent: "center", borderRadius: 8, backgroundColor: C.white, borderColor: C.line, borderWidth: 1 }, chartCard: { padding: 14, borderRadius: 15, backgroundColor: C.white, borderWidth: 1, borderColor: C.line }, chartTop: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" }, chartTotal: { fontSize: fs(19), fontWeight: "800", color: C.ink, letterSpacing: -.5 }, chartLegend: { flexDirection: "row", gap: 10 }, legendItem: { flexDirection: "row", alignItems: "center", gap: 4 }, legendDot: { width: 6, height: 6, borderRadius: 4 }, legendLabel: { color: C.muted, fontSize: fs(9) }, chartBars: { flexDirection: "row", alignItems: "flex-end", justifyContent: "space-between", marginTop: 18, height: 115 }, chartColumn: { alignItems: "center", flex: 1 }, barPair: { height: 89, flexDirection: "row", alignItems: "flex-end", gap: 3 }, chartBar: { width: 9, borderTopLeftRadius: 4, borderTopRightRadius: 4 }, chartMonth: { color: C.muted, fontSize: fs(9), marginTop: 7 },
+  activityCard: { borderRadius: 20, backgroundColor: C.white, borderWidth: 1, borderColor: C.line, paddingHorizontal: 12 }, activityRow: { minHeight: 66, flexDirection: "row", alignItems: "center", borderBottomWidth: 1, borderBottomColor: "#F0F2F6", gap: 10 }, activityLast: { borderBottomWidth: 0 }, activityIcon: { width: 34, height: 34, borderRadius: 11, backgroundColor: C.blueSoft, alignItems: "center", justifyContent: "center" }, activityInfo: { flex: 1, minWidth: 0 }, activityTitle: { color: C.ink, fontSize: fs(11), fontWeight: "700" }, activitySubtitle: { color: C.muted, fontSize: fs(9.5), marginTop: 4 }, activityAmount: { alignItems: "flex-end" }, activityValue: { color: C.ink, fontSize: fs(10.5), fontWeight: "700" }, activityStatus: { color: C.muted, fontSize: fs(9), marginTop: 4, textTransform: "capitalize" }, emptySmall: { alignItems: "center", paddingVertical: 22 }, emptyIcon: { width: 35, height: 35, borderRadius: 12, backgroundColor: C.pale, alignItems: "center", justifyContent: "center", marginBottom: 8 }, emptyTitle: { color: C.ink, fontSize: fs(12), fontWeight: "700" }, emptyCopy: { color: C.muted, fontSize: fs(10), lineHeight: 16, textAlign: "center", marginTop: 4, maxWidth: 240 }, loadingRow: { minHeight: 90, alignItems: "center", justifyContent: "center", gap: 9 }, bottomNote: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6, paddingVertical: 19 }, bottomNoteText: { color: "#8A96A9", fontSize: fs(9) },
+  pageHeading: { marginTop: 8, marginBottom: 19 }, pageTitle: { color: C.ink, fontSize: fs(26), letterSpacing: -.7, fontWeight: "800" }, pageSubtitle: { color: C.muted, fontSize: fs(11), marginTop: 5 },
+  transactionHeadingRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
+  transactionRefresh: { width: 38, height: 38, borderRadius: 12, borderWidth: 1, borderColor: C.line, backgroundColor: C.white, alignItems: "center", justifyContent: "center" },
+  transactionSummary: { flexDirection: "row", gap: 9, marginBottom: 11 },
+  transactionSummaryCard: { flex: 1, minHeight: 87, borderRadius: 14, padding: 12, backgroundColor: C.white, borderWidth: 1, borderColor: C.line },
+  transactionSummaryCardAlt: { backgroundColor: "#F1EEFF", borderColor: "#E2DDFB" },
+  transactionSummaryLabel: { color: C.muted, fontSize: fs(8), letterSpacing: .9, fontWeight: "800" },
+  transactionSummaryValue: { color: C.ink, fontSize: fs(17), fontWeight: "800", marginTop: 7 },
+  transactionSummaryHint: { color: C.muted, fontSize: fs(9), marginTop: 2 },
+  transactionCreateButton: { minHeight: 62, flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 13, backgroundColor: C.blue, borderRadius: 14, marginBottom: 11 },
+  transactionCreateIcon: { width: 34, height: 34, borderRadius: 11, backgroundColor: "rgba(255,255,255,.17)", alignItems: "center", justifyContent: "center" },
+  transactionCreateCopy: { flex: 1 },
+  transactionCreateTitle: { color: C.white, fontSize: fs(12), fontWeight: "800" },
+  transactionCreateHint: { color: "rgba(255,255,255,.76)", fontSize: fs(8.5), marginTop: 4 },
+  transactionSearch: { height: 40, borderRadius: 11, borderWidth: 1, borderColor: C.line, backgroundColor: C.white, paddingHorizontal: 12, color: C.ink, fontSize: fs(10) },
+  transactionRowDate: { color: C.muted, fontSize: fs(8), marginTop: 3 },
+  orderLine: { padding: 10, marginTop: 8, borderRadius: 10, borderWidth: 1, borderColor: C.line, backgroundColor: "#FCFDFF" },
+  orderLineHeading: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 },
+  orderLineInputs: { flexDirection: "row", alignItems: "center", gap: 7, marginTop: 8 },
+  orderLineTotal: { color: C.ink, fontSize: fs(9), fontWeight: "700", minWidth: 58, textAlign: "right" },
+  salesHero: { backgroundColor: C.navy, borderRadius: 17, padding: 19, flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 12 }, salesHeroLabel: { color: "#C9C3E8", fontSize: fs(9), fontWeight: "700", letterSpacing: 1.2 }, salesHeroValue: { color: C.white, fontSize: fs(26), fontWeight: "800", letterSpacing: -.7, marginTop: 8 }, salesHeroNote: { color: "#BDB7E4", fontSize: fs(10), marginTop: 2 }, salesHeroIcon: { width: 45, height: 45, borderRadius: 15, backgroundColor: "rgba(255,255,255,.1)", alignItems: "center", justifyContent: "center" }, primaryWide: { height: 49, borderRadius: 12, backgroundColor: C.blue, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, shadowColor: C.blue, shadowOpacity: .2, shadowRadius: 8, shadowOffset: { width: 0, height: 4 }, elevation: 3 }, primaryWideText: { color: C.white, fontSize: fs(12), fontWeight: "700" }, filterRow: { flexDirection: "row", gap: 7, marginBottom: 10 }, filterChip: { paddingHorizontal: 13, height: 29, justifyContent: "center", borderRadius: 9, borderColor: C.line, borderWidth: 1, backgroundColor: C.white }, filterChipActive: { backgroundColor: C.blueSoft, borderColor: "#DCD6FA" }, filterText: { color: C.muted, fontSize: fs(10), fontWeight: "600" }, filterTextActive: { color: C.blue }, listCard: { paddingHorizontal: 12, borderRadius: 20, borderWidth: 1, borderColor: C.line, backgroundColor: C.white }, invoiceRow: { minHeight: 68, flexDirection: "row", alignItems: "center", gap: 10, borderBottomWidth: 1, borderBottomColor: "#F0F2F6" }, invoiceIcon: { width: 35, height: 35, borderRadius: 11, alignItems: "center", justifyContent: "center" }, invoiceInfo: { flex: 1, minWidth: 0 }, statusBadge: { overflow: "hidden", borderRadius: 5, paddingHorizontal: 6, paddingVertical: 3, marginTop: 4, fontSize: fs(8), fontWeight: "700" }, statusDraft: { backgroundColor: C.amberSoft, color: C.amber }, statusPosted: { backgroundColor: C.greenSoft, color: C.green }, refreshLink: { height: 44, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6 }, refreshLinkText: { fontSize: fs(10), color: C.blue, fontWeight: "700" },
+  retryBanner: { minHeight: 40, flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 10, marginBottom: 8, borderRadius: 10, backgroundColor: C.amberSoft },
+  retryText: { flex: 1, color: C.red, fontSize: fs(9), fontWeight: "700" },
+  retryAction: { color: C.blue, fontSize: fs(9), fontWeight: "700" },
+  syncErrorText: { color: C.red, fontSize: fs(8), marginTop: 4 },
+  emptyBlock: { alignItems: "center", paddingHorizontal: 25, paddingVertical: 30 }, emptyIconLarge: { width: 48, height: 48, borderRadius: 16, backgroundColor: C.blueSoft, alignItems: "center", justifyContent: "center", marginBottom: 11 },
+  inventoryStatRow: { minHeight: 100, backgroundColor: C.white, borderRadius: 15, borderWidth: 1, borderColor: C.line, flexDirection: "row", alignItems: "center", paddingHorizontal: 19, marginBottom: 8 }, inventoryStat: { flex: 1 }, inventoryStatLabel: { color: C.muted, fontSize: fs(9), letterSpacing: 1, fontWeight: "700" }, inventoryStatValue: { color: C.ink, fontSize: fs(22), fontWeight: "800", marginTop: 5 }, inventoryStatSub: { color: C.muted, fontSize: fs(9), marginTop: 1 }, inventoryDivider: { width: 1, height: 49, backgroundColor: C.line, marginHorizontal: 20 }, productIcon: { width: 35, height: 35, borderRadius: 11, backgroundColor: C.blueSoft, alignItems: "center", justifyContent: "center" }, stockUnit: { color: C.muted, fontSize: fs(9), fontWeight: "500" },
+  profileCard: { minHeight: 73, backgroundColor: C.white, borderWidth: 1, borderColor: C.line, borderRadius: 15, padding: 12, flexDirection: "row", alignItems: "center", gap: 10, marginBottom: 11 }, avatar: { width: 42, height: 42, borderRadius: 15, backgroundColor: C.blueSoft, alignItems: "center", justifyContent: "center" }, avatarText: { color: C.blue, fontSize: fs(14), fontWeight: "800" }, profileInfo: { flex: 1 }, profileName: { color: C.ink, fontSize: fs(12), fontWeight: "700" }, profileEmail: { color: C.muted, fontSize: fs(10), marginTop: 4 }, companyCard: { backgroundColor: "#F1EEFF", borderWidth: 1, borderColor: "#E2DDFB", borderRadius: 14, padding: 12, flexDirection: "row", alignItems: "center", gap: 10, marginBottom: 18 }, companyIcon: { height: 34, width: 34, borderRadius: 11, backgroundColor: C.white, alignItems: "center", justifyContent: "center" }, companyCaption: { fontSize: fs(8), letterSpacing: 1, color: C.muted, fontWeight: "700" }, companyValue: { color: C.ink, fontSize: fs(11), fontWeight: "700", marginTop: 4 }, companyCheck: { width: 21, height: 21, borderRadius: 11, backgroundColor: C.greenSoft, alignItems: "center", justifyContent: "center", marginLeft: "auto" }, moreList: { borderRadius: 15, borderWidth: 1, borderColor: C.line, backgroundColor: C.white, paddingHorizontal: 12 }, moreRow: { minHeight: 66, flexDirection: "row", alignItems: "center", gap: 10, borderBottomWidth: 1, borderBottomColor: "#F0F2F6" }, moreIcon: { width: 34, height: 34, borderRadius: 11, backgroundColor: C.blueSoft, alignItems: "center", justifyContent: "center" }, moreCopy: { flex: 1 }, moreTitle: { fontSize: fs(11), color: C.ink, fontWeight: "700" }, moreSubtitle: { fontSize: fs(9), color: C.muted, marginTop: 4 }, signOutButton: { height: 47, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 7, borderWidth: 1, borderColor: "#F0DADA", borderRadius: 12, backgroundColor: C.white, marginTop: 17 }, signOutText: { fontSize: fs(11), color: C.red, fontWeight: "700" }, versionLabel: { textAlign: "center", fontSize: fs(8), letterSpacing: 1.1, color: "#9EA8B8", marginTop: 16, marginBottom: 20 },
+  reportOptionList: { borderRadius: 14, borderWidth: 1, borderColor: C.line, backgroundColor: C.white, paddingHorizontal: 11 },
+  reportOption: { minHeight: 60, flexDirection: "row", alignItems: "center", gap: 10, borderBottomWidth: 1, borderBottomColor: "#F0F2F6" },
+  reportOptionActive: { backgroundColor: "#F8F7FF" },
+  reportOptionIcon: { width: 29, height: 29, borderRadius: 9, backgroundColor: C.blueSoft, alignItems: "center", justifyContent: "center" },
+  reportOptionIconActive: { backgroundColor: C.blue },
+  reportFootnote: { color: C.muted, fontSize: fs(9), lineHeight: 14, marginTop: 13 },
+  reportExportButton: { minHeight: 46, borderRadius: 11, backgroundColor: C.blue, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, marginTop: 12, marginBottom: 8 },
+  reportExportButtonText: { color: C.white, fontSize: fs(11), fontWeight: "700" },
+  signInPage: { flex: 1, backgroundColor: C.pale, paddingHorizontal: 24, justifyContent: "center" }, signInBrand: { alignItems: "center", marginBottom: 25 }, logoMarkLarge: { width: 50, height: 50, borderRadius: 17, backgroundColor: C.blue, alignItems: "center", justifyContent: "center", marginBottom: 10 }, signInWordmark: { fontSize: fs(24), fontWeight: "800", color: C.ink, letterSpacing: -.8 }, signInTagline: { color: C.muted, fontSize: fs(11), marginTop: 5 }, signInCard: { backgroundColor: C.white, borderRadius: 19, borderWidth: 1, borderColor: C.line, padding: 21, shadowColor: "#1B1838", shadowOpacity: .06, shadowRadius: 16, shadowOffset: { width: 0, height: 8 }, elevation: 3 }, eyebrow: { color: C.blue, fontSize: fs(8), letterSpacing: 1.4, fontWeight: "800" }, signInTitle: { fontSize: fs(20), color: C.ink, fontWeight: "800", marginTop: 7 }, signInCopy: { color: C.muted, fontSize: fs(10.5), lineHeight: 16, marginTop: 5, marginBottom: 17 }, fieldGroup: { marginBottom: 11 }, fieldLabel: { color: C.ink, fontSize: fs(9.5), fontWeight: "700", marginBottom: 6 }, fieldInput: { height: 44, borderRadius: 10, borderWidth: 1, borderColor: C.line, backgroundColor: "#FCFDFF", paddingHorizontal: 12, color: C.ink, fontSize: fs(11) }, errorText: { color: C.red, fontSize: fs(10), lineHeight: 16, marginBottom: 10 }, primaryButton: { minHeight: 47, borderRadius: 11, backgroundColor: C.blue, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, marginTop: 8, paddingHorizontal: 15 }, primaryDisabled: { opacity: .52 }, primaryButtonText: { color: C.white, fontSize: fs(11.5), fontWeight: "700" }, secureNote: { textAlign: "center", color: C.muted, fontSize: fs(9), marginTop: 15 }, signInFooter: { textAlign: "center", marginTop: 22, color: "#9EA8B8", fontSize: fs(8), letterSpacing: 1.1, fontWeight: "700" },
+  modalScrim: { flex: 1, backgroundColor: "rgba(15,28,49,.38)", justifyContent: "flex-end" }, actionSheet: { backgroundColor: C.white, borderTopLeftRadius: 23, borderTopRightRadius: 23, paddingTop: 10, paddingHorizontal: 21, paddingBottom: 8, maxHeight: "88%" }, sheetHandle: { width: 35, height: 4, borderRadius: 3, backgroundColor: "#D9DEE7", alignSelf: "center", marginBottom: 17 }, sheetHeading: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: 14 }, sheetTitle: { color: C.ink, fontSize: fs(16), fontWeight: "800", letterSpacing: -.3 }, sheetSubtitle: { color: C.muted, fontSize: fs(10), marginTop: 5 }, closeButton: { width: 31, height: 31, alignItems: "center", justifyContent: "center", borderRadius: 10, backgroundColor: C.pale }, actionRow: { minHeight: 63, flexDirection: "row", alignItems: "center", gap: 11, borderTopWidth: 1, borderTopColor: "#F0F2F6" }, actionIcon: { width: 38, height: 38, borderRadius: 12, alignItems: "center", justifyContent: "center" }, actionCopy: { flex: 1 }, actionTitle: { color: C.ink, fontSize: fs(11.5), fontWeight: "700" }, actionNote: { color: C.muted, fontSize: fs(9.5), marginTop: 4 },
+  formModal: { flex: 1, justifyContent: "flex-end", backgroundColor: "rgba(15,28,49,.38)" }, formKeyboard: { width: "100%" }, formSheet: { backgroundColor: C.white, borderTopLeftRadius: 22, borderTopRightRadius: 22, paddingHorizontal: 21, paddingTop: 10, paddingBottom: Platform.OS === "ios" ? 25 : 15, maxHeight: "91%" }, formScroll: { paddingBottom: 13 }, formSection: { color: C.muted, fontSize: fs(8), letterSpacing: 1.1, fontWeight: "800", marginBottom: 8, marginTop: 2 }, choiceRail: { gap: 7 }, choiceChip: { maxWidth: 160, height: 32, paddingHorizontal: 11, justifyContent: "center", borderRadius: 9, borderWidth: 1, borderColor: C.line, backgroundColor: "#FCFDFF" }, choiceChipActive: { backgroundColor: C.blueSoft, borderColor: "#C5BCF5" }, choiceText: { color: C.muted, fontSize: fs(9.5), fontWeight: "600" }, choiceTextActive: { color: C.blue }, emptyFieldHint: { color: C.muted, fontSize: fs(10), backgroundColor: C.pale, borderRadius: 10, padding: 12 }, itemChoices: { borderWidth: 1, borderColor: C.line, borderRadius: 12, overflow: "hidden" }, itemChoice: { minHeight: 47, flexDirection: "row", alignItems: "center", paddingHorizontal: 10, gap: 8, borderBottomWidth: 1, borderBottomColor: C.line }, itemChoiceActive: { backgroundColor: "#F8F7FF" }, itemChoiceMark: { width: 26, height: 26, borderRadius: 8, alignItems: "center", justifyContent: "center", backgroundColor: C.pale }, itemChoiceCopy: { flex: 1, minWidth: 0 }, itemChoiceName: { color: C.ink, fontSize: fs(10), fontWeight: "700" }, itemChoicePrice: { color: C.muted, fontSize: fs(9), fontWeight: "600" }, qtyRow: { minHeight: 43, flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginTop: 11 }, qtyLabel: { color: C.muted, fontSize: fs(8), letterSpacing: 1, fontWeight: "800" }, qtyStepper: { height: 31, flexDirection: "row", alignItems: "center", borderWidth: 1, borderColor: C.line, borderRadius: 9, overflow: "hidden" }, qtyButton: { width: 33, height: 31, alignItems: "center", justifyContent: "center", backgroundColor: C.pale }, qtyAddButton: { backgroundColor: C.blueSoft }, qtyValue: { width: 34, textAlign: "center", color: C.ink, fontSize: fs(11), fontWeight: "700" }, totalPreview: { minHeight: 58, flexDirection: "row", alignItems: "center", justifyContent: "space-between", backgroundColor: C.pale, borderRadius: 11, paddingHorizontal: 12, marginTop: 4 }, totalLabel: { color: C.muted, fontSize: fs(8), letterSpacing: 1, fontWeight: "800" }, totalCaption: { color: C.muted, fontSize: fs(9), marginTop: 4 }, totalAmount: { color: C.ink, fontSize: fs(16), fontWeight: "800" }, draftHint: { textAlign: "center", color: C.muted, fontSize: fs(9), marginTop: 10 },
+  offlineFormNotice: { minHeight: 39, flexDirection: "row", alignItems: "center", gap: 7, padding: 9, marginBottom: 12, borderRadius: 10, backgroundColor: C.amberSoft },
+  offlineFormText: { flex: 1, color: C.amber, fontSize: fs(9), lineHeight: 14 },
+  searchInput: { height: 38, borderRadius: 10, borderWidth: 1, borderColor: C.line, paddingHorizontal: 10, marginBottom: 7, color: C.ink, fontSize: fs(10) },
+  saleLineCard: { padding: 10, marginTop: 8, borderRadius: 11, borderWidth: 1, borderColor: C.line, backgroundColor: "#FCFDFF" },
+  saleLineHeading: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 },
+  saleLineInputs: { flexDirection: "row", alignItems: "flex-end", gap: 9, marginTop: 8 },
+  saleLineField: { flex: 1 },
+  smallInput: { height: 34, borderRadius: 8, borderWidth: 1, borderColor: C.line, paddingHorizontal: 8, color: C.ink, fontSize: fs(10) },
+  saleLineAmount: { color: C.ink, fontSize: fs(10), fontWeight: "700", paddingBottom: 9 },
+  taxChoices: { flexDirection: "row", flexWrap: "wrap", gap: 5, marginTop: 8 },
+  taxChip: { borderRadius: 8, paddingHorizontal: 7, paddingVertical: 5, backgroundColor: C.pale },
+  taxChipActive: { backgroundColor: C.blueSoft },
+  taxChipText: { color: C.muted, fontSize: fs(8) },
+  detailsSheet: { backgroundColor: C.white, borderTopLeftRadius: 22, borderTopRightRadius: 22, paddingHorizontal: 20, paddingTop: 11, paddingBottom: Platform.OS === "ios" ? 26 : 15, maxHeight: "88%" },
+  documentMeta: { backgroundColor: C.pale, padding: 12, borderRadius: 11, gap: 5 },
+  documentMetaLabel: { color: C.muted, fontSize: fs(8), letterSpacing: 1, fontWeight: "800", marginTop: 5 },
+  documentMetaValue: { color: C.ink, fontSize: fs(10), fontWeight: "600" },
+  documentLine: { minHeight: 48, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 10, borderBottomWidth: 1, borderBottomColor: C.line },
+  documentLineCopy: { flex: 1 },
+  documentNote: { marginTop: 13 },
+  documentActions: { flexDirection: "row", gap: 9, marginTop: 11 },
+  secondaryAction: { flex: 1, height: 42, borderRadius: 10, borderWidth: 1, borderColor: C.line, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6 },
+  secondaryActionText: { color: C.blue, fontSize: fs(10), fontWeight: "700" },
+  postAction: { flex: 1, height: 42, borderRadius: 10, backgroundColor: C.blue, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6 },
+  postActionText: { color: C.white, fontSize: fs(10), fontWeight: "700" },
+  customerBalance: { backgroundColor: C.blueSoft, borderRadius: 12, padding: 14, marginBottom: 8 },
+  chartEmpty: { height: 110, alignItems: "center", justifyContent: "center", gap: 8 },
+  preferencesCard: { borderRadius: 15, borderWidth: 1, borderColor: C.line, backgroundColor: C.white, paddingHorizontal: 13, marginBottom: 12 },
+  preferenceGroup: { paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: C.line, gap: 8 },
+  preferenceChoices: { flexDirection: "row", flexWrap: "wrap", gap: 7 },
+  preferenceChoice: { minHeight: 44, paddingHorizontal: 12, borderRadius: 10, borderWidth: 1, borderColor: C.line, backgroundColor: C.pale, alignItems: "center", justifyContent: "center" },
+  preferenceChoiceActive: { borderColor: C.blue, backgroundColor: C.blueSoft },
+  preferenceChoiceText: { color: C.muted, fontSize: fs(10), fontWeight: "600" },
+  preferenceChoiceTextActive: { color: C.blue, fontWeight: "700" },
+  preferenceSwitch: { minHeight: 58, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 12 },
+  preferenceSwitchCopy: { flex: 1, gap: 3 },
+}); }
+
+const s = new Proxy({} as ReturnType<typeof createStyles>, {
+  get(_target, property: string | symbol) {
+    if (!styleCache || styleCache.version !== styleVersion) {
+      styleCache = { version: styleVersion, value: createStyles() };
+    }
+    return styleCache.value[property as keyof ReturnType<typeof createStyles>];
+  },
+});
