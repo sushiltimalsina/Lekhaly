@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { useRouter } from "next/navigation";
 import PageHeader from "@/components/app/page-header";
 import AdvancedFilterBar from "@/components/app/advanced-filter-bar";
 import DataTable, { Column } from "@/components/app/data-table";
@@ -16,6 +17,7 @@ import { cn } from "@/lib/utils";
 import { getDateRange } from "@/lib/dates/ranges";
 
 export default function SalesRegisterPage() {
+    const router = useRouter();
     const { dateFormat } = useDateFormat();
 
     const initialRange = getDateRange("this_year");
@@ -174,6 +176,7 @@ export default function SalesRegisterPage() {
                     loading={loading}
                     emptyText="No sales recorded for this period"
                     className="border-none"
+                    onRowClick={(row) => router.push(row.invoice?.id ? `/sales/${row.invoice.id}` : `/vouchers/${row.id}`)}
                 />
                 {rows.length > 0 && (
                     <div className="flex items-center justify-end gap-x-12 border-t border-border/50 bg-blue-50/20 px-6 py-6">
