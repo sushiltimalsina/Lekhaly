@@ -8,6 +8,9 @@ var __decorate = (this && this.__decorate) || function (decorators, target, key,
 var __metadata = (this && this.__metadata) || function (k, v) {
     if (typeof Reflect === "object" && typeof Reflect.metadata === "function") return Reflect.metadata(k, v);
 };
+var __importDefault = (this && this.__importDefault) || function (mod) {
+    return (mod && mod.__esModule) ? mod : { "default": mod };
+};
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.InvoicesService = void 0;
 const common_1 = require("@nestjs/common");
@@ -15,6 +18,7 @@ const client_1 = require("@prisma/client");
 const prisma_service_1 = require("../../common/prisma/prisma.service");
 const nepali_date_1 = require("../../common/date/nepali-date");
 const inventory_service_1 = require("../inventory/inventory.service");
+const crypto_1 = __importDefault(require("crypto"));
 let InvoicesService = class InvoicesService {
     prisma;
     inventory;
@@ -236,6 +240,9 @@ let InvoicesService = class InvoicesService {
         });
         if (!party)
             throw new common_1.BadRequestException("Party not found");
+        if (party.type !== "customer" && party.type !== "both") {
+            throw new common_1.BadRequestException("Sales invoices require a customer party");
+        }
         const resolvedDate = (0, nepali_date_1.resolveAdDate)(input.date, input.dateBs);
         const resolvedDue = input.dueDate || input.dueDateBs ? (0, nepali_date_1.resolveAdDate)(input.dueDate, input.dueDateBs) : null;
         const itemIds = Array.from(new Set(input.items.map((i) => i.itemId).filter(Boolean)));
@@ -320,8 +327,17 @@ let InvoicesService = class InvoicesService {
         });
         totals.total = totals.total.add(sundryNet);
         const voucherLines = [];
+        const defaultReceivable = party.receivableAccountId
+            ? null
+            : await this.prisma.chartOfAccount.findFirst({
+                where: { companyId: user.companyId, type: "asset", code: "1121", isActive: true, isPostable: true },
+                select: { id: true }
+            });
+        const receivableAccountId = party.receivableAccountId || defaultReceivable?.id;
+        if (!receivableAccountId)
+            throw new common_1.BadRequestException("Customer is not linked to an Accounts Receivable account");
         const receivable = await this.prisma.chartOfAccount.findFirst({
-            where: { id: input.receivableAccountId, companyId: user.companyId }
+            where: { id: receivableAccountId, companyId: user.companyId, type: "asset", isActive: true, isPostable: true }
         });
         if (!receivable)
             throw new common_1.BadRequestException("Receivable account not found");
@@ -474,70 +490,145 @@ let InvoicesService = class InvoicesService {
             saleTypeId: input.saleTypeId
         };
     }
-    async createDraft(user, input) {
+    async createDraft(user, input, sourceProformaId, idempotencyKey) {
+        const requestHash = idempotencyKey
+            ? crypto_1.default.createHash("sha256").update(JSON.stringify(input)).digest("hex")
+            : null;
         try {
+            if (sourceProformaId) {
+                const existing = await this.prisma.invoice.findUnique({ where: { proformaId: sourceProformaId } });
+                if (existing)
+                    return existing;
+            }
+            if (idempotencyKey) {
+                const existingKey = await this.prisma.apiIdempotency.findUnique({
+                    where: { companyId_key_action: { companyId: user.companyId, key: idempotencyKey, action: "invoice.createDraft" } }
+                });
+                if (existingKey) {
+                    if (existingKey.requestHash && existingKey.requestHash !== requestHash) {
+                        throw new common_1.ConflictException("Idempotency key reused with different invoice data");
+                    }
+                    const response = existingKey.responseJson;
+                    if (!response.invoiceId)
+                        throw new common_1.ConflictException("Invoice request could not be recovered");
+                    let invoice = await this.prisma.invoice.findUnique({ where: { id: response.invoiceId } });
+                    if (!invoice)
+                        throw new common_1.ConflictException("Previously saved invoice no longer exists");
+                    if (sourceProformaId && invoice.proformaId !== sourceProformaId) {
+                        if (invoice.proformaId)
+                            throw new common_1.ConflictException("Invoice is already linked to another proforma");
+                        invoice = await this.prisma.invoice.update({
+                            where: { id: invoice.id },
+                            data: { proformaId: sourceProformaId }
+                        });
+                    }
+                    return invoice;
+                }
+            }
             const preview = await this.preview(user, input);
             const totals = preview.totals;
-            return await this.prisma.invoice.create({
-                data: {
-                    companyId: user.companyId,
-                    type: input.type,
-                    partyId: input.partyId,
-                    date: preview.date,
-                    dateBs: preview.dateBs || null,
-                    dueDate: preview.dueDate,
-                    dueDateBs: preview.dueDateBs || null,
-                    referenceNo: preview.referenceNo,
-                    receivableAccountId: input.receivableAccountId,
-                    subtotal: totals.subtotal,
-                    vatAmount: totals.vatAmount,
-                    total: totals.total,
-                    status: "draft",
-                    memo: input.memo,
-                    additionalNote: input.additionalNote,
-                    paymentMethodId: input.paymentMethodId,
-                    saleTypeId: input.saleTypeId,
-                    items: {
-                        create: preview.items.map((item) => ({
-                            itemId: item.itemId,
-                            description: item.description,
-                            qty: new client_1.Prisma.Decimal(item.qty),
-                            rate: new client_1.Prisma.Decimal(item.rate),
-                            amount: item.amount,
-                            taxCodeId: item.taxCodeId,
-                            taxAmount: item.taxAmount,
-                            warehouseId: item.warehouseId || null,
-                            binId: item.binId || null,
-                            batchNo: item.batchNo || null,
-                            lotNo: item.lotNo || null,
-                            expiryDate: item.expiryDate || null,
-                            expiryDateBs: item.expiryDateBs || null,
-                            serialNumbers: this.normalizeSerialNumbers(item.serialNumbers),
-                            taxes: item.taxBreakdown?.length
-                                ? {
-                                    create: item.taxBreakdown.map((t) => ({
-                                        taxCodeId: t.taxCodeId,
-                                        taxAmount: t.taxAmount
-                                    }))
-                                }
-                                : undefined
-                        }))
+            return await this.prisma.$transaction(async (tx) => {
+                const invoice = await tx.invoice.create({
+                    data: {
+                        companyId: user.companyId,
+                        type: input.type,
+                        partyId: input.partyId,
+                        date: preview.date,
+                        dateBs: preview.dateBs || null,
+                        dueDate: preview.dueDate,
+                        dueDateBs: preview.dueDateBs || null,
+                        referenceNo: preview.referenceNo,
+                        receivableAccountId: preview.receivableAccountId,
+                        subtotal: totals.subtotal,
+                        vatAmount: totals.vatAmount,
+                        total: totals.total,
+                        status: "draft",
+                        proformaId: sourceProformaId,
+                        memo: input.memo,
+                        additionalNote: input.additionalNote,
+                        termsText: input.termsText,
+                        paymentMethodId: input.paymentMethodId,
+                        saleTypeId: input.saleTypeId,
+                        items: {
+                            create: preview.items.map((item) => ({
+                                itemId: item.itemId,
+                                description: item.description,
+                                qty: new client_1.Prisma.Decimal(item.qty),
+                                rate: new client_1.Prisma.Decimal(item.rate),
+                                amount: item.amount,
+                                taxCodeId: item.taxCodeId,
+                                taxAmount: item.taxAmount,
+                                warehouseId: item.warehouseId || null,
+                                binId: item.binId || null,
+                                batchNo: item.batchNo || null,
+                                lotNo: item.lotNo || null,
+                                expiryDate: item.expiryDate || null,
+                                expiryDateBs: item.expiryDateBs || null,
+                                serialNumbers: this.normalizeSerialNumbers(item.serialNumbers),
+                                taxes: item.taxBreakdown?.length
+                                    ? {
+                                        create: item.taxBreakdown.map((t) => ({
+                                            taxCodeId: t.taxCodeId,
+                                            taxAmount: t.taxAmount
+                                        }))
+                                    }
+                                    : undefined
+                            }))
+                        },
+                        sundries: {
+                            create: preview.sundries.map((s) => ({
+                                billSundryId: s.billSundryId,
+                                name: s.name,
+                                type: s.type,
+                                rate: s.rate ? new client_1.Prisma.Decimal(s.rate) : null,
+                                amount: s.amount,
+                                accountId: s.accountId
+                            }))
+                        }
                     },
-                    sundries: {
-                        create: preview.sundries.map((s) => ({
-                            billSundryId: s.billSundryId,
-                            name: s.name,
-                            type: s.type,
-                            rate: s.rate ? new client_1.Prisma.Decimal(s.rate) : null,
-                            amount: s.amount,
-                            accountId: s.accountId
-                        }))
-                    }
-                },
-                include: { items: true, sundries: true }
+                    include: { items: true, sundries: true }
+                });
+                if (idempotencyKey && requestHash) {
+                    await tx.apiIdempotency.create({
+                        data: {
+                            companyId: user.companyId,
+                            userId: user.sub,
+                            key: idempotencyKey,
+                            action: "invoice.createDraft",
+                            requestHash,
+                            responseJson: { invoiceId: invoice.id }
+                        }
+                    });
+                }
+                return invoice;
             });
         }
         catch (e) {
+            if ((sourceProformaId || idempotencyKey) && e?.code === "P2002") {
+                if (sourceProformaId) {
+                    const existing = await this.prisma.invoice.findUnique({ where: { proformaId: sourceProformaId } });
+                    if (existing)
+                        return existing;
+                }
+                if (idempotencyKey) {
+                    const existingKey = await this.prisma.apiIdempotency.findUnique({
+                        where: { companyId_key_action: { companyId: user.companyId, key: idempotencyKey, action: "invoice.createDraft" } }
+                    });
+                    if (existingKey) {
+                        if (existingKey.requestHash && existingKey.requestHash !== requestHash) {
+                            throw new common_1.ConflictException("Idempotency key reused with different invoice data");
+                        }
+                        const response = existingKey.responseJson;
+                        const existing = response.invoiceId
+                            ? await this.prisma.invoice.findUnique({ where: { id: response.invoiceId } })
+                            : null;
+                        if (existing)
+                            return existing;
+                    }
+                }
+            }
+            if (e instanceof common_1.ConflictException)
+                throw e;
             throw new common_1.BadRequestException(e.message ?? "Failed to save draft");
         }
     }
@@ -600,9 +691,44 @@ let InvoicesService = class InvoicesService {
             })));
         }
         const voucherType = invoice.type === "sales" ? client_1.VoucherType.sales_invoice : client_1.VoucherType.sales_return;
-        const sequence = company.nextInvoiceNumber;
-        const voucherNumber = `${company.invoicePrefix}-${sequence}`;
         return this.prisma.$transaction(async (tx) => {
+            const numberingCompany = await tx.company.findUnique({
+                where: { id: user.companyId },
+                select: {
+                    id: true,
+                    activeFiscalSessionId: true,
+                    invoicePrefix: true,
+                    invoiceSuffix: true,
+                    nextInvoiceNumber: true,
+                    salesReturnPrefix: true,
+                    salesReturnSuffix: true,
+                    nextSalesReturnNumber: true,
+                },
+            });
+            if (!numberingCompany)
+                throw new common_1.NotFoundException("Company not found");
+            const activeSession = numberingCompany.activeFiscalSessionId
+                ? await tx.fiscalSession.findFirst({
+                    where: { id: numberingCompany.activeFiscalSessionId, companyId: user.companyId },
+                })
+                : null;
+            const isSalesReturn = invoice.type === "sales_return";
+            const sessionSequence = isSalesReturn
+                ? activeSession?.nextSalesReturnNumber
+                : activeSession?.nextInvoiceNumber;
+            const companySequence = isSalesReturn
+                ? numberingCompany.nextSalesReturnNumber
+                : numberingCompany.nextInvoiceNumber;
+            const sequence = Math.max(sessionSequence ?? 1, companySequence);
+            const prefix = isSalesReturn
+                ? activeSession?.salesReturnPrefix || numberingCompany.salesReturnPrefix
+                : activeSession?.invoicePrefix || numberingCompany.invoicePrefix;
+            const suffix = isSalesReturn
+                ? activeSession?.salesReturnSuffix || numberingCompany.salesReturnSuffix || ""
+                : activeSession?.invoiceSuffix || numberingCompany.invoiceSuffix || "";
+            const formattedPrefix = prefix ? (prefix.endsWith("-") ? prefix : `${prefix}-`) : "";
+            const formattedSuffix = suffix ? (suffix.startsWith("-") ? suffix : `-${suffix}`) : "";
+            const voucherNumber = `${formattedPrefix}${sequence}${formattedSuffix}`;
             const voucher = await tx.voucher.create({
                 data: {
                     companyId: user.companyId,
@@ -616,6 +742,7 @@ let InvoicesService = class InvoicesService {
                     postedAt: new Date(),
                     postedByUserId: user.sub,
                     voucherNumber,
+                    fiscalSessionId: activeSession?.id,
                     lines: {
                         create: preview.voucherLines.map((l, idx) => ({
                             companyId: user.companyId,
@@ -632,9 +759,19 @@ let InvoicesService = class InvoicesService {
                 }
             });
             await tx.company.update({
-                where: { id: company.id },
-                data: { nextInvoiceNumber: sequence + 1 }
+                where: { id: numberingCompany.id },
+                data: isSalesReturn
+                    ? { nextSalesReturnNumber: sequence + 1 }
+                    : { nextInvoiceNumber: sequence + 1 },
             });
+            if (activeSession) {
+                await tx.fiscalSession.update({
+                    where: { id: activeSession.id },
+                    data: isSalesReturn
+                        ? { nextSalesReturnNumber: sequence + 1 }
+                        : { nextInvoiceNumber: sequence + 1 },
+                });
+            }
             const inventorySettings = await this.getInventorySettings(user.companyId, tx);
             const stockLedgerData = [];
             for (const item of invoice.items) {
@@ -982,6 +1119,16 @@ let InvoicesService = class InvoicesService {
         const invoice = await this.prisma.invoice.findFirst({
             where: { id: invoiceId, companyId: user.companyId },
             include: {
+                party: { select: { id: true, name: true, email: true, phone: true } },
+                voucher: {
+                    select: {
+                        voucherNumber: true,
+                        referenceNo: true,
+                        party: { select: { id: true, name: true } },
+                    },
+                },
+                paymentMethod: { select: { id: true, name: true } },
+                saleType: { select: { id: true, name: true } },
                 items: {
                     include: {
                         item: { select: { id: true, name: true, hsCode: true } },
@@ -995,6 +1142,9 @@ let InvoicesService = class InvoicesService {
             throw new common_1.NotFoundException("Invoice not found");
         return {
             ...invoice,
+            invoiceNumber: invoice.invoiceNo || invoice.voucher?.voucherNumber || null,
+            referenceNo: invoice.referenceNo || invoice.voucher?.referenceNo || null,
+            partyName: invoice.party?.name || invoice.voucher?.party?.name || null,
             items: invoice.items.map((it) => ({
                 ...it,
                 itemName: it.item?.name ?? undefined,
@@ -1032,12 +1182,13 @@ let InvoicesService = class InvoicesService {
                     dueDate: preview.dueDate,
                     dueDateBs: preview.dueDateBs || null,
                     referenceNo: preview.referenceNo,
-                    receivableAccountId: input.receivableAccountId,
+                    receivableAccountId: preview.receivableAccountId,
                     subtotal: totals.subtotal,
                     vatAmount: totals.vatAmount,
                     total: totals.total,
                     memo: input.memo,
                     additionalNote: input.additionalNote,
+                    termsText: input.termsText,
                     paymentMethodId: input.paymentMethodId,
                     saleTypeId: input.saleTypeId,
                     items: {

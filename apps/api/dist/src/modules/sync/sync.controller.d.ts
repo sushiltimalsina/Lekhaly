@@ -5,7 +5,7 @@ export declare class SyncController {
     constructor(sync: SyncService);
     register(user: AuthUser, body: any): Promise<{
         deviceId: string;
-        proformaPrefix: string;
+        proformaPrefix: string | null;
     }>;
     nextNumber(user: AuthUser, body: any): Promise<{
         prefix: string;

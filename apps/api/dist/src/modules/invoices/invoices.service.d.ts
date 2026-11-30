@@ -50,6 +50,7 @@ export declare class InvoicesService {
         }>;
         memo?: string;
         additionalNote?: string;
+        termsText?: string;
         paymentMethodId?: string;
         saleTypeId?: string;
     }): Promise<{
@@ -127,52 +128,23 @@ export declare class InvoicesService {
         }>;
         memo?: string;
         additionalNote?: string;
+        termsText?: string;
         paymentMethodId?: string;
         saleTypeId?: string;
-    }): Promise<{
-        items: {
-            id: string;
-            createdAt: Date;
-            serialNumbers: string[];
-            description: string | null;
-            qty: Prisma.Decimal;
-            taxAmount: Prisma.Decimal;
-            batchNo: string | null;
-            lotNo: string | null;
-            expiryDate: Date | null;
-            expiryDateBs: string | null;
-            itemId: string | null;
-            taxCodeId: string | null;
-            warehouseId: string | null;
-            binId: string | null;
-            amount: Prisma.Decimal;
-            rate: Prisma.Decimal;
-            landedCostAmount: Prisma.Decimal | null;
-            invoiceId: string;
-        }[];
-        sundries: {
-            id: string;
-            name: string;
-            createdAt: Date;
-            type: string;
-            accountId: string | null;
-            amount: Prisma.Decimal;
-            rate: Prisma.Decimal | null;
-            billSundryId: string | null;
-            invoiceId: string;
-        }[];
-    } & {
+    }, sourceProformaId?: string, idempotencyKey?: string): Promise<{
         id: string;
         companyId: string;
         status: string;
         createdAt: Date;
         updatedAt: Date;
         referenceNo: string | null;
+        paymentMethodId: string | null;
         memo: string | null;
         additionalNote: string | null;
         partyId: string;
         voucherId: string | null;
         invoiceNo: string | null;
+        proformaId: string | null;
         type: string;
         receivableAccountId: string;
         date: Date;
@@ -182,7 +154,7 @@ export declare class InvoicesService {
         subtotal: Prisma.Decimal;
         vatAmount: Prisma.Decimal;
         total: Prisma.Decimal;
-        paymentMethodId: string | null;
+        termsText: string | null;
         saleTypeId: string | null;
     }>;
     post(user: AuthUser, invoiceId: string): Promise<{
@@ -192,11 +164,13 @@ export declare class InvoicesService {
         createdAt: Date;
         updatedAt: Date;
         referenceNo: string | null;
+        paymentMethodId: string | null;
         memo: string | null;
         additionalNote: string | null;
         partyId: string;
         voucherId: string | null;
         invoiceNo: string | null;
+        proformaId: string | null;
         type: string;
         receivableAccountId: string;
         date: Date;
@@ -206,7 +180,7 @@ export declare class InvoicesService {
         subtotal: Prisma.Decimal;
         vatAmount: Prisma.Decimal;
         total: Prisma.Decimal;
-        paymentMethodId: string | null;
+        termsText: string | null;
         saleTypeId: string | null;
     }>;
     void(user: AuthUser, invoiceId: string): Promise<{
@@ -265,11 +239,13 @@ export declare class InvoicesService {
         createdAt: Date;
         updatedAt: Date;
         referenceNo: string | null;
+        paymentMethodId: string | null;
         memo: string | null;
         additionalNote: string | null;
         partyId: string;
         voucherId: string | null;
         invoiceNo: string | null;
+        proformaId: string | null;
         type: string;
         receivableAccountId: string;
         date: Date;
@@ -279,11 +255,36 @@ export declare class InvoicesService {
         subtotal: Prisma.Decimal;
         vatAmount: Prisma.Decimal;
         total: Prisma.Decimal;
-        paymentMethodId: string | null;
+        termsText: string | null;
         saleTypeId: string | null;
     })[]>;
     getById(user: AuthUser, invoiceId: string): Promise<{
+        invoiceNumber: string | null;
+        referenceNo: string | null;
+        partyName: string | null;
         items: any[];
+        party: {
+            id: string;
+            email: string | null;
+            name: string;
+            phone: string | null;
+        };
+        voucher: {
+            party: {
+                id: string;
+                name: string;
+            } | null;
+            voucherNumber: string | null;
+            referenceNo: string | null;
+        } | null;
+        paymentMethod: {
+            id: string;
+            name: string;
+        } | null;
+        saleType: {
+            id: string;
+            name: string;
+        } | null;
         sundries: {
             id: string;
             name: string;
@@ -300,12 +301,13 @@ export declare class InvoicesService {
         status: string;
         createdAt: Date;
         updatedAt: Date;
-        referenceNo: string | null;
+        paymentMethodId: string | null;
         memo: string | null;
         additionalNote: string | null;
         partyId: string;
         voucherId: string | null;
         invoiceNo: string | null;
+        proformaId: string | null;
         type: string;
         receivableAccountId: string;
         date: Date;
@@ -315,7 +317,7 @@ export declare class InvoicesService {
         subtotal: Prisma.Decimal;
         vatAmount: Prisma.Decimal;
         total: Prisma.Decimal;
-        paymentMethodId: string | null;
+        termsText: string | null;
         saleTypeId: string | null;
     }>;
     updateDraft(user: AuthUser, id: string, input: {
@@ -337,6 +339,7 @@ export declare class InvoicesService {
         }>;
         memo?: string;
         additionalNote?: string;
+        termsText?: string;
         paymentMethodId?: string;
         saleTypeId?: string;
     }): Promise<{
@@ -346,11 +349,13 @@ export declare class InvoicesService {
         createdAt: Date;
         updatedAt: Date;
         referenceNo: string | null;
+        paymentMethodId: string | null;
         memo: string | null;
         additionalNote: string | null;
         partyId: string;
         voucherId: string | null;
         invoiceNo: string | null;
+        proformaId: string | null;
         type: string;
         receivableAccountId: string;
         date: Date;
@@ -360,7 +365,7 @@ export declare class InvoicesService {
         subtotal: Prisma.Decimal;
         vatAmount: Prisma.Decimal;
         total: Prisma.Decimal;
-        paymentMethodId: string | null;
+        termsText: string | null;
         saleTypeId: string | null;
     }>;
 }

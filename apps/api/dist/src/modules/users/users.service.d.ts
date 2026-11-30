@@ -63,10 +63,15 @@ export declare class UsersService {
         roleIds?: string[];
     }): Promise<{
         id: string;
+        googleSubject: string | null;
+        linkedinSubject: string | null;
+        microsoftSubject: string | null;
         companyId: string;
         email: string;
         name: string | null;
         passwordHash: string;
+        passwordResetTokenHash: string | null;
+        passwordResetTokenExpiresAt: Date | null;
         status: import("@prisma/client").$Enums.UserStatus;
         totpEnabled: boolean;
         totpSecretEnc: string | null;

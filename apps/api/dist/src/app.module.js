@@ -45,6 +45,9 @@ const payment_methods_module_1 = require("./modules/payment-methods/payment-meth
 const sale_types_module_1 = require("./modules/sale-types/sale-types.module");
 const purchase_types_module_1 = require("./modules/purchase-types/purchase-types.module");
 const warehouses_module_1 = require("./modules/warehouses/warehouses.module");
+const integrity_module_1 = require("./modules/integrity/integrity.module");
+const anomaly_module_1 = require("./modules/anomaly/anomaly.module");
+const print_studio_module_1 = require("./modules/print-studio/print-studio.module");
 let AppModule = class AppModule {
 };
 exports.AppModule = AppModule;
@@ -87,6 +90,9 @@ exports.AppModule = AppModule = __decorate([
             sale_types_module_1.SaleTypesModule,
             purchase_types_module_1.PurchaseTypesModule,
             warehouses_module_1.WarehousesModule,
+            integrity_module_1.IntegrityModule,
+            anomaly_module_1.AnomalyModule,
+            print_studio_module_1.PrintStudioModule,
         ],
         controllers: [app_controller_1.AppController],
         providers: [

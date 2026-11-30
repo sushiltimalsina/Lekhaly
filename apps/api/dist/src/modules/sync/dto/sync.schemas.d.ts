@@ -6,7 +6,10 @@ export declare const RegisterDeviceSchema: z.ZodObject<{
         windows: "windows";
         mac: "mac";
         linux: "linux";
+        ios: "ios";
+        android: "android";
     }>;
+    clientId: z.ZodOptional<z.ZodString>;
 }, z.core.$strip>;
 export declare const PushChangeSchema: z.ZodObject<{
     deviceId: z.ZodString;

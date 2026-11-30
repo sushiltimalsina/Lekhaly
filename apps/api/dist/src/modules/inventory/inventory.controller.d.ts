@@ -289,6 +289,7 @@ export declare class InventoryController {
     reverseMovement(user: AuthUser, id: string, body: any): Promise<any>;
     periodCloses(user: AuthUser, query: any): Promise<any>;
     closePeriod(user: AuthUser, body: any): Promise<any>;
+    reopenPeriod(user: AuthUser, id: string): Promise<any>;
     alerts(user: AuthUser, query: any): Promise<{
         meta: {
             expiringWithinDays: number;
@@ -329,5 +330,67 @@ export declare class InventoryController {
             name: any;
             sku: any;
         }[];
+    }>;
+    eligibleExpenses(user: AuthUser): Promise<{
+        id: string;
+        voucherNumber: string | null;
+        voucherDate: Date;
+        voucherDateBs: string | null;
+        partyName: string | null;
+        memo: string | null;
+        amount: import("@prisma/client/runtime/client").Decimal;
+        lines: {
+            lineId: string;
+            accountId: string;
+            accountName: string;
+            accountCode: string;
+            amount: import("@prisma/client/runtime/client").Decimal;
+        }[];
+    }[]>;
+    eligiblePurchases(user: AuthUser): Promise<{
+        id: string;
+        voucherNumber: string | null;
+        voucherDate: Date;
+        voucherDateBs: string | null;
+        partyName: string | null;
+        memo: string | null;
+        itemsCount: number;
+        totalAmount: import("@prisma/client/runtime/client").Decimal;
+        lines: {
+            lineId: string;
+            itemId: string | null;
+            itemName: string;
+            itemSku: string;
+            qty: import("@prisma/client/runtime/client").Decimal;
+            amount: import("@prisma/client/runtime/client").Decimal;
+            warehouseId: string | null;
+            warehouseName: string;
+        }[];
+    }[]>;
+    previewLandedCost(user: AuthUser, body: any): Promise<{
+        expenseVoucherId: string;
+        expenseVoucherNumber: string | null;
+        totalExpense: import("@prisma/client/runtime/client").Decimal;
+        purchaseVoucherId: string;
+        purchaseVoucherNumber: string | null;
+        allocationMethod: "value" | "quantity";
+        lines: {
+            purchaseVoucherLineId: string;
+            itemId: string | null;
+            itemName: string;
+            itemSku: string;
+            qty: import("@prisma/client/runtime/client").Decimal;
+            originalAmount: import("@prisma/client/runtime/client").Decimal;
+            originalRate: import("@prisma/client/runtime/client").Decimal;
+            allocatedAmount: import("@prisma/client/runtime/client").Decimal;
+            newAmount: import("@prisma/client/runtime/client").Decimal;
+            newRate: import("@prisma/client/runtime/client").Decimal;
+        }[];
+    }>;
+    allocateLandedCost(user: AuthUser, body: any): Promise<{
+        success: boolean;
+        adjustmentVoucherId: string;
+        adjustmentVoucherNumber: string | null;
+        allocatedAmount: number;
     }>;
 }

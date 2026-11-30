@@ -4,6 +4,8 @@ import type { AuthUser } from "../../common/auth/auth.types";
 export declare class PartiesService {
     private prisma;
     constructor(prisma: PrismaService);
+    private resolveDefaultControlAccount;
+    private validateControlAccount;
     create(user: AuthUser, input: Prisma.PartyCreateInput): Promise<{
         id: string;
         companyId: string;
@@ -16,7 +18,9 @@ export declare class PartiesService {
         panNumber: string | null;
         vatNumber: string | null;
         type: import("@prisma/client").$Enums.PartyType;
+        receivableAccountId: string | null;
         isActive: boolean;
+        payableAccountId: string | null;
     }>;
     update(user: AuthUser, id: string, input: Prisma.PartyUpdateInput): Promise<{
         id: string;
@@ -30,7 +34,9 @@ export declare class PartiesService {
         panNumber: string | null;
         vatNumber: string | null;
         type: import("@prisma/client").$Enums.PartyType;
+        receivableAccountId: string | null;
         isActive: boolean;
+        payableAccountId: string | null;
     }>;
     get(user: AuthUser, id: string): Promise<{
         id: string;
@@ -44,7 +50,9 @@ export declare class PartiesService {
         panNumber: string | null;
         vatNumber: string | null;
         type: import("@prisma/client").$Enums.PartyType;
+        receivableAccountId: string | null;
         isActive: boolean;
+        payableAccountId: string | null;
     }>;
     list(user: AuthUser, filters: {
         type?: string;
@@ -52,6 +60,7 @@ export declare class PartiesService {
         q?: string;
         skip?: number;
         take?: number;
+        includeBalance?: boolean;
     }): Promise<{
         id: string;
         companyId: string;
@@ -64,7 +73,9 @@ export declare class PartiesService {
         panNumber: string | null;
         vatNumber: string | null;
         type: import("@prisma/client").$Enums.PartyType;
+        receivableAccountId: string | null;
         isActive: boolean;
+        payableAccountId: string | null;
     }[]>;
     remove(user: AuthUser, id: string): Promise<{
         id: string;
@@ -78,7 +89,9 @@ export declare class PartiesService {
         panNumber: string | null;
         vatNumber: string | null;
         type: import("@prisma/client").$Enums.PartyType;
+        receivableAccountId: string | null;
         isActive: boolean;
+        payableAccountId: string | null;
     }>;
     restore(user: AuthUser, id: string): Promise<{
         id: string;
@@ -92,6 +105,8 @@ export declare class PartiesService {
         panNumber: string | null;
         vatNumber: string | null;
         type: import("@prisma/client").$Enums.PartyType;
+        receivableAccountId: string | null;
         isActive: boolean;
+        payableAccountId: string | null;
     }>;
 }

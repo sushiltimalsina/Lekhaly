@@ -17,18 +17,61 @@ let PartiesService = class PartiesService {
     constructor(prisma) {
         this.prisma = prisma;
     }
-    async create(user, input) {
-        return this.prisma.party.create({
-            data: {
-                companyId: user.companyId,
-                type: input.type,
-                name: input.name,
-                email: input.email,
-                phone: input.phone,
-                address: input.address,
-                panNumber: input.panNumber,
-                vatNumber: input.vatNumber
+    async resolveDefaultControlAccount(companyId, type) {
+        const accountCode = type === "receivable" ? "1121" : "3111";
+        const accountType = type === "receivable" ? "asset" : "liability";
+        const account = await this.prisma.chartOfAccount.findFirst({
+            where: { companyId, type: accountType, code: accountCode, isActive: true, isPostable: true }
+        });
+        if (!account) {
+            throw new common_1.BadRequestException(type === "receivable"
+                ? "Accounts Receivable account (1121) is missing. Please configure the COA first."
+                : "Accounts Payable account (3111) is missing. Please configure the COA first.");
+        }
+        return account.id;
+    }
+    async validateControlAccount(companyId, type, accountId) {
+        if (!accountId)
+            return null;
+        const accountCode = type === "receivable" ? "1121" : "3111";
+        const accountType = type === "receivable" ? "asset" : "liability";
+        const account = await this.prisma.chartOfAccount.findFirst({
+            where: {
+                companyId,
+                id: accountId,
+                type: accountType,
+                code: accountCode,
+                isActive: true,
+                isPostable: true
             }
+        });
+        if (!account) {
+            throw new common_1.BadRequestException(type === "receivable"
+                ? "Receivable account must be a valid, active, postable Accounts Receivable control account (1121)."
+                : "Payable account must be a valid, active, postable Accounts Payable control account (3111).");
+        }
+        return account.id;
+    }
+    async create(user, input) {
+        const partyType = input.type ?? "customer";
+        const data = {
+            companyId: user.companyId,
+            type: partyType,
+            name: input.name,
+            email: input.email,
+            phone: input.phone,
+            address: input.address,
+            panNumber: input.panNumber,
+            vatNumber: input.vatNumber
+        };
+        if (partyType === "customer" || partyType === "both") {
+            data.receivableAccountId = await this.validateControlAccount(user.companyId, "receivable", input.receivableAccountId) ?? await this.resolveDefaultControlAccount(user.companyId, "receivable");
+        }
+        if (partyType === "supplier" || partyType === "both") {
+            data.payableAccountId = await this.validateControlAccount(user.companyId, "payable", input.payableAccountId) ?? await this.resolveDefaultControlAccount(user.companyId, "payable");
+        }
+        return this.prisma.party.create({
+            data
         });
     }
     async update(user, id, input) {
@@ -37,9 +80,17 @@ let PartiesService = class PartiesService {
         });
         if (!party)
             throw new common_1.NotFoundException("Party not found");
+        const nextType = (input.type ?? party.type);
+        const data = { ...input };
+        if (nextType === "customer" || nextType === "both") {
+            data.receivableAccountId = await this.validateControlAccount(user.companyId, "receivable", input.receivableAccountId ?? party.receivableAccountId) ?? await this.resolveDefaultControlAccount(user.companyId, "receivable");
+        }
+        if (nextType === "supplier" || nextType === "both") {
+            data.payableAccountId = await this.validateControlAccount(user.companyId, "payable", input.payableAccountId ?? party.payableAccountId) ?? await this.resolveDefaultControlAccount(user.companyId, "payable");
+        }
         return this.prisma.party.update({
             where: { id },
-            data: input
+            data
         });
     }
     async get(user, id) {
@@ -58,12 +109,36 @@ let PartiesService = class PartiesService {
             where.isActive = filters.isActive;
         if (filters.q)
             where.name = { contains: filters.q, mode: "insensitive" };
-        return this.prisma.party.findMany({
+        const parties = await this.prisma.party.findMany({
             where,
             orderBy: { name: "asc" },
-            skip: filters.skip || 0,
-            take: filters.take || 1000
+            skip: filters.skip ? Number(filters.skip) : 0,
+            take: filters.take ? Number(filters.take) : 1000
         });
+        if (filters.includeBalance || String(filters.includeBalance) === 'true') {
+            const partyIds = parties.map(p => p.id);
+            const balances = await this.prisma.voucherLine.groupBy({
+                by: ['partyId'],
+                where: {
+                    companyId: user.companyId,
+                    partyId: { in: partyIds, not: null },
+                    voucher: { status: "posted" }
+                },
+                _sum: {
+                    debit: true,
+                    credit: true
+                }
+            });
+            const balanceMap = new Map(balances.map(b => [
+                b.partyId,
+                (Number(b._sum.debit) || 0) - (Number(b._sum.credit) || 0)
+            ]));
+            return parties.map(p => ({
+                ...p,
+                closingBalance: balanceMap.get(p.id) || 0
+            }));
+        }
+        return parties;
     }
     async remove(user, id) {
         const party = await this.prisma.party.findFirst({

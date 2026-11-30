@@ -16,7 +16,12 @@ export declare class AccountsController {
         parentId: string | null;
         isPostable: boolean;
         isActive: boolean;
+        isContra: boolean;
     }>;
+    getTypes(): Promise<{
+        value: string;
+        label: string;
+    }[]>;
     update(user: AuthUser, id: string, body: any): Promise<{
         id: string;
         companyId: string;
@@ -30,6 +35,7 @@ export declare class AccountsController {
         parentId: string | null;
         isPostable: boolean;
         isActive: boolean;
+        isContra: boolean;
     }>;
     get(user: AuthUser, id: string): Promise<{
         id: string;
@@ -44,6 +50,7 @@ export declare class AccountsController {
         parentId: string | null;
         isPostable: boolean;
         isActive: boolean;
+        isContra: boolean;
     }>;
     getSummary(user: AuthUser): Promise<any[]>;
     list(user: AuthUser, query: any): Promise<{
@@ -59,6 +66,7 @@ export declare class AccountsController {
         parentId: string | null;
         isPostable: boolean;
         isActive: boolean;
+        isContra: boolean;
     }[]>;
     remove(user: AuthUser, id: string): Promise<{
         id: string;
@@ -73,6 +81,7 @@ export declare class AccountsController {
         parentId: string | null;
         isPostable: boolean;
         isActive: boolean;
+        isContra: boolean;
     }>;
     restore(user: AuthUser, id: string): Promise<{
         id: string;
@@ -87,5 +96,6 @@ export declare class AccountsController {
         parentId: string | null;
         isPostable: boolean;
         isActive: boolean;
+        isContra: boolean;
     }>;
 }

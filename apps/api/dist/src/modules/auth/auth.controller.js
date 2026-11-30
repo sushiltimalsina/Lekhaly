@@ -302,7 +302,7 @@ __decorate([
 __decorate([
     (0, common_1.Post)("company/complete-onboarding"),
     __param(0, (0, auth_decorator_1.CurrentUser)("sub")),
-    __param(1, (0, common_1.Body)(new zod_pipe_1.ZodValidationPipe(auth_schemas_1.CompanySchema))),
+    __param(1, (0, common_1.Body)(new zod_pipe_1.ZodValidationPipe(auth_schemas_1.CompleteCompanyOnboardingSchema))),
     __metadata("design:type", Function),
     __metadata("design:paramtypes", [String, Object]),
     __metadata("design:returntype", void 0)

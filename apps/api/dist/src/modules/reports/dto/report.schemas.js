@@ -25,9 +25,11 @@ exports.LedgerQuerySchema = zod_1.z
     message: "Either accountId or partyId is required."
 });
 exports.ExportReportSchema = zod_1.z.object({
-    report: zod_1.z.enum(["trial-balance", "profit-loss", "balance-sheet"]),
-    format: zod_1.z.enum(["pdf", "csv"]).default("pdf"),
+    report: zod_1.z.enum(["trial-balance", "profit-loss", "balance-sheet", "party-aging", "ledger"]),
+    format: zod_1.z.enum(["pdf", "csv", "xlsx"]).default("pdf"),
     from: zod_1.z.coerce.date().optional(),
-    to: zod_1.z.coerce.date().optional()
+    to: zod_1.z.coerce.date().optional(),
+    partyId: zod_1.z.string().uuid().optional(),
+    accountId: zod_1.z.string().uuid().optional()
 });
 //# sourceMappingURL=report.schemas.js.map

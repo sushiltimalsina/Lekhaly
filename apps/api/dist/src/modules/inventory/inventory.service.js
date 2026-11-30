@@ -699,7 +699,12 @@ let InventoryService = class InventoryService {
                 entries: []
             };
         }
-        const where = { companyId: user.companyId, itemId, voucherId: { not: null } };
+        const where = {
+            companyId: user.companyId,
+            itemId,
+            voucherId: { not: null },
+            ...(filters.warehouseId ? { warehouseId: filters.warehouseId } : {})
+        };
         if (filters.from || filters.to) {
             where.date = {};
             if (filters.from)
@@ -710,6 +715,7 @@ let InventoryService = class InventoryService {
         const openingWhere = {
             companyId: user.companyId,
             itemId,
+            ...(filters.warehouseId ? { warehouseId: filters.warehouseId } : {}),
             OR: [
                 { voucherId: null },
                 ...(filters.from ? [{ voucherId: { not: null }, date: { lt: filters.from } }] : [])
@@ -1092,7 +1098,10 @@ let InventoryService = class InventoryService {
                 group: { select: { name: true } }
             }
         });
-        const periodWhere = { companyId: user.companyId };
+        const periodWhere = {
+            companyId: user.companyId,
+            ...(filters.warehouseId ? { warehouseId: filters.warehouseId } : {})
+        };
         if (filters.from || filters.to) {
             periodWhere.date = {};
             if (filters.from)
@@ -1101,13 +1110,22 @@ let InventoryService = class InventoryService {
                 periodWhere.date.lte = filters.to;
         }
         const openingWhere = filters.from
-            ? { companyId: user.companyId, date: { lt: filters.from }, voucherId: { not: null } }
+            ? {
+                companyId: user.companyId,
+                ...(filters.warehouseId ? { warehouseId: filters.warehouseId } : {}),
+                date: { lt: filters.from },
+                voucherId: { not: null }
+            }
             : null;
         const db = this.prisma;
         const useCurrentLayerValuation = !filters.to || filters.to >= new Date(new Date().setHours(0, 0, 0, 0));
         const reservationPromise = db.stockReservation
             ? db.stockReservation.findMany({
-                where: { companyId: user.companyId, status: { in: ["active", "partial"] } },
+                where: {
+                    companyId: user.companyId,
+                    status: { in: ["active", "partial"] },
+                    ...(filters.warehouseId ? { warehouseId: filters.warehouseId } : {})
+                },
                 select: { itemId: true, reservedQty: true, releasedQty: true, fulfilledQty: true }
             }).catch((error) => {
                 if (this.isMissingInventoryTableError(error))
@@ -1119,10 +1137,14 @@ let InventoryService = class InventoryService {
             this.prisma.stockLedger.findMany({ where: periodWhere }),
             openingWhere ? this.prisma.stockLedger.findMany({ where: openingWhere }) : Promise.resolve([]),
             this.prisma.stockLedger.findMany({
-                where: { companyId: user.companyId, voucherId: null }
+                where: {
+                    companyId: user.companyId,
+                    voucherId: null,
+                    ...(filters.warehouseId ? { warehouseId: filters.warehouseId } : {})
+                }
             }),
             reservationPromise,
-            this.prisma.salesOrderItem.findMany({
+            filters.warehouseId ? Promise.resolve([]) : this.prisma.salesOrderItem.findMany({
                 where: {
                     order: {
                         companyId: user.companyId,
@@ -1136,7 +1158,7 @@ let InventoryService = class InventoryService {
                     fulfilledQty: true
                 }
             }),
-            this.prisma.purchaseOrderItem.findMany({
+            filters.warehouseId ? Promise.resolve([]) : this.prisma.purchaseOrderItem.findMany({
                 where: {
                     order: {
                         companyId: user.companyId,
@@ -1152,7 +1174,11 @@ let InventoryService = class InventoryService {
             }),
             useCurrentLayerValuation && db.inventoryLayer
                 ? db.inventoryLayer.findMany({
-                    where: { companyId: user.companyId, remainingQty: { gt: new client_1.Prisma.Decimal(0) } },
+                    where: {
+                        companyId: user.companyId,
+                        remainingQty: { gt: new client_1.Prisma.Decimal(0) },
+                        ...(filters.warehouseId ? { warehouseId: filters.warehouseId } : {})
+                    },
                     select: { itemId: true, remainingQty: true, unitCost: true }
                 }).catch((error) => {
                     if (this.isMissingInventoryTableError(error))
@@ -2726,6 +2752,34 @@ let InventoryService = class InventoryService {
                     return null;
                 throw error;
             });
+            if (rows && rows.length > 0) {
+                const itemIds = new Set();
+                const warehouseIds = new Set();
+                const binIds = new Set();
+                for (const r of rows) {
+                    if (r.itemId)
+                        itemIds.add(r.itemId);
+                    if (r.warehouseId)
+                        warehouseIds.add(r.warehouseId);
+                    if (r.binId)
+                        binIds.add(r.binId);
+                }
+                const [items, warehouses, bins] = await Promise.all([
+                    itemIds.size ? this.prisma.item.findMany({ where: { companyId: user.companyId, id: { in: [...itemIds] } }, select: { id: true, name: true, sku: true } }) : [],
+                    warehouseIds.size ? this.prisma.warehouse.findMany({ where: { companyId: user.companyId, id: { in: [...warehouseIds] } }, select: { id: true, name: true } }) : [],
+                    binIds.size ? this.prisma.warehouseBin.findMany({ where: { companyId: user.companyId, id: { in: [...binIds] } }, select: { id: true, name: true } }) : []
+                ]);
+                const itemsMap = new Map(items.map((i) => [i.id, i]));
+                const warehousesMap = new Map(warehouses.map((w) => [w.id, w]));
+                const binsMap = new Map(bins.map((b) => [b.id, b]));
+                return rows.map((r) => ({
+                    ...r,
+                    itemName: itemsMap.get(r.itemId)?.name,
+                    sku: itemsMap.get(r.itemId)?.sku,
+                    warehouseName: warehousesMap.get(r.warehouseId)?.name,
+                    binName: binsMap.get(r.binId)?.name
+                }));
+            }
             if (rows)
                 return rows;
         }
@@ -2946,6 +3000,21 @@ let InventoryService = class InventoryService {
         const to = (0, nepali_date_1.resolveAdDate)(input.periodTo, input.periodToBs);
         if (from.date > to.date)
             throw new common_1.BadRequestException("Period start cannot be after period end");
+        const overlapping = await db.inventoryPeriodClose.findFirst({
+            where: {
+                companyId: user.companyId,
+                status: "closed",
+                periodFrom: { lte: to.date },
+                periodTo: { gte: from.date },
+                NOT: {
+                    periodFrom: from.date,
+                    periodTo: to.date
+                }
+            }
+        });
+        if (overlapping) {
+            throw new common_1.BadRequestException("Requested period overlaps with an already closed period");
+        }
         const valuation = await this.getStockValuationReport(user, { includeZero: false });
         const valuationRows = valuation.rows;
         const totalQty = valuationRows.reduce((sum, row) => sum.add(row.totalQty ?? 0), new client_1.Prisma.Decimal(0));
@@ -2981,6 +3050,26 @@ let InventoryService = class InventoryService {
                 closedAt: new Date(),
                 reopenedByUserId: null,
                 reopenedAt: null
+            }
+        });
+    }
+    async reopenInventoryPeriod(user, periodId) {
+        const db = this.prisma;
+        if (!db.inventoryPeriodClose)
+            throw new common_1.BadRequestException("Inventory period close not enabled");
+        const period = await db.inventoryPeriodClose.findUnique({
+            where: { id: periodId, companyId: user.companyId }
+        });
+        if (!period)
+            throw new common_1.BadRequestException("Period close not found");
+        if (period.status !== "closed")
+            throw new common_1.BadRequestException("Period is not closed");
+        return db.inventoryPeriodClose.update({
+            where: { id: periodId },
+            data: {
+                status: "reopened",
+                reopenedByUserId: user.sub,
+                reopenedAt: new Date()
             }
         });
     }
@@ -3106,6 +3195,357 @@ let InventoryService = class InventoryService {
             if (this.isMissingInventoryTableError(error))
                 return [];
             throw error;
+        });
+    }
+    async listEligibleExpenses(user) {
+        const vouchers = await this.prisma.voucher.findMany({
+            where: {
+                companyId: user.companyId,
+                status: client_1.VoucherStatus.posted,
+                lines: {
+                    some: {
+                        debit: { gt: 0 },
+                        account: {
+                            type: client_1.CoaType.expense
+                        }
+                    }
+                }
+            },
+            include: {
+                lines: {
+                    where: {
+                        debit: { gt: 0 },
+                        account: { type: client_1.CoaType.expense }
+                    },
+                    include: {
+                        account: { select: { id: true, name: true, code: true } }
+                    }
+                },
+                party: { select: { id: true, name: true } }
+            },
+            orderBy: { voucherDate: "desc" }
+        });
+        return vouchers.map(v => {
+            const totalExpense = v.lines.reduce((sum, l) => sum.add(l.debit), new client_1.Prisma.Decimal(0));
+            return {
+                id: v.id,
+                voucherNumber: v.voucherNumber,
+                voucherDate: v.voucherDate,
+                voucherDateBs: v.voucherDateBs,
+                partyName: v.party?.name || null,
+                memo: v.memo,
+                amount: totalExpense,
+                lines: v.lines.map(l => ({
+                    lineId: l.id,
+                    accountId: l.accountId,
+                    accountName: l.account.name,
+                    accountCode: l.account.code,
+                    amount: l.debit
+                }))
+            };
+        });
+    }
+    async listEligiblePurchases(user) {
+        const vouchers = await this.prisma.voucher.findMany({
+            where: {
+                companyId: user.companyId,
+                voucherType: client_1.VoucherType.purchase,
+                status: client_1.VoucherStatus.posted,
+                lines: {
+                    some: {
+                        itemId: { not: null },
+                        qty: { gt: 0 }
+                    }
+                }
+            },
+            include: {
+                lines: {
+                    where: {
+                        itemId: { not: null },
+                        qty: { gt: 0 }
+                    },
+                    include: {
+                        item: { select: { id: true, name: true, sku: true } },
+                        warehouse: { select: { id: true, name: true } }
+                    }
+                },
+                party: { select: { id: true, name: true } }
+            },
+            orderBy: { voucherDate: "desc" }
+        });
+        return vouchers.map(v => {
+            const itemsCount = v.lines.length;
+            const totalAmount = v.lines.reduce((sum, l) => sum.add(l.debit), new client_1.Prisma.Decimal(0));
+            return {
+                id: v.id,
+                voucherNumber: v.voucherNumber,
+                voucherDate: v.voucherDate,
+                voucherDateBs: v.voucherDateBs,
+                partyName: v.party?.name || null,
+                memo: v.memo,
+                itemsCount,
+                totalAmount,
+                lines: v.lines.map(l => ({
+                    lineId: l.id,
+                    itemId: l.itemId,
+                    itemName: l.item?.name || "",
+                    itemSku: l.item?.sku || "",
+                    qty: l.qty,
+                    amount: l.debit,
+                    warehouseId: l.warehouseId,
+                    warehouseName: l.warehouse?.name || ""
+                }))
+            };
+        });
+    }
+    async previewAllocation(user, input) {
+        const expenseVoucher = await this.prisma.voucher.findFirst({
+            where: { id: input.expenseVoucherId, companyId: user.companyId, status: client_1.VoucherStatus.posted },
+            include: {
+                lines: {
+                    where: { debit: { gt: 0 }, account: { type: client_1.CoaType.expense } }
+                }
+            }
+        });
+        if (!expenseVoucher)
+            throw new common_1.BadRequestException("Expense voucher not found or not posted");
+        const totalExpense = expenseVoucher.lines.reduce((sum, l) => sum.add(l.debit), new client_1.Prisma.Decimal(0));
+        if (totalExpense.lte(0))
+            throw new common_1.BadRequestException("No debit expense lines found in the expense voucher");
+        const purchaseVoucher = await this.prisma.voucher.findFirst({
+            where: { id: input.purchaseVoucherId, companyId: user.companyId, voucherType: client_1.VoucherType.purchase, status: client_1.VoucherStatus.posted },
+            include: {
+                lines: {
+                    where: { itemId: { not: null }, qty: { gt: 0 } },
+                    include: {
+                        item: { select: { id: true, name: true, sku: true } }
+                    }
+                }
+            }
+        });
+        if (!purchaseVoucher)
+            throw new common_1.BadRequestException("Purchase voucher not found or not posted");
+        if (purchaseVoucher.lines.length === 0)
+            throw new common_1.BadRequestException("No item lines found in the purchase voucher");
+        const purchaseLines = purchaseVoucher.lines;
+        const totalLinesValue = purchaseLines.reduce((sum, l) => sum.add(l.debit), new client_1.Prisma.Decimal(0));
+        const totalLinesQty = purchaseLines.reduce((sum, l) => sum.add(l.qty), new client_1.Prisma.Decimal(0));
+        if (input.allocationMethod === "value" && totalLinesValue.lte(0)) {
+            throw new common_1.BadRequestException("Cannot allocate by value since total purchase lines value is zero");
+        }
+        if (input.allocationMethod === "quantity" && totalLinesQty.lte(0)) {
+            throw new common_1.BadRequestException("Cannot allocate by quantity since total purchase lines quantity is zero");
+        }
+        let allocatedSum = new client_1.Prisma.Decimal(0);
+        const lines = purchaseLines.map((l, index) => {
+            let allocatedAmount = new client_1.Prisma.Decimal(0);
+            if (index === purchaseLines.length - 1) {
+                allocatedAmount = totalExpense.sub(allocatedSum);
+            }
+            else {
+                if (input.allocationMethod === "value") {
+                    allocatedAmount = totalExpense.mul(l.debit).div(totalLinesValue);
+                }
+                else {
+                    allocatedAmount = totalExpense.mul(l.qty).div(totalLinesQty);
+                }
+                allocatedAmount = new client_1.Prisma.Decimal(allocatedAmount.toFixed(2));
+                allocatedSum = allocatedSum.add(allocatedAmount);
+            }
+            const qty = l.qty;
+            const originalAmount = l.debit;
+            const originalRate = qty.gt(0) ? originalAmount.div(qty) : new client_1.Prisma.Decimal(0);
+            const newAmount = originalAmount.add(allocatedAmount);
+            const newRate = qty.gt(0) ? newAmount.div(qty) : new client_1.Prisma.Decimal(0);
+            return {
+                purchaseVoucherLineId: l.id,
+                itemId: l.itemId,
+                itemName: l.item?.name || "",
+                itemSku: l.item?.sku || "",
+                qty,
+                originalAmount,
+                originalRate,
+                allocatedAmount,
+                newAmount,
+                newRate
+            };
+        });
+        return {
+            expenseVoucherId: expenseVoucher.id,
+            expenseVoucherNumber: expenseVoucher.voucherNumber,
+            totalExpense,
+            purchaseVoucherId: purchaseVoucher.id,
+            purchaseVoucherNumber: purchaseVoucher.voucherNumber,
+            allocationMethod: input.allocationMethod,
+            lines
+        };
+    }
+    async allocateLandedCost(user, input) {
+        const preview = await this.previewAllocation(user, input);
+        const company = await this.prisma.company.findUnique({
+            where: { id: user.companyId },
+            include: {
+                fiscalSessions: {
+                    where: {
+                        id: (await this.prisma.company.findFirst({ where: { id: user.companyId } }))?.activeFiscalSessionId || undefined
+                    }
+                }
+            }
+        });
+        if (!company)
+            throw new common_1.BadRequestException("Company not found");
+        const activeSession = company.fiscalSessions[0];
+        if (!activeSession) {
+            throw new common_1.BadRequestException("No active fiscal session found. Please create and activate a fiscal session first.");
+        }
+        if (activeSession.isLocked) {
+            throw new common_1.BadRequestException("The active fiscal session is locked.");
+        }
+        return this.prisma.$transaction(async (tx) => {
+            const prefix = activeSession.journalPrefix || "JV";
+            const sequence = activeSession.nextJournalNumber;
+            const suffix = activeSession.journalSuffix || "";
+            const formattedPrefix = prefix ? (prefix.endsWith("-") ? prefix : `${prefix}-`) : "";
+            const formattedSuffix = suffix ? (suffix.startsWith("-") ? suffix : `-${suffix}`) : "";
+            const jvNumber = `${formattedPrefix}${sequence}${formattedSuffix}`;
+            const voucher = await tx.voucher.create({
+                data: {
+                    companyId: user.companyId,
+                    voucherType: client_1.VoucherType.journal,
+                    status: client_1.VoucherStatus.posted,
+                    voucherDate: new Date(),
+                    memo: `Landed Cost Capitalization Adjustment - Expense JV: ${preview.expenseVoucherNumber} -> Purchase JV: ${preview.purchaseVoucherNumber}`,
+                    postedAt: new Date(),
+                    postedByUserId: user.sub,
+                    voucherNumber: jvNumber,
+                    fiscalSessionId: activeSession.id
+                }
+            });
+            await tx.fiscalSession.update({
+                where: { id: activeSession.id },
+                data: { nextJournalNumber: sequence + 1 }
+            });
+            const purchaseVoucher = await tx.voucher.findFirst({
+                where: { id: input.purchaseVoucherId, companyId: user.companyId },
+                include: { lines: true }
+            });
+            if (!purchaseVoucher)
+                throw new common_1.BadRequestException("Purchase voucher not found");
+            let lineNo = 1;
+            const debitLines = [];
+            for (const line of preview.lines) {
+                const allocInput = input.allocationLines.find(al => al.purchaseVoucherLineId === line.purchaseVoucherLineId);
+                if (!allocInput || allocInput.amount <= 0)
+                    continue;
+                const allocatedAmount = new client_1.Prisma.Decimal(allocInput.amount);
+                const db = tx;
+                await db.landedCostAllocation.create({
+                    data: {
+                        companyId: user.companyId,
+                        expenseVoucherId: input.expenseVoucherId,
+                        purchaseVoucherLineId: line.purchaseVoucherLineId,
+                        amount: allocatedAmount
+                    }
+                });
+                const originalLine = purchaseVoucher.lines.find(pl => pl.id === line.purchaseVoucherLineId);
+                if (!originalLine)
+                    throw new common_1.BadRequestException("Original purchase voucher line not found");
+                const stockLedgers = await tx.stockLedger.findMany({
+                    where: {
+                        voucherId: purchaseVoucher.id,
+                        itemId: line.itemId ?? undefined,
+                        qtyIn: line.qty,
+                        warehouseId: originalLine.warehouseId ?? undefined,
+                        binId: originalLine.binId ?? undefined,
+                        batchNo: originalLine.batchNo ?? undefined,
+                        lotNo: originalLine.lotNo ?? undefined
+                    }
+                });
+                if (stockLedgers.length === 0) {
+                    throw new common_1.BadRequestException(`No stock ledger entry found for item ${line.itemName} in purchase voucher`);
+                }
+                const stockLedger = stockLedgers[0];
+                const newLedgerAmount = stockLedger.amount.add(allocatedAmount);
+                const newLedgerRate = stockLedger.qtyIn.gt(0) ? newLedgerAmount.div(stockLedger.qtyIn) : new client_1.Prisma.Decimal(0);
+                await tx.stockLedger.update({
+                    where: { id: stockLedger.id },
+                    data: {
+                        amount: newLedgerAmount,
+                        rate: newLedgerRate
+                    }
+                });
+                const invLayer = await tx.inventoryLayer.findFirst({
+                    where: { sourceLedgerId: stockLedger.id }
+                });
+                if (invLayer) {
+                    const newLayerCost = invLayer.totalCost.add(allocatedAmount);
+                    const newLayerUnitCost = invLayer.qtyIn.gt(0) ? newLayerCost.div(invLayer.qtyIn) : new client_1.Prisma.Decimal(0);
+                    await tx.inventoryLayer.update({
+                        where: { id: invLayer.id },
+                        data: {
+                            totalCost: newLayerCost,
+                            unitCost: newLayerUnitCost
+                        }
+                    });
+                }
+                const itemId = line.itemId ?? undefined;
+                const itemRecord = itemId ? await tx.item.findUnique({ where: { id: itemId } }) : null;
+                const invAssetAccountId = await this.resolveInventoryAssetAccountId(user.companyId, itemRecord, tx);
+                debitLines.push({
+                    voucherId: voucher.id,
+                    companyId: user.companyId,
+                    lineNo: lineNo++,
+                    accountId: invAssetAccountId,
+                    description: `Capitalized Landed Cost for ${line.itemName} (Qty: ${line.qty})`,
+                    debit: allocatedAmount,
+                    credit: new client_1.Prisma.Decimal(0),
+                    qty: new client_1.Prisma.Decimal(0),
+                    taxAmount: new client_1.Prisma.Decimal(0)
+                });
+            }
+            const expenseVoucher = await tx.voucher.findFirst({
+                where: { id: input.expenseVoucherId, companyId: user.companyId },
+                include: { lines: { where: { debit: { gt: 0 }, account: { type: client_1.CoaType.expense } } } }
+            });
+            if (!expenseVoucher)
+                throw new common_1.BadRequestException("Expense voucher not found");
+            const totalAllocated = input.allocationLines.reduce((sum, al) => sum + al.amount, 0);
+            const totalExpense = expenseVoucher.lines.reduce((sum, l) => sum.add(l.debit), new client_1.Prisma.Decimal(0)).toNumber();
+            const creditLines = [];
+            let creditSum = new client_1.Prisma.Decimal(0);
+            expenseVoucher.lines.forEach((el, index) => {
+                let creditAmt = new client_1.Prisma.Decimal(0);
+                if (index === expenseVoucher.lines.length - 1) {
+                    creditAmt = new client_1.Prisma.Decimal(totalAllocated).sub(creditSum);
+                }
+                else {
+                    creditAmt = new client_1.Prisma.Decimal(totalAllocated).mul(el.debit).div(totalExpense);
+                    creditAmt = new client_1.Prisma.Decimal(creditAmt.toFixed(2));
+                    creditSum = creditSum.add(creditAmt);
+                }
+                if (creditAmt.gt(0)) {
+                    creditLines.push({
+                        voucherId: voucher.id,
+                        companyId: user.companyId,
+                        lineNo: lineNo++,
+                        accountId: el.accountId,
+                        description: `Offset allocated expense from ${preview.expenseVoucherNumber}`,
+                        debit: new client_1.Prisma.Decimal(0),
+                        credit: creditAmt,
+                        qty: new client_1.Prisma.Decimal(0),
+                        taxAmount: new client_1.Prisma.Decimal(0)
+                    });
+                }
+            });
+            await tx.voucherLine.createMany({
+                data: [...debitLines, ...creditLines]
+            });
+            return {
+                success: true,
+                adjustmentVoucherId: voucher.id,
+                adjustmentVoucherNumber: voucher.voucherNumber,
+                allocatedAmount: totalAllocated
+            };
         });
     }
 };

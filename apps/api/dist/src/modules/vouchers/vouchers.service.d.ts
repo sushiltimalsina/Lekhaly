@@ -10,6 +10,10 @@ type DraftInput = {
     referenceNo?: string;
     vendorInvoiceNo?: string;
     vendorInvoiceDate?: Date;
+    paymentMethod?: string;
+    paymentMethodId?: string;
+    purchaseType?: string;
+    purchaseTypeId?: string;
     memo?: string;
     additionalNote?: string;
     lines?: Array<{
@@ -44,6 +48,7 @@ export declare class VouchersService {
     private ensureSerialsAvailable;
     private allocateOutgoingByBatch;
     private enforceVoucherRules;
+    private applyPartyControlAccount;
     private toJsonSafe;
     private idempotencyGuard;
     private storeIdempotency;
@@ -83,6 +88,8 @@ export declare class VouchersService {
         status: import("@prisma/client").$Enums.VoucherStatus;
         createdAt: Date;
         updatedAt: Date;
+        paymentMethod: string | null;
+        purchaseType: string | null;
         voucherType: import("@prisma/client").$Enums.VoucherType;
         voucherNumber: string | null;
         referenceNo: string | null;
@@ -90,6 +97,8 @@ export declare class VouchersService {
         voucherDateBs: string | null;
         vendorInvoiceNo: string | null;
         vendorInvoiceDate: Date | null;
+        paymentMethodId: string | null;
+        purchaseTypeId: string | null;
         memo: string | null;
         additionalNote: string | null;
         source: string;
@@ -133,6 +142,8 @@ export declare class VouchersService {
         status: import("@prisma/client").$Enums.VoucherStatus;
         createdAt: Date;
         updatedAt: Date;
+        paymentMethod: string | null;
+        purchaseType: string | null;
         voucherType: import("@prisma/client").$Enums.VoucherType;
         voucherNumber: string | null;
         referenceNo: string | null;
@@ -140,6 +151,8 @@ export declare class VouchersService {
         voucherDateBs: string | null;
         vendorInvoiceNo: string | null;
         vendorInvoiceDate: Date | null;
+        paymentMethodId: string | null;
+        purchaseTypeId: string | null;
         memo: string | null;
         additionalNote: string | null;
         source: string;
@@ -190,6 +203,8 @@ export declare class VouchersService {
         status: import("@prisma/client").$Enums.VoucherStatus;
         createdAt: Date;
         updatedAt: Date;
+        paymentMethod: string | null;
+        purchaseType: string | null;
         voucherType: import("@prisma/client").$Enums.VoucherType;
         voucherNumber: string | null;
         referenceNo: string | null;
@@ -197,6 +212,8 @@ export declare class VouchersService {
         voucherDateBs: string | null;
         vendorInvoiceNo: string | null;
         vendorInvoiceDate: Date | null;
+        paymentMethodId: string | null;
+        purchaseTypeId: string | null;
         memo: string | null;
         additionalNote: string | null;
         source: string;
@@ -214,12 +231,21 @@ export declare class VouchersService {
         voidedVoucherId: string;
         reversalVoucherId: string;
     }>;
-    getById(user: AuthUser, voucherId: string): Promise<{
+    getById(user: AuthUser, voucherId: string): Promise<({
         party: {
             id: string;
             name: string;
         } | null;
-        lines: {
+        lines: ({
+            item: {
+                id: string;
+                name: string;
+            } | null;
+            account: {
+                id: string;
+                name: string;
+            };
+        } & {
             id: string;
             companyId: string;
             createdAt: Date;
@@ -241,13 +267,15 @@ export declare class VouchersService {
             taxCodeId: string | null;
             warehouseId: string | null;
             binId: string | null;
-        }[];
+        })[];
     } & {
         id: string;
         companyId: string;
         status: import("@prisma/client").$Enums.VoucherStatus;
         createdAt: Date;
         updatedAt: Date;
+        paymentMethod: string | null;
+        purchaseType: string | null;
         voucherType: import("@prisma/client").$Enums.VoucherType;
         voucherNumber: string | null;
         referenceNo: string | null;
@@ -255,6 +283,79 @@ export declare class VouchersService {
         voucherDateBs: string | null;
         vendorInvoiceNo: string | null;
         vendorInvoiceDate: Date | null;
+        paymentMethodId: string | null;
+        purchaseTypeId: string | null;
+        memo: string | null;
+        additionalNote: string | null;
+        source: string;
+        postedAt: Date | null;
+        voidedAt: Date | null;
+        partyId: string | null;
+        createdByUserId: string | null;
+        postedByUserId: string | null;
+        voidedByUserId: string | null;
+        reversalOfVoucherId: string | null;
+        revisionOfVoucherId: string | null;
+        fiscalSessionId: string | null;
+    }) | {
+        sundries: {
+            id: string;
+            name: string;
+            type: string;
+            amount: number;
+        }[];
+        party: {
+            id: string;
+            name: string;
+        } | null;
+        lines: ({
+            item: {
+                id: string;
+                name: string;
+            } | null;
+            account: {
+                id: string;
+                name: string;
+            };
+        } & {
+            id: string;
+            companyId: string;
+            createdAt: Date;
+            serialNumbers: string[];
+            partyId: string | null;
+            voucherId: string;
+            accountId: string;
+            lineNo: number;
+            description: string | null;
+            debit: Prisma.Decimal;
+            credit: Prisma.Decimal;
+            qty: Prisma.Decimal;
+            taxAmount: Prisma.Decimal;
+            batchNo: string | null;
+            lotNo: string | null;
+            expiryDate: Date | null;
+            expiryDateBs: string | null;
+            itemId: string | null;
+            taxCodeId: string | null;
+            warehouseId: string | null;
+            binId: string | null;
+        })[];
+        id: string;
+        companyId: string;
+        status: import("@prisma/client").$Enums.VoucherStatus;
+        createdAt: Date;
+        updatedAt: Date;
+        paymentMethod: string | null;
+        purchaseType: string | null;
+        voucherType: import("@prisma/client").$Enums.VoucherType;
+        voucherNumber: string | null;
+        referenceNo: string | null;
+        voucherDate: Date;
+        voucherDateBs: string | null;
+        vendorInvoiceNo: string | null;
+        vendorInvoiceDate: Date | null;
+        paymentMethodId: string | null;
+        purchaseTypeId: string | null;
         memo: string | null;
         additionalNote: string | null;
         source: string;
@@ -296,6 +397,9 @@ export declare class VouchersService {
                 name: string;
                 panNumber: string | null;
                 vatNumber: string | null;
+            } | null;
+            invoice: {
+                id: string;
             } | null;
             lines: ({
                 party: {
@@ -341,6 +445,8 @@ export declare class VouchersService {
             status: import("@prisma/client").$Enums.VoucherStatus;
             createdAt: Date;
             updatedAt: Date;
+            paymentMethod: string | null;
+            purchaseType: string | null;
             voucherType: import("@prisma/client").$Enums.VoucherType;
             voucherNumber: string | null;
             referenceNo: string | null;
@@ -348,6 +454,8 @@ export declare class VouchersService {
             voucherDateBs: string | null;
             vendorInvoiceNo: string | null;
             vendorInvoiceDate: Date | null;
+            paymentMethodId: string | null;
+            purchaseTypeId: string | null;
             memo: string | null;
             additionalNote: string | null;
             source: string;
@@ -378,11 +486,11 @@ export declare class VouchersService {
         companyId: string;
         createdAt: Date;
         voucherId: string;
-        uploadedByUserId: string | null;
         fileName: string;
         mimeType: string;
         sizeBytes: number;
         storageKey: string;
+        uploadedByUserId: string | null;
     })[]>;
     getAttachmentUrl(user: AuthUser, voucherId: string, attachmentId: string): Promise<{
         attachmentId: string;
@@ -401,11 +509,11 @@ export declare class VouchersService {
         companyId: string;
         createdAt: Date;
         voucherId: string;
-        uploadedByUserId: string | null;
         fileName: string;
         mimeType: string;
         sizeBytes: number;
         storageKey: string;
+        uploadedByUserId: string | null;
     }>;
     removeAttachment(user: AuthUser, voucherId: string, attachmentId: string): Promise<{
         id: string;

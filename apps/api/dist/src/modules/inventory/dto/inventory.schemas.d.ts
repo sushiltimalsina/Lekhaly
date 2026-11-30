@@ -20,6 +20,12 @@ export declare const StockAdjustmentSchema: z.ZodObject<{
 export declare const StockQuerySchema: z.ZodObject<{
     from: z.ZodOptional<z.ZodCoercedDate<unknown>>;
     to: z.ZodOptional<z.ZodCoercedDate<unknown>>;
+    warehouseId: z.ZodOptional<z.ZodString>;
+}, z.core.$strip>;
+export declare const ItemStockQuerySchema: z.ZodObject<{
+    from: z.ZodOptional<z.ZodCoercedDate<unknown>>;
+    to: z.ZodOptional<z.ZodCoercedDate<unknown>>;
+    warehouseId: z.ZodOptional<z.ZodString>;
 }, z.core.$strip>;
 export declare const GoodsReceiptSchema: z.ZodObject<{
     receiptNo: z.ZodOptional<z.ZodString>;
@@ -115,10 +121,10 @@ export declare const MovementApprovalRequestSchema: z.ZodObject<{
 }, z.core.$strip>;
 export declare const MovementApprovalQuerySchema: z.ZodObject<{
     status: z.ZodOptional<z.ZodEnum<{
+        rejected: "rejected";
         pending: "pending";
         reversed: "reversed";
         approved: "approved";
-        rejected: "rejected";
     }>>;
     movementType: z.ZodOptional<z.ZodEnum<{
         adjustment: "adjustment";
@@ -234,4 +240,24 @@ export declare const SerialMovementQuerySchema: z.ZodObject<{
     serialNo: z.ZodOptional<z.ZodString>;
     voucherId: z.ZodOptional<z.ZodString>;
     take: z.ZodOptional<z.ZodCoercedNumber<unknown>>;
+}, z.core.$strip>;
+export declare const LandedCostPreviewSchema: z.ZodObject<{
+    expenseVoucherId: z.ZodString;
+    purchaseVoucherId: z.ZodString;
+    allocationMethod: z.ZodEnum<{
+        value: "value";
+        quantity: "quantity";
+    }>;
+}, z.core.$strip>;
+export declare const LandedCostAllocateSchema: z.ZodObject<{
+    expenseVoucherId: z.ZodString;
+    purchaseVoucherId: z.ZodString;
+    allocationMethod: z.ZodEnum<{
+        value: "value";
+        quantity: "quantity";
+    }>;
+    allocationLines: z.ZodArray<z.ZodObject<{
+        purchaseVoucherLineId: z.ZodString;
+        amount: z.ZodNumber;
+    }, z.core.$strip>>;
 }, z.core.$strip>;

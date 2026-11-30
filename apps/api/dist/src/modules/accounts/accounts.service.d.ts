@@ -4,7 +4,12 @@ import type { AuthUser } from "../../common/auth/auth.types";
 export declare class AccountsService {
     private prisma;
     constructor(prisma: PrismaService);
+    listTypes(): Promise<{
+        value: string;
+        label: string;
+    }[]>;
     private validateParent;
+    private nextAvailableAccountCode;
     create(user: AuthUser, input: Prisma.ChartOfAccountCreateInput): Promise<{
         id: string;
         companyId: string;
@@ -18,6 +23,7 @@ export declare class AccountsService {
         parentId: string | null;
         isPostable: boolean;
         isActive: boolean;
+        isContra: boolean;
     }>;
     update(user: AuthUser, id: string, input: Prisma.ChartOfAccountUpdateInput): Promise<{
         id: string;
@@ -32,6 +38,7 @@ export declare class AccountsService {
         parentId: string | null;
         isPostable: boolean;
         isActive: boolean;
+        isContra: boolean;
     }>;
     get(user: AuthUser, id: string): Promise<{
         id: string;
@@ -46,6 +53,7 @@ export declare class AccountsService {
         parentId: string | null;
         isPostable: boolean;
         isActive: boolean;
+        isContra: boolean;
     }>;
     list(user: AuthUser, filters: {
         type?: string;
@@ -53,6 +61,7 @@ export declare class AccountsService {
         q?: string;
         skip?: number;
         take?: number;
+        includeBalance?: boolean;
     }): Promise<{
         id: string;
         companyId: string;
@@ -66,6 +75,7 @@ export declare class AccountsService {
         parentId: string | null;
         isPostable: boolean;
         isActive: boolean;
+        isContra: boolean;
     }[]>;
     remove(user: AuthUser, id: string): Promise<{
         id: string;
@@ -80,7 +90,9 @@ export declare class AccountsService {
         parentId: string | null;
         isPostable: boolean;
         isActive: boolean;
+        isContra: boolean;
     }>;
+    private getReferenceCounts;
     restore(user: AuthUser, id: string): Promise<{
         id: string;
         companyId: string;
@@ -94,6 +106,7 @@ export declare class AccountsService {
         parentId: string | null;
         isPostable: boolean;
         isActive: boolean;
+        isContra: boolean;
     }>;
     getSummary(user: AuthUser): Promise<any[]>;
 }

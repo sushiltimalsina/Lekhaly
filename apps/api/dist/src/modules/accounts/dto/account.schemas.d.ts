@@ -1,6 +1,6 @@
 import { z } from "zod";
 export declare const CreateAccountSchema: z.ZodObject<{
-    code: z.ZodString;
+    code: z.ZodOptional<z.ZodString>;
     name: z.ZodString;
     type: z.ZodEnum<{
         expense: "expense";
@@ -9,13 +9,14 @@ export declare const CreateAccountSchema: z.ZodObject<{
         equity: "equity";
         income: "income";
     }>;
-    parentId: z.ZodOptional<z.ZodString>;
+    parentId: z.ZodOptional<z.ZodNullable<z.ZodString>>;
     isGroup: z.ZodOptional<z.ZodBoolean>;
     isPostable: z.ZodOptional<z.ZodBoolean>;
     isActive: z.ZodOptional<z.ZodBoolean>;
+    isContra: z.ZodOptional<z.ZodBoolean>;
 }, z.core.$strip>;
 export declare const UpdateAccountSchema: z.ZodObject<{
-    code: z.ZodOptional<z.ZodString>;
+    code: z.ZodOptional<z.ZodOptional<z.ZodString>>;
     name: z.ZodOptional<z.ZodString>;
     type: z.ZodOptional<z.ZodEnum<{
         expense: "expense";
@@ -24,10 +25,11 @@ export declare const UpdateAccountSchema: z.ZodObject<{
         equity: "equity";
         income: "income";
     }>>;
-    parentId: z.ZodOptional<z.ZodOptional<z.ZodString>>;
+    parentId: z.ZodOptional<z.ZodOptional<z.ZodNullable<z.ZodString>>>;
     isGroup: z.ZodOptional<z.ZodOptional<z.ZodBoolean>>;
     isPostable: z.ZodOptional<z.ZodOptional<z.ZodBoolean>>;
     isActive: z.ZodOptional<z.ZodOptional<z.ZodBoolean>>;
+    isContra: z.ZodOptional<z.ZodOptional<z.ZodBoolean>>;
 }, z.core.$strip>;
 export declare const ListAccountQuerySchema: z.ZodObject<{
     type: z.ZodOptional<z.ZodEnum<{
@@ -41,4 +43,5 @@ export declare const ListAccountQuerySchema: z.ZodObject<{
     q: z.ZodOptional<z.ZodString>;
     skip: z.ZodOptional<z.ZodCoercedNumber<unknown>>;
     take: z.ZodOptional<z.ZodCoercedNumber<unknown>>;
+    includeBalance: z.ZodOptional<z.ZodCoercedBoolean<unknown>>;
 }, z.core.$strip>;

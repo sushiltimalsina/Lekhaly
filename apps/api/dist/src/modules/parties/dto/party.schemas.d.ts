@@ -11,6 +11,8 @@ export declare const CreatePartySchema: z.ZodObject<{
     address: z.ZodOptional<z.ZodString>;
     panNumber: z.ZodOptional<z.ZodString>;
     vatNumber: z.ZodOptional<z.ZodString>;
+    receivableAccountId: z.ZodOptional<z.ZodString>;
+    payableAccountId: z.ZodOptional<z.ZodString>;
 }, z.core.$strip>;
 export declare const UpdatePartySchema: z.ZodObject<{
     type: z.ZodOptional<z.ZodDefault<z.ZodEnum<{
@@ -24,6 +26,8 @@ export declare const UpdatePartySchema: z.ZodObject<{
     address: z.ZodOptional<z.ZodOptional<z.ZodString>>;
     panNumber: z.ZodOptional<z.ZodOptional<z.ZodString>>;
     vatNumber: z.ZodOptional<z.ZodOptional<z.ZodString>>;
+    receivableAccountId: z.ZodOptional<z.ZodOptional<z.ZodString>>;
+    payableAccountId: z.ZodOptional<z.ZodOptional<z.ZodString>>;
     isActive: z.ZodOptional<z.ZodBoolean>;
 }, z.core.$strip>;
 export declare const ListPartyQuerySchema: z.ZodObject<{
@@ -36,4 +40,5 @@ export declare const ListPartyQuerySchema: z.ZodObject<{
     q: z.ZodOptional<z.ZodString>;
     skip: z.ZodOptional<z.ZodCoercedNumber<unknown>>;
     take: z.ZodOptional<z.ZodCoercedNumber<unknown>>;
+    includeBalance: z.ZodOptional<z.ZodCoercedBoolean<unknown>>;
 }, z.core.$strip>;

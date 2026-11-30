@@ -23,6 +23,7 @@ export declare class DevicesController {
         createdAt: Date;
         label: string;
         platform: string;
+        clientId: string | null;
         trusted: boolean;
         proformaPrefix: string | null;
         proformaSequence: number;
@@ -34,6 +35,7 @@ export declare class DevicesController {
         createdAt: Date;
         label: string;
         platform: string;
+        clientId: string | null;
         trusted: boolean;
         proformaPrefix: string | null;
         proformaSequence: number;

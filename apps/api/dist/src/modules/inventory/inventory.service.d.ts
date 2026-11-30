@@ -116,6 +116,7 @@ export declare class InventoryService {
     getStock(user: AuthUser, itemId: string, filters: {
         from?: Date;
         to?: Date;
+        warehouseId?: string;
     }): Promise<{
         itemId: string;
         item: {
@@ -201,6 +202,7 @@ export declare class InventoryService {
     getStockReport(user: AuthUser, filters: {
         from?: Date;
         to?: Date;
+        warehouseId?: string;
     }): Promise<{
         id: string;
         name: string;
@@ -564,6 +566,7 @@ export declare class InventoryService {
         periodTo?: Date;
         periodToBs?: string;
     }): Promise<any>;
+    reopenInventoryPeriod(user: AuthUser, periodId: string): Promise<any>;
     listSerialNumbers(user: AuthUser, query: {
         itemId?: string;
         status?: string;
@@ -637,4 +640,78 @@ export declare class InventoryService {
         voucherId?: string;
         take?: number;
     }): Promise<any>;
+    listEligibleExpenses(user: AuthUser): Promise<{
+        id: string;
+        voucherNumber: string | null;
+        voucherDate: Date;
+        voucherDateBs: string | null;
+        partyName: string | null;
+        memo: string | null;
+        amount: Prisma.Decimal;
+        lines: {
+            lineId: string;
+            accountId: string;
+            accountName: string;
+            accountCode: string;
+            amount: Prisma.Decimal;
+        }[];
+    }[]>;
+    listEligiblePurchases(user: AuthUser): Promise<{
+        id: string;
+        voucherNumber: string | null;
+        voucherDate: Date;
+        voucherDateBs: string | null;
+        partyName: string | null;
+        memo: string | null;
+        itemsCount: number;
+        totalAmount: Prisma.Decimal;
+        lines: {
+            lineId: string;
+            itemId: string | null;
+            itemName: string;
+            itemSku: string;
+            qty: Prisma.Decimal;
+            amount: Prisma.Decimal;
+            warehouseId: string | null;
+            warehouseName: string;
+        }[];
+    }[]>;
+    previewAllocation(user: AuthUser, input: {
+        expenseVoucherId: string;
+        purchaseVoucherId: string;
+        allocationMethod: "value" | "quantity";
+    }): Promise<{
+        expenseVoucherId: string;
+        expenseVoucherNumber: string | null;
+        totalExpense: Prisma.Decimal;
+        purchaseVoucherId: string;
+        purchaseVoucherNumber: string | null;
+        allocationMethod: "value" | "quantity";
+        lines: {
+            purchaseVoucherLineId: string;
+            itemId: string | null;
+            itemName: string;
+            itemSku: string;
+            qty: Prisma.Decimal;
+            originalAmount: Prisma.Decimal;
+            originalRate: Prisma.Decimal;
+            allocatedAmount: Prisma.Decimal;
+            newAmount: Prisma.Decimal;
+            newRate: Prisma.Decimal;
+        }[];
+    }>;
+    allocateLandedCost(user: AuthUser, input: {
+        expenseVoucherId: string;
+        purchaseVoucherId: string;
+        allocationMethod: "value" | "quantity";
+        allocationLines: Array<{
+            purchaseVoucherLineId: string;
+            amount: number;
+        }>;
+    }): Promise<{
+        success: boolean;
+        adjustmentVoucherId: string;
+        adjustmentVoucherNumber: string | null;
+        allocatedAmount: number;
+    }>;
 }

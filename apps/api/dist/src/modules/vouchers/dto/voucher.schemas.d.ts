@@ -35,6 +35,10 @@ export declare const CreateVoucherDraftSchema: z.ZodObject<{
     referenceNo: z.ZodOptional<z.ZodString>;
     vendorInvoiceNo: z.ZodOptional<z.ZodString>;
     vendorInvoiceDate: z.ZodOptional<z.ZodCoercedDate<unknown>>;
+    paymentMethod: z.ZodOptional<z.ZodString>;
+    paymentMethodId: z.ZodOptional<z.ZodString>;
+    purchaseType: z.ZodOptional<z.ZodString>;
+    purchaseTypeId: z.ZodOptional<z.ZodString>;
     partyId: z.ZodOptional<z.ZodString>;
     memo: z.ZodOptional<z.ZodString>;
     additionalNote: z.ZodOptional<z.ZodString>;
@@ -75,6 +79,10 @@ export declare const UpdateVoucherDraftSchema: z.ZodObject<{
     referenceNo: z.ZodOptional<z.ZodOptional<z.ZodString>>;
     vendorInvoiceNo: z.ZodOptional<z.ZodOptional<z.ZodString>>;
     vendorInvoiceDate: z.ZodOptional<z.ZodOptional<z.ZodCoercedDate<unknown>>>;
+    paymentMethod: z.ZodOptional<z.ZodOptional<z.ZodString>>;
+    paymentMethodId: z.ZodOptional<z.ZodOptional<z.ZodString>>;
+    purchaseType: z.ZodOptional<z.ZodOptional<z.ZodString>>;
+    purchaseTypeId: z.ZodOptional<z.ZodOptional<z.ZodString>>;
     partyId: z.ZodOptional<z.ZodOptional<z.ZodString>>;
     memo: z.ZodOptional<z.ZodOptional<z.ZodString>>;
     additionalNote: z.ZodOptional<z.ZodOptional<z.ZodString>>;

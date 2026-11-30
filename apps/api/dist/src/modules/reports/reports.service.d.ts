@@ -94,10 +94,16 @@ export declare class ReportsService {
         partyId: string | undefined;
         openingBalance: Prisma.Decimal;
         rows: {
+            voucherId: string;
+            invoiceId: string | null;
+            invoiceNumber: string | null;
+            vendorInvoiceNo: string | null;
             date: Date;
             dateBs: string | null;
             ref: string | null;
             memo: string;
+            voucherType: import("@prisma/client").$Enums.VoucherType;
+            partyName: string | null;
             debit: Prisma.Decimal;
             credit: Prisma.Decimal;
             balance: Prisma.Decimal;
@@ -109,14 +115,22 @@ export declare class ReportsService {
         format?: string;
         from?: Date;
         to?: Date;
-    }): Promise<{
+        partyId?: string;
+        accountId?: string;
+    }, actorUserId: string): Promise<{
         report: string;
+        exportId: string;
         generatedAt: Date;
         format: string;
         fileName: string;
         contentType: string;
         contentBase64: string;
+        period: {
+            from: string | null;
+            to: string | null;
+        };
         data: any;
     }>;
+    private rowsToCsv;
 }
 export {};

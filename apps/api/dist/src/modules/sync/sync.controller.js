@@ -42,7 +42,7 @@ let SyncController = class SyncController {
 exports.SyncController = SyncController;
 __decorate([
     (0, common_1.Post)("devices/register"),
-    (0, auth_decorator_1.RequirePerm)("masters.write"),
+    (0, auth_decorator_1.RequirePerm)("voucher.draft.create"),
     __param(0, (0, auth_decorator_1.CurrentUser)()),
     __param(1, (0, common_1.Body)(new zod_pipe_1.ZodValidationPipe(sync_schemas_1.RegisterDeviceSchema))),
     __metadata("design:type", Function),

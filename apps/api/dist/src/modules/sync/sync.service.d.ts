@@ -9,9 +9,10 @@ export declare class SyncService {
     registerDevice(user: AuthUser, dto: {
         label: string;
         platform: string;
+        clientId?: string;
     }): Promise<{
         deviceId: string;
-        proformaPrefix: string;
+        proformaPrefix: string | null;
     }>;
     reserveNextNumber(user: AuthUser, dto: {
         deviceId: string;

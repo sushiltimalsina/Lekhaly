@@ -3,50 +3,20 @@ import { InvoicesService } from "./invoices.service";
 export declare class InvoicesController {
     private invoices;
     constructor(invoices: InvoicesService);
-    createDraft(user: AuthUser, body: any): Promise<{
-        items: {
-            id: string;
-            createdAt: Date;
-            serialNumbers: string[];
-            description: string | null;
-            qty: import("@prisma/client/runtime/client").Decimal;
-            taxAmount: import("@prisma/client/runtime/client").Decimal;
-            batchNo: string | null;
-            lotNo: string | null;
-            expiryDate: Date | null;
-            expiryDateBs: string | null;
-            itemId: string | null;
-            taxCodeId: string | null;
-            warehouseId: string | null;
-            binId: string | null;
-            amount: import("@prisma/client/runtime/client").Decimal;
-            rate: import("@prisma/client/runtime/client").Decimal;
-            landedCostAmount: import("@prisma/client/runtime/client").Decimal | null;
-            invoiceId: string;
-        }[];
-        sundries: {
-            id: string;
-            name: string;
-            createdAt: Date;
-            type: string;
-            accountId: string | null;
-            amount: import("@prisma/client/runtime/client").Decimal;
-            rate: import("@prisma/client/runtime/client").Decimal | null;
-            billSundryId: string | null;
-            invoiceId: string;
-        }[];
-    } & {
+    createDraft(user: AuthUser, body: any, idempotencyKey?: string): Promise<{
         id: string;
         companyId: string;
         status: string;
         createdAt: Date;
         updatedAt: Date;
         referenceNo: string | null;
+        paymentMethodId: string | null;
         memo: string | null;
         additionalNote: string | null;
         partyId: string;
         voucherId: string | null;
         invoiceNo: string | null;
+        proformaId: string | null;
         type: string;
         receivableAccountId: string;
         date: Date;
@@ -56,7 +26,7 @@ export declare class InvoicesController {
         subtotal: import("@prisma/client/runtime/client").Decimal;
         vatAmount: import("@prisma/client/runtime/client").Decimal;
         total: import("@prisma/client/runtime/client").Decimal;
-        paymentMethodId: string | null;
+        termsText: string | null;
         saleTypeId: string | null;
     }>;
     updateDraft(user: AuthUser, id: string, body: any): Promise<{
@@ -66,11 +36,13 @@ export declare class InvoicesController {
         createdAt: Date;
         updatedAt: Date;
         referenceNo: string | null;
+        paymentMethodId: string | null;
         memo: string | null;
         additionalNote: string | null;
         partyId: string;
         voucherId: string | null;
         invoiceNo: string | null;
+        proformaId: string | null;
         type: string;
         receivableAccountId: string;
         date: Date;
@@ -80,7 +52,7 @@ export declare class InvoicesController {
         subtotal: import("@prisma/client/runtime/client").Decimal;
         vatAmount: import("@prisma/client/runtime/client").Decimal;
         total: import("@prisma/client/runtime/client").Decimal;
-        paymentMethodId: string | null;
+        termsText: string | null;
         saleTypeId: string | null;
     }>;
     preview(user: AuthUser, body: any): Promise<{
@@ -146,11 +118,13 @@ export declare class InvoicesController {
         createdAt: Date;
         updatedAt: Date;
         referenceNo: string | null;
+        paymentMethodId: string | null;
         memo: string | null;
         additionalNote: string | null;
         partyId: string;
         voucherId: string | null;
         invoiceNo: string | null;
+        proformaId: string | null;
         type: string;
         receivableAccountId: string;
         date: Date;
@@ -160,7 +134,7 @@ export declare class InvoicesController {
         subtotal: import("@prisma/client/runtime/client").Decimal;
         vatAmount: import("@prisma/client/runtime/client").Decimal;
         total: import("@prisma/client/runtime/client").Decimal;
-        paymentMethodId: string | null;
+        termsText: string | null;
         saleTypeId: string | null;
     }>;
     void(user: AuthUser, id: string): Promise<{
@@ -211,11 +185,13 @@ export declare class InvoicesController {
         createdAt: Date;
         updatedAt: Date;
         referenceNo: string | null;
+        paymentMethodId: string | null;
         memo: string | null;
         additionalNote: string | null;
         partyId: string;
         voucherId: string | null;
         invoiceNo: string | null;
+        proformaId: string | null;
         type: string;
         receivableAccountId: string;
         date: Date;
@@ -225,11 +201,36 @@ export declare class InvoicesController {
         subtotal: import("@prisma/client/runtime/client").Decimal;
         vatAmount: import("@prisma/client/runtime/client").Decimal;
         total: import("@prisma/client/runtime/client").Decimal;
-        paymentMethodId: string | null;
+        termsText: string | null;
         saleTypeId: string | null;
     })[]>;
     getById(user: AuthUser, id: string): Promise<{
+        invoiceNumber: string | null;
+        referenceNo: string | null;
+        partyName: string | null;
         items: any[];
+        party: {
+            id: string;
+            email: string | null;
+            name: string;
+            phone: string | null;
+        };
+        voucher: {
+            party: {
+                id: string;
+                name: string;
+            } | null;
+            voucherNumber: string | null;
+            referenceNo: string | null;
+        } | null;
+        paymentMethod: {
+            id: string;
+            name: string;
+        } | null;
+        saleType: {
+            id: string;
+            name: string;
+        } | null;
         sundries: {
             id: string;
             name: string;
@@ -246,12 +247,13 @@ export declare class InvoicesController {
         status: string;
         createdAt: Date;
         updatedAt: Date;
-        referenceNo: string | null;
+        paymentMethodId: string | null;
         memo: string | null;
         additionalNote: string | null;
         partyId: string;
         voucherId: string | null;
         invoiceNo: string | null;
+        proformaId: string | null;
         type: string;
         receivableAccountId: string;
         date: Date;
@@ -261,7 +263,7 @@ export declare class InvoicesController {
         subtotal: import("@prisma/client/runtime/client").Decimal;
         vatAmount: import("@prisma/client/runtime/client").Decimal;
         total: import("@prisma/client/runtime/client").Decimal;
-        paymentMethodId: string | null;
+        termsText: string | null;
         saleTypeId: string | null;
     }>;
 }

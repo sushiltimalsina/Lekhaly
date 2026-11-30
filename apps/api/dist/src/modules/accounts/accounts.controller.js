@@ -26,6 +26,9 @@ let AccountsController = class AccountsController {
     create(user, body) {
         return this.accounts.create(user, body);
     }
+    getTypes() {
+        return this.accounts.listTypes();
+    }
     update(user, id, body) {
         return this.accounts.update(user, id, body);
     }
@@ -55,6 +58,13 @@ __decorate([
     __metadata("design:paramtypes", [Object, Object]),
     __metadata("design:returntype", void 0)
 ], AccountsController.prototype, "create", null);
+__decorate([
+    (0, common_1.Get)("types"),
+    (0, auth_decorator_1.RequirePerm)("masters.read"),
+    __metadata("design:type", Function),
+    __metadata("design:paramtypes", []),
+    __metadata("design:returntype", void 0)
+], AccountsController.prototype, "getTypes", null);
 __decorate([
     (0, common_1.Put)(":id"),
     (0, auth_decorator_1.RequirePerm)("masters.write"),

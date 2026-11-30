@@ -102,8 +102,23 @@ let InventoryController = class InventoryController {
     closePeriod(user, body) {
         return this.inventory.closeInventoryPeriod(user, body);
     }
+    reopenPeriod(user, id) {
+        return this.inventory.reopenInventoryPeriod(user, id);
+    }
     alerts(user, query) {
         return this.inventory.getInventoryAlerts(user, query);
+    }
+    eligibleExpenses(user) {
+        return this.inventory.listEligibleExpenses(user);
+    }
+    eligiblePurchases(user) {
+        return this.inventory.listEligiblePurchases(user);
+    }
+    previewLandedCost(user, body) {
+        return this.inventory.previewAllocation(user, body);
+    }
+    allocateLandedCost(user, body) {
+        return this.inventory.allocateLandedCost(user, body);
     }
 };
 exports.InventoryController = InventoryController;
@@ -344,6 +359,15 @@ __decorate([
     __metadata("design:returntype", void 0)
 ], InventoryController.prototype, "closePeriod", null);
 __decorate([
+    (0, common_1.Post)("period-closes/:id/reopen"),
+    (0, auth_decorator_1.RequirePerm)("masters.write"),
+    __param(0, (0, auth_decorator_1.CurrentUser)()),
+    __param(1, (0, common_1.Param)("id")),
+    __metadata("design:type", Function),
+    __metadata("design:paramtypes", [Object, String]),
+    __metadata("design:returntype", void 0)
+], InventoryController.prototype, "reopenPeriod", null);
+__decorate([
     (0, common_1.Get)("alerts"),
     (0, auth_decorator_1.RequirePerm)("masters.read"),
     __param(0, (0, auth_decorator_1.CurrentUser)()),
@@ -352,6 +376,41 @@ __decorate([
     __metadata("design:paramtypes", [Object, Object]),
     __metadata("design:returntype", void 0)
 ], InventoryController.prototype, "alerts", null);
+__decorate([
+    (0, common_1.Get)("landed-costs/eligible-expenses"),
+    (0, auth_decorator_1.RequirePerm)("masters.read"),
+    __param(0, (0, auth_decorator_1.CurrentUser)()),
+    __metadata("design:type", Function),
+    __metadata("design:paramtypes", [Object]),
+    __metadata("design:returntype", void 0)
+], InventoryController.prototype, "eligibleExpenses", null);
+__decorate([
+    (0, common_1.Get)("landed-costs/eligible-purchases"),
+    (0, auth_decorator_1.RequirePerm)("masters.read"),
+    __param(0, (0, auth_decorator_1.CurrentUser)()),
+    __metadata("design:type", Function),
+    __metadata("design:paramtypes", [Object]),
+    __metadata("design:returntype", void 0)
+], InventoryController.prototype, "eligiblePurchases", null);
+__decorate([
+    (0, common_1.Post)("landed-costs/preview"),
+    (0, auth_decorator_1.RequirePerm)("masters.read"),
+    __param(0, (0, auth_decorator_1.CurrentUser)()),
+    __param(1, (0, common_1.Body)(new zod_pipe_1.ZodValidationPipe(inventory_schemas_1.LandedCostPreviewSchema))),
+    __metadata("design:type", Function),
+    __metadata("design:paramtypes", [Object, Object]),
+    __metadata("design:returntype", void 0)
+], InventoryController.prototype, "previewLandedCost", null);
+__decorate([
+    (0, common_1.Post)("landed-costs/allocate"),
+    (0, auth_decorator_1.RequirePerm)("masters.write"),
+    (0, auth_decorator_1.RequireStep)("sensitive"),
+    __param(0, (0, auth_decorator_1.CurrentUser)()),
+    __param(1, (0, common_1.Body)(new zod_pipe_1.ZodValidationPipe(inventory_schemas_1.LandedCostAllocateSchema))),
+    __metadata("design:type", Function),
+    __metadata("design:paramtypes", [Object, Object]),
+    __metadata("design:returntype", void 0)
+], InventoryController.prototype, "allocateLandedCost", null);
 exports.InventoryController = InventoryController = __decorate([
     (0, common_1.Controller)("inventory"),
     (0, audit_decorator_1.Audit)({ entityType: "inventory", idParam: "id" }),

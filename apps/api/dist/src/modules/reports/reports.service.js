@@ -1,10 +1,43 @@
 "use strict";
+var __createBinding = (this && this.__createBinding) || (Object.create ? (function(o, m, k, k2) {
+    if (k2 === undefined) k2 = k;
+    var desc = Object.getOwnPropertyDescriptor(m, k);
+    if (!desc || ("get" in desc ? !m.__esModule : desc.writable || desc.configurable)) {
+      desc = { enumerable: true, get: function() { return m[k]; } };
+    }
+    Object.defineProperty(o, k2, desc);
+}) : (function(o, m, k, k2) {
+    if (k2 === undefined) k2 = k;
+    o[k2] = m[k];
+}));
+var __setModuleDefault = (this && this.__setModuleDefault) || (Object.create ? (function(o, v) {
+    Object.defineProperty(o, "default", { enumerable: true, value: v });
+}) : function(o, v) {
+    o["default"] = v;
+});
 var __decorate = (this && this.__decorate) || function (decorators, target, key, desc) {
     var c = arguments.length, r = c < 3 ? target : desc === null ? desc = Object.getOwnPropertyDescriptor(target, key) : desc, d;
     if (typeof Reflect === "object" && typeof Reflect.decorate === "function") r = Reflect.decorate(decorators, target, key, desc);
     else for (var i = decorators.length - 1; i >= 0; i--) if (d = decorators[i]) r = (c < 3 ? d(r) : c > 3 ? d(target, key, r) : d(target, key)) || r;
     return c > 3 && r && Object.defineProperty(target, key, r), r;
 };
+var __importStar = (this && this.__importStar) || (function () {
+    var ownKeys = function(o) {
+        ownKeys = Object.getOwnPropertyNames || function (o) {
+            var ar = [];
+            for (var k in o) if (Object.prototype.hasOwnProperty.call(o, k)) ar[ar.length] = k;
+            return ar;
+        };
+        return ownKeys(o);
+    };
+    return function (mod) {
+        if (mod && mod.__esModule) return mod;
+        var result = {};
+        if (mod != null) for (var k = ownKeys(mod), i = 0; i < k.length; i++) if (k[i] !== "default") __createBinding(result, mod, k[i]);
+        __setModuleDefault(result, mod);
+        return result;
+    };
+})();
 var __metadata = (this && this.__metadata) || function (k, v) {
     if (typeof Reflect === "object" && typeof Reflect.metadata === "function") return Reflect.metadata(k, v);
 };
@@ -15,6 +48,7 @@ const client_1 = require("@prisma/client");
 const prisma_service_1 = require("../../common/prisma/prisma.service");
 const nepali_date_1 = require("../../common/date/nepali-date");
 const outbox_service_1 = require("../outbox/outbox.service");
+const XLSX = __importStar(require("xlsx"));
 let ReportsService = class ReportsService {
     prisma;
     outbox;
@@ -89,13 +123,15 @@ let ReportsService = class ReportsService {
         lines.push("");
         lines.push("Income");
         for (const row of data.income) {
-            lines.push(`${row.label} | ${this.formatAmount(row.amount)}`);
+            const label = row.amount.lessThan(new client_1.Prisma.Decimal(0)) ? `Less: ${row.label}` : row.label;
+            lines.push(`${label} | ${this.formatAmount(row.amount)}`);
         }
         lines.push(`Total Income | ${this.formatAmount(data.totalIncome)}`);
         lines.push("");
         lines.push("Expense");
         for (const row of data.expense) {
-            lines.push(`${row.label} | ${this.formatAmount(row.amount)}`);
+            const label = row.amount.lessThan(new client_1.Prisma.Decimal(0)) ? `Less: ${row.label}` : row.label;
+            lines.push(`${label} | ${this.formatAmount(row.amount)}`);
         }
         lines.push(`Total Expense | ${this.formatAmount(data.totalExpense)}`);
         lines.push("");
@@ -166,11 +202,13 @@ let ReportsService = class ReportsService {
     buildProfitLossCsv(data) {
         const rows = [];
         for (const row of data.income) {
-            rows.push({ section: "income", label: row.label, amount: this.formatAmount(row.amount) });
+            const label = row.amount.lessThan(new client_1.Prisma.Decimal(0)) ? `Less: ${row.label}` : row.label;
+            rows.push({ section: "income", label, amount: this.formatAmount(row.amount) });
         }
         rows.push({ section: "income", label: "Total Income", amount: this.formatAmount(data.totalIncome) });
         for (const row of data.expense) {
-            rows.push({ section: "expense", label: row.label, amount: this.formatAmount(row.amount) });
+            const label = row.amount.lessThan(new client_1.Prisma.Decimal(0)) ? `Less: ${row.label}` : row.label;
+            rows.push({ section: "expense", label, amount: this.formatAmount(row.amount) });
         }
         rows.push({ section: "expense", label: "Total Expense", amount: this.formatAmount(data.totalExpense) });
         rows.push({ section: "summary", label: "Net Profit", amount: this.formatAmount(data.netProfit) });
@@ -433,7 +471,7 @@ let ReportsService = class ReportsService {
             whereClause.partyId = filters.partyId;
         const lines = await this.prisma.voucherLine.findMany({
             where: whereClause,
-            include: { voucher: true, account: true, party: true }
+            include: { voucher: { include: { party: true, invoice: true } }, account: true, party: true }
         });
         let running = openingBalance;
         const rows = lines
@@ -444,10 +482,16 @@ let ReportsService = class ReportsService {
             running = running.add(debit).sub(credit);
             const memo = line.voucher.memo || line.account.name + (line.party ? ` — ${line.party.name}` : "");
             return {
+                voucherId: line.voucher.id,
+                invoiceId: line.voucher.invoice?.id || null,
+                invoiceNumber: line.voucher.invoice?.invoiceNo || null,
+                vendorInvoiceNo: line.voucher.vendorInvoiceNo || null,
                 date: line.voucher.voucherDate,
                 dateBs: line.voucher.voucherDateBs || null,
                 ref: line.voucher.voucherNumber,
                 memo,
+                voucherType: line.voucher.voucherType,
+                partyName: line.party?.name || line.voucher.party?.name || null,
                 debit,
                 credit,
                 balance: running
@@ -461,7 +505,7 @@ let ReportsService = class ReportsService {
             balance: running
         };
     }
-    async exportPdf(companyId, input) {
+    async exportPdf(companyId, input, actorUserId) {
         const filters = { from: input.from, to: input.to };
         const range = await this.resolveReportRange(companyId, filters);
         let data;
@@ -483,33 +527,100 @@ let ReportsService = class ReportsService {
             contentText =
                 format === "csv" ? this.buildBalanceSheetCsv(data) : this.buildBalanceSheetText(data, range);
         }
+        else if (input.report === "party-aging") {
+            data = await this.partyAging(companyId, filters);
+            contentText = format === "csv"
+                ? this.rowsToCsv(["Party", "0-30", "31-60", "61-90", "91+", "Total"], (data.rows || []).map((row) => [row.partyName, row.buckets["0-30"], row.buckets["31-60"], row.buckets["61-90"], row.buckets["91+"], row.total]))
+                : `Party aging\nAs of ${data.asOf.toISOString()}\n${(data.rows || []).map((row) => `${row.partyName}: ${row.total}`).join("\n")}`;
+        }
+        else if (input.report === "ledger") {
+            data = await this.partyLedger(companyId, { ...filters, partyId: input.partyId, accountId: input.accountId });
+            contentText = format === "csv"
+                ? this.rowsToCsv(["Date", "Reference", "Party", "Memo", "Debit", "Credit", "Balance"], (data.rows || []).map((row) => [row.date, row.ref, row.partyName, row.memo, row.debit, row.credit, row.balance]))
+                : `Ledger\nOpening balance: ${data.openingBalance}\n${(data.rows || []).map((row) => `${row.date.toISOString()} ${row.ref || ""} ${row.memo || ""} ${row.debit} ${row.credit} ${row.balance}`).join("\n")}`;
+        }
         else {
             data = { message: "Unknown report" };
             contentText = "Unknown report";
         }
-        const contentBase64 = Buffer.from(contentText, "utf8").toString("base64");
+        let contentBase64;
+        if (format === "xlsx") {
+            const rows = [];
+            if (input.report === "trial-balance") {
+                for (const row of data.rows || [])
+                    rows.push({ Code: row.accountCode, Account: row.accountName, Debit: Number(row.debit), Credit: Number(row.credit) });
+                rows.push({ Code: "", Account: "Total", Debit: Number(data.totalDebit), Credit: Number(data.totalCredit) });
+            }
+            else if (input.report === "profit-loss") {
+                for (const row of data.income || [])
+                    rows.push({ Section: "Income", Account: row.label, Amount: Number(row.amount) });
+                for (const row of data.expense || [])
+                    rows.push({ Section: "Expense", Account: row.label, Amount: Number(row.amount) });
+                rows.push({ Section: "Summary", Account: "Net profit", Amount: Number(data.netProfit) });
+            }
+            else if (input.report === "balance-sheet") {
+                for (const section of ["assets", "liabilities", "equity"]) {
+                    for (const row of data[section] || [])
+                        rows.push({ Section: section[0].toUpperCase() + section.slice(1), Account: row.label, Amount: Number(row.amount) });
+                }
+            }
+            else if (input.report === "party-aging") {
+                for (const row of data.rows || [])
+                    rows.push({ Party: row.partyName, "0-30": Number(row.buckets["0-30"]), "31-60": Number(row.buckets["31-60"]), "61-90": Number(row.buckets["61-90"]), "91+": Number(row.buckets["91+"]), Total: Number(row.total) });
+            }
+            else if (input.report === "ledger") {
+                rows.push({ Date: "", Reference: "", Party: "", Memo: "Opening balance", Debit: "", Credit: "", Balance: Number(data.openingBalance) });
+                for (const row of data.rows || [])
+                    rows.push({ Date: row.date, Reference: row.ref, Party: row.partyName, Memo: row.memo, Debit: Number(row.debit), Credit: Number(row.credit), Balance: Number(row.balance) });
+                rows.push({ Date: "", Reference: "", Party: "", Memo: "Closing balance", Debit: "", Credit: "", Balance: Number(data.balance) });
+            }
+            const workbook = XLSX.utils.book_new();
+            XLSX.utils.book_append_sheet(workbook, XLSX.utils.json_to_sheet(rows), "Report");
+            contentBase64 = XLSX.write(workbook, { type: "base64", bookType: "xlsx" });
+        }
+        else {
+            contentBase64 = Buffer.from(contentText, "utf8").toString("base64");
+        }
         const dateStamp = new Date().toISOString().slice(0, 10).replace(/-/g, "");
-        const extension = format === "csv" ? "csv" : "pdf";
+        const extension = format === "xlsx" ? "xlsx" : format === "csv" ? "csv" : "pdf";
         if (format === "csv") {
             contentType = "text/csv";
         }
+        else if (format === "xlsx") {
+            contentType = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+        }
         const fileName = `${input.report}-${dateStamp}.${extension}`;
-        await this.outbox.enqueue(companyId, "report.export", {
+        const exportEvent = await this.outbox.enqueue(companyId, "report.export", {
             report: input.report,
             format,
             from: input.from ? input.from.toISOString() : null,
             to: input.to ? input.to.toISOString() : null,
-            fileName
+            partyId: input.partyId || null,
+            accountId: input.accountId || null,
+            fileName,
+            actorUserId
         });
         return {
             report: input.report,
+            exportId: exportEvent.id,
             generatedAt: new Date(),
             format,
             fileName,
             contentType,
             contentBase64,
+            period: {
+                from: range.from ? range.from.toISOString() : null,
+                to: range.to ? range.to.toISOString() : null
+            },
             data
         };
+    }
+    rowsToCsv(headers, rows) {
+        const cell = (value) => {
+            const raw = value instanceof client_1.Prisma.Decimal ? value.toString() : value instanceof Date ? value.toISOString().slice(0, 10) : String(value ?? "");
+            return `"${raw.replace(/"/g, '""')}"`;
+        };
+        return [headers.map(cell).join(","), ...rows.map((row) => row.map(cell).join(","))].join("\n");
     }
 };
 exports.ReportsService = ReportsService;

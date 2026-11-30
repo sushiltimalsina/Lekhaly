@@ -40,6 +40,7 @@ export declare class ItemsController {
             parentId: string | null;
             isPostable: boolean;
             isActive: boolean;
+            isContra: boolean;
         } | null;
         expenseAccount: {
             id: string;
@@ -54,6 +55,7 @@ export declare class ItemsController {
             parentId: string | null;
             isPostable: boolean;
             isActive: boolean;
+            isContra: boolean;
         } | null;
         itemTaxCodes: ({
             taxCode: {
@@ -198,6 +200,7 @@ export declare class ItemsController {
             parentId: string | null;
             isPostable: boolean;
             isActive: boolean;
+            isContra: boolean;
         } | null;
         expenseAccount: {
             id: string;
@@ -212,6 +215,7 @@ export declare class ItemsController {
             parentId: string | null;
             isPostable: boolean;
             isActive: boolean;
+            isContra: boolean;
         } | null;
         itemTaxCodes: ({
             taxCode: {
@@ -356,6 +360,7 @@ export declare class ItemsController {
             parentId: string | null;
             isPostable: boolean;
             isActive: boolean;
+            isContra: boolean;
         } | null;
         expenseAccount: {
             id: string;
@@ -370,6 +375,7 @@ export declare class ItemsController {
             parentId: string | null;
             isPostable: boolean;
             isActive: boolean;
+            isContra: boolean;
         } | null;
         itemTaxCodes: ({
             taxCode: {
@@ -569,6 +575,7 @@ export declare class ItemsController {
             parentId: string | null;
             isPostable: boolean;
             isActive: boolean;
+            isContra: boolean;
         } | null;
         expenseAccount: {
             id: string;
@@ -583,6 +590,7 @@ export declare class ItemsController {
             parentId: string | null;
             isPostable: boolean;
             isActive: boolean;
+            isContra: boolean;
         } | null;
         itemTaxCodes: ({
             taxCode: {

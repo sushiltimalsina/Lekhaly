@@ -28,6 +28,7 @@ export declare const CreateInvoiceDraftSchema: z.ZodObject<{
     receivableAccountId: z.ZodString;
     memo: z.ZodOptional<z.ZodString>;
     additionalNote: z.ZodOptional<z.ZodString>;
+    termsText: z.ZodOptional<z.ZodString>;
     paymentMethodId: z.ZodNullable<z.ZodOptional<z.ZodString>>;
     saleTypeId: z.ZodNullable<z.ZodOptional<z.ZodString>>;
     items: z.ZodArray<z.ZodObject<{

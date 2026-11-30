@@ -14,6 +14,7 @@ var __param = (this && this.__param) || function (paramIndex, decorator) {
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.ReportsController = void 0;
 const common_1 = require("@nestjs/common");
+const audit_decorator_1 = require("../../common/audit/audit.decorator");
 const auth_decorator_1 = require("../../common/auth/auth.decorator");
 const zod_pipe_1 = require("../../common/zod/zod.pipe");
 const report_schemas_1 = require("./dto/report.schemas");
@@ -48,7 +49,7 @@ let ReportsController = class ReportsController {
         return this.reports.partyLedger(user.companyId, query);
     }
     export(user, body) {
-        return this.reports.exportPdf(user.companyId, body);
+        return this.reports.exportPdf(user.companyId, body, user.sub);
     }
 };
 exports.ReportsController = ReportsController;
@@ -116,6 +117,7 @@ __decorate([
 ], ReportsController.prototype, "partyLedger", null);
 __decorate([
     (0, common_1.Post)("export"),
+    (0, audit_decorator_1.Audit)({ entityType: "report_export" }),
     (0, auth_decorator_1.RequirePerm)("export.pdf"),
     (0, auth_decorator_1.RequireStep)("sensitive"),
     __param(0, (0, auth_decorator_1.CurrentUser)()),

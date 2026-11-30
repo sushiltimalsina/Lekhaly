@@ -4,7 +4,8 @@ exports.NextNumberSchema = exports.PullQuerySchema = exports.PushChangeSchema = 
 const zod_1 = require("zod");
 exports.RegisterDeviceSchema = zod_1.z.object({
     label: zod_1.z.string().trim().min(2).max(64),
-    platform: zod_1.z.enum(["windows", "mac", "linux", "web"])
+    platform: zod_1.z.enum(["windows", "mac", "linux", "web", "ios", "android"]),
+    clientId: zod_1.z.string().uuid().optional()
 });
 exports.PushChangeSchema = zod_1.z.object({
     deviceId: zod_1.z.string().uuid(),

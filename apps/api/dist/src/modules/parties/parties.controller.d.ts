@@ -15,7 +15,9 @@ export declare class PartiesController {
         panNumber: string | null;
         vatNumber: string | null;
         type: import("@prisma/client").$Enums.PartyType;
+        receivableAccountId: string | null;
         isActive: boolean;
+        payableAccountId: string | null;
     }>;
     update(user: AuthUser, id: string, body: any): Promise<{
         id: string;
@@ -29,7 +31,9 @@ export declare class PartiesController {
         panNumber: string | null;
         vatNumber: string | null;
         type: import("@prisma/client").$Enums.PartyType;
+        receivableAccountId: string | null;
         isActive: boolean;
+        payableAccountId: string | null;
     }>;
     get(user: AuthUser, id: string): Promise<{
         id: string;
@@ -43,7 +47,9 @@ export declare class PartiesController {
         panNumber: string | null;
         vatNumber: string | null;
         type: import("@prisma/client").$Enums.PartyType;
+        receivableAccountId: string | null;
         isActive: boolean;
+        payableAccountId: string | null;
     }>;
     list(user: AuthUser, query: any): Promise<{
         id: string;
@@ -57,7 +63,9 @@ export declare class PartiesController {
         panNumber: string | null;
         vatNumber: string | null;
         type: import("@prisma/client").$Enums.PartyType;
+        receivableAccountId: string | null;
         isActive: boolean;
+        payableAccountId: string | null;
     }[]>;
     remove(user: AuthUser, id: string): Promise<{
         id: string;
@@ -71,7 +79,9 @@ export declare class PartiesController {
         panNumber: string | null;
         vatNumber: string | null;
         type: import("@prisma/client").$Enums.PartyType;
+        receivableAccountId: string | null;
         isActive: boolean;
+        payableAccountId: string | null;
     }>;
     restore(user: AuthUser, id: string): Promise<{
         id: string;
@@ -85,6 +95,8 @@ export declare class PartiesController {
         panNumber: string | null;
         vatNumber: string | null;
         type: import("@prisma/client").$Enums.PartyType;
+        receivableAccountId: string | null;
         isActive: boolean;
+        payableAccountId: string | null;
     }>;
 }

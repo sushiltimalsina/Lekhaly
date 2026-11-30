@@ -89,7 +89,7 @@ __decorate([
     (0, auth_decorator_1.RequirePerm)("masters.read"),
     __param(0, (0, auth_decorator_1.CurrentUser)()),
     __param(1, (0, common_1.Param)("id")),
-    __param(2, (0, common_1.Query)(new zod_pipe_1.ZodValidationPipe(inventory_schemas_1.StockQuerySchema))),
+    __param(2, (0, common_1.Query)(new zod_pipe_1.ZodValidationPipe(inventory_schemas_1.ItemStockQuerySchema))),
     __metadata("design:type", Function),
     __metadata("design:paramtypes", [Object, String, Object]),
     __metadata("design:returntype", void 0)

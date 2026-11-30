@@ -228,6 +228,75 @@ let VouchersService = class VouchersService {
             throw new common_1.BadRequestException("Party is not allowed for this voucher type");
         }
     }
+    async applyPartyControlAccount(db, companyId, voucherType, partyId, lines) {
+        if (voucherType === client_1.VoucherType.purchase || voucherType === client_1.VoucherType.purchase_return) {
+            if (!partyId)
+                throw new common_1.BadRequestException("Vendor is required for this voucher type");
+            const party = await db.party.findFirst({ where: { id: partyId, companyId } });
+            if (!party)
+                throw new common_1.BadRequestException("Vendor not found");
+            if (party.type !== "supplier" && party.type !== "both") {
+                throw new common_1.BadRequestException("Purchase vouchers require a vendor party");
+            }
+            let accountId = party.payableAccountId;
+            if (!accountId) {
+                const defaultAccount = await db.chartOfAccount.findFirst({
+                    where: { companyId, type: "liability", code: "3111", isActive: true, isPostable: true },
+                    select: { id: true }
+                });
+                accountId = defaultAccount?.id;
+            }
+            if (!accountId) {
+                throw new common_1.BadRequestException("Vendor is not linked to an Accounts Payable account");
+            }
+            const account = await db.chartOfAccount.findFirst({
+                where: { id: accountId, companyId, type: "liability", isActive: true, isPostable: true },
+                select: { id: true }
+            });
+            if (!account)
+                throw new common_1.BadRequestException("Vendor Accounts Payable account is invalid or inactive");
+            let partyLineCount = 0;
+            const normalizedLines = lines.map((line) => {
+                if (line.partyId !== partyId || line.itemId)
+                    return line;
+                partyLineCount += 1;
+                return { ...line, accountId };
+            });
+            if (partyLineCount === 0) {
+                throw new common_1.BadRequestException("Purchase voucher must include a vendor Accounts Payable line");
+            }
+            return normalizedLines;
+        }
+        if (voucherType !== client_1.VoucherType.receipt && voucherType !== client_1.VoucherType.payment)
+            return lines;
+        return Promise.all(lines.map(async (line) => {
+            if (!line.partyId || line.itemId)
+                return line;
+            const party = await db.party.findFirst({ where: { id: line.partyId, companyId } });
+            if (!party)
+                throw new common_1.BadRequestException("Party not found");
+            const isPayable = party.type === "supplier" ||
+                (party.type === "both" && voucherType === client_1.VoucherType.payment);
+            const controlType = isPayable ? "liability" : "asset";
+            const controlCode = isPayable ? "3111" : "1121";
+            const accountId = isPayable ? party.payableAccountId : party.receivableAccountId;
+            const resolvedAccountId = accountId ?? (await db.chartOfAccount.findFirst({
+                where: { companyId, type: controlType, code: controlCode, isActive: true, isPostable: true },
+                select: { id: true }
+            }))?.id;
+            if (!resolvedAccountId) {
+                throw new common_1.BadRequestException(`Party is not linked to an Accounts ${isPayable ? "Payable" : "Receivable"} account`);
+            }
+            const account = await db.chartOfAccount.findFirst({
+                where: { id: resolvedAccountId, companyId, type: controlType, isActive: true, isPostable: true },
+                select: { id: true }
+            });
+            if (!account) {
+                throw new common_1.BadRequestException(`Party Accounts ${isPayable ? "Payable" : "Receivable"} account is invalid or inactive`);
+            }
+            return { ...line, accountId: resolvedAccountId };
+        }));
+    }
     toJsonSafe(value) {
         return JSON.parse(JSON.stringify(value));
     }
@@ -483,8 +552,9 @@ let VouchersService = class VouchersService {
         const company = await this.getCompanyOrThrow(user.companyId);
         const resolved = (0, nepali_date_1.resolveAdDate)(input.voucherDate, input.voucherDateBs);
         this.ensureVoucherDate(company, resolved.date);
-        await this.validateReferences(user.companyId, input, input.voucherType);
-        const lines = this.normalizeLines(input.lines);
+        const inputLines = await this.applyPartyControlAccount(this.prisma, user.companyId, input.voucherType, input.partyId, input.lines);
+        await this.validateReferences(user.companyId, { ...input, lines: inputLines }, input.voucherType);
+        const lines = this.normalizeLines(inputLines);
         const voucher = await this.prisma.voucher.create({
             data: {
                 companyId: user.companyId,
@@ -496,6 +566,10 @@ let VouchersService = class VouchersService {
                 referenceNo: input.referenceNo,
                 vendorInvoiceNo: input.vendorInvoiceNo,
                 vendorInvoiceDate: input.vendorInvoiceDate,
+                paymentMethod: input.paymentMethod,
+                paymentMethodId: input.paymentMethodId,
+                purchaseType: input.purchaseType,
+                purchaseTypeId: input.purchaseTypeId,
                 memo: input.memo,
                 additionalNote: input.additionalNote,
                 createdByUserId: user.sub,
@@ -524,6 +598,9 @@ let VouchersService = class VouchersService {
         const nextType = input.voucherType ?? voucher.voucherType;
         const nextParty = input.partyId !== undefined ? input.partyId : voucher.partyId ? voucher.partyId : undefined;
         this.enforceVoucherRules(nextType, nextParty);
+        const inputLines = input.lines
+            ? await this.applyPartyControlAccount(this.prisma, user.companyId, nextType, nextParty, input.lines)
+            : undefined;
         const data = {};
         if (input.voucherType)
             data.voucherType = input.voucherType;
@@ -536,6 +613,14 @@ let VouchersService = class VouchersService {
             data.vendorInvoiceNo = input.vendorInvoiceNo;
         if (input.vendorInvoiceDate !== undefined)
             data.vendorInvoiceDate = input.vendorInvoiceDate;
+        if (input.paymentMethod !== undefined)
+            data.paymentMethod = input.paymentMethod;
+        if (input.paymentMethodId !== undefined)
+            data.paymentMethodId = input.paymentMethodId;
+        if (input.purchaseType !== undefined)
+            data.purchaseType = input.purchaseType;
+        if (input.purchaseTypeId !== undefined)
+            data.purchaseTypeId = input.purchaseTypeId;
         if (input.memo !== undefined)
             data.memo = input.memo;
         if (input.additionalNote !== undefined)
@@ -548,10 +633,11 @@ let VouchersService = class VouchersService {
                 data.voucherDateBs = resolved.bs || null;
                 this.ensureVoucherDate(company, resolved.date);
             }
-            if (input.lines || input.partyId)
-                await this.validateReferences(user.companyId, input, nextType);
+            if (input.lines || input.partyId) {
+                await this.validateReferences(user.companyId, { ...input, lines: inputLines ?? input.lines }, nextType);
+            }
             if (input.lines) {
-                const lines = this.normalizeLines(input.lines);
+                const lines = this.normalizeLines(inputLines);
                 await tx.voucherLine.deleteMany({ where: { voucherId: voucher.id } });
                 await tx.voucherLine.createMany({
                     data: lines.map((l) => ({ ...l, accountId: l.accountId, voucherId: voucher.id, companyId: user.companyId }))
@@ -607,7 +693,12 @@ let VouchersService = class VouchersService {
             if (voucher.lines.length === 0)
                 throw new common_1.BadRequestException("Voucher has no lines");
             this.enforceVoucherRules(voucher.voucherType, voucher.partyId);
-            const normalized = voucher.lines.map((l) => ({
+            const postingLines = await this.applyPartyControlAccount(tx, user.companyId, voucher.voucherType, voucher.partyId, voucher.lines);
+            const payableLineUpdates = postingLines.flatMap((line, index) => line.accountId !== voucher.lines[index].accountId ? [{ id: voucher.lines[index].id, accountId: line.accountId }] : []);
+            for (const line of payableLineUpdates) {
+                await tx.voucherLine.update({ where: { id: line.id }, data: { accountId: line.accountId } });
+            }
+            const normalized = postingLines.map((l) => ({
                 lineNo: l.lineNo,
                 accountId: l.accountId,
                 debit: l.debit,
@@ -639,7 +730,7 @@ let VouchersService = class VouchersService {
             this.ensureVoucherDate(company, voucher.voucherDate);
             await this.validateReferences(user.companyId, {
                 partyId: voucher.partyId || undefined,
-                lines: voucher.lines.map((l) => ({
+                lines: postingLines.map((l) => ({
                     accountId: l.accountId,
                     partyId: l.partyId || undefined,
                     itemId: l.itemId || undefined,
@@ -1030,7 +1121,12 @@ let VouchersService = class VouchersService {
         const voucher = await this.prisma.voucher.findFirst({
             where: { id: voucherId, companyId: user.companyId },
             include: {
-                lines: true,
+                lines: {
+                    include: {
+                        item: { select: { id: true, name: true } },
+                        account: { select: { id: true, name: true } },
+                    },
+                },
                 party: {
                     select: { id: true, name: true }
                 }
@@ -1038,7 +1134,35 @@ let VouchersService = class VouchersService {
         });
         if (!voucher)
             throw new common_1.NotFoundException("Voucher not found");
-        return voucher;
+        if (voucher.voucherType !== client_1.VoucherType.purchase && voucher.voucherType !== client_1.VoucherType.purchase_return)
+            return voucher;
+        const accountIds = Array.from(new Set(voucher.lines.map((line) => line.accountId)));
+        const sundryAccounts = accountIds.length
+            ? await this.prisma.billSundry.findMany({
+                where: { companyId: user.companyId, accountId: { in: accountIds } },
+                select: { accountId: true, name: true, type: true },
+            })
+            : [];
+        const sundryByAccount = new Map(sundryAccounts.map((sundry) => [sundry.accountId, sundry]));
+        const vendorBalancingAccountIds = new Set(voucher.lines.flatMap((line) => {
+            if (line.itemId)
+                return [];
+            const isPartyLine = line.partyId === voucher.partyId;
+            const isLegacyPartyLine = !line.partyId && Number(line.debit) > 0 && Number(line.credit) === 0 && line.description === voucher.memo;
+            return isPartyLine || isLegacyPartyLine ? [line.accountId] : [];
+        }));
+        const sundries = voucher.lines.flatMap((line) => {
+            const sundry = sundryByAccount.get(line.accountId);
+            if (line.itemId || vendorBalancingAccountIds.has(line.accountId) || !sundry)
+                return [];
+            return [{
+                    id: line.id,
+                    name: line.description || sundry.name,
+                    type: sundry.type,
+                    amount: Number(line.debit) || Number(line.credit) || 0,
+                }];
+        });
+        return { ...voucher, sundries };
     }
     async list(user, filters) {
         const where = { companyId: user.companyId };
@@ -1081,6 +1205,7 @@ let VouchersService = class VouchersService {
                 skip: filters.skip || 0,
                 take: filters.take || 50,
                 include: {
+                    invoice: { select: { id: true } },
                     party: { select: { id: true, name: true, panNumber: true, vatNumber: true } },
                     lines: {
                         include: {

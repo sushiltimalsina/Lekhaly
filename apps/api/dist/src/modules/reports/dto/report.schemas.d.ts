@@ -23,14 +23,19 @@ export declare const LedgerQuerySchema: z.ZodObject<{
 }, z.core.$strip>;
 export declare const ExportReportSchema: z.ZodObject<{
     report: z.ZodEnum<{
+        ledger: "ledger";
         "trial-balance": "trial-balance";
         "profit-loss": "profit-loss";
         "balance-sheet": "balance-sheet";
+        "party-aging": "party-aging";
     }>;
     format: z.ZodDefault<z.ZodEnum<{
         csv: "csv";
+        xlsx: "xlsx";
         pdf: "pdf";
     }>>;
     from: z.ZodOptional<z.ZodCoercedDate<unknown>>;
     to: z.ZodOptional<z.ZodCoercedDate<unknown>>;
+    partyId: z.ZodOptional<z.ZodString>;
+    accountId: z.ZodOptional<z.ZodString>;
 }, z.core.$strip>;

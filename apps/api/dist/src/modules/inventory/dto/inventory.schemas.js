@@ -1,6 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.SerialMovementQuerySchema = exports.SerialQuerySchema = exports.InventorySettingsSchema = exports.InventoryAlertsQuerySchema = exports.StockTransferSchema = exports.TrackedStockQuerySchema = exports.StockValuationQuerySchema = exports.StockAgingQuerySchema = exports.BatchLotMasterQuerySchema = exports.InventoryPeriodCloseQuerySchema = exports.InventoryPeriodCloseSchema = exports.MovementApprovalActionSchema = exports.MovementApprovalQuerySchema = exports.MovementApprovalRequestSchema = exports.ReservationQuerySchema = exports.SalesOrderReservationSchema = exports.StockDispatchSchema = exports.StockDispatchQuerySchema = exports.GoodsReceiptQuerySchema = exports.GoodsReceiptSchema = exports.StockQuerySchema = exports.StockAdjustmentSchema = void 0;
+exports.LandedCostAllocateSchema = exports.LandedCostPreviewSchema = exports.SerialMovementQuerySchema = exports.SerialQuerySchema = exports.InventorySettingsSchema = exports.InventoryAlertsQuerySchema = exports.StockTransferSchema = exports.TrackedStockQuerySchema = exports.StockValuationQuerySchema = exports.StockAgingQuerySchema = exports.BatchLotMasterQuerySchema = exports.InventoryPeriodCloseQuerySchema = exports.InventoryPeriodCloseSchema = exports.MovementApprovalActionSchema = exports.MovementApprovalQuerySchema = exports.MovementApprovalRequestSchema = exports.ReservationQuerySchema = exports.SalesOrderReservationSchema = exports.StockDispatchSchema = exports.StockDispatchQuerySchema = exports.GoodsReceiptQuerySchema = exports.GoodsReceiptSchema = exports.ItemStockQuerySchema = exports.StockQuerySchema = exports.StockAdjustmentSchema = void 0;
 const zod_1 = require("zod");
 exports.StockAdjustmentSchema = zod_1.z.object({
     itemId: zod_1.z.string().uuid(),
@@ -33,8 +33,10 @@ exports.StockAdjustmentSchema = zod_1.z.object({
 });
 exports.StockQuerySchema = zod_1.z.object({
     from: zod_1.z.coerce.date().optional(),
-    to: zod_1.z.coerce.date().optional()
+    to: zod_1.z.coerce.date().optional(),
+    warehouseId: zod_1.z.string().uuid().optional()
 });
+exports.ItemStockQuerySchema = exports.StockQuerySchema;
 const TrackedMovementLineSchema = zod_1.z.object({
     itemId: zod_1.z.string().uuid(),
     qty: zod_1.z.number().positive(),
@@ -227,5 +229,19 @@ exports.SerialMovementQuerySchema = zod_1.z.object({
     serialNo: zod_1.z.string().trim().max(120).optional(),
     voucherId: zod_1.z.string().uuid().optional(),
     take: zod_1.z.coerce.number().int().min(1).max(1000).optional()
+});
+exports.LandedCostPreviewSchema = zod_1.z.object({
+    expenseVoucherId: zod_1.z.string().uuid(),
+    purchaseVoucherId: zod_1.z.string().uuid(),
+    allocationMethod: zod_1.z.enum(["value", "quantity"])
+});
+exports.LandedCostAllocateSchema = zod_1.z.object({
+    expenseVoucherId: zod_1.z.string().uuid(),
+    purchaseVoucherId: zod_1.z.string().uuid(),
+    allocationMethod: zod_1.z.enum(["value", "quantity"]),
+    allocationLines: zod_1.z.array(zod_1.z.object({
+        purchaseVoucherLineId: zod_1.z.string().uuid(),
+        amount: zod_1.z.number().positive()
+    })).min(1)
 });
 //# sourceMappingURL=inventory.schemas.js.map

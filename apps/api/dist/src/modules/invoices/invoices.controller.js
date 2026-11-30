@@ -24,8 +24,8 @@ let InvoicesController = class InvoicesController {
     constructor(invoices) {
         this.invoices = invoices;
     }
-    createDraft(user, body) {
-        return this.invoices.createDraft(user, body);
+    createDraft(user, body, idempotencyKey) {
+        return this.invoices.createDraft(user, body, undefined, idempotencyKey);
     }
     updateDraft(user, id, body) {
         return this.invoices.updateDraft(user, id, body);
@@ -52,8 +52,9 @@ __decorate([
     (0, auth_decorator_1.RequirePerm)("voucher.draft.create"),
     __param(0, (0, auth_decorator_1.CurrentUser)()),
     __param(1, (0, common_1.Body)(new zod_pipe_1.ZodValidationPipe(invoice_schemas_1.CreateInvoiceDraftSchema))),
+    __param(2, (0, common_1.Headers)("Idempotency-Key")),
     __metadata("design:type", Function),
-    __metadata("design:paramtypes", [Object, Object]),
+    __metadata("design:paramtypes", [Object, Object, String]),
     __metadata("design:returntype", void 0)
 ], InvoicesController.prototype, "createDraft", null);
 __decorate([
