@@ -1,0 +1,46 @@
+{
+  "expo": {
+    "name": "Lekhaly",
+    "slug": "lekhaly-mobile",
+    "scheme": "lekhaly",
+    "version": "0.1.0",
+    "orientation": "default",
+    "userInterfaceStyle": "automatic",
+    "splash": {
+      "backgroundColor": "#f5f7fb"
+    },
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.lekhaly.mobile"
+    },
+    "android": {
+      "package": "com.lekhaly.mobile",
+      "blockedPermissions": ["android.permission.RECORD_AUDIO"],
+      "adaptiveIcon": {
+        "backgroundColor": "#155EEF"
+      }
+    },
+    "plugins": [
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Allow Lekhaly to scan item barcodes.",
+          "recordAudioAndroidPermission": false
+        }
+      ],
+      [
+        "expo-secure-store",
+        {
+          "faceIDPermission": "Allow Lekhaly to use Face ID to unlock the app."
+        }
+      ],
+      [
+        "expo-notifications",
+        {
+          "color": "#155EEF",
+          "defaultChannel": "stock-alerts"
+        }
+      ]
+    ]
+  }
+}
