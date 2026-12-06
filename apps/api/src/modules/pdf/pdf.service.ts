@@ -1,6 +1,26 @@
 import { Injectable, NotFoundException } from "@nestjs/common";
+import { Prisma } from "@prisma/client";
 import { PrismaService } from "../../common/prisma/prisma.service";
 import type { AuthUser } from "../../common/auth/auth.types";
+import { identitySnapshot, itemSnapshot } from "../../common/transactions/document-snapshot";
+import { renderTransactionPrint } from "./transaction-print";
+
+function textProperty(snapshot: Prisma.JsonValue | undefined, key: string) {
+  if (snapshot && typeof snapshot === "object" && !Array.isArray(snapshot)) {
+    const value = snapshot[key];
+    if (typeof value === "string") return value;
+  }
+  return null;
+}
+
+function printedIdentity(snapshot: Prisma.JsonValue | undefined, current: Parameters<typeof identitySnapshot>[0]) {
+  return snapshot ? {
+    name: textProperty(snapshot, "name") ?? current.name,
+    address: textProperty(snapshot, "address"),
+    panNumber: textProperty(snapshot, "panNumber"),
+    vatNumber: textProperty(snapshot, "vatNumber")
+  } : identitySnapshot(current);
+}
 
 @Injectable()
 export class PdfService {
@@ -14,6 +34,99 @@ export class PdfService {
         payload: JSON.parse(JSON.stringify(payload))
       }
     });
+  }
+
+  async printInvoice(user: AuthUser, id: string) {
+    const invoice = await this.prisma.invoice.findFirst({
+      where: { id, companyId: user.companyId },
+      include: {
+        company: true, party: true, paymentMethod: true, sundries: true,
+        items: { include: { item: true }, orderBy: { createdAt: "asc" } },
+        voucher: { select: { postedAt: true } },
+        originalInvoice: { select: { invoiceNo: true, date: true } }
+      }
+    });
+    if (!invoice) throw new NotFoundException("Invoice not found");
+    const seller = printedIdentity(invoice.issuerSnapshot, invoice.company);
+    const isReturn = invoice.type === "sales_return";
+    return { html: renderTransactionPrint({
+      title: isReturn ? "Credit Note" : seller.vatNumber ? "Tax Invoice" : "Sales Invoice",
+      number: invoice.invoiceNo,
+      status: invoice.status,
+      currency: invoice.documentCurrency ?? invoice.company.baseCurrency,
+      issueDate: invoice.voucher?.postedAt,
+      date: invoice.date,
+      dateBs: invoice.dateBs,
+      invoiceReference: invoice.originalInvoice?.invoiceNo ?? (isReturn ? invoice.referenceNo : null),
+      invoiceDate: invoice.originalInvoice?.date,
+      reason: invoice.returnReason,
+      payment: invoice.paymentMethod?.name,
+      seller,
+      buyer: printedIdentity(invoice.partySnapshot, invoice.party),
+      lines: invoice.items.map((line) => {
+        const snapshot = line.itemSnapshot ?? (line.item && itemSnapshot(line.item));
+        return {
+          description: line.description ?? textProperty(snapshot, "name") ?? "Item",
+          unit: textProperty(snapshot, "unit"),
+          hsCode: textProperty(snapshot, "hsCode"),
+          qty: line.qty, rate: line.rate, amount: line.amount, vat: line.taxAmount
+        };
+      }),
+      adjustments: invoice.sundries.map((line) => ({ name: line.name, amount: line.type === "less" ? line.amount.neg() : line.amount })),
+      total: invoice.total,
+      vat: invoice.vatAmount,
+      authorization: invoice.status === "posted"
+    }) };
+  }
+
+  async printPurchase(user: AuthUser, id: string) {
+    const voucher = await this.prisma.voucher.findFirst({
+      where: { id, companyId: user.companyId, voucherType: { in: ["purchase", "purchase_return"] } },
+      include: {
+        company: true, party: true,
+        lines: { include: { item: true }, orderBy: { lineNo: "asc" } },
+        originalPurchase: { select: { vendorInvoiceNo: true, vendorInvoiceDate: true, voucherNumber: true, voucherDate: true } }
+      }
+    });
+    if (!voucher?.party) throw new NotFoundException("Purchase document not found");
+    const isReturn = voucher.voucherType === "purchase_return";
+    const partyLines = voucher.lines.filter((line) => line.partyId === voucher.partyId && !line.itemId);
+    const total = partyLines.reduce((sum, line) => sum.add(isReturn ? line.debit : line.credit), new Prisma.Decimal(0));
+    const printedLines = voucher.lines.filter((line) => line.itemId).map((line) => {
+      const snapshot = line.itemSnapshot ?? (line.item && itemSnapshot(line.item));
+      const amount = isReturn ? line.credit : line.debit;
+      return {
+        description: line.description ?? textProperty(snapshot, "name") ?? "Item",
+        unit: textProperty(snapshot, "unit"), hsCode: textProperty(snapshot, "hsCode"),
+        qty: line.qty, rate: line.qty.gt(0) ? amount.div(line.qty) : new Prisma.Decimal(0),
+        amount, vat: line.taxAmount
+      };
+    });
+    const adjustments = voucher.lines.filter((line) => !line.itemId && !line.partyId && !line.taxCodeId)
+      .map((line) => ({ name: line.description || "Adjustment", amount: isReturn ? line.credit.sub(line.debit) : line.debit.sub(line.credit) }));
+    const vat = printedLines.reduce((sum, line) => sum.add(line.vat), new Prisma.Decimal(0));
+    return { html: renderTransactionPrint({
+      title: isReturn ? "Purchase Return / Debit Note" : "Internal Purchase Voucher",
+      number: voucher.voucherNumber,
+      status: voucher.status,
+      currency: voucher.documentCurrency ?? voucher.company.baseCurrency,
+      issueDate: voucher.postedAt,
+      date: voucher.voucherDate,
+      dateBs: voucher.voucherDateBs,
+      invoiceReference: voucher.vendorInvoiceNo ?? voucher.originalPurchase?.voucherNumber ?? voucher.referenceNo,
+      invoiceDate: voucher.vendorInvoiceDate ?? voucher.originalPurchase?.voucherDate,
+      supplierNoteNo: voucher.supplierCreditNoteNo,
+      supplierNoteDate: voucher.supplierCreditNoteDate,
+      reason: voucher.returnReason,
+      payment: voucher.paymentMethod,
+      seller: printedIdentity(voucher.partySnapshot, voucher.party),
+      buyer: printedIdentity(voucher.issuerSnapshot, voucher.company),
+      lines: printedLines,
+      adjustments,
+      total,
+      vat,
+      authorization: isReturn && voucher.status === "posted"
+    }) };
   }
 
   async getJob(user: AuthUser, id: string) {

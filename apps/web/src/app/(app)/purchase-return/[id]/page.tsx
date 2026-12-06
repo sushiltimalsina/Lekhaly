@@ -8,7 +8,7 @@ import StatusBadge, { DocStatus } from "@/components/app/status-badge";
 import { MoneyText } from "@/components/app/money";
 import ConfirmDialog from "@/components/app/confirm-dialog";
 import { getVoucher, postVoucher, voidVoucher } from "@/lib/api/vouchers";
-import { generateInvoicePdf, getPdfJobUrl } from "@/lib/api/pdf";
+import { openTransactionPrint } from "@/lib/api/pdf";
 import { useDateFormat } from "@/lib/date-format";
 import { getDateDisplay } from "@/lib/dates/display";
 import RegisterBackButton from "@/components/app/register-back-button";
@@ -49,11 +49,11 @@ export default function PurchaseReturnDetailPage() {
     const status: DocStatus = (voucher?.status ?? "draft") as DocStatus;
     const voucherNumber = voucher?.voucherNumber || voucher?.invoiceNumber || voucher?.number || "Purchase Return Draft";
     const vendorName = voucher?.partyName || voucher?.party?.name || voucher?.vendor?.name || voucher?.supplier?.name || "—";
-    const originalInvoiceReference = voucher?.vendorInvoiceNo || voucher?.referenceNo || "—";
+    const originalInvoiceReference = voucher?.vendorInvoiceNo || voucher?.originalPurchase?.voucherNumber || voucher?.referenceNo || "—";
     const purchaseReturnType = voucher?.purchaseType || "—";
     const paymentMethod = voucher?.paymentMethod || "—";
     const returnDate = getDateDisplay({ ad: voucher?.voucherDate, bs: voucher?.voucherDateBs, format: dateFormat });
-    const originalInvoiceDateValue = voucher?.vendorInvoiceDate || voucher?.voucherDate;
+    const originalInvoiceDateValue = voucher?.vendorInvoiceDate || voucher?.originalPurchase?.voucherDate;
     const originalInvoiceDate = originalInvoiceDateValue
         ? getDateDisplay({ ad: originalInvoiceDateValue, bs: voucher?.vendorInvoiceDate ? voucher?.vendorInvoiceDateBs : voucher?.voucherDateBs, format: dateFormat })
         : null;
@@ -102,13 +102,7 @@ export default function PurchaseReturnDetailPage() {
         setActionLoading(true);
         setError(null);
         try {
-            const job: any = await generateInvoicePdf(id);
-            const jobId = job?.id ?? job?.jobId ?? job?.pdfJobId;
-            if (!jobId) throw new Error("PDF job id not returned by server");
-            const urlRes: any = await getPdfJobUrl(jobId);
-            const url = urlRes?.url ?? urlRes?.signedUrl ?? urlRes;
-            if (!url) throw new Error("PDF URL not returned by server");
-            window.open(url, "_blank", "noopener,noreferrer");
+            await openTransactionPrint("voucher", id);
         } catch (e: any) {
             setError(e?.message ?? "Failed to generate PDF");
         } finally {
@@ -264,6 +258,11 @@ export default function PurchaseReturnDetailPage() {
                         <div className="rounded-3xl border bg-white/90 p-8 shadow-sm dark:bg-slate-900/80">
                             <div className="text-xs font-bold uppercase tracking-wider text-slate-400 mb-6">Purchase Return Details</div>
                             <div className="space-y-6">
+                                {voucher?.returnReason && <div>
+                                    <div className="text-xs font-medium text-muted-foreground">Return reason</div>
+                                    <p className="mt-1 text-sm">{voucher.returnReason}</p>
+                                </div>}
+
                                 <div className="flex items-start gap-4">
                                     <div className="h-10 w-10 flex items-center justify-center rounded-xl bg-amber-50 text-amber-600 dark:bg-amber-900/20 dark:text-amber-400 shrink-0"><Calendar className="h-5 w-5" /></div>
                                     <div>

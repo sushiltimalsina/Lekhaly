@@ -1,5 +1,6 @@
 "use client";
 
+import { openTransactionPrint } from "@/lib/api/pdf";
 import * as React from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
@@ -82,6 +83,16 @@ export default function PurchaseDetailPage() {
         return dr;
     }, [voucher]);
 
+    async function printDocument() {
+        if (!id) return;
+        setError(null);
+        try {
+            await openTransactionPrint("voucher", id);
+        } catch (error) {
+            setError(error instanceof Error ? error.message : "Failed to open print preview");
+        }
+    }
+
     async function onPost() {
         if (!id) return;
         setActionLoading(true);
@@ -157,7 +168,7 @@ export default function PurchaseDetailPage() {
                     </div>
 
                     <div className="flex items-center gap-2">
-                        <Button variant="outline" className="rounded-full border-slate-200 dark:border-slate-800">
+                        <Button variant="outline" className="rounded-full border-slate-200 dark:border-slate-800" onClick={printDocument}>
                             <Printer className="mr-2 h-4 w-4" />
                             Print
                         </Button>
@@ -373,6 +384,13 @@ export default function PurchaseDetailPage() {
                                 {voucher?.memo || "No memo provided for this purchase."}
                             </div>
                         </div>
+                        {voucher?.termsText && (
+                            <div className="rounded-3xl border bg-slate-50/50 p-6 dark:bg-slate-800/20">
+                                <h3 className="mb-3 text-sm font-semibold">Terms &amp; Conditions</h3>
+                                <p className="whitespace-pre-wrap text-sm text-muted-foreground">{voucher.termsText}</p>
+                            </div>
+                        )}
+
 
                         <div className="rounded-3xl border bg-slate-50/50 p-6 dark:bg-slate-800/20">
                             <div className="flex items-center gap-2 text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-4 px-2">

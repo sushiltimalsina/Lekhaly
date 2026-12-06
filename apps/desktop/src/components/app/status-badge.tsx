@@ -4,7 +4,7 @@ import * as React from "react";
 
 export type DocStatus =
   | "draft" | "posted" | "void"
-  | "open" | "fulfilled" | "cancelled"
+  | "open" | "fulfilled" | "received" | "cancelled"
   | "sent" | "accepted" | "declined" | "expired";
 
 function stylesFor(status: DocStatus) {
@@ -14,6 +14,7 @@ function stylesFor(status: DocStatus) {
     case "posted":
     case "accepted":
     case "fulfilled":
+    case "received":
       return "border border-emerald-600/30 bg-emerald-600/10 text-emerald-700 dark:text-emerald-300";
     case "open":
     case "sent":
@@ -35,6 +36,7 @@ function labelFor(status: DocStatus) {
     case "void": return "Voided";
     case "open": return "Open";
     case "fulfilled": return "Fulfilled";
+    case "received": return "Received";
     case "cancelled": return "Cancelled";
     case "sent": return "Sent";
     case "accepted": return "Accepted";

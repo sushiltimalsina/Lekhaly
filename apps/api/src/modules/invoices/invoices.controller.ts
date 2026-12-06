@@ -22,7 +22,7 @@ export class InvoicesController {
   }
 
   @Post(":id/draft")
-  @RequirePerm("voucher.draft.update")
+  @RequirePerm("voucher.draft.edit")
   updateDraft(
     @CurrentUser() user: AuthUser,
     @Param("id") id: string,

@@ -36,8 +36,6 @@ import {
     DropdownMenuTrigger
 } from "@lekhaly/ui";
 
-const PURCHASE_INVOICE_DRAFT_KEY = "lekhaly.purchaseInvoiceSourceDraft";
-
 export default function PurchaseOrderDetailPage() {
     const params = useParams();
     const navigate = useNavigate();
@@ -50,7 +48,6 @@ export default function PurchaseOrderDetailPage() {
     const [error, setError] = React.useState<string | null>(null);
 
     const [confirmCancel, setConfirmCancel] = React.useState(false);
-    const [confirmConvert, setConfirmConvert] = React.useState(false);
 
     async function load() {
         if (!id) return;
@@ -72,7 +69,7 @@ export default function PurchaseOrderDetailPage() {
     }, [id]);
 
     const status: DocStatus = (order?.status ?? "draft") as DocStatus;
-    const orderDate = getDateDisplay({ ad: order?.orderDate, bs: order?.orderDateBs, format: dateFormat });
+    const orderDate = getDateDisplay({ ad: order?.date ?? order?.orderDate, bs: order?.dateBs ?? order?.orderDateBs, format: dateFormat });
     const deliveryDate = order?.expectedDelivery ? getDateDisplay({ ad: order?.expectedDelivery, bs: order?.expectedDeliveryBs, format: dateFormat }) : null;
 
     async function onCancel() {
@@ -89,34 +86,20 @@ export default function PurchaseOrderDetailPage() {
         }
     }
 
-    function onConvert() {
-        if (!id || !order) return;
+    async function onConvert() {
+        if (!id || !order || actionLoading) return;
+        setActionLoading(true);
+        setError(null);
         try {
-            const orderLines = Array.isArray(order.items) ? order.items : [];
-            if (!orderLines.length) throw new Error("Purchase order has no item lines to invoice.");
-            window.localStorage.setItem(PURCHASE_INVOICE_DRAFT_KEY, JSON.stringify({
-                sourceType: "purchase_order",
-                sourceId: id,
-                sourceNo: order.orderNo,
-                partyId: order.partyId || order.party?.id || "",
-                partyName: order.partyName || order.party?.name || "",
-                referenceNo: order.orderNo,
-                purchaseType: order.purchaseType || "vat_13",
-                memo: order.memo || undefined,
-                notes: order.notes || order.additionalNote || undefined,
-                lines: orderLines.map((line: any) => ({
-                    itemId: line.itemId || line.item?.id || "",
-                    qty: Number(line.qty || 0),
-                    rate: Number(line.rate || 0),
-                    unit: line.item?.unit || line.unit || undefined,
-                    description: line.description || line.item?.name || undefined
-                })).filter((line: any) => line.itemId && line.qty > 0),
-                sundries: order.sundries || []
-            }));
-            setConfirmConvert(false);
-            navigate("/purchase/create");
-        } catch (e: any) {
-            setError(e?.message ?? "Failed to prepare purchase invoice");
+            const invoice = order.invoice ?? await convertToPurchase(id);
+            if (!invoice?.id) throw new Error("The invoice could not be opened.");
+            navigate(invoice.status === "draft"
+                ? `/purchase/create?id=${invoice.id}&edit=1`
+                : `/purchase/view/${invoice.id}`);
+        } catch (err) {
+            setError(err instanceof Error ? err.message : "Unable to create the invoice.");
+        } finally {
+            setActionLoading(false);
         }
     }
 
@@ -169,7 +152,7 @@ export default function PurchaseOrderDetailPage() {
                     </div>
                     <p className="text-sm text-slate-500 flex items-center gap-4 font-medium uppercase tracking-tight">
                         <span className="flex items-center gap-1.5"><Clock className="h-3.5 w-3.5 opacity-50" /> {new Date(order.createdAt).toLocaleDateString()}</span>
-                        <span className="flex items-center gap-1.5"><User className="h-3.5 w-3.5 opacity-50" /> Vendor: {order.partyName || "Unknown Supplier"}</span>
+                        <span className="flex items-center gap-1.5"><User className="h-3.5 w-3.5 opacity-50" /> Vendor: {order.party?.name || order.partyName || "Unknown Supplier"}</span>
                     </p>
                 </div>
 
@@ -184,14 +167,14 @@ export default function PurchaseOrderDetailPage() {
                         Print Order
                     </Button>
 
-                    {(status === "open" || status === "draft") && (
+                    {(order.invoice || status !== "cancelled") && (
                         <Button
-                            onClick={() => setConfirmConvert(true)}
+                            onClick={onConvert}
                             disabled={actionLoading}
                             className="rounded-2xl h-11 bg-orange-600 text-white font-black text-xs uppercase tracking-widest px-8 shadow-xl shadow-orange-500/20 hover:bg-orange-700 hover:scale-105 active:scale-95 transition-all"
                         >
                             <ShoppingCart className="mr-2 h-4 w-4" />
-                            Record Purchase Bill
+                            {order.invoice ? "Open Invoice" : "Create Purchase Invoice"}
                         </Button>
                     )}
 
@@ -215,7 +198,7 @@ export default function PurchaseOrderDetailPage() {
                                 onClick={() => navigate(`/purchase-orders/create?id=${id}`)}
                                 className="flex items-center gap-2 text-slate-700 rounded-xl px-3 py-2.5 font-bold text-xs uppercase tracking-widest"
                             >
-                                Edit Order Registry
+                                Open Order Form
                             </DropdownMenuItem>
                         </DropdownMenuContent>
                     </DropdownMenu>
@@ -234,7 +217,7 @@ export default function PurchaseOrderDetailPage() {
                     {/* Matrix View */}
                     <div className="rounded-[32px] border border-slate-200 bg-white p-8 shadow-sm dark:border-slate-800 dark:bg-slate-950">
                         <div className="grid grid-cols-2 md:grid-cols-4 gap-8">
-                            <DocumentField label="Vendor Partner" value={order.partyName || "Unknown Vendor"} isOrange />
+                            <DocumentField label="Vendor Partner" value={order.party?.name || order.partyName || "Unknown Vendor"} isOrange />
                             <DocumentField label="Order Date" value={orderDate.primary} subLabel={orderDate.secondary} isOrange />
                             <DocumentField label="Inward Date" value={deliveryDate?.primary || "TBD"} subLabel={deliveryDate?.secondary} isOrange />
                             <DocumentField label="Order Total" value={<MoneyText value={order.total} />} isTotal />
@@ -406,16 +389,6 @@ export default function PurchaseOrderDetailPage() {
                 variant="danger"
                 onConfirm={onCancel}
                 onCancel={() => setConfirmCancel(false)}
-                loading={actionLoading}
-            />
-
-            <ConfirmDialog
-                open={confirmConvert}
-                title="Record Purchase Bill?"
-                description="This will initialize a purchase bill based on items in this order. You can adjust the billed quantities on the next screen."
-                confirmText="Create Purchase Invoice Draft"
-                onConfirm={onConvert}
-                onCancel={() => setConfirmConvert(false)}
                 loading={actionLoading}
             />
         </div>

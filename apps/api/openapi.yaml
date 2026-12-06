@@ -32,14 +32,20 @@ components:
     VoucherLineInput:
       type: object
       properties:
+        originalLineId: { type: string, format: uuid, description: Original item line for a purchase return }
         accountId: { type: string }
         partyId: { type: string }
         itemId: { type: string }
         description: { type: string }
         debit: { type: number }
         credit: { type: number }
+        qty: { type: number }
         taxCodeId: { type: string }
         taxAmount: { type: number }
+        inputVatRecoveryPercent: { type: number, minimum: 0, maximum: 100, description: Omission defaults to zero recovery for newly posted purchases }
+        warehouseId: { type: string, format: uuid }
+        binId: { type: string, format: uuid }
+        serialNumbers: { type: array, items: { type: string } }
     VoucherDraftInput:
       type: object
       required: [voucherType, lines]
@@ -51,17 +57,32 @@ components:
         voucherDateBs: { type: string }
         partyId: { type: string }
         memo: { type: string }
+        referenceNo: { type: string, description: Evidence reference for an alternative purchase document }
+        purchaseDocumentKind: { type: string, enum: [supplier_invoice, alternative] }
+        vendorInvoiceNo: { type: string }
+        vendorInvoiceDate: { type: string, format: date-time }
+        goodsReceiptId: { type: string, format: uuid, nullable: true }
+        originalPurchaseId: { type: string, format: uuid, description: Required for purchase returns }
+        returnReason: { type: string, maxLength: 500 }
+        returnStockMode: { type: string, enum: [physical, financial_only] }
+        supplierCreditNoteNo: { type: string }
+        supplierCreditNoteDate: { type: string, format: date-time }
         lines:
           type: array
           items: { $ref: "#/components/schemas/VoucherLineInput" }
     InvoiceItemInput:
       type: object
       properties:
+        originalLineId: { type: string, format: uuid }
         itemId: { type: string }
         description: { type: string }
         qty: { type: number }
         rate: { type: number }
         taxCodeId: { type: string }
+        taxCodeIds: { type: array, items: { type: string, format: uuid } }
+        warehouseId: { type: string, format: uuid }
+        binId: { type: string, format: uuid }
+        serialNumbers: { type: array, items: { type: string } }
     InvoiceDraftInput:
       type: object
       required: [type, partyId, receivableAccountId, items]
@@ -73,6 +94,10 @@ components:
         dueDate: { type: string, format: date-time }
         dueDateBs: { type: string }
         receivableAccountId: { type: string }
+        originalInvoiceId: { type: string, format: uuid, description: Required for sales returns }
+        stockDispatchId: { type: string, format: uuid, description: Existing posted dispatch covering the invoice's stock quantities }
+        returnReason: { type: string, maxLength: 500 }
+        returnStockMode: { type: string, enum: [physical, financial_only, no_restock] }
         items:
           type: array
           items: { $ref: "#/components/schemas/InvoiceItemInput" }
@@ -323,6 +348,19 @@ paths:
           application/json:
             schema: { $ref: "#/components/schemas/InvoiceDraftInput" }
       responses: { "200": { description: OK } }
+  /invoices/{id}/draft:
+    post:
+      summary: Update an invoice or source-linked credit note draft
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/InvoiceDraftInput" }
+      responses:
+        "201": { description: Draft updated }
+        "400": { description: Invalid source, reason, date, or return quantity }
   /invoices/preview:
     post:
       requestBody:
@@ -339,10 +377,39 @@ paths:
       responses: { "200": { description: OK } }
   /invoices:
     get:
+      parameters:
+        - { in: query, name: type, schema: { type: string, enum: [sales, sales_return] } }
+        - { in: query, name: status, schema: { type: string, enum: [draft, posted, void] } }
+        - { in: query, name: partyId, schema: { type: string, format: uuid } }
+        - { in: query, name: q, schema: { type: string } }
       responses: { "200": { description: OK } }
   /invoices/{id}:
     get:
       responses: { "200": { description: OK } }
+  /pdf/invoice/{id}/print:
+    get:
+      summary: Render a sales invoice or credit note for print or Save PDF
+      description: Requires export.pdf and sensitive step-up authentication.
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200":
+          description: Printable HTML
+          content:
+            application/json:
+              schema: { type: object, properties: { html: { type: string } } }
+  /pdf/voucher/{id}/print:
+    get:
+      summary: Render an internal purchase voucher or purchase debit note
+      description: Requires export.pdf and sensitive step-up authentication.
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200":
+          description: Printable HTML
+          content:
+            application/json:
+              schema: { type: object, properties: { html: { type: string } } }
   /expenses/draft:
     post:
       requestBody:

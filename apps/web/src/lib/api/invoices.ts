@@ -2,6 +2,7 @@
 import { apiRequest } from "./client";
 
 export type InvoiceItemInput = {
+  originalLineId?: string;
   itemId: string;
   description?: string;
   qty: number;
@@ -20,6 +21,10 @@ export type InvoiceItemInput = {
 export type InvoiceDraftInput = {
   type: "sales" | "sales_return";
   partyId: string;
+  originalInvoiceId?: string;
+  stockDispatchId?: string;
+  returnReason?: string;
+  returnStockMode?: "physical" | "financial_only" | "no_restock";
   date?: string; // ISO
   dateBs?: string; // BS string
   dueDate?: string; // ISO
@@ -38,12 +43,13 @@ export type InvoiceDraftInput = {
   }>;
 };
 
-export async function createInvoiceDraft(input: InvoiceDraftInput) {
+export async function createInvoiceDraft(input: InvoiceDraftInput, idempotencyKey?: string) {
   return apiRequest<any>({
     method: "POST",
     path: "/invoices/draft",
+    headers: idempotencyKey ? { "Idempotency-Key": idempotencyKey } : undefined,
     body: input,
-    offlineQueue: { enabled: true, resource: "invoice" },
+    offlineQueue: { enabled: input.type !== "sales_return", resource: "invoice" },
   });
 }
 
@@ -52,7 +58,7 @@ export async function updateInvoiceDraft(id: string, input: InvoiceDraftInput) {
     method: "POST",
     path: `/invoices/${id}/draft`,
     body: input,
-    offlineQueue: { enabled: true, resource: "invoice" },
+    offlineQueue: { enabled: input.type !== "sales_return", resource: "invoice" },
   });
 }
 

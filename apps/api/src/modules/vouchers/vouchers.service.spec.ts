@@ -64,13 +64,15 @@ describe("VouchersService", () => {
     };
 
     tx = {
+      $queryRaw: jest.fn(),
       apiIdempotency: prisma.apiIdempotency,
       voucher: prisma.voucher,
       voucherLine: prisma.voucherLine,
       company: prisma.company,
       fiscalSession: prisma.fiscalSession,
       inventorySettings: prisma.inventorySettings,
-      item: prisma.item
+      item: prisma.item,
+      taxCode: prisma.taxCode
     };
     tx.party = prisma.party;
     tx.chartOfAccount = prisma.chartOfAccount;
@@ -121,6 +123,8 @@ describe("VouchersService", () => {
       voucherType: VoucherType.purchase,
       voucherDate: new Date("2026-09-29T00:00:00.000Z"),
       partyId: "vendor-1",
+      purchaseDocumentKind: "alternative",
+      referenceNo: "warehouse supply note",
       lines: [
         { accountId: "expense-1", debit: 100 },
         { accountId: "wrong-account", partyId: "vendor-1", credit: 100 }
@@ -150,6 +154,8 @@ describe("VouchersService", () => {
       voucherType: VoucherType.purchase,
       status: VoucherStatus.draft,
       partyId: "vendor-1",
+      purchaseDocumentKind: "alternative",
+      referenceNo: "warehouse supply note",
       voucherDate: new Date("2026-09-29T00:00:00.000Z"),
       lines: [
         { id: "line-1", lineNo: 1, accountId: "expense-1", partyId: null, itemId: null, debit: new Prisma.Decimal(100), credit: new Prisma.Decimal(0), taxCodeId: null, taxAmount: new Prisma.Decimal(0) },
@@ -158,6 +164,8 @@ describe("VouchersService", () => {
     });
     prisma.party.findFirst.mockResolvedValue({ id: "vendor-1", type: "supplier", payableAccountId: "ap-1" });
     prisma.party.findMany.mockResolvedValue([{ id: "vendor-1" }]);
+    prisma.item.findMany.mockResolvedValue([]);
+    prisma.inventorySettings.findUnique.mockResolvedValue({ inventoryTrackingEnabled: false });
     prisma.chartOfAccount.findFirst.mockResolvedValue({ id: "ap-1" });
     prisma.chartOfAccount.findMany.mockImplementation(({ where }: any) =>
       where.id.in.map((id: string) => ({ id, isActive: true, isPostable: true }))

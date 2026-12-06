@@ -39,3 +39,22 @@ export async function getPdfJobUrl(id: string) {
     path: `/pdf/jobs/${id}/url`,
   });
 }
+
+export async function openTransactionPrint(kind: "invoice" | "voucher", id: string) {
+  const preview = window.open("", "_blank");
+  if (!preview) throw new Error("Allow pop-ups to open the print preview.");
+  preview.opener = null;
+  preview.document.title = "Preparing document";
+  preview.document.body.textContent = "Preparing document?";
+  try {
+    const { html } = await apiRequest<{ html: string }>({ path: `/pdf/${kind}/${encodeURIComponent(id)}/print` });
+    if (!preview.closed) {
+      preview.document.open();
+      preview.document.write(html);
+      preview.document.close();
+    }
+  } catch (error) {
+    preview.close();
+    throw error;
+  }
+}

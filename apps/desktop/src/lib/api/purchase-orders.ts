@@ -4,14 +4,24 @@ import { apiRequest } from "./client";
 export type PurchaseOrderStatus = "draft" | "open" | "received" | "cancelled";
 
 export type PurchaseOrderItemInput = {
-    itemId: string;
+    itemId?: string;
     description?: string;
     qty: number;
     rate: number;
     taxCodeId?: string;
+    warehouseId?: string;
+    binId?: string;
+    batchNo?: string;
+    lotNo?: string;
+    expiryDate?: string;
+    expiryDateBs?: string;
+    serialNumbers?: string[];
 };
 
 export type PurchaseOrderInput = {
+    status?: "draft" | "open";
+    paymentMethodId?: string | null;
+    purchaseTypeId?: string | null;
     partyId: string;
     orderDate?: string; // ISO
     orderDateBs?: string; // BS string

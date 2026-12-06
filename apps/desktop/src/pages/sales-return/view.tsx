@@ -7,7 +7,7 @@ import StatusBadge, { DocStatus } from "@/components/app/status-badge";
 import { MoneyText } from "@/components/app/money";
 import ConfirmDialog from "@/components/app/confirm-dialog";
 import { getInvoice, postInvoice, voidInvoice } from "@/lib/api/invoices";
-import { generateInvoicePdf, getPdfJobUrl } from "@/lib/api/pdf";
+import { openTransactionPrint } from "@/lib/api/pdf";
 import { useDateFormat } from "@/lib/date-format";
 import { getDateDisplay } from "@/lib/dates/display";
 import RegisterBackButton from "@/components/app/register-back-button";
@@ -51,10 +51,10 @@ export default function SalesReturnDetailPage() {
     const invoiceNumber = invoice?.invoiceNumber || invoice?.invoiceNo || invoice?.voucher?.voucherNumber || "Sales Return Draft";
     const customerName = invoice?.partyName || invoice?.party?.name || invoice?.customer?.name || invoice?.customerName || invoice?.voucher?.party?.name || "—";
     const invoiceDate = getDateDisplay({ ad: invoice?.date, bs: invoice?.dateBs, format: dateFormat });
-    const originalInvoiceDate = getDateDisplay({ ad: invoice?.dueDate, bs: invoice?.dueDateBs, format: dateFormat });
+    const originalInvoiceDate = getDateDisplay({ ad: invoice?.originalInvoice?.date || invoice?.dueDate, bs: invoice?.originalInvoice?.dateBs || invoice?.dueDateBs, format: dateFormat });
     const paymentMethodName = invoice?.paymentMethod?.name || invoice?.paymentMethod || "—";
     const salesReturnTypeName = invoice?.saleType?.name || invoice?.salesType || "—";
-    const originalInvoiceReference = invoice?.referenceNo || "—";
+    const originalInvoiceReference = invoice?.originalInvoice?.invoiceNo || invoice?.referenceNo || "—";
     const taxableTotal = (invoice?.items ?? []).reduce((total: number, item: any) => {
         const isTaxable = Boolean(item.taxCodeId || item.taxBreakdown?.length || item.taxes?.length);
         return total + (isTaxable ? Number(item.amount ?? 0) : 0);
@@ -102,13 +102,7 @@ export default function SalesReturnDetailPage() {
         setActionLoading(true);
         setError(null);
         try {
-            const job: any = await generateInvoicePdf(id);
-            const jobId = job?.id ?? job?.jobId ?? job?.pdfJobId;
-            if (!jobId) throw new Error("PDF job id not returned by server");
-            const urlRes: any = await getPdfJobUrl(jobId);
-            const url = urlRes?.url ?? urlRes?.signedUrl ?? urlRes;
-            if (!url) throw new Error("PDF URL not returned by server");
-            window.open(url, "_blank", "noopener,noreferrer");
+            await openTransactionPrint("invoice", id);
         } catch (e: any) {
             setError(e?.message ?? "Failed to generate PDF");
         } finally {
@@ -279,6 +273,11 @@ export default function SalesReturnDetailPage() {
                         <div className="rounded-3xl border bg-white/90 p-8 shadow-sm dark:bg-slate-900/80">
                             <div className="text-xs font-bold uppercase tracking-wider text-slate-400 mb-6">Return Details</div>
                             <div className="space-y-6">
+                                {invoice?.returnReason && <div>
+                                    <div className="text-xs font-medium text-muted-foreground">Return reason</div>
+                                    <p className="mt-1 text-sm">{invoice.returnReason}</p>
+                                </div>}
+
                                 <div className="flex items-start gap-4">
                                     <div className="h-10 w-10 flex items-center justify-center rounded-xl bg-amber-50 text-amber-600 dark:bg-amber-900/20 dark:text-amber-400 shrink-0"><Calendar className="h-5 w-5" /></div>
                                     <div>
@@ -288,7 +287,7 @@ export default function SalesReturnDetailPage() {
                                     </div>
                                 </div>
 
-                                {(invoice?.dueDate || invoice?.dueDateBs) && (
+                                {(invoice?.originalInvoice?.date || invoice?.dueDate || invoice?.dueDateBs) && (
                                     <div className="flex items-start gap-4">
                                         <div className="h-10 w-10 flex items-center justify-center rounded-xl bg-rose-50 text-rose-600 dark:bg-rose-900/20 dark:text-rose-400 shrink-0"><Calendar className="h-5 w-5" /></div>
                                         <div>

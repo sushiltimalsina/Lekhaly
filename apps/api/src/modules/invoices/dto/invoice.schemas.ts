@@ -1,6 +1,8 @@
 import { z } from "zod";
+import { ReturnStockModeSchema } from "../../../common/transactions/return-allocation";
 
 export const InvoiceItemSchema = z.object({
+  originalLineId: z.string().uuid().optional(),
   itemId: z.string().uuid().optional(),
   description: z.string().trim().max(255).optional(),
   qty: z.number().positive(),
@@ -24,6 +26,10 @@ export const CreateInvoiceDraftSchema = z.object({
   dueDate: z.coerce.date().optional(),
   dueDateBs: z.string().trim().max(20).optional(),
   referenceNo: z.string().trim().max(100).optional(),
+  originalInvoiceId: z.string().uuid().optional(),
+  stockDispatchId: z.string().uuid().optional(),
+  returnReason: z.string().trim().max(500).optional(),
+  returnStockMode: ReturnStockModeSchema.optional(),
   receivableAccountId: z.string().uuid(),
   memo: z.string().trim().max(500).optional(),
   additionalNote: z.string().trim().max(2000).optional(),
@@ -46,6 +52,8 @@ export const CreateInvoiceDraftSchema = z.object({
 
 export const InvoiceListQuerySchema = z.object({
   type: z.enum(["sales", "sales_return"]).optional(),
+  partyId: z.string().uuid().optional(),
+  q: z.string().trim().max(100).optional(),
   status: z.enum(["draft", "posted", "void"]).optional(),
   from: z.coerce.date().optional(),
   to: z.coerce.date().optional(),

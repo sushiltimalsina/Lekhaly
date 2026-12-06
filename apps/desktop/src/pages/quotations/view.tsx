@@ -161,7 +161,7 @@ export default function QuotationDetailPage() {
             <div className="flex flex-col items-center justify-center py-24 space-y-4">
                 <div className="relative h-12 w-12">
                     <div className="absolute inset-0 rounded-full border-4 border-slate-100 dark:border-slate-800"></div>
-                    <div className="absolute inset-0 rounded-full border-4 border-indigo-600 border-t-transparent animate-spin"></div>
+                    <div className="absolute inset-0 rounded-full border-4 border-green-700 border-t-transparent animate-spin"></div>
                 </div>
                 <p className="text-sm font-black text-slate-400 animate-pulse uppercase tracking-widest text-[10px]">Loading Proposal...</p>
             </div>
@@ -192,7 +192,7 @@ export default function QuotationDetailPage() {
                 <div className="space-y-1">
                     <button
                         onClick={() => navigate("/quotations")}
-                        className="flex items-center gap-1.5 text-xs font-black text-slate-400 hover:text-indigo-600 transition-colors uppercase tracking-widest mb-1"
+                        className="flex items-center gap-1.5 text-xs font-black text-slate-400 hover:text-green-700 transition-colors uppercase tracking-widest mb-1"
                     >
                         <ChevronLeft className="h-3.5 w-3.5" />
                         Back to Proposals
@@ -224,7 +224,7 @@ export default function QuotationDetailPage() {
                         <Button
                             onClick={() => setConfirmConvert(true)}
                             disabled={actionLoading}
-                            className="rounded-2xl h-11 bg-orange-600 text-white font-black text-xs uppercase tracking-widest px-8 shadow-lg shadow-orange-500/20 hover:bg-orange-700 hover:scale-105 active:scale-95 transition-all"
+                            className="rounded-2xl h-11 bg-green-700 text-white font-black text-xs uppercase tracking-widest px-8 shadow-lg shadow-green-700/20 hover:bg-green-800 hover:scale-105 active:scale-95 transition-all"
                         >
                             <ArrowUpRight className="mr-2 h-4 w-4" />
                             Create Sales Order
@@ -235,7 +235,7 @@ export default function QuotationDetailPage() {
                         <Button
                             onClick={onCreateSalesInvoice}
                             disabled={actionLoading}
-                            className="rounded-2xl h-11 bg-emerald-600 text-white font-black text-xs uppercase tracking-widest px-8 shadow-lg shadow-emerald-500/20 hover:bg-emerald-700 hover:scale-105 active:scale-95 transition-all"
+                            className="rounded-2xl h-11 bg-green-700 text-white font-black text-xs uppercase tracking-widest px-8 shadow-lg shadow-green-700/20 hover:bg-green-700 hover:scale-105 active:scale-95 transition-all"
                         >
                             <FileText className="mr-2 h-4 w-4" />
                             Create Sales Invoice
@@ -245,7 +245,7 @@ export default function QuotationDetailPage() {
                         <Button
                             onClick={() => setConfirmAccept(true)}
                             disabled={actionLoading}
-                            className="rounded-2xl h-11 bg-emerald-600 text-white font-black text-xs uppercase tracking-widest px-8 shadow-lg shadow-emerald-500/20 hover:bg-emerald-700 hover:scale-105 active:scale-95 transition-all"
+                            className="rounded-2xl h-11 bg-green-700 text-white font-black text-xs uppercase tracking-widest px-8 shadow-lg shadow-green-700/20 hover:bg-green-700 hover:scale-105 active:scale-95 transition-all"
                         >
                             <CheckCircle2 className="mr-2 h-4 w-4" />
                             Client Accepted
@@ -311,7 +311,7 @@ export default function QuotationDetailPage() {
                     <div className="rounded-[32px] border border-slate-200 bg-white overflow-hidden shadow-sm dark:border-slate-800 dark:bg-slate-950">
                         <div className="px-6 py-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between bg-slate-50/30 dark:bg-slate-900/30">
                             <h3 className="font-black text-slate-900 dark:text-white text-xs uppercase tracking-widest">Itemized Breakdown</h3>
-                            <div className="bg-indigo-50 text-indigo-600 px-3 py-1 rounded-full text-[10px] font-black uppercase tracking-tighter border border-indigo-100">
+                            <div className="bg-green-50 text-green-700 px-3 py-1 rounded-full text-[10px] font-black uppercase tracking-tighter border border-green-100">
                                 {quotation.items?.length || 0} Line Items
                             </div>
                         </div>
@@ -368,7 +368,7 @@ export default function QuotationDetailPage() {
                                 {(quotation.sundries || []).map((s: any, i: number) => (
                                     <div key={i} className="flex justify-between text-xs font-bold uppercase tracking-widest text-slate-400">
                                         <span>{s.name} {s.rate ? `(${s.rate}%)` : ""}</span>
-                                        <span className={s.type === 'less' ? "text-rose-400" : "text-emerald-400"}>
+                                        <span className={s.type === 'less' ? "text-rose-400" : "text-green-400"}>
                                             {s.type === 'less' ? "- " : "+ "}
                                             <MoneyText value={s.amount} />
                                         </span>
@@ -377,12 +377,12 @@ export default function QuotationDetailPage() {
                                 <div className="h-px bg-slate-800 my-4" />
                                 <div className="flex justify-between items-end">
                                     <div className="space-y-1">
-                                        <span className="text-[10px] font-black uppercase tracking-[0.2em] text-indigo-400">Final Proposal Amount</span>
+                                        <span className="text-[10px] font-black uppercase tracking-[0.2em] text-green-400">Final Proposal Amount</span>
                                         <div className="text-3xl font-black tabular-nums tracking-tighter">
                                             <MoneyText value={quotation.total} />
                                         </div>
                                     </div>
-                                    <div className="h-10 w-10 rounded-xl bg-indigo-600 flex items-center justify-center">
+                                    <div className="h-10 w-10 rounded-xl bg-green-700 flex items-center justify-center">
                                         <FileSignature className="h-5 w-5 text-white" />
                                     </div>
                                 </div>
@@ -416,13 +416,13 @@ export default function QuotationDetailPage() {
                     </div>
 
                     {/* Quick Access Documents */}
-                    <div className="rounded-[32px] border border-slate-200 bg-indigo-50/50 p-6 dark:border-indigo-900/20 dark:bg-indigo-900/10">
-                        <h3 className="font-black text-indigo-900 dark:text-indigo-100 text-xs uppercase tracking-widest mb-4">Export Options</h3>
+                    <div className="rounded-[32px] border border-slate-200 bg-green-50/50 p-6 dark:border-green-900/20 dark:bg-green-900/10">
+                        <h3 className="font-black text-green-900 dark:text-green-100 text-xs uppercase tracking-widest mb-4">Export Options</h3>
                         <div className="space-y-2">
-                            <Button variant="outline" className="w-full justify-start rounded-xl border-indigo-100 bg-white hover:bg-indigo-50 font-bold text-xs uppercase tracking-widest h-11">
+                            <Button variant="outline" className="w-full justify-start rounded-xl border-green-100 bg-white hover:bg-green-50 font-bold text-xs uppercase tracking-widest h-11">
                                 <Download className="mr-2 h-4 w-4" /> Download PDF
                             </Button>
-                            <Button variant="outline" className="w-full justify-start rounded-xl border-indigo-100 bg-white hover:bg-indigo-50 font-bold text-xs uppercase tracking-widest h-11">
+                            <Button variant="outline" className="w-full justify-start rounded-xl border-green-100 bg-white hover:bg-green-50 font-bold text-xs uppercase tracking-widest h-11">
                                 <FileText className="mr-2 h-4 w-4" /> Export as CSV
                             </Button>
                         </div>
@@ -471,7 +471,7 @@ function DocumentField({ label, value, subLabel, isTotal = false, isAlert = fals
             <div className="flex flex-col">
                 <div className={cn(
                     "font-black text-slate-800 dark:text-slate-100",
-                    isTotal ? "text-xl text-indigo-600 dark:text-indigo-400" : "text-sm",
+                    isTotal ? "text-xl text-green-700 dark:text-green-400" : "text-sm",
                     isAlert && "text-rose-600"
                 )}>
                     {value}
@@ -485,8 +485,8 @@ function DocumentField({ label, value, subLabel, isTotal = false, isAlert = fals
 function InfoRow({ icon: Icon, label, value, isMono = false }: { icon: any, label: string, value: string, isMono?: boolean }) {
     return (
         <div className="flex items-start gap-3">
-            <div className="h-8 w-8 rounded-lg bg-indigo-50 dark:bg-indigo-900/30 flex items-center justify-center shrink-0 border border-indigo-100 dark:border-indigo-800/50">
-                <Icon className="h-4 w-4 text-indigo-500" />
+            <div className="h-8 w-8 rounded-lg bg-green-50 dark:bg-green-900/30 flex items-center justify-center shrink-0 border border-green-100 dark:border-green-800/50">
+                <Icon className="h-4 w-4 text-green-700" />
             </div>
             <div className="min-w-0">
                 <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest">{label}</p>

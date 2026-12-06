@@ -779,8 +779,19 @@ model Voucher {
   voucherDate   DateTime
   voucherDateBs String?
 
+  originalPurchaseId String?
+  originalPurchase   Voucher?  @relation("PurchaseReturns", fields: [originalPurchaseId], references: [id], onDelete: Restrict)
+  purchaseReturns    Voucher[] @relation("PurchaseReturns")
+  returnReason       String?   @db.Text
+  returnStockMode    String?
+  supplierCreditNoteNo   String?
+  supplierCreditNoteDate DateTime?
+
   vendorInvoiceNo   String?
   vendorInvoiceDate DateTime?
+  purchaseDocumentKind String?
+  goodsReceiptId String? @unique
+  goodsReceipt GoodsReceipt? @relation(fields: [goodsReceiptId], references: [id], onDelete: Restrict)
   paymentMethod     String?
   paymentMethodId   String?
   purchaseType      String?
@@ -791,6 +802,10 @@ model Voucher {
 
   memo           String?
   additionalNote String? @db.Text
+  termsText      String? @db.Text
+  partySnapshot  Json?
+  issuerSnapshot Json?
+  documentCurrency String?
 
   source String @default("api") // web|desktop|sync|ai_client later
 
@@ -821,6 +836,8 @@ model Voucher {
   attachments        VoucherAttachment[]
   bankStatementLines BankStatementLine[]
   invoice            Invoice?
+  purchaseOrderId    String? @unique
+  purchaseOrder      PurchaseOrder? @relation(fields: [purchaseOrderId], references: [id])
   stockLedger        StockLedger[]
   expenses           Expense[]
   vatRegisterLines   VatRegisterLine[]
@@ -836,6 +853,8 @@ model Voucher {
 
   @@unique([companyId, voucherNumber])
   @@index([companyId, status, voucherDate])
+  @@index([companyId, originalPurchaseId, status])
+  @@index([companyId, partyId, vendorInvoiceNo])
 }
 
 model Invoice {
@@ -845,6 +864,18 @@ model Invoice {
 
   voucherId String?  @unique
   voucher   Voucher? @relation(fields: [voucherId], references: [id])
+
+  salesOrderId String? @unique
+  salesOrder   SalesOrder? @relation(fields: [salesOrderId], references: [id])
+
+  stockDispatchId String? @unique
+  stockDispatch StockDispatch? @relation(fields: [stockDispatchId], references: [id], onDelete: Restrict)
+
+  originalInvoiceId String?
+  originalInvoice   Invoice?  @relation("SalesReturns", fields: [originalInvoiceId], references: [id], onDelete: Restrict)
+  salesReturns      Invoice[] @relation("SalesReturns")
+  returnReason      String?   @db.Text
+  returnStockMode   String?
 
   invoiceNo   String?
   proformaId  String? @unique
@@ -870,6 +901,10 @@ model Invoice {
   additionalNote String? @db.Text
   termsText      String? @db.Text
 
+  partySnapshot  Json?
+  issuerSnapshot Json?
+  documentCurrency String?
+
   items    InvoiceItem[]
   sundries InvoiceSundry[]
 
@@ -886,12 +921,17 @@ model Invoice {
   updatedAt DateTime @updatedAt
 
   @@index([companyId, date])
+  @@index([companyId, originalInvoiceId, status])
 }
 
 model InvoiceItem {
   id        String  @id @default(uuid())
   invoiceId String
   invoice   Invoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+
+  originalLineId String?
+  originalLine   InvoiceItem?  @relation("SalesReturnLines", fields: [originalLineId], references: [id], onDelete: Restrict)
+  returnLines    InvoiceItem[] @relation("SalesReturnLines")
 
   itemId String?
   item   Item?   @relation(fields: [itemId], references: [id])
@@ -901,6 +941,7 @@ model InvoiceItem {
   rate             Decimal  @db.Decimal(14, 2)
   amount           Decimal  @db.Decimal(14, 2)
   landedCostAmount Decimal? @db.Decimal(14, 2)
+  itemSnapshot Json?
 
   taxCodeId String?
   taxCode   TaxCode?         @relation(fields: [taxCodeId], references: [id])
@@ -920,6 +961,7 @@ model InvoiceItem {
   createdAt DateTime @default(now())
 
   @@index([warehouseId, binId])
+  @@index([originalLineId])
 }
 
 model InvoiceItemTax {
@@ -935,6 +977,7 @@ model InvoiceItemTax {
 
 model InvoiceSundry {
   id        String  @id @default(uuid())
+  originalSundryId String?
   invoiceId String
   invoice   Invoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
 
@@ -970,6 +1013,7 @@ model StockLedger {
   voucher            Voucher? @relation(fields: [voucherId], references: [id])
   sourceDocumentType String?
   sourceDocumentId   String?
+  sourceDocumentLineId String?
 
   qtyIn        Decimal   @db.Decimal(14, 2)
   qtyOut       Decimal   @db.Decimal(14, 2)
@@ -1124,6 +1168,7 @@ model GoodsReceipt {
   updatedAt       DateTime  @updatedAt
 
   lines GoodsReceiptLine[]
+  invoice Voucher?
 
   @@index([companyId, date])
   @@index([companyId, purchaseOrderId])
@@ -1167,6 +1212,7 @@ model StockDispatch {
   updatedAt      DateTime  @updatedAt
 
   lines StockDispatchLine[]
+  invoice Invoice?
 
   @@index([companyId, date])
   @@index([companyId, salesOrderId])
@@ -1310,6 +1356,10 @@ model VoucherLine {
   companyId String
   company   Company @relation(fields: [companyId], references: [id])
 
+  originalLineId String?
+  originalLine   VoucherLine?  @relation("PurchaseReturnLines", fields: [originalLineId], references: [id], onDelete: Restrict)
+  returnLines    VoucherLine[] @relation("PurchaseReturnLines")
+
   lineNo Int
 
   accountId String
@@ -1322,6 +1372,7 @@ model VoucherLine {
   item   Item?   @relation(fields: [itemId], references: [id])
 
   description String?
+  itemSnapshot Json?
 
   debit  Decimal @default(0) @db.Decimal(14, 2)
   credit Decimal @default(0) @db.Decimal(14, 2)
@@ -1332,6 +1383,8 @@ model VoucherLine {
   taxCode   TaxCode? @relation(fields: [taxCodeId], references: [id])
 
   taxAmount Decimal @default(0) @db.Decimal(14, 2)
+  inputVatRecoveryPercent Decimal? @db.Decimal(5, 2)
+  nonRecoverableVat Decimal? @db.Decimal(14, 2)
 
   warehouseId   String?
   warehouse     Warehouse?    @relation(fields: [warehouseId], references: [id])
@@ -1349,6 +1402,7 @@ model VoucherLine {
   reconciliationMatches ReconciliationMatch[]
   landedCostAllocations LandedCostAllocation[] @relation("LandedCostTargets")
 
+  @@index([originalLineId])
   @@index([companyId, accountId, createdAt])
   @@index([companyId, partyId, createdAt])
   @@index([warehouseId, binId])
@@ -1738,6 +1792,9 @@ model SalesOrder {
   partyId String
   party   Party  @relation(fields: [partyId], references: [id])
 
+  paymentMethodId String?
+  saleTypeId      String?
+
   date               DateTime
   dateBs             String?
   expectedDelivery   DateTime?
@@ -1753,6 +1810,7 @@ model SalesOrder {
 
   items    SalesOrderItem[]
   sundries SalesOrderSundry[]
+  invoice  Invoice?
 
   quotationId String?
   quotation   Quotation? @relation(fields: [quotationId], references: [id])
@@ -1783,6 +1841,14 @@ model SalesOrderItem {
   taxCode   TaxCode? @relation(fields: [taxCodeId], references: [id])
   taxAmount Decimal  @db.Decimal(14, 2)
 
+  warehouseId   String?
+  binId         String?
+  batchNo       String?
+  lotNo         String?
+  expiryDate    DateTime?
+  expiryDateBs  String?
+  serialNumbers String[] @default([])
+
   createdAt DateTime @default(now())
 }
 
@@ -1810,14 +1876,16 @@ model PurchaseOrder {
   companyId String
   company   Company @relation(fields: [companyId], references: [id])
 
-  orderNo String?
-  status  PurchaseOrderStatus @default(draft)
+  orderNo   String?
+  vendorRef String?
+  status    PurchaseOrderStatus @default(draft)
 
   partyId String
   party   Party  @relation(fields: [partyId], references: [id])
 
   purchaseTypeId String?
   purchaseType   PurchaseType? @relation(fields: [purchaseTypeId], references: [id])
+  paymentMethodId String?
 
   date               DateTime
   dateBs             String?
@@ -1834,6 +1902,7 @@ model PurchaseOrder {
 
   items    PurchaseOrderItem[]
   sundries PurchaseOrderSundry[]
+  invoice  Voucher?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -1860,6 +1929,14 @@ model PurchaseOrderItem {
   taxCodeId String?
   taxCode   TaxCode? @relation(fields: [taxCodeId], references: [id])
   taxAmount Decimal  @db.Decimal(14, 2)
+
+  warehouseId   String?
+  binId         String?
+  batchNo       String?
+  lotNo         String?
+  expiryDate    DateTime?
+  expiryDateBs  String?
+  serialNumbers String[] @default([])
 
   createdAt DateTime @default(now())
 }

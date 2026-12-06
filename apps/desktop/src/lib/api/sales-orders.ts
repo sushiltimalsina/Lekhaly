@@ -4,14 +4,24 @@ import { apiRequest } from "./client";
 export type SalesOrderStatus = "draft" | "open" | "fulfilled" | "cancelled";
 
 export type SalesOrderItemInput = {
-    itemId: string;
+    itemId?: string;
     description?: string;
     qty: number;
     rate: number;
     taxCodeId?: string;
+    warehouseId?: string;
+    binId?: string;
+    batchNo?: string;
+    lotNo?: string;
+    expiryDate?: string;
+    expiryDateBs?: string;
+    serialNumbers?: string[];
 };
 
 export type SalesOrderInput = {
+    status?: "draft" | "open";
+    paymentMethodId?: string | null;
+    saleTypeId?: string | null;
     partyId: string;
     orderDate?: string; // ISO
     orderDateBs?: string; // BS string

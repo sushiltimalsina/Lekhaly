@@ -6,8 +6,13 @@ import type { AuthUser } from "../../common/auth/auth.types";
 import crypto from "crypto";
 import { resolveAdDate } from "../../common/date/nepali-date";
 import { InventoryService } from "../inventory/inventory.service";
+import { calculatePurchaseReturn, type PurchaseReturnDetails } from "./purchase-return";
+import { lockCompanyPosting } from "../../common/transactions/posting-lock";
+import { requireMatchingFulfillment } from "../../common/transactions/fulfilled-quantity";
+import { identitySnapshot, itemSnapshot } from "../../common/transactions/document-snapshot";
+import { purchaseVat } from "../../common/transactions/purchase-vat";
 
-type DraftInput = {
+type DraftInput = PurchaseReturnDetails & {
   voucherType?: VoucherType;
   voucherDate?: Date;
   voucherDateBs?: string;
@@ -15,13 +20,17 @@ type DraftInput = {
   referenceNo?: string;
   vendorInvoiceNo?: string;
   vendorInvoiceDate?: Date;
+  purchaseDocumentKind?: "supplier_invoice" | "alternative";
+  goodsReceiptId?: string | null;
   paymentMethod?: string;
   paymentMethodId?: string;
   purchaseType?: string;
   purchaseTypeId?: string;
   memo?: string;
   additionalNote?: string;
+  termsText?: string;
   lines?: Array<{
+    originalLineId?: string | null;
     accountId?: string;
     partyId?: string;
     itemId?: string;
@@ -31,6 +40,7 @@ type DraftInput = {
     qty?: number;
     taxCodeId?: string;
     taxAmount?: number;
+    inputVatRecoveryPercent?: number;
     warehouseId?: string | null;
     binId?: string | null;
     batchNo?: string | null;
@@ -407,7 +417,8 @@ export class VouchersService {
     user: AuthUser,
     action: string,
     idempotencyKey?: string,
-    payload?: unknown
+    payload?: unknown,
+    db: Prisma.TransactionClient = this.prisma
   ): Promise<{ kind: "existing"; response: Prisma.JsonValue } | { kind: "new"; requestHash: string | null } | null> {
     if (!idempotencyKey) return null;
 
@@ -415,7 +426,7 @@ export class VouchersService {
       ? crypto.createHash("sha256").update(JSON.stringify(payload)).digest("hex")
       : null;
 
-    const existing = await this.prisma.apiIdempotency.findUnique({
+    const existing = await db.apiIdempotency.findUnique({
       where: {
         companyId_key_action: {
           companyId: user.companyId,
@@ -439,9 +450,10 @@ export class VouchersService {
     action: string,
     idempotencyKey: string,
     requestHash: string | null,
-    responseJson: Prisma.InputJsonValue
+    responseJson: Prisma.InputJsonValue,
+    db: Prisma.TransactionClient = this.prisma
   ) {
-    await this.prisma.apiIdempotency.create({
+    await db.apiIdempotency.create({
       data: {
         companyId: user.companyId,
         userId: user.sub,
@@ -453,8 +465,8 @@ export class VouchersService {
     });
   }
 
-  private async getCompanyOrThrow(companyId: string) {
-    const company = await this.prisma.company.findUnique({ where: { id: companyId } });
+  private async getCompanyOrThrow(companyId: string, db: Prisma.TransactionClient = this.prisma) {
+    const company = await db.company.findUnique({ where: { id: companyId } });
     if (!company) throw new BadRequestException("Company not found");
     return company;
   }
@@ -465,7 +477,12 @@ export class VouchersService {
     }
   }
 
-  private async validateReferences(companyId: string, input: DraftInput, voucherType?: VoucherType) {
+  private async validateReferences(
+    companyId: string,
+    input: DraftInput,
+    voucherType?: VoucherType,
+    db: Prisma.TransactionClient = this.prisma
+  ) {
     const partyIds = new Set<string>();
     const accountIds = new Set<string>();
     const itemIds = new Set<string>();
@@ -481,18 +498,18 @@ export class VouchersService {
 
     const [accounts, parties, items, taxCodes] = await Promise.all([
       accountIds.size
-        ? this.prisma.chartOfAccount.findMany({
+        ? db.chartOfAccount.findMany({
           where: { id: { in: Array.from(accountIds) }, companyId }
         })
         : Promise.resolve([] as ChartOfAccount[]),
       partyIds.size
-        ? this.prisma.party.findMany({ where: { id: { in: Array.from(partyIds) }, companyId } })
+        ? db.party.findMany({ where: { id: { in: Array.from(partyIds) }, companyId } })
         : Promise.resolve([] as Party[]),
       itemIds.size
-        ? this.prisma.item.findMany({ where: { id: { in: Array.from(itemIds) }, companyId } })
+        ? db.item.findMany({ where: { id: { in: Array.from(itemIds) }, companyId } })
         : Promise.resolve([] as Item[]),
       taxCodeIds.size
-        ? this.prisma.taxCode.findMany({ where: { id: { in: Array.from(taxCodeIds) }, companyId } })
+        ? db.taxCode.findMany({ where: { id: { in: Array.from(taxCodeIds) }, companyId } })
         : Promise.resolve([] as TaxCode[])
     ]);
 
@@ -541,7 +558,9 @@ export class VouchersService {
       credit: Prisma.Decimal;
       taxCodeId?: string;
       taxAmount?: Prisma.Decimal;
-    }>
+    }>,
+    db: Prisma.TransactionClient = this.prisma,
+    originalPurchaseId?: string
   ): Promise<TaxLineInput[]> {
     const taxCodeIds = Array.from(new Set(lines.map((l) => l.taxCodeId).filter(Boolean))) as string[];
     if (taxCodeIds.length === 0) return [];
@@ -555,9 +574,13 @@ export class VouchersService {
       throw new BadRequestException("Tax codes are not allowed for this voucher type");
     }
 
-    const taxCodes = await this.prisma.taxCode.findMany({
-      where: { id: { in: taxCodeIds }, companyId }
-    });
+    const taxCodes = await db.taxCode.findMany({ where: { id: { in: taxCodeIds }, companyId } });
+    const sourceTaxes = originalPurchaseId ? await db.voucherLine.findMany({
+      where: {
+        companyId, voucherId: originalPurchaseId, itemId: null, partyId: null,
+        taxCodeId: { in: taxCodeIds }, debit: { gt: 0 }
+      }
+    }) : [];
     const taxMap = new Map(taxCodes.map((t) => [t.id, t]));
     const accountIds = new Set<string>();
 
@@ -569,7 +592,8 @@ export class VouchersService {
       const taxCode = taxMap.get(line.taxCodeId);
       if (!taxCode) throw new BadRequestException("Invalid tax code");
       const taxAmount = line.taxAmount ? new Prisma.Decimal(line.taxAmount) : new Prisma.Decimal(0);
-      if (taxAmount.lte(0)) throw new BadRequestException("Tax amount must be greater than zero");
+      if (taxAmount.isZero()) continue;
+      if (taxAmount.lt(0)) throw new BadRequestException("Tax amount cannot be negative");
 
       if (
         voucherType === VoucherType.sales_invoice ||
@@ -579,11 +603,14 @@ export class VouchersService {
         if (line.credit.lte(0)) {
           throw new BadRequestException("Tax on sales must be on credit lines");
         }
-        if (!taxCode.outputTaxAccountId) throw new BadRequestException("Tax code missing output account");
-        accountIds.add(taxCode.outputTaxAccountId);
+        const accountId = voucherType === VoucherType.purchase_return
+          ? sourceTaxes.find((source) => source.taxCodeId === taxCode.id)?.accountId
+          : taxCode.outputTaxAccountId;
+        if (!accountId) throw new BadRequestException("Tax posting account is unavailable");
+        accountIds.add(accountId);
         result.push({
           lineNo: nextLineNo++,
-          accountId: taxCode.outputTaxAccountId,
+          accountId,
           description: "Tax",
           debit: new Prisma.Decimal(0),
           credit: taxAmount,
@@ -611,7 +638,7 @@ export class VouchersService {
     }
 
     if (accountIds.size) {
-      const accounts = await this.prisma.chartOfAccount.findMany({
+      const accounts = await db.chartOfAccount.findMany({
         where: { id: { in: Array.from(accountIds) }, companyId }
       });
       if (accounts.length !== accountIds.size) throw new BadRequestException("Invalid tax account");
@@ -623,17 +650,19 @@ export class VouchersService {
     return result;
   }
 
-  private normalizeLines(lines: NonNullable<DraftInput["lines"]>) {
+  private normalizeLines(lines: NonNullable<DraftInput["lines"]>, allowZeroPurchaseLines = false) {
     if (lines.length === 0) throw new BadRequestException("Lines required");
     return lines.map((line, idx) => {
       const debit = Number(line.debit || 0);
       const credit = Number(line.credit || 0);
       if (debit < 0 || credit < 0) throw new BadRequestException("Negative amounts not allowed");
-      if ((debit > 0 && credit > 0) || (debit === 0 && credit === 0)) {
+      const zeroPurchaseLine = allowZeroPurchaseLines && (line.partyId || Number(line.qty) > 0);
+      if ((debit > 0 && credit > 0) || (debit === 0 && credit === 0 && !zeroPurchaseLine)) {
         throw new BadRequestException("Each line must have either debit or credit");
       }
       return {
         lineNo: idx + 1,
+        originalLineId: line.originalLineId,
         accountId: (() => {
           if (!line.accountId) throw new BadRequestException("Line missing accountId");
           return line.accountId;
@@ -646,6 +675,7 @@ export class VouchersService {
         qty: new Prisma.Decimal(Number(line.qty || 0)),
         taxCodeId: line.taxCodeId || null,
         taxAmount: new Prisma.Decimal(line.taxAmount || 0),
+        inputVatRecoveryPercent: line.inputVatRecoveryPercent === undefined ? null : new Prisma.Decimal(line.inputVatRecoveryPercent),
         warehouseId: line.warehouseId || null,
         binId: line.binId || null,
         batchNo: line.batchNo?.trim() || null,
@@ -667,118 +697,196 @@ export class VouchersService {
     return { debit, credit };
   }
 
-  async createDraft(user: AuthUser, input: DraftInput, idempotencyKey?: string) {
+  private async validateGoodsReceipt(
+    tx: Prisma.TransactionClient, companyId: string, partyId: string | null | undefined,
+    type: VoucherType, receiptId: string | null | undefined, purchaseOrderId: string | null | undefined
+  ) {
+    if (!receiptId) return;
+    const receipt = await tx.goodsReceipt.findFirst({
+      where: { id: receiptId, companyId, status: "posted", supplierId: partyId ?? "" },
+      include: { lines: true }
+    });
+    if (type !== VoucherType.purchase || !receipt || (receipt.purchaseOrderId ?? null) !== (purchaseOrderId ?? null)) {
+      throw new BadRequestException("Select a posted goods receipt for this supplier and purchase order");
+    }
+    return receipt;
+  }
+
+  async createDraft(
+    user: AuthUser,
+    input: DraftInput,
+    idempotencyKey?: string,
+    orderSource?: { tx: Prisma.TransactionClient; purchaseOrderId: string }
+  ) {
     if (!input.voucherType || (!input.voucherDate && !input.voucherDateBs) || !input.lines) {
       throw new BadRequestException("Missing draft fields");
     }
     if (input.voucherType === VoucherType.reversal) {
       throw new BadRequestException("Reversal vouchers can only be created by void");
     }
-    this.enforceVoucherRules(input.voucherType, input.partyId);
+    const voucherType = input.voucherType;
+    const requestedLines = input.lines;
+    this.enforceVoucherRules(voucherType, input.partyId);
 
     const guard = await this.idempotencyGuard(user, "voucher.createDraft", idempotencyKey, input);
     if (guard?.kind === "existing") {
       return guard.response;
     }
 
-    const company = await this.getCompanyOrThrow(user.companyId);
-    const resolved = resolveAdDate(input.voucherDate, input.voucherDateBs);
-    this.ensureVoucherDate(company, resolved.date);
-    const inputLines = await this.applyPartyControlAccount(
-      this.prisma,
-      user.companyId,
-      input.voucherType,
-      input.partyId,
-      input.lines
-    );
-    await this.validateReferences(user.companyId, { ...input, lines: inputLines }, input.voucherType);
-    const lines = this.normalizeLines(inputLines);
-
-    const voucher = await this.prisma.voucher.create({
-      data: {
-        companyId: user.companyId,
-        voucherType: input.voucherType,
-        status: VoucherStatus.draft,
-        voucherDate: resolved.date,
-        voucherDateBs: resolved.bs || null,
-        partyId: input.partyId,
-        referenceNo: input.referenceNo,
-        vendorInvoiceNo: input.vendorInvoiceNo,
-        vendorInvoiceDate: input.vendorInvoiceDate,
-        paymentMethod: input.paymentMethod,
-        paymentMethodId: input.paymentMethodId,
-        purchaseType: input.purchaseType,
-        purchaseTypeId: input.purchaseTypeId,
-        memo: input.memo,
-        additionalNote: input.additionalNote,
-        createdByUserId: user.sub,
-        lines: {
-          create: lines.map((l) => ({ ...l, accountId: l.accountId!, companyId: user.companyId }))
-        }
-      } as any,
-      include: { lines: true }
-    });
-
-    if (idempotencyKey && guard?.kind === "new") {
-      await this.storeIdempotency(
-        user,
-        "voucher.createDraft",
-        idempotencyKey,
-        guard.requestHash,
-        this.toJsonSafe(voucher)
+    const save = async (db: Prisma.TransactionClient) => {
+      if (idempotencyKey) {
+        await lockCompanyPosting(db, user.companyId);
+        const repeated = await this.idempotencyGuard(user, "voucher.createDraft", idempotencyKey, input, db);
+        if (repeated?.kind === "existing") return repeated.response;
+      }
+      const company = await this.getCompanyOrThrow(user.companyId, db);
+      const resolved = resolveAdDate(input.voucherDate, input.voucherDateBs);
+      this.ensureVoucherDate(company, resolved.date);
+      const purchaseReturn = voucherType === VoucherType.purchase_return
+        ? await calculatePurchaseReturn(db, user.companyId, input.partyId, resolved.date, input, requestedLines)
+        : null;
+      if (!purchaseReturn && (input.originalPurchaseId || input.returnReason || input.returnStockMode || requestedLines.some((line) => line.originalLineId))) {
+        throw new BadRequestException("Return details only apply to a purchase return");
+      }
+      const inputLines = purchaseReturn?.lines ?? await this.applyPartyControlAccount(
+        db, user.companyId, voucherType, input.partyId, requestedLines
       );
-    }
+      await this.validateReferences(user.companyId, { ...input, lines: inputLines }, purchaseReturn ? undefined : voucherType, db);
+      await this.validateGoodsReceipt(db, user.companyId, input.partyId, voucherType, input.goodsReceiptId, orderSource?.purchaseOrderId);
+      const lines = this.normalizeLines(inputLines, Boolean(orderSource || purchaseReturn));
 
-    return voucher;
+      const voucher = await db.voucher.create({
+        data: {
+          companyId: user.companyId,
+          voucherType: voucherType,
+          purchaseOrderId: orderSource?.purchaseOrderId,
+          goodsReceiptId: input.goodsReceiptId,
+          purchaseDocumentKind: input.purchaseDocumentKind,
+          status: VoucherStatus.draft,
+          voucherDate: resolved.date,
+          voucherDateBs: resolved.bs || null,
+          partyId: input.partyId,
+          referenceNo: input.referenceNo,
+          originalPurchaseId: purchaseReturn?.source.id,
+          returnReason: input.returnReason?.trim(),
+          returnStockMode: input.returnStockMode,
+          supplierCreditNoteNo: input.supplierCreditNoteNo,
+          supplierCreditNoteDate: input.supplierCreditNoteDate,
+          vendorInvoiceNo: purchaseReturn ? purchaseReturn.source.vendorInvoiceNo : input.vendorInvoiceNo,
+          vendorInvoiceDate: purchaseReturn ? purchaseReturn.source.vendorInvoiceDate : input.vendorInvoiceDate,
+          paymentMethod: input.paymentMethod,
+          paymentMethodId: input.paymentMethodId,
+          purchaseType: input.purchaseType,
+          purchaseTypeId: input.purchaseTypeId,
+          memo: input.memo,
+          additionalNote: input.additionalNote,
+          termsText: input.termsText,
+          createdByUserId: user.sub,
+          lines: {
+            create: lines.map((l) => ({ ...l, accountId: l.accountId!, companyId: user.companyId }))
+          }
+        } as any,
+        include: { lines: true }
+      });
+
+      if (idempotencyKey && guard?.kind === "new") {
+        await this.storeIdempotency(
+          user,
+          "voucher.createDraft",
+          idempotencyKey,
+          guard.requestHash,
+          this.toJsonSafe(voucher),
+          db
+        );
+      }
+
+      return voucher;
+    };
+    return orderSource ? save(orderSource.tx) : idempotencyKey ? this.prisma.$transaction(save) : save(this.prisma);
   }
 
   async updateDraft(user: AuthUser, voucherId: string, input: DraftInput) {
-    const voucher = await this.prisma.voucher.findFirst({
-      where: { id: voucherId, companyId: user.companyId }
-    });
-    if (!voucher) throw new NotFoundException("Voucher not found");
-    if (voucher.status !== VoucherStatus.draft) throw new ForbiddenException("Only draft vouchers can be edited");
-    if (input.voucherType === VoucherType.reversal) {
-      throw new BadRequestException("Reversal vouchers can only be created by void");
-    }
-    const nextType = input.voucherType ?? voucher.voucherType;
-    const nextParty =
-      input.partyId !== undefined ? input.partyId : voucher.partyId ? voucher.partyId : undefined;
-    this.enforceVoucherRules(nextType, nextParty);
-    const inputLines = input.lines
-      ? await this.applyPartyControlAccount(this.prisma, user.companyId, nextType, nextParty, input.lines)
-      : undefined;
-
-    const data: any = {};
-    if (input.voucherType) data.voucherType = input.voucherType;
-    // date fields resolved in transaction below
-    if (input.partyId !== undefined) {
-      data.party = input.partyId ? { connect: { id: input.partyId } } : { disconnect: true };
-    }
-    if (input.referenceNo !== undefined) data.referenceNo = input.referenceNo;
-    if (input.vendorInvoiceNo !== undefined) data.vendorInvoiceNo = input.vendorInvoiceNo;
-    if (input.vendorInvoiceDate !== undefined) data.vendorInvoiceDate = input.vendorInvoiceDate;
-    if (input.paymentMethod !== undefined) data.paymentMethod = input.paymentMethod;
-    if (input.paymentMethodId !== undefined) data.paymentMethodId = input.paymentMethodId;
-    if (input.purchaseType !== undefined) data.purchaseType = input.purchaseType;
-    if (input.purchaseTypeId !== undefined) data.purchaseTypeId = input.purchaseTypeId;
-    if (input.memo !== undefined) data.memo = input.memo;
-    if (input.additionalNote !== undefined) data.additionalNote = input.additionalNote;
-
     return this.prisma.$transaction(async (tx) => {
-      const company = await this.getCompanyOrThrow(user.companyId);
+      await lockCompanyPosting(tx, user.companyId);
+      const voucher = await tx.voucher.findFirst({
+        where: { id: voucherId, companyId: user.companyId }, include: { lines: true }
+      });
+      if (!voucher) throw new NotFoundException("Voucher not found");
+      if (voucher.status !== VoucherStatus.draft) throw new ForbiddenException("Only draft vouchers can be edited");
+      if (input.voucherType === VoucherType.reversal) {
+        throw new BadRequestException("Reversal vouchers can only be created by void");
+      }
+      const nextType = input.voucherType ?? voucher.voucherType;
+      if (voucher.purchaseOrderId && nextType !== VoucherType.purchase) {
+        throw new BadRequestException("A purchase invoice linked to an order must keep its voucher type");
+      }
+      const nextParty =
+        input.partyId !== undefined ? input.partyId : voucher.partyId ? voucher.partyId : undefined;
+      this.enforceVoucherRules(nextType, nextParty);
+      if (nextType !== voucher.voucherType && (nextType === VoucherType.purchase_return || voucher.voucherType === VoucherType.purchase_return)) {
+        throw new BadRequestException("The return voucher type cannot be changed");
+      }
+      const details = {
+        originalPurchaseId: voucher.originalPurchaseId,
+        returnReason: voucher.returnReason,
+        returnStockMode: voucher.returnStockMode,
+        supplierCreditNoteNo: voucher.supplierCreditNoteNo,
+        supplierCreditNoteDate: voucher.supplierCreditNoteDate,
+        ...input
+      };
+      const purchaseReturn = nextType === VoucherType.purchase_return ? await calculatePurchaseReturn(
+        tx, user.companyId, nextParty,
+        input.voucherDate || input.voucherDateBs ? resolveAdDate(input.voucherDate, input.voucherDateBs).date : voucher.voucherDate,
+        details, input.lines ?? voucher.lines
+      ) : null;
+      const inputLines = purchaseReturn?.lines ?? (input.lines
+        ? await this.applyPartyControlAccount(tx, user.companyId, nextType, nextParty, input.lines)
+        : undefined);
+
+      const data: any = {};
+      if (input.voucherType) data.voucherType = input.voucherType;
+      // date fields resolved in transaction below
+      if (input.partyId !== undefined) {
+        data.partyId = input.partyId || null;
+      }
+      if (input.referenceNo !== undefined) data.referenceNo = input.referenceNo;
+      if (input.vendorInvoiceNo !== undefined) data.vendorInvoiceNo = input.vendorInvoiceNo;
+      if (input.vendorInvoiceDate !== undefined) data.vendorInvoiceDate = input.vendorInvoiceDate;
+      if (input.purchaseDocumentKind !== undefined) data.purchaseDocumentKind = input.purchaseDocumentKind;
+      if (input.goodsReceiptId !== undefined) data.goodsReceiptId = input.goodsReceiptId;
+      await this.validateGoodsReceipt(tx, user.companyId, nextParty, nextType,
+        input.goodsReceiptId === undefined ? voucher.goodsReceiptId : input.goodsReceiptId, voucher.purchaseOrderId);
+      if (input.paymentMethod !== undefined) data.paymentMethod = input.paymentMethod;
+      if (input.paymentMethodId !== undefined) data.paymentMethodId = input.paymentMethodId;
+      if (input.purchaseType !== undefined) data.purchaseType = input.purchaseType;
+      if (input.purchaseTypeId !== undefined) data.purchaseTypeId = input.purchaseTypeId;
+      if (input.memo !== undefined) data.memo = input.memo;
+      if (input.additionalNote !== undefined) data.additionalNote = input.additionalNote;
+      if (input.termsText !== undefined) data.termsText = input.termsText;
+
+      if (purchaseReturn) {
+        data.originalPurchaseId = purchaseReturn.source.id;
+        data.returnReason = details.returnReason?.trim();
+        data.returnStockMode = details.returnStockMode;
+        data.supplierCreditNoteNo = details.supplierCreditNoteNo;
+        data.supplierCreditNoteDate = details.supplierCreditNoteDate;
+        data.vendorInvoiceNo = purchaseReturn.source.vendorInvoiceNo;
+        data.vendorInvoiceDate = purchaseReturn.source.vendorInvoiceDate;
+      }
+
+      const company = await this.getCompanyOrThrow(user.companyId, tx);
       if (input.voucherDate || input.voucherDateBs) {
         const resolved = resolveAdDate(input.voucherDate, input.voucherDateBs);
         data.voucherDate = resolved.date;
         data.voucherDateBs = resolved.bs || null;
         this.ensureVoucherDate(company, resolved.date);
       }
-      if (input.lines || input.partyId) {
-        await this.validateReferences(user.companyId, { ...input, lines: inputLines ?? input.lines }, nextType);
+      if (inputLines || input.partyId) {
+        await this.validateReferences(user.companyId, { ...input, lines: inputLines }, purchaseReturn ? undefined : nextType, tx);
       }
 
-      if (input.lines) {
-        const lines = this.normalizeLines(inputLines!);
+      if (inputLines) {
+        const lines = this.normalizeLines(inputLines, Boolean(voucher.purchaseOrderId || purchaseReturn));
         await tx.voucherLine.deleteMany({ where: { voucherId: voucher.id } });
         await tx.voucherLine.createMany({
           data: lines.map((l) => ({ ...l, accountId: l.accountId!, voucherId: voucher.id, companyId: user.companyId }))
@@ -809,7 +917,9 @@ export class VouchersService {
       taxCodeId: l.taxCodeId || undefined,
       taxAmount: l.taxAmount
     }));
-    const taxLines = await this.buildTaxLines(user.companyId, voucher.voucherType, normalized);
+    const taxLines = voucher.status === VoucherStatus.draft
+      ? await this.buildTaxLines(user.companyId, voucher.voucherType, normalized, this.prisma, voucher.originalPurchaseId ?? undefined)
+      : [];
     const totals = this.computeTotals(
       [...normalized, ...taxLines].map((l) => ({ debit: l.debit, credit: l.credit }))
     );
@@ -831,6 +941,9 @@ export class VouchersService {
     }
 
     return this.prisma.$transaction(async (tx) => {
+      await lockCompanyPosting(tx, user.companyId);
+      const repeated = await this.idempotencyGuard(user, "voucher.post", idempotencyKey, { voucherId }, tx);
+      if (repeated?.kind === "existing") return repeated.response;
       const voucher = await tx.voucher.findFirst({
         where: { id: voucherId, companyId: user.companyId },
         include: { lines: true }
@@ -840,18 +953,51 @@ export class VouchersService {
       if (voucher.lines.length === 0) throw new BadRequestException("Voucher has no lines");
       this.enforceVoucherRules(voucher.voucherType, voucher.partyId);
 
-      const postingLines = await this.applyPartyControlAccount(
-        tx,
-        user.companyId,
-        voucher.voucherType,
-        voucher.partyId,
-        voucher.lines
-      );
+      if (voucher.voucherType === VoucherType.sales_return) {
+        throw new BadRequestException("Post sales returns through the sales invoice workflow");
+      }
+      const isPurchaseReturn = voucher.voucherType === VoucherType.purchase_return;
+      if (isPurchaseReturn) {
+        const calculated = await calculatePurchaseReturn(tx, user.companyId, voucher.partyId, voucher.voucherDate, voucher, voucher.lines);
+        const normalized = this.normalizeLines(calculated.lines, true);
+        await tx.voucherLine.deleteMany({ where: { voucherId: voucher.id } });
+        voucher.lines = await tx.voucherLine.createManyAndReturn({
+          data: normalized.map((line) => ({ ...line, voucherId: voucher.id, companyId: user.companyId }))
+        });
+      }
+      const postingLines = isPurchaseReturn ? voucher.lines
+        : await this.applyPartyControlAccount(tx, user.companyId, voucher.voucherType, voucher.partyId, voucher.lines);
       const payableLineUpdates = postingLines.flatMap((line, index) =>
         line.accountId !== voucher.lines[index].accountId ? [{ id: voucher.lines[index].id, accountId: line.accountId }] : []
       );
       for (const line of payableLineUpdates) {
         await tx.voucherLine.update({ where: { id: line.id }, data: { accountId: line.accountId } });
+      }
+
+      const isPurchase = voucher.voucherType === VoucherType.purchase;
+      if (isPurchase) {
+        const itemTaxLines = postingLines.filter((line) => line.itemId && line.taxCodeId);
+        if (itemTaxLines.length) {
+          const [company, supplier, taxes] = await Promise.all([
+            tx.company.findUnique({ where: { id: user.companyId }, select: { vatNumber: true } }),
+            tx.party.findFirst({ where: { id: voucher.partyId!, companyId: user.companyId }, select: { vatNumber: true } }),
+            tx.taxCode.findMany({ where: { companyId: user.companyId, isActive: true, id: { in: itemTaxLines.map((line) => line.taxCodeId!) } } })
+          ]);
+          for (const line of itemTaxLines) {
+            const tax = taxes.find((entry) => entry.id === line.taxCodeId);
+            if (!tax) throw new BadRequestException("Select an active purchase tax code");
+            const breakdown = purchaseVat(line.debit, tax, line.inputVatRecoveryPercent, Boolean(company?.vatNumber?.trim()),
+              Boolean(supplier?.vatNumber?.trim() && voucher.vendorInvoiceNo && voucher.vendorInvoiceDate && voucher.purchaseDocumentKind !== "alternative"));
+            if (!line.taxAmount.equals(breakdown.totalVat)) throw new BadRequestException("Purchase VAT no longer matches the tax code and line value");
+            const debit = breakdown.net.add(breakdown.nonRecoverable);
+            await tx.voucherLine.update({
+              where: { id: line.id }, data: { debit, taxAmount: breakdown.recoverable, nonRecoverableVat: breakdown.nonRecoverable }
+            });
+            line.debit = debit;
+            line.taxAmount = breakdown.recoverable;
+            line.nonRecoverableVat = breakdown.nonRecoverable;
+          }
+        }
       }
 
       const normalized = postingLines.map((l) => ({
@@ -863,7 +1009,7 @@ export class VouchersService {
         taxCodeId: l.taxCodeId || undefined,
         taxAmount: l.taxAmount
       }));
-      const taxLines = await this.buildTaxLines(user.companyId, voucher.voucherType, normalized);
+      const taxLines = await this.buildTaxLines(user.companyId, voucher.voucherType, normalized, tx, voucher.originalPurchaseId ?? undefined);
       const totals = this.computeTotals(
         [...normalized, ...taxLines].map((l) => ({ debit: l.debit, credit: l.credit }))
       );
@@ -898,7 +1044,83 @@ export class VouchersService {
           itemId: l.itemId || undefined,
           taxCodeId: l.taxCodeId || undefined
         }))
-      }, voucher.voucherType);
+      }, isPurchaseReturn ? undefined : voucher.voucherType, tx);
+
+      let receiptAlreadyPosted = false;
+      let postedPartySnapshot: Prisma.InputJsonValue | undefined;
+      let postedIssuerSnapshot: Prisma.InputJsonValue | undefined;
+      let documentCurrency: string | undefined;
+      if (isPurchase || isPurchaseReturn) {
+        const [party, catalog, original] = await Promise.all([
+          tx.party.findFirst({ where: { companyId: user.companyId, id: voucher.partyId! } }),
+          tx.item.findMany({ where: { companyId: user.companyId, id: { in: postingLines.flatMap((line) => line.itemId ? [line.itemId] : []) } } }),
+          voucher.originalPurchaseId ? tx.voucher.findFirst({
+            where: { companyId: user.companyId, id: voucher.originalPurchaseId },
+            include: { lines: { select: { id: true, itemSnapshot: true } } }
+          }) : null
+        ]);
+        if (!party) throw new BadRequestException("Supplier not found");
+        postedPartySnapshot = original?.partySnapshot ?? identitySnapshot(party);
+        postedIssuerSnapshot = original?.issuerSnapshot ?? identitySnapshot(company);
+        documentCurrency = original?.documentCurrency ?? company.baseCurrency;
+        for (const line of postingLines.filter((entry) => entry.itemId)) {
+          const item = catalog.find((entry) => entry.id === line.itemId);
+          const snapshot = original?.lines.find((entry) => entry.id === line.originalLineId)?.itemSnapshot;
+          if (snapshot || item) await tx.voucherLine.update({
+            where: { id: line.id }, data: { itemSnapshot: snapshot ?? itemSnapshot(item!) }
+          });
+        }
+
+        const settings = await this.getInventorySettings(user.companyId, tx);
+        if (isPurchase && settings.inventoryTrackingEnabled) {
+          for (const line of postingLines) {
+            const item = catalog.find((entry) => entry.id === line.itemId);
+            if (!item || item.type === "services" || !item.trackInventory) continue;
+            const accountId = await this.inventory.resolveInventoryAssetAccountId(user.companyId, item, tx);
+            if (line.accountId !== accountId) {
+              await tx.voucherLine.update({ where: { id: line.id }, data: { accountId } });
+            }
+          }
+        }
+        if (isPurchaseReturn && voucher.returnStockMode === "physical" && !settings.inventoryTrackingEnabled) {
+          throw new BadRequestException("Inventory tracking must be enabled before sending goods back");
+        }
+        if (isPurchase) {
+          const alternative = voucher.purchaseDocumentKind === "alternative";
+          const invoiceNo = voucher.vendorInvoiceNo?.trim();
+          if (alternative) {
+            if (!voucher.referenceNo?.trim()) throw new BadRequestException("Enter the alternative purchase document reference");
+            if (postingLines.some((line) => line.taxAmount.gt(0))) {
+              throw new BadRequestException("Input VAT requires supplier invoice documentation");
+            }
+          } else {
+            if (!invoiceNo || !voucher.vendorInvoiceDate) throw new BadRequestException("Supplier invoice number and date are required");
+            const duplicate = await tx.voucher.findFirst({
+              where: {
+                id: { not: voucher.id }, companyId: user.companyId, voucherType: "purchase", status: "posted",
+                partyId: voucher.partyId, vendorInvoiceNo: { equals: invoiceNo, mode: "insensitive" },
+                OR: [{ fiscalSessionId: activeSession.id }, { vendorInvoiceDate: voucher.vendorInvoiceDate }]
+              },
+              select: { id: true }
+            });
+            if (duplicate) throw new ConflictException("A posted purchase already uses this supplier invoice reference");
+          }
+          const explicitReceipt = await this.validateGoodsReceipt(
+            tx, user.companyId, voucher.partyId, voucher.voucherType, voucher.goodsReceiptId, voucher.purchaseOrderId
+          );
+          const receipts = explicitReceipt ? [explicitReceipt] : voucher.purchaseOrderId ? await tx.goodsReceipt.findMany({
+            where: { companyId: user.companyId, purchaseOrderId: voucher.purchaseOrderId, status: "posted" },
+            include: { lines: true }
+          }) : [];
+          const tracked = new Set(catalog.filter((item) => item.trackInventory && item.type !== "services").map((item) => item.id));
+          const stockLines = postingLines.filter((line) => line.itemId && tracked.has(line.itemId));
+          if (receipts.some((receipt) => receipt.supplierId !== voucher.partyId || receipt.date > voucher.voucherDate)) {
+            throw new BadRequestException("Linked goods receipt does not match the supplier or invoice date");
+          }
+          if (receipts.length) requireMatchingFulfillment(stockLines, receipts.flatMap((receipt) => receipt.lines), "goods receipt");
+          receiptAlreadyPosted = receipts.length > 0;
+        }
+      }
 
       // Determine correct sequence and prefix based on voucher type from the ACTIVE SESSION
       let sequence: number;
@@ -918,12 +1140,6 @@ export class VouchersService {
           prefix = activeSession.purchasePrefix;
           suffix = activeSession.purchaseSuffix || "";
           seqUpdate.nextPurchaseNumber = sequence + 1;
-          break;
-        case VoucherType.sales_return:
-          sequence = activeSession.nextSalesReturnNumber;
-          prefix = activeSession.salesReturnPrefix;
-          suffix = activeSession.salesReturnSuffix || "";
-          seqUpdate.nextSalesReturnNumber = sequence + 1;
           break;
         case VoucherType.purchase_return:
           sequence = activeSession.nextPurchaseReturnNumber;
@@ -973,9 +1189,22 @@ export class VouchersService {
           postedAt: new Date(),
           postedByUserId: user.sub,
           voucherNumber,
+          partySnapshot: postedPartySnapshot,
+          issuerSnapshot: postedIssuerSnapshot,
+          documentCurrency,
           fiscalSessionId: activeSession.id
         }
       });
+
+      if (isPurchase || isPurchaseReturn) {
+        const vatRows = postingLines.filter((line) => line.itemId && line.taxCodeId).map((line) => ({
+          companyId: user.companyId, voucherId: voucher.id, partyId: voucher.partyId, date: voucher.voucherDate,
+          type: "purchase", taxCodeId: line.taxCodeId,
+          taxableAmount: isPurchaseReturn ? line.credit.neg() : line.debit.sub(line.nonRecoverableVat ?? 0),
+          vatAmount: isPurchaseReturn ? line.taxAmount.neg() : line.taxAmount
+        }));
+        if (vatRows.length) await tx.vatRegisterLine.createMany({ data: vatRows });
+      }
 
       await tx.fiscalSession.update({
         where: { id: activeSession.id },
@@ -1000,7 +1229,7 @@ export class VouchersService {
       }
 
       // Create stock ledger entries for item-related lines with batch-aware outgoing allocation (FEFO).
-      const itemLines = voucher.lines.filter(l => l.itemId);
+      const itemLines = receiptAlreadyPosted || voucher.returnStockMode === "financial_only" ? [] : postingLines.filter((line) => line.itemId);
       if (itemLines.length > 0) {
         const inventorySettings = await this.getInventorySettings(user.companyId, tx);
         if (!inventorySettings.inventoryTrackingEnabled) {
@@ -1062,7 +1291,7 @@ export class VouchersService {
           const item = itemMap.get(l.itemId!);
           if (!item || (item as any).type === "services" || (item as any).trackInventory === false) continue;
 
-          const isStockIn = voucher.voucherType === VoucherType.purchase || voucher.voucherType === VoucherType.sales_return;
+          const isStockIn = voucher.voucherType === VoucherType.purchase;
           const isStockOut = voucher.voucherType === VoucherType.sales_invoice || voucher.voucherType === VoucherType.purchase_return;
 
           // Determine quantity based on voucher type
@@ -1086,7 +1315,6 @@ export class VouchersService {
           if (isStockIn) {
             // Stock-in vouchers use debit for purchases and credit reversal for sales returns.
             amount = l.debit;
-            if (voucher.voucherType === VoucherType.sales_return && amount.equals(0)) amount = l.credit;
             qtyIn = quantity; // Use stored qty
             // Prevent division by zero if quantity is somehow 0
             rate = quantity.equals(0) ? new Prisma.Decimal(0) : amount.div(quantity);
@@ -1259,12 +1487,21 @@ export class VouchersService {
     }
 
     return this.prisma.$transaction(async (tx) => {
+      await lockCompanyPosting(tx, user.companyId);
       const voucher = await tx.voucher.findFirst({
         where: { id: voucherId, companyId: user.companyId },
         include: { lines: true }
       });
       if (!voucher) throw new NotFoundException("Voucher not found");
       if (voucher.status !== VoucherStatus.posted) throw new ForbiddenException("Only posted vouchers can be voided");
+      const linkedInvoice = await tx.invoice.findFirst({ where: { voucherId, companyId: user.companyId }, select: { id: true } });
+      if (linkedInvoice) throw new ConflictException("Void the sales document through the invoice workflow");
+      const linkedReturn = await tx.voucher.findFirst({
+        where: { companyId: user.companyId, originalPurchaseId: voucherId, status: VoucherStatus.posted }, select: { id: true }
+      });
+      if (linkedReturn) throw new ConflictException("Reverse the linked purchase returns before voiding the original purchase");
+      const stockMovement = await tx.stockLedger.findFirst({ where: { voucherId }, select: { id: true } });
+      if (stockMovement) throw new ConflictException("Voiding a voucher with stock movements requires an inventory reversal");
 
       const company = await tx.company.findUnique({ where: { id: user.companyId } });
       if (!company) throw new BadRequestException("Company not found");
@@ -1330,13 +1567,15 @@ export class VouchersService {
       include: {
         lines: {
           include: {
-            item: { select: { id: true, name: true } },
+            item: { select: { id: true, name: true, hsCode: true, unit: true, type: true, trackInventory: true, isSerialized: true } },
             account: { select: { id: true, name: true } },
+            returnLines: { where: { voucher: { companyId: user.companyId, status: "posted" } }, select: { qty: true } }
           },
         },
         party: {
-          select: { id: true, name: true }
-        }
+          select: { id: true, name: true, address: true, panNumber: true, vatNumber: true }
+        },
+        originalPurchase: { select: { id: true, voucherNumber: true, vendorInvoiceNo: true, vendorInvoiceDate: true, voucherDate: true } }
       }
     });
     if (!voucher) throw new NotFoundException("Voucher not found");
@@ -1358,16 +1597,24 @@ export class VouchersService {
     }));
     const sundries = voucher.lines.flatMap((line) => {
       const sundry = sundryByAccount.get(line.accountId);
-      if (line.itemId || vendorBalancingAccountIds.has(line.accountId) || !sundry) return [];
+      if (line.itemId || vendorBalancingAccountIds.has(line.accountId)) return [];
+      if (!sundry && (!voucher.purchaseOrderId || line.taxCodeId)) return [];
       return [{
         id: line.id,
-        name: line.description || sundry.name,
-        type: sundry.type,
+        name: line.description || sundry?.name || line.account?.name || "Bill sundry",
+        type: voucher.purchaseOrderId ? (line.credit.gt(0) ? "less" : "add") : sundry?.type,
         amount: Number(line.debit) || Number(line.credit) || 0,
       }];
     });
 
-    return { ...voucher, sundries };
+    return {
+      ...voucher,
+      lines: voucher.lines.map(({ returnLines, ...line }) => {
+        const returnedQty = returnLines.reduce((sum, entry) => sum.add(entry.qty), new Prisma.Decimal(0));
+        return { ...line, returnedQty, returnableQty: line.qty.sub(returnedQty) };
+      }),
+      sundries
+    };
   }
 
   async list(

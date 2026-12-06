@@ -11,6 +11,20 @@ import { PdfService } from "./pdf.service";
 export class PdfController {
   constructor(private pdf: PdfService) {}
 
+  @Get("invoice/:invoiceId/print")
+  @RequirePerm("export.pdf")
+  @RequireStep("sensitive")
+  printInvoice(@CurrentUser() user: AuthUser, @Param("invoiceId") invoiceId: string) {
+    return this.pdf.printInvoice(user, invoiceId);
+  }
+
+  @Get("voucher/:voucherId/print")
+  @RequirePerm("export.pdf")
+  @RequireStep("sensitive")
+  printPurchase(@CurrentUser() user: AuthUser, @Param("voucherId") voucherId: string) {
+    return this.pdf.printPurchase(user, voucherId);
+  }
+
   @Post("invoice/:invoiceId")
   @RequirePerm("export.pdf")
   @RequireStep("sensitive")

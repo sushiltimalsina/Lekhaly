@@ -1,22 +1,21 @@
 import { z } from "zod";
+import { InvoiceItemSchema } from "../../invoices/dto/invoice.schemas";
 
-export const PurchaseOrderItemSchema = z.object({
-    itemId: z.string().uuid().optional(),
-    description: z.string().trim().max(255).optional(),
-    qty: z.number().positive(),
-    rate: z.number().nonnegative(),
-    taxCodeId: z.string().uuid().optional(),
-});
+export const PurchaseOrderItemSchema = InvoiceItemSchema.omit({ taxCodeIds: true, originalLineId: true });
 
 export const CreatePurchaseOrderSchema = z.object({
     partyId: z.string().uuid(),
+    status: z.enum(["draft", "open"]).optional(),
+    paymentMethodId: z.string().uuid().optional().nullable(),
+    purchaseTypeId: z.string().uuid().optional().nullable(),
     orderDate: z.coerce.date().optional(),
     orderDateBs: z.string().trim().max(20).optional(),
     expectedDelivery: z.coerce.date().optional(),
     expectedDeliveryBs: z.string().trim().max(20).optional(),
+    vendorRef: z.string().trim().max(100).optional(),
     memo: z.string().trim().max(500).optional(),
     notes: z.string().trim().max(2000).optional(),
-    terms: z.string().trim().max(5000).optional(),
+    terms: z.string().trim().max(10000).optional(),
     items: z.array(PurchaseOrderItemSchema).min(1),
     sundries: z.array(z.object({
         billSundryId: z.string().uuid().optional(),
@@ -30,6 +29,8 @@ export const CreatePurchaseOrderSchema = z.object({
         ctx.addIssue({ code: "custom", message: "orderDate or orderDateBs is required", path: ["orderDate"] });
     }
 });
+
+export type PurchaseOrderInput = z.infer<typeof CreatePurchaseOrderSchema>;
 
 export const PurchaseOrderListQuerySchema = z.object({
     status: z.enum(["draft", "open", "received", "cancelled"]).optional(),

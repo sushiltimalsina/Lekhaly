@@ -1,6 +1,8 @@
 import { z } from "zod";
+import { ReturnStockModeSchema } from "../../../common/transactions/return-allocation";
 
 export const VoucherLineSchema = z.object({
+  originalLineId: z.string().uuid().optional(),
   accountId: z.string().uuid(),
   partyId: z.string().uuid().optional(),
   itemId: z.string().uuid().optional(),
@@ -10,6 +12,7 @@ export const VoucherLineSchema = z.object({
   qty: z.coerce.number().default(0),
   taxCodeId: z.string().uuid().optional(),
   taxAmount: z.number().nonnegative().default(0),
+  inputVatRecoveryPercent: z.number().min(0).max(100).optional(),
   warehouseId: z.string().uuid().optional().nullable(),
   binId: z.string().uuid().optional().nullable(),
   batchNo: z.string().trim().max(120).optional(),
@@ -17,10 +20,6 @@ export const VoucherLineSchema = z.object({
   expiryDate: z.coerce.date().optional(),
   expiryDateBs: z.string().trim().max(20).optional(),
   serialNumbers: z.array(z.string().trim().min(1).max(120)).optional()
-}).superRefine((data, ctx) => {
-  if (data.taxCodeId && (!data.taxAmount || data.taxAmount <= 0)) {
-    ctx.addIssue({ code: "custom", message: "Tax amount required when tax code is set", path: ["taxAmount"] });
-  }
 });
 
 const VoucherDraftBaseSchema = z.object({
@@ -41,6 +40,13 @@ const VoucherDraftBaseSchema = z.object({
   referenceNo: z.string().trim().max(100).optional(),
   vendorInvoiceNo: z.string().trim().max(100).optional(),
   vendorInvoiceDate: z.coerce.date().optional(),
+  purchaseDocumentKind: z.enum(["supplier_invoice", "alternative"]).optional(),
+  goodsReceiptId: z.string().uuid().nullable().optional(),
+  originalPurchaseId: z.string().uuid().optional(),
+  returnReason: z.string().trim().max(500).optional(),
+  returnStockMode: ReturnStockModeSchema.exclude(["no_restock"]).optional(),
+  supplierCreditNoteNo: z.string().trim().min(1).max(100).optional(),
+  supplierCreditNoteDate: z.coerce.date().optional(),
   paymentMethod: z.string().trim().max(120).optional(),
   paymentMethodId: z.string().uuid().optional(),
   purchaseType: z.string().trim().max(120).optional(),
@@ -48,6 +54,7 @@ const VoucherDraftBaseSchema = z.object({
   partyId: z.string().uuid().optional(),
   memo: z.string().trim().max(500).optional(),
   additionalNote: z.string().trim().max(2000).optional(),
+  termsText: z.string().trim().max(10000).optional(),
   lines: z.array(VoucherLineSchema).min(1)
 });
 

@@ -5,6 +5,7 @@ import type { AuthUser } from "../../common/auth/auth.types";
 import { resolveAdDate } from "../../common/date/nepali-date";
 
 import { InvoicesService } from "../invoices/invoices.service";
+import type { SalesOrderInput } from "./dto/sales-order.schemas";
 
 @Injectable()
 export class SalesOrdersService {
@@ -31,14 +32,13 @@ export class SalesOrdersService {
     }
 
     private computeTotals(
-        items: Array<{ qty: number; rate: number; taxAmount?: Prisma.Decimal }>
+        items: Array<{ amount: Prisma.Decimal; taxAmount: Prisma.Decimal }>
     ) {
         let subtotal = new Prisma.Decimal(0);
         let vatAmount = new Prisma.Decimal(0);
         for (const item of items) {
-            const lineAmount = new Prisma.Decimal(item.qty).mul(item.rate);
-            subtotal = subtotal.add(lineAmount);
-            if (item.taxAmount) vatAmount = vatAmount.add(item.taxAmount);
+            subtotal = subtotal.add(item.amount);
+            vatAmount = vatAmount.add(item.taxAmount);
         }
         const total = subtotal.add(vatAmount);
         return { subtotal, vatAmount, total };
@@ -111,31 +111,50 @@ export class SalesOrdersService {
         }
     }
 
-    async create(user: AuthUser, input: any) {
+    private async prepareOrder(user: AuthUser, input: SalesOrderInput) {
         await this.validateItems(user.companyId, input.items);
 
-        const party = await this.prisma.party.findFirst({
-            where: { id: input.partyId, companyId: user.companyId }
-        });
-        if (!party) throw new BadRequestException("Customer not found");
+        const companyId = user.companyId;
+        const warehouseIds = [...new Set(input.items.flatMap(item => item.warehouseId ? [item.warehouseId] : []))];
+        const binIds = [...new Set(input.items.flatMap(item => item.binId ? [item.binId] : []))];
+        const [party, paymentMethod, saleType, warehouses, bins, taxCodes] = await Promise.all([
+            this.prisma.party.findFirst({ where: { id: input.partyId, companyId } }),
+            input.paymentMethodId ? this.prisma.paymentMethod.findFirst({ where: { id: input.paymentMethodId, companyId } }) : null,
+            input.saleTypeId ? this.prisma.saleType.findFirst({ where: { id: input.saleTypeId, companyId } }) : null,
+            warehouseIds.length ? this.prisma.warehouse.findMany({ where: { id: { in: warehouseIds }, companyId }, select: { id: true } }) : [],
+            binIds.length ? this.prisma.warehouseBin.findMany({ where: { id: { in: binIds }, companyId }, select: { id: true, warehouseId: true } }) : [],
+            this.prisma.taxCode.findMany({ where: { companyId } })
+        ]);
+        if (!party || !["customer", "both"].includes(party.type)) throw new BadRequestException("Customer not found");
+        if (input.paymentMethodId && !paymentMethod) throw new BadRequestException("Invalid payment method");
+        if (input.saleTypeId && !saleType) throw new BadRequestException("Invalid sales type");
+        if (warehouses.length !== warehouseIds.length) throw new BadRequestException("Invalid warehouse");
+        const warehouseByBin = new Map(bins.map(bin => [bin.id, bin.warehouseId]));
+        if (input.items.some(item => item.binId && (!item.warehouseId || warehouseByBin.get(item.binId) !== item.warehouseId))) {
+            throw new BadRequestException("Select a bin in the item's warehouse");
+        }
 
         const resolvedDate = resolveAdDate(input.orderDate, input.orderDateBs);
         const resolvedDelivery = input.expectedDelivery || input.expectedDeliveryBs
             ? resolveAdDate(input.expectedDelivery, input.expectedDeliveryBs)
             : { date: null, bs: null };
 
-        const itemIds = Array.from(new Set(input.items.map((i: any) => i.itemId).filter(Boolean))) as string[];
-        const taxCodes = await this.prisma.taxCode.findMany({
-            where: { companyId: user.companyId }
-        });
         const taxMap = new Map(taxCodes.map(t => [t.id, t]));
 
-        const processedItems = input.items.map((item: any) => {
-            const amount = new Prisma.Decimal(item.qty).mul(item.rate);
+        const processedItems = input.items.map((item) => {
+            const price = new Prisma.Decimal(item.qty).mul(item.rate).toDecimalPlaces(2);
             const tax = item.taxCodeId ? taxMap.get(item.taxCodeId) : null;
-            const taxAmount = tax ? amount.mul(tax.rate).div(100) : new Prisma.Decimal(0);
+            if (item.taxCodeId && !tax?.isActive) throw new BadRequestException("Select an active tax code");
+            const taxAmount = tax ? price.mul(tax.rate).div(tax.isInclusive ? tax.rate.add(100) : 100).toDecimalPlaces(2) : new Prisma.Decimal(0);
+            const amount = tax?.isInclusive ? price.sub(taxAmount) : price;
+            const expiry = item.expiryDate || item.expiryDateBs
+                ? resolveAdDate(item.expiryDate, item.expiryDateBs)
+                : null;
             return {
                 ...item,
+                expiryDate: expiry?.date,
+                expiryDateBs: expiry?.bs,
+                serialNumbers: item.serialNumbers ?? [],
                 amount,
                 taxAmount
             };
@@ -144,13 +163,58 @@ export class SalesOrdersService {
         const { subtotal, vatAmount, total: baseTotal } = this.computeTotals(processedItems);
 
         let total = baseTotal;
-        const processedSundries = (input.sundries || []).map((s: any) => {
-            const amt = new Prisma.Decimal(s.amount);
+        const processedSundries = (input.sundries || []).map((s) => {
+            const amt = new Prisma.Decimal(s.amount).toDecimalPlaces(2);
             if (s.type === "add") total = total.add(amt);
             else total = total.sub(amt);
             return { ...s, amount: amt };
         });
 
+        if (total.lt(0)) throw new BadRequestException("Order total cannot be negative");
+
+        return {
+            partyId: input.partyId,
+            paymentMethodId: input.paymentMethodId,
+            saleTypeId: input.saleTypeId,
+            date: resolvedDate.date,
+            dateBs: resolvedDate.bs || input.orderDateBs,
+            expectedDelivery: resolvedDelivery.date,
+            expectedDeliveryBs: resolvedDelivery.bs || input.expectedDeliveryBs || null,
+            customerPoRef: input.customerPoRef ?? null,
+            subtotal,
+            vatAmount,
+            total,
+            memo: input.memo ?? null,
+            additionalNote: input.notes ?? null,
+            terms: input.terms ?? null,
+            items: {
+                create: processedItems.map((item) => ({
+                    ...item,
+                    qty: new Prisma.Decimal(item.qty),
+                    rate: new Prisma.Decimal(item.rate)
+                }))
+            },
+            sundries: {
+                create: processedSundries.map((s) => ({
+                    billSundryId: s.billSundryId,
+                    name: s.name,
+                    type: s.type,
+                    rate: s.rate ? new Prisma.Decimal(s.rate) : null,
+                    amount: s.amount
+                }))
+            }
+        };
+    }
+
+    private async lockOrder(tx: Prisma.TransactionClient, companyId: string, id: string) {
+        const rows = await tx.$queryRaw<Array<{ id: string }>>`
+            SELECT id FROM "SalesOrder" WHERE id = ${id} AND "companyId" = ${companyId} FOR UPDATE
+        `;
+        if (!rows.length) throw new NotFoundException("Sales order not found");
+    }
+
+    async create(user: AuthUser, input: SalesOrderInput) {
+        const data = await this.prepareOrder(user, input);
         const company = await this.prisma.company.findUnique({
             where: { id: user.companyId },
             include: { fiscalSessions: { where: { id: (await this.prisma.company.findFirst({ where: { id: user.companyId } }))?.activeFiscalSessionId || undefined } } }
@@ -160,57 +224,48 @@ export class SalesOrdersService {
         const activeSession = company.fiscalSessions[0];
         if (!activeSession) throw new BadRequestException("No active fiscal session found");
 
-        const sequence = activeSession.nextOrderNumber;
-        const p = activeSession.orderPrefix || "SO";
-        const orderNo = `${p}-${sequence}`;
-
-        return await this.prisma.$transaction(async (tx) => {
-            await tx.fiscalSession.update({
+        return this.prisma.$transaction(async (tx) => {
+            const session = await tx.fiscalSession.update({
                 where: { id: activeSession.id },
-                data: { nextOrderNumber: sequence + 1 }
+                data: { nextOrderNumber: { increment: 1 } }
             });
+            const orderNo = `${session.orderPrefix || "SO"}-${session.nextOrderNumber - 1}`;
 
             const order = await tx.salesOrder.create({
                 data: {
                     companyId: user.companyId,
-                    partyId: input.partyId,
+                    ...data,
                     orderNo,
-                    status: SalesOrderStatus.open,
-                    date: resolvedDate.date,
-                    dateBs: resolvedDate.bs || input.orderDateBs,
-                    expectedDelivery: resolvedDelivery.date,
-                    expectedDeliveryBs: resolvedDelivery.bs || input.expectedDeliveryBs,
-                    customerPoRef: input.customerPoRef,
-                    subtotal,
-                    vatAmount,
-                    total,
-                    memo: input.memo,
-                    additionalNote: input.notes,
-                    terms: input.terms,
-                    items: {
-                        create: processedItems.map((item: any) => ({
-                            itemId: item.itemId,
-                            description: item.description,
-                            qty: new Prisma.Decimal(item.qty),
-                            rate: new Prisma.Decimal(item.rate),
-                            amount: item.amount,
-                            taxCodeId: item.taxCodeId,
-                            taxAmount: item.taxAmount
-                        }))
-                    },
-                    sundries: {
-                        create: processedSundries.map((s: any) => ({
-                            billSundryId: s.billSundryId,
-                            name: s.name,
-                            type: s.type,
-                            rate: s.rate ? new Prisma.Decimal(s.rate) : null,
-                            amount: s.amount
-                        }))
-                    }
+                    status: input.status ?? SalesOrderStatus.open
                 },
                 include: { items: true, sundries: true }
             });
-            await this.tryReserveOrderItems(tx, user.companyId, order);
+            if (order.status === SalesOrderStatus.open) await this.tryReserveOrderItems(tx, user.companyId, order);
+            return order;
+        });
+    }
+
+    async update(user: AuthUser, id: string, input: SalesOrderInput) {
+        const data = await this.prepareOrder(user, input);
+        return this.prisma.$transaction(async (tx) => {
+            await this.lockOrder(tx, user.companyId, id);
+            const existing = await tx.salesOrder.findUniqueOrThrow({
+                where: { id },
+                include: { items: true, invoice: { select: { id: true } } }
+            });
+            if (existing.invoice || existing.status === "cancelled" || existing.status === "fulfilled" ||
+                existing.items.some(line => line.fulfilledQty.gt(0))) {
+                throw new BadRequestException("Invoiced, cancelled, or fulfilled orders cannot be edited");
+            }
+            await this.releaseOrderReservations(tx, user.companyId, id);
+            await tx.salesOrderItem.deleteMany({ where: { orderId: id } });
+            await tx.salesOrderSundry.deleteMany({ where: { orderId: id } });
+            const order = await tx.salesOrder.update({
+                where: { id },
+                data: { ...data, status: existing.status === SalesOrderStatus.draft ? input.status : undefined },
+                include: { items: true, sundries: true }
+            });
+            if (order.status === SalesOrderStatus.open) await this.tryReserveOrderItems(tx, user.companyId, order);
             return order;
         });
     }
@@ -236,10 +291,11 @@ export class SalesOrdersService {
         return this.prisma.salesOrder.findMany({
             where,
             include: {
-                party: { select: { id: true, name: true } },
+                party: { select: { id: true, name: true, panNumber: true, vatNumber: true } },
+                invoice: { select: { id: true, status: true, invoiceNo: true } },
                 items: { include: { item: { select: { id: true, name: true } } } }
             },
-            orderBy: { date: "desc" },
+            orderBy: [{ date: "desc" }, { createdAt: "desc" }, { id: "desc" }],
             skip: filters.skip || 0,
             take: filters.take || 50
         });
@@ -249,8 +305,12 @@ export class SalesOrdersService {
         const order = await this.prisma.salesOrder.findFirst({
             where: { id, companyId: user.companyId },
             include: {
-                items: { include: { item: { select: { name: true, unit: true } } } },
+                items: {
+                    orderBy: { createdAt: "asc" },
+                    include: { item: { select: { id: true, name: true, unit: true } } }
+                },
                 sundries: true,
+                invoice: { select: { id: true, status: true, invoiceNo: true } },
                 party: true
             }
         });
@@ -259,11 +319,8 @@ export class SalesOrdersService {
     }
 
     async cancel(user: AuthUser, id: string) {
-        const order = await this.prisma.salesOrder.findFirst({
-            where: { id, companyId: user.companyId }
-        });
-        if (!order) throw new NotFoundException("Sales order not found");
         return this.prisma.$transaction(async (tx) => {
+            await this.lockOrder(tx, user.companyId, id);
             const cancelled = await tx.salesOrder.update({
                 where: { id },
                 data: { status: SalesOrderStatus.cancelled }
@@ -274,49 +331,59 @@ export class SalesOrdersService {
     }
 
     async convertToInvoice(user: AuthUser, id: string) {
-        const order = await this.prisma.salesOrder.findFirst({
-            where: { id, companyId: user.companyId },
-            include: {
-                items: true,
-                sundries: true
+        return this.prisma.$transaction(async (tx) => {
+            await this.lockOrder(tx, user.companyId, id);
+            const order = await tx.salesOrder.findUniqueOrThrow({
+                where: { id },
+                include: { items: true, sundries: true, invoice: true }
+            });
+            if (order.invoice) return order.invoice;
+            if (order.status === SalesOrderStatus.cancelled) {
+                throw new BadRequestException("Cancelled orders cannot be converted");
             }
+
+            const sundries = await tx.billSundry.findMany({
+                where: { companyId: user.companyId, isActive: true },
+                select: { id: true, name: true }
+            });
+
+            const invoice = await this.invoicesService.createDraft(user, {
+                type: "sales",
+                partyId: order.partyId,
+                date: new Date(),
+                referenceNo: order.orderNo ?? undefined,
+                memo: order.memo ?? undefined,
+                additionalNote: order.additionalNote ?? undefined,
+                termsText: order.terms ?? undefined,
+                paymentMethodId: order.paymentMethodId ?? undefined,
+                saleTypeId: order.saleTypeId ?? undefined,
+                items: order.items.map(item => ({
+                    itemId: item.itemId ?? undefined,
+                    description: item.description ?? undefined,
+                    qty: item.qty.toNumber(),
+                    rate: item.rate.toNumber(),
+                    taxCodeIds: item.taxCodeId ? [item.taxCodeId] : [],
+                    warehouseId: item.warehouseId,
+                    binId: item.binId,
+                    batchNo: item.batchNo,
+                    lotNo: item.lotNo,
+                    expiryDate: item.expiryDate,
+                    expiryDateBs: item.expiryDateBs,
+                    serialNumbers: item.serialNumbers
+                })),
+                sundries: order.sundries.map(sundry => ({
+                    billSundryId: sundry.billSundryId ?? sundries.find(s => s.name.toLowerCase() === sundry.name.toLowerCase())?.id,
+                    name: sundry.name,
+                    type: sundry.type === "less" ? "less" : "add",
+                    rate: sundry.rate?.toNumber() ?? null,
+                    amount: sundry.amount.toNumber()
+                }))
+            }, undefined, undefined, { tx, salesOrderId: id });
+            if (order.status === SalesOrderStatus.draft) {
+                await tx.salesOrder.update({ where: { id }, data: { status: SalesOrderStatus.open } });
+                await this.tryReserveOrderItems(tx, user.companyId, order);
+            }
+            return invoice;
         });
-
-        if (!order) throw new NotFoundException("Sales order not found");
-        if (order.status === SalesOrderStatus.cancelled) throw new BadRequestException("Cancelled orders cannot be converted");
-
-        // Find a default receivable account
-        const receivable = await this.prisma.chartOfAccount.findFirst({
-            where: { companyId: user.companyId, type: "asset", isPostable: true },
-            orderBy: { code: "desc" }
-        });
-
-        if (!receivable) throw new BadRequestException("No receivable account found. Please configure Chart of Accounts.");
-
-        const invoiceInput = {
-            type: "sales" as const,
-            partyId: order.partyId,
-            date: new Date(), // Today
-            receivableAccountId: receivable.id,
-            referenceNo: order.orderNo || undefined,
-            memo: order.memo || undefined,
-            additionalNote: order.additionalNote || undefined,
-            items: order.items.map(item => ({
-                itemId: item.itemId || undefined,
-                description: item.description || undefined,
-                qty: item.qty.toNumber(),
-                rate: item.rate.toNumber(),
-                taxCodeId: item.taxCodeId || undefined
-            })),
-            sundries: order.sundries.map(s => ({
-                billSundryId: s.billSundryId || undefined,
-                name: s.name,
-                type: s.type as any,
-                rate: s.rate ? s.rate.toNumber() : null,
-                amount: s.amount.toNumber()
-            }))
-        };
-
-        return await this.invoicesService.createDraft(user, invoiceInput);
     }
 }

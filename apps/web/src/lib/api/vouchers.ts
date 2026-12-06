@@ -23,11 +23,13 @@ export type VoucherRecord = {
   partyId?: string;
   memo?: string;
   additionalNote?: string;
+  termsText?: string;
   amount: number;
   status: string;
 };
 
 export type VoucherLineInput = {
+  originalLineId?: string;
   accountId?: string;
   partyId?: string;
   itemId?: string;
@@ -53,7 +55,15 @@ export type VoucherDraftInput = {
   partyId?: string;
   memo?: string;
   additionalNote?: string;
+  termsText?: string;
   referenceNo?: string;
+  originalPurchaseId?: string;
+  returnReason?: string;
+  returnStockMode?: "physical" | "financial_only";
+  supplierCreditNoteNo?: string;
+  supplierCreditNoteDate?: string;
+  purchaseDocumentKind?: "supplier_invoice" | "alternative";
+  goodsReceiptId?: string | null;
   vendorInvoiceNo?: string;
   vendorInvoiceDate?: string; // ISO
   purchaseType?: any;
@@ -65,12 +75,13 @@ export type VoucherDraftInput = {
   lines: VoucherLineInput[];
 };
 
-export async function createVoucherDraft(input: VoucherDraftInput) {
+export async function createVoucherDraft(input: VoucherDraftInput, idempotencyKey?: string) {
   return apiRequest<any>({
     method: "POST",
     path: "/vouchers/draft",
+    headers: idempotencyKey ? { "Idempotency-Key": idempotencyKey } : undefined,
     body: input,
-    offlineQueue: { enabled: true, resource: "voucher" },
+    offlineQueue: { enabled: input.voucherType !== "purchase_return", resource: "voucher" },
   });
 }
 
@@ -79,7 +90,7 @@ export async function updateVoucherDraft(id: string, input: VoucherDraftInput) {
     method: "PUT",
     path: `/vouchers/${id}/draft`,
     body: input,
-    offlineQueue: { enabled: true, resource: "voucher" },
+    offlineQueue: { enabled: input.voucherType !== "purchase_return", resource: "voucher" },
   });
 }
 
@@ -118,10 +129,11 @@ export async function previewVoucher(id: string) {
   });
 }
 
-export async function postVoucher(id: string) {
+export async function postVoucher(id: string, idempotencyKey?: string) {
   return apiRequest<any>({
     method: "POST",
     path: `/vouchers/${id}/post`,
+    headers: idempotencyKey ? { "Idempotency-Key": idempotencyKey } : undefined,
   });
 }
 

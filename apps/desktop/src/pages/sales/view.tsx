@@ -7,7 +7,7 @@ import StatusBadge, { DocStatus } from "@/components/app/status-badge";
 import { MoneyText } from "@/components/app/money";
 import ConfirmDialog from "@/components/app/confirm-dialog";
 import { getInvoice, postInvoice, voidInvoice } from "@/lib/api/invoices";
-import { generateInvoicePdf, getPdfJobUrl } from "@/lib/api/pdf";
+import { openTransactionPrint } from "@/lib/api/pdf";
 import { useDateFormat } from "@/lib/date-format";
 import { getDateDisplay, getDateLabel } from "@/lib/dates/display";
 import RegisterBackButton from "@/components/app/register-back-button";
@@ -96,15 +96,7 @@ export default function SalesDetailPage() {
         setActionLoading(true);
         setError(null);
         try {
-            const job: any = await generateInvoicePdf(id);
-            const jobId = job?.id ?? job?.jobId ?? job?.pdfJobId;
-            if (!jobId) throw new Error("PDF job id not returned by server");
-
-            const urlRes: any = await getPdfJobUrl(jobId);
-            const url = urlRes?.url ?? urlRes?.signedUrl ?? urlRes;
-            if (!url) throw new Error("PDF URL not returned by server");
-
-            window.open(url, "_blank", "noopener,noreferrer");
+            await openTransactionPrint("invoice", id);
         } catch (e: any) {
             setError(e?.message ?? "Failed to generate PDF");
         } finally {

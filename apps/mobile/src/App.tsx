@@ -73,7 +73,10 @@ type InvoiceDraftInput = {
   date: string;
   dateBs?: string;
   receivableAccountId: string;
-  items: Array<{ itemId: string; description: string; qty: number; rate: number; taxCodeIds?: string[] }>;
+  originalInvoiceId?: string;
+  returnReason?: string;
+  returnStockMode?: "financial_only";
+  items: Array<{ itemId: string; description: string; qty: number; rate: number; taxCodeIds?: string[]; originalLineId?: string }>;
   sundries?: Array<{ billSundryId: string; name: string; type: "less"; amount: number }>;
   memo?: string;
   additionalNote?: string;
@@ -218,7 +221,7 @@ export default function App() {
   };
 
   useEffect(() => {
-    Promise.all([readToken(), loadPreferences()]).then(async ([stored, savedPreferences]) => {
+    Promise.all([readToken(), loadPreferences().catch(() => DEFAULT_PREFERENCES)]).then(async ([stored, savedPreferences]) => {
       setPreferences(savedPreferences);
       if (!stored) return;
       const shouldLock = await SecureStore.getItemAsync(BIOMETRIC_LOCK_KEY) === "true";
@@ -235,8 +238,6 @@ export default function App() {
       }
       if (shouldLock) setLocked(true);
       setToken(stored);
-    }).catch((error) => {
-      setAuthError(apiMessage(error));
     }).catch((error) => {
       setAuthError(apiMessage(error));
     }).finally(() => setBooting(false));
@@ -997,7 +998,7 @@ export default function App() {
     setSaleAttemptId(Crypto.randomUUID());
     setSaleAttemptedOnline(false);
     setActionOpen(false); setSaleOpen(true);
-    if (!companyId) return;
+    if (!companyId || documentType === "sales_return") return;
     try {
       const cached = await loadSaleCatalog(companyId);
       if (cached) {
@@ -1095,7 +1096,7 @@ export default function App() {
       }, token);
       setSaleOpen(false);
       await loadInvoices();
-      Alert.alert("Draft saved", "Your sales invoice is ready to review and post.");
+      Alert.alert("Draft saved", draft.type === "sales_return" ? "Your sales return is ready to review and post." : "Your sales invoice is ready to review and post.");
       setTab("Sales");
     } catch (error) {
       const status = error instanceof Error && "status" in error
@@ -1342,29 +1343,47 @@ export default function App() {
     }
   };
 
-  const maintainTransaction = async () => {
-    if (!selectedRecord?.id || !token || !isOnline) {
+  const orderConversionInFlight = useRef(false);
+  const [convertingOrderId, setConvertingOrderId] = useState<string | null>(null);
+
+  const maintainTransaction = async (record = selectedRecord) => {
+    if (!record?.id || !token || !isOnline) {
       Alert.alert("Connection required", "Connect to the internet to update this document.");
+      return;
+    }
+    const category = (record.transactionCategory || record.category) as TransactionCategory | undefined;
+    const invoiceCategory = category === "sales-orders" ? "sales" : category === "purchase-orders" ? "purchases" : null;
+    if (invoiceCategory && record.invoice?.id) {
+      await openTransactionRecord({ ...record.invoice, category: invoiceCategory });
       return;
     }
     if (!hasPermission("voucher.draft.create")) {
       Alert.alert("Permission required", "Your role does not allow converting transaction documents.");
       return;
     }
-    const category = selectedRecord.transactionCategory as TransactionCategory | undefined;
-    const route = category === "quotations" ? `/quotations/${selectedRecord.id}/convert-to-sales-order`
-      : category === "sales-orders" ? `/sales-orders/${selectedRecord.id}/convert-to-invoice`
-        : category === "purchase-orders" ? `/purchase-orders/${selectedRecord.id}/convert-to-purchase`
+    const route = category === "quotations" ? `/quotations/${record.id}/convert-to-sales-order`
+      : category === "sales-orders" ? `/sales-orders/${record.id}/convert-to-invoice`
+        : category === "purchase-orders" ? `/purchase-orders/${record.id}/convert-to-purchase`
           : null;
-    if (!route) return;
+    if (!route || orderConversionInFlight.current) return;
+    orderConversionInFlight.current = true;
+    if (invoiceCategory) setConvertingOrderId(record.id);
     try {
       const result = await api<RecordRow>(route, { method: "POST" }, token);
+      if (invoiceCategory) {
+        await openTransactionRecord({ ...result, category: invoiceCategory });
+        await loadInvoices();
+        return;
+      }
       await loadInvoices();
       setSelectedRecord(null);
       const reference = result.quotationNo || result.orderNo || result.voucherNumber || result.invoiceNo;
       Alert.alert("Document converted", reference ? `Created ${reference}.` : "The server created the next document.");
     } catch (error) {
       Alert.alert("Couldn't convert document", apiMessage(error));
+    } finally {
+      orderConversionInFlight.current = false;
+      setConvertingOrderId(null);
     }
   };
 
@@ -1523,6 +1542,8 @@ export default function App() {
           hasMore={hasMoreSales} loadingMore={loadingMoreSales} onLoadMore={() => void loadMoreSales()}
           onCreate={openSale} onRefresh={refresh}
           onOpenRecord={openTransactionRecord} onSync={() => void syncNow(false)}
+          onOrderInvoice={(record) => void maintainTransaction(record)} convertingOrderId={convertingOrderId}
+          canCreateDraft={hasPermission("voucher.draft.create")}
           onCreateTransaction={() => setActionOpen(true)} />}
         {tab === "Stock" && <StockScreen items={items} warehouses={warehouses} selectedWarehouseId={selectedWarehouseId}
           canCount={hasPermission("masters.write")} loading={loading} onWarehouseChange={setSelectedWarehouseId}
@@ -1571,8 +1592,11 @@ export default function App() {
         onJournal={() => void openVoucher("journal")} onContra={() => void openVoucher("contra")}
         onStockAdjustment={() => { setActionOpen(false); setInventoryAction("adjustment"); }}
         onStockTransfer={() => { setActionOpen(false); setInventoryAction("transfer"); }} />
-      <SaleSheet visible={saleOpen} documentType={saleDocumentType} calendar={preferences.calendar} language={preferences.language} devanagariDigits={preferences.devanagariDigits} palette={{ ...C }} onClose={() => setSaleOpen(false)} catalog={saleCatalog} parties={partyList} items={itemList}
-        online={isOnline} saving={savingSale} onSave={createSaleDraft} />
+      {saleDocumentType === "sales_return" && saleOpen && token
+        ? <SalesReturnSheet token={token} saving={savingSale} calendar={preferences.calendar} language={preferences.language}
+          devanagariDigits={preferences.devanagariDigits} onClose={() => setSaleOpen(false)} onSave={createSaleDraft} />
+        : <SaleSheet visible={saleOpen} documentType="sales" calendar={preferences.calendar} language={preferences.language} devanagariDigits={preferences.devanagariDigits} palette={{ ...C }}
+          onClose={() => setSaleOpen(false)} catalog={saleCatalog} parties={partyList} items={itemList} online={isOnline} saving={savingSale} onSave={createSaleDraft} />}
       <TransactionSheet visible={transactionOpen} onClose={() => setTransactionOpen(false)} kind={transactionKind}
         calendar={preferences.calendar} language={preferences.language} devanagariDigits={preferences.devanagariDigits} palette={{ ...C }} catalog={saleCatalog} parties={partyList} online={isOnline} saving={savingTransaction}
         canPost={hasPermission("voucher.post")} onSave={saveTransaction} />
@@ -1793,10 +1817,11 @@ function recentWithinDays<T extends RecordRow>(rows: T[], days: number, now = Da
   });
 }
 
-function SalesScreen({ records, stats, loading, online, cachedAt, hasMore, loadingMore, onLoadMore, onCreate, onRefresh, onOpenRecord, onSync, onCreateTransaction }: {
+function SalesScreen({ records, stats, loading, online, cachedAt, hasMore, loadingMore, onLoadMore, onCreate, onRefresh, onOpenRecord, onSync, onCreateTransaction, onOrderInvoice, convertingOrderId, canCreateDraft }: {
   records: RecordRow[]; stats: Stats | null; loading: boolean; online: boolean; cachedAt: string | null;
   hasMore: boolean; loadingMore: boolean; onLoadMore: () => void; onCreate: () => void; onRefresh: () => void;
   onOpenRecord: (record: RecordRow) => void; onSync: () => void; onCreateTransaction: () => void;
+  onOrderInvoice: (record: RecordRow) => void; convertingOrderId: string | null; canCreateDraft: boolean;
 }) {
   const [filter, setFilter] = useState("All");
   const [query, setQuery] = useState("");
@@ -1829,7 +1854,27 @@ function SalesScreen({ records, stats, loading, online, cachedAt, hasMore, loadi
     <View style={s.sectionHeading}><Text style={s.sectionTitle}>Documents</Text><Text style={s.caption}>{filtered.length} shown</Text></View>
     <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.filterRow}>{filters.map((value) => <Pressable onPress={() => setFilter(value.key)} key={value.key} style={[s.filterChip, filter === value.key && s.filterChipActive]}><Text style={[s.filterText, filter === value.key && s.filterTextActive]}>{value.label}</Text></Pressable>)}</ScrollView>
     {retryCount > 0 && <Pressable style={s.retryBanner} onPress={onSync}><Ionicons name="alert-circle-outline" size={17} color={C.red} /><Text style={s.retryText}>{retryCount} proforma{retryCount === 1 ? "" : "s"} need retry</Text><Text style={s.retryAction}>Sync now</Text></Pressable>}
-    <View style={s.listCard}>{loading ? <LoadingBlock label="Loading transactions…" /> : filtered.length ? filtered.map((row, i) => <TransactionRow key={`${row.category}-${row.id || i}`} row={row} last={i === filtered.length - 1} onPress={() => onOpenRecord(row)} />) : <EmptyBlock icon="receipt-outline" title="No documents to show" copy="Create a transaction or switch to another category." />}</View>
+    <View style={s.listCard}>
+      {loading ? <LoadingBlock label="Loading transactions…" /> : filtered.length ? filtered.map((row, i) => {
+        const label = orderInvoiceActionLabel(row);
+        const showInvoiceAction = label && (row.invoice || canCreateDraft);
+        return <View key={`${row.category}-${row.id || i}`}>
+          <TransactionRow row={row} last={i === filtered.length - 1 || Boolean(showInvoiceAction)} onPress={() => onOpenRecord(row)} />
+          {showInvoiceAction ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`${label} for ${transactionNumber(row)}`}
+              disabled={!online || convertingOrderId !== null}
+              onPress={() => onOrderInvoice(row)}
+              style={[s.refreshLink, (!online || convertingOrderId !== null) && { opacity: 0.55 }]}
+            >
+              <Ionicons name="receipt-outline" size={15} color={C.blue} />
+              <Text style={s.refreshLinkText}>{convertingOrderId === row.id ? "Creating invoice…" : label}</Text>
+            </Pressable>
+          ) : null}
+        </View>;
+      }) : <EmptyBlock icon="receipt-outline" title="No documents to show" copy="Create a transaction or switch to another category." />}
+    </View>
     {hasMore && <Pressable onPress={onLoadMore} disabled={loadingMore} style={s.refreshLink}>{loadingMore ? <ActivityIndicator size="small" color={C.blue} /> : <Ionicons name="chevron-down-outline" size={15} color={C.blue} />}<Text style={s.refreshLinkText}>{loadingMore ? "Loading…" : "Load more sales history"}</Text></Pressable>}
     <Pressable onPress={onCreate} style={s.refreshLink}><Ionicons name="add-circle-outline" size={15} color={C.blue} /><Text style={s.refreshLinkText}>Create sales invoice</Text></Pressable>
   </>;
@@ -1877,11 +1922,17 @@ function invoiceState(row: RecordRow) {
   return String(row.status || "draft").toLowerCase() === "posted" ? "Posted" : "Draft";
 }
 
+function orderInvoiceActionLabel(record: RecordRow) {
+  const category = record.transactionCategory || record.category;
+  if (category !== "sales-orders" && category !== "purchase-orders") return "";
+  if (record.invoice) return "Open invoice";
+  if (record.status === "cancelled") return "";
+  return category === "sales-orders" ? "Create sales invoice" : "Create purchase invoice";
+}
+
 function transactionActionLabel(record: RecordRow) {
   if (record.transactionCategory === "quotations") return "Create sales order";
-  if (record.transactionCategory === "sales-orders") return "Create invoice";
-  if (record.transactionCategory === "purchase-orders") return "Create purchase bill";
-  return "";
+  return orderInvoiceActionLabel(record);
 }
 
 function InvoiceRow({ row, last, onPress }: { row: RecordRow; last: boolean; onPress: () => void }) {
@@ -2643,6 +2694,118 @@ function InventoryMovementSheet({ visible, kind, calendar, language, devanagariD
   </ScrollView></View></KeyboardAvoidingView></View></Modal>;
 }
 
+function SalesReturnSheet({ token, saving, calendar, language, devanagariDigits, onClose, onSave }: {
+  token: string;
+  saving: boolean;
+  calendar: AppPreferences["calendar"];
+  language: AppPreferences["language"];
+  devanagariDigits: boolean;
+  onClose: () => void;
+  onSave: (draft: InvoiceDraftInput) => void;
+}) {
+  const [query, setQuery] = useState("");
+  const [options, setOptions] = useState<RecordRow[]>([]);
+  const [invoice, setInvoice] = useState<RecordRow | null>(null);
+  const [quantities, setQuantities] = useState<Record<string, string>>({});
+  const [reason, setReason] = useState("");
+  const [date, setDate] = useState(localIsoDate());
+  const [error, setError] = useState("");
+  const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    const timer = setTimeout(() => {
+      void api<{ items: RecordRow[] }>(
+        `/invoices?type=sales&status=posted&take=30&q=${encodeURIComponent(query.trim())}`, {}, token
+      ).then((data) => {
+        if (active) setOptions(data.items ?? []);
+      }).catch((err) => { if (active) setError(apiMessage(err)); });
+    }, 250);
+    return () => { active = false; clearTimeout(timer); };
+  }, [token, query]);
+
+  async function select(originalId: string) {
+    setLoading(true);
+    setError("");
+    setInvoice(null);
+    setQuantities({});
+    try {
+      setInvoice(await api<RecordRow>(`/invoices/${originalId}`, {}, token));
+    } catch (err) {
+      setError(apiMessage(err));
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  function save() {
+    if (!invoice || saving || !date) return;
+    setError("");
+    if (!reason.trim() || /^other[\s.:,-]*$/i.test(reason.trim())) {
+      setError("Enter a reason for this return.");
+      return;
+    }
+    const items: InvoiceDraftInput["items"] = [];
+    for (const line of invoice.items as RecordRow[]) {
+      const entered = quantities[line.id];
+      if (!entered || Number(entered) === 0) continue;
+      const qty = Number(entered);
+      if (!Number.isFinite(qty) || qty < 0 || qty > Number(line.returnableQty ?? line.qty)) {
+        setError(`Check the available quantity for ${line.description || line.itemName || "the selected item"}.`);
+        return;
+      }
+      items.push({ originalLineId: line.id, itemId: line.itemId, description: line.description ?? "", qty, rate: Number(line.rate) });
+    }
+    if (!items.length) {
+      setError("Enter a quantity on at least one original invoice line.");
+      return;
+    }
+    void onSave({
+      type: "sales_return", partyId: invoice.partyId, receivableAccountId: invoice.receivableAccountId,
+      originalInvoiceId: invoice.id, returnReason: reason, returnStockMode: "financial_only", date, items
+    });
+  }
+
+  return <Modal transparent visible animationType="slide" onRequestClose={onClose}>
+    <View style={s.formModal}><KeyboardAvoidingView style={s.formKeyboard} behavior={Platform.OS === "ios" ? "padding" : undefined}>
+      <View style={s.formSheet}>
+        <View style={s.sheetHandle} />
+        <View style={s.sheetHeading}><View><Text style={s.sheetTitle}>Sales return</Text>
+          <Text style={s.sheetSubtitle}>Create a financial credit against a posted invoice.</Text></View>
+          <Pressable accessibilityLabel="Close sales return" onPress={onClose} style={s.closeButton}><Ionicons name="close" size={19} color={C.muted} /></Pressable>
+        </View>
+        <ScrollView contentContainerStyle={s.formScroll} keyboardShouldPersistTaps="handled">
+          <CalendarDatePicker value={date} calendar={calendar} language={language} devanagariDigits={devanagariDigits}
+            palette={{ ...C }} onChange={setDate} label="Return date" />
+          <Field label="Original invoice" value={query} onChangeText={setQuery} placeholder="Search by invoice number" />
+          {loading && <ActivityIndicator color={C.blue} />}
+          <View style={s.itemChoices}>{options.map((option) => <Pressable key={option.id} style={s.itemChoice} disabled={loading || saving}
+            onPress={() => void select(option.id)}>
+            <Ionicons name={invoice?.id === option.id ? "checkmark-circle" : "document-text-outline"} size={18} color={C.blue} />
+            <View style={s.itemChoiceCopy}><Text style={s.itemChoiceName}>{option.invoiceNo || "Invoice"}</Text>
+              <Text style={s.itemChoicePrice}>{option.party?.name}</Text></View>
+            <Text style={s.itemChoicePrice}>{money(option.total)}</Text>
+          </Pressable>)}</View>
+          {invoice && <>
+            <Text style={s.formSection}>{invoice.invoiceNumber} · {invoice.party?.name}</Text>
+            {(invoice.items as RecordRow[]).filter((line) => line.itemId).map((line) => <View key={line.id} style={s.saleLineCard}>
+              <Text style={s.itemChoiceName}>{line.description || line.itemName}</Text>
+              <Text style={s.itemChoicePrice}>{line.returnableQty ?? line.qty} available · {money(line.rate)} per unit</Text>
+              <Field label="Return quantity" value={quantities[line.id] ?? ""} keyboardType="decimal-pad" placeholder="0"
+                onChangeText={(qty) => setQuantities((previous) => ({ ...previous, [line.id]: qty }))} />
+            </View>)}
+            <Field label="Return reason" value={reason} onChangeText={setReason} placeholder="Reason for the adjustment" />
+          </>}
+          {!!error && <Text accessibilityRole="alert" style={{ color: C.red }}>{error}</Text>}
+          <Pressable accessibilityRole="button" style={s.primaryButton} disabled={!invoice || loading || saving} onPress={save}>
+            <Text style={{ color: "#fff", fontWeight: "700" }}>{saving ? "Saving…" : "Save return draft"}</Text>
+          </Pressable>
+        </ScrollView>
+      </View>
+    </KeyboardAvoidingView></View>
+  </Modal>;
+}
+
 function SaleSheet({ visible, documentType, calendar, language, devanagariDigits, palette, onClose, catalog, parties, items, online, saving, onSave }: {
   documentType: InvoiceDraftInput["type"];
   calendar: AppPreferences["calendar"]; language: AppPreferences["language"]; devanagariDigits: boolean; palette: typeof C;
@@ -2807,6 +2970,9 @@ function TransactionSheet({ visible, onClose, kind, calendar, language, devanaga
   const [expenseAccountId, setExpenseAccountId] = useState("");
   const [amount, setAmount] = useState("");
   const [memo, setMemo] = useState("");
+  const [purchaseEvidence, setPurchaseEvidence] = useState("");
+  const [supplierInvoiceDate, setSupplierInvoiceDate] = useState(localIsoDate());
+  const [alternativeEvidence, setAlternativeEvidence] = useState(false);
   const accounts = catalog?.accounts || [];
   const controlCode = kind === "receipt" ? "1121" : "3111";
   const controlAccount = accounts.find((account) => account.code === controlCode);
@@ -2832,6 +2998,9 @@ function TransactionSheet({ visible, onClose, kind, calendar, language, devanaga
     setExpenseAccountId("");
     setAmount("");
     setMemo("");
+    setPurchaseEvidence("");
+    setSupplierInvoiceDate(localIsoDate());
+    setAlternativeEvidence(false);
   }, [visible, kind]);
 
   const submit = () => {
@@ -2841,16 +3010,20 @@ function TransactionSheet({ visible, onClose, kind, calendar, language, devanaga
       return;
     }
     const cashAccount = cashAccounts.find((account) => account.id === cashAccountId);
-    if (!cashAccount) {
+    if (kind !== "purchase" && !cashAccount) {
       Alert.alert("Cash or bank account required", "Choose the account where money is received or paid.");
       return;
     }
     if ((kind === "receipt" || kind === "purchase") && !party) {
-      Alert.alert("Customer required", "Choose the customer who made this payment.");
+      Alert.alert(kind === "purchase" ? "Supplier required" : "Customer required", "Choose the party for this transaction.");
       return;
     }
     if (kind === "purchase" && !expenseAccountId) {
       Alert.alert("Purchase account required", "Choose an expense or inventory account for the supplier bill.");
+      return;
+    }
+    if (kind === "purchase" && (!purchaseEvidence.trim() || (!alternativeEvidence && !supplierInvoiceDate))) {
+      Alert.alert("Purchase evidence required", "Enter the supplier invoice number and date or an alternative evidence reference.");
       return;
     }
     if (kind === "receipt" && !controlAccount?.id && !party?.receivableAccountId) {
@@ -2871,7 +3044,7 @@ function TransactionSheet({ visible, onClose, kind, calendar, language, devanaga
       : party?.payableAccountId || controlAccount?.id;
     const lines = kind === "receipt"
       ? [
-          { accountId: cashAccount.id, debit: value, credit: 0, description: "Customer receipt" },
+          { accountId: cashAccount!.id, debit: value, credit: 0, description: "Customer receipt" },
           { accountId: partyAccountId, partyId: party?.id, debit: 0, credit: value, description: `Receipt from ${party?.name}` }
         ]
       : kind === "purchase"
@@ -2882,17 +3055,21 @@ function TransactionSheet({ visible, onClose, kind, calendar, language, devanaga
         : party
         ? [
             { accountId: partyAccountId, partyId: party.id, debit: value, credit: 0, description: `Payment to ${party.name}` },
-            { accountId: cashAccount.id, debit: 0, credit: value, description: "Vendor payment" }
+            { accountId: cashAccount!.id, debit: 0, credit: value, description: "Vendor payment" }
           ]
         : [
             { accountId: expenseAccountId, debit: value, credit: 0, description: "Expense" },
-            { accountId: cashAccount.id, debit: 0, credit: value, description: "Expense payment" }
+            { accountId: cashAccount!.id, debit: 0, credit: value, description: "Expense payment" }
           ];
     onSave({
       voucherType: kind,
       voucherDate: new Date(`${date}T12:00:00.000Z`).toISOString(),
       voucherDateBs: bsDateForAd(date),
       ...(party ? { partyId: party.id } : {}),
+      ...(kind === "purchase" ? alternativeEvidence
+        ? { purchaseDocumentKind: "alternative", referenceNo: purchaseEvidence.trim() }
+        : { purchaseDocumentKind: "supplier_invoice", vendorInvoiceNo: purchaseEvidence.trim(), vendorInvoiceDate: supplierInvoiceDate }
+        : {}),
       memo: memo.trim() || (kind === "receipt" ? "Customer receipt" : kind === "purchase" ? "Supplier purchase" : party ? "Vendor payment" : "Expense payment"),
       lines
     });
@@ -2908,6 +3085,20 @@ function TransactionSheet({ visible, onClose, kind, calendar, language, devanaga
         <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={s.formScroll}>
           {!online && <View style={s.offlineFormNotice}><Ionicons name="cloud-offline-outline" size={16} color={C.amber} /><Text style={s.offlineFormText}>This transaction will not affect balances until the server confirms the sync.</Text></View>}
         <CalendarDatePicker value={date} calendar={calendar} language={language} devanagariDigits={devanagariDigits} palette={palette} onChange={setDate} label="Transaction date" />
+        {kind === "purchase" && <>
+          <View style={s.choiceRail}>
+            <Pressable style={[s.choiceChip, !alternativeEvidence && s.choiceChipActive]} onPress={() => setAlternativeEvidence(false)}>
+              <Text style={[s.choiceText, !alternativeEvidence && s.choiceTextActive]}>Supplier invoice</Text>
+            </Pressable>
+            <Pressable style={[s.choiceChip, alternativeEvidence && s.choiceChipActive]} onPress={() => setAlternativeEvidence(true)}>
+              <Text style={[s.choiceText, alternativeEvidence && s.choiceTextActive]}>Alternative evidence</Text>
+            </Pressable>
+          </View>
+          <Field label={alternativeEvidence ? "Evidence reference" : "Supplier invoice number"} value={purchaseEvidence}
+            onChangeText={setPurchaseEvidence} placeholder={alternativeEvidence ? "Document reference" : "Number on the supplier invoice"} />
+          {!alternativeEvidence && <CalendarDatePicker value={supplierInvoiceDate} calendar={calendar} language={language}
+            devanagariDigits={devanagariDigits} palette={palette} onChange={setSupplierInvoiceDate} label="Supplier invoice date" />}
+        </>}
         <Text style={s.formSection}>{kind === "receipt" ? "CUSTOMER" : kind === "purchase" ? "SUPPLIER" : "VENDOR · OPTIONAL FOR EXPENSES"}</Text>
           {eligibleParties.length ? <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.choiceRail}>
             {eligibleParties.map((entry) => <Pressable key={entry.id} onPress={() => setParty(party?.id === entry.id ? null : entry)} style={[s.choiceChip, party?.id === entry.id && s.choiceChipActive]}><Text numberOfLines={1} style={[s.choiceText, party?.id === entry.id && s.choiceTextActive]}>{entry.name}</Text></Pressable>)}

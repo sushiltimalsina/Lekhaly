@@ -52,7 +52,7 @@ describe("DashboardService account balances", () => {
       }
     };
     const service = new DashboardService(prisma);
-    const summary = { revenue: zero, receivables: zero, payables: zero, cash: zero };
+    const summary = { revenue: zero, expenses: zero, receivables: zero, payables: zero, cash: zero };
     jest.spyOn(service as any, "getControlAccountIds").mockResolvedValue({
       receivables: new Set<string>(),
       payables: new Set<string>()

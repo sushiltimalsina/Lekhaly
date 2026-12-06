@@ -3,6 +3,7 @@ import { CoaType, Prisma, SalesOrderStatus, VoucherStatus, VoucherType } from "@
 import { PrismaService } from "../../common/prisma/prisma.service";
 import type { AuthUser } from "../../common/auth/auth.types";
 import { resolveAdDate } from "../../common/date/nepali-date";
+import { lockCompanyPosting } from "../../common/transactions/posting-lock";
 
 @Injectable()
 export class InventoryService {
@@ -2559,31 +2560,44 @@ export class InventoryService {
       throw new BadRequestException("Enable Goods Receipt Workflow in inventory configuration before posting goods receipts");
     }
     const resolved = resolveAdDate(input.date, input.dateBs);
-    const purchaseOrder = input.purchaseOrderId
-      ? await this.prisma.purchaseOrder.findFirst({
-          where: { id: input.purchaseOrderId, companyId: user.companyId },
-          include: { items: true }
-        })
-      : null;
-    if (input.purchaseOrderId && !purchaseOrder) throw new BadRequestException("Purchase order not found");
-    if (purchaseOrder && purchaseOrder.status === "cancelled") {
-      throw new BadRequestException("Cancelled purchase orders cannot receive goods");
-    }
-    const poLinesByItem = new Map<string, any[]>();
-    for (const poLine of purchaseOrder?.items ?? []) {
-      if (!poLine.itemId) continue;
-      const lines = poLinesByItem.get(poLine.itemId) ?? [];
-      lines.push(poLine);
-      poLinesByItem.set(poLine.itemId, lines);
-    }
-
     return this.prisma.$transaction(async (tx) => {
+      await lockCompanyPosting(tx, user.companyId);
+      const purchaseOrder = input.purchaseOrderId
+        ? await tx.purchaseOrder.findFirst({
+            where: { id: input.purchaseOrderId, companyId: user.companyId },
+            include: { items: true, invoice: true }
+          })
+        : null;
+      if (input.purchaseOrderId && !purchaseOrder) throw new BadRequestException("Purchase order not found");
+      if (purchaseOrder && purchaseOrder.status === "cancelled") {
+        throw new BadRequestException("Cancelled purchase orders cannot receive goods");
+      }
+      const poLinesByItem = new Map<string, any[]>();
+      for (const poLine of purchaseOrder?.items ?? []) {
+        if (!poLine.itemId) continue;
+        const lines = poLinesByItem.get(poLine.itemId) ?? [];
+        lines.push(poLine);
+        poLinesByItem.set(poLine.itemId, lines);
+      }
+
+      if (purchaseOrder?.invoice?.status === "posted") {
+        throw new BadRequestException("This purchase order has already been invoiced");
+      }
+      if (purchaseOrder && input.supplierId && input.supplierId !== purchaseOrder.partyId) {
+        throw new BadRequestException("Supplier must match the purchase order");
+      }
+      const supplierId = purchaseOrder?.partyId ?? input.supplierId;
+      if (!supplierId || !await tx.party.findFirst({
+        where: { id: supplierId, companyId: user.companyId, type: { in: ["supplier", "both"] } },
+        select: { id: true }
+      })) throw new BadRequestException("Select a supplier from this company");
+
       const receipt = await (tx as any).goodsReceipt.create({
         data: {
           companyId: user.companyId,
           receiptNo: input.receiptNo ?? null,
           purchaseOrderId: input.purchaseOrderId ?? null,
-          supplierId: input.supplierId ?? null,
+          supplierId,
           date: resolved.date,
           dateBs: resolved.bs || input.dateBs || null,
           status: "posted",
@@ -2600,7 +2614,9 @@ export class InventoryService {
         if (!item) throw new BadRequestException("Item not found");
         const qty = new Prisma.Decimal(line.qty);
         if (qty.lte(0)) throw new BadRequestException(`Receiving quantity must be greater than zero for "${item.name}"`);
-        const poLine = poLinesByItem.get(item.id)?.find((candidate) => candidate.qty.sub(candidate.receivedQty).gte(qty));
+        const poLine = poLinesByItem.get(item.id)?.find((candidate) =>
+          candidate.qty.sub(candidate.receivedQty).sub(receivedByPoLine.get(candidate.id) ?? 0).gte(qty)
+        );
         if (purchaseOrder && !poLine) {
           throw new BadRequestException(`Receiving quantity exceeds pending purchase order quantity for "${item.name}"`);
         }
@@ -2952,12 +2968,28 @@ export class InventoryService {
     const resolved = resolveAdDate(input.date, input.dateBs);
 
     return this.prisma.$transaction(async (tx) => {
+      await lockCompanyPosting(tx, user.companyId);
+      const order = input.salesOrderId ? await tx.salesOrder.findFirst({
+        where: { id: input.salesOrderId, companyId: user.companyId, status: { in: ["draft", "open"] } },
+        include: { invoice: true }
+      }) : null;
+      if (input.salesOrderId && (!order || order.invoice?.status === "posted")) {
+        throw new BadRequestException("Select an open sales order that has not been invoiced");
+      }
+      if (order && input.customerId && order.partyId !== input.customerId) {
+        throw new BadRequestException("Customer must match the sales order");
+      }
+      const customerId = order?.partyId ?? input.customerId;
+      if (!customerId || !await tx.party.findFirst({
+        where: { id: customerId, companyId: user.companyId, type: { in: ["customer", "both"] } },
+        select: { id: true }
+      })) throw new BadRequestException("Select a customer from this company");
       const dispatch = await (tx as any).stockDispatch.create({
         data: {
           companyId: user.companyId,
           dispatchNo: input.dispatchNo ?? null,
           salesOrderId: input.salesOrderId ?? null,
-          customerId: input.customerId ?? null,
+          customerId,
           date: resolved.date,
           dateBs: resolved.bs || input.dateBs || null,
           status: "posted",

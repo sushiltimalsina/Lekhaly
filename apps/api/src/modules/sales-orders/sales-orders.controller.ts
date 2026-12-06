@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Post, Query } from "@nestjs/common";
+import { Body, Controller, Get, Param, Post, Put, Query } from "@nestjs/common";
 import { Audit } from "../../common/audit/audit.decorator";
 import { CurrentUser, RequirePerm } from "../../common/auth/auth.decorator";
 import { ZodValidationPipe } from "../../common/zod/zod.pipe";
@@ -27,6 +27,16 @@ export class SalesOrdersController {
         @Query(new ZodValidationPipe(SalesOrderListQuerySchema)) query: any
     ) {
         return this.salesOrders.list(user, query);
+    }
+
+    @Put(":id")
+    @RequirePerm("voucher.draft.create")
+    update(
+        @CurrentUser() user: AuthUser,
+        @Param("id") id: string,
+        @Body(new ZodValidationPipe(CreateSalesOrderSchema)) body: any
+    ) {
+        return this.salesOrders.update(user, id, body);
     }
 
     @Get(":id")

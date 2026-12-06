@@ -1,5 +1,6 @@
 "use client";
 
+import { openTransactionPrint } from "@/lib/api/pdf";
 import * as React from "react";
 import { Link, useParams, useNavigate } from "react-router-dom";
 import PageHeader from "@/components/app/page-header";
@@ -57,14 +58,14 @@ export default function PurchaseReturnDetailPage() {
     const status: DocStatus = (voucher?.status ?? "draft") as DocStatus;
     const vendorName = voucher?.party?.name || "—";
     const voucherDate = getDateDisplay({ ad: voucher?.voucherDate, bs: voucher?.voucherDateBs, format: dateFormat });
-    const originalInvoiceDateValue = voucher?.vendorInvoiceDate || voucher?.voucherDate;
+    const originalInvoiceDateValue = voucher?.vendorInvoiceDate || voucher?.originalPurchase?.voucherDate;
     const originalInvoiceDate = originalInvoiceDateValue
         ? getDateDisplay({ ad: originalInvoiceDateValue, bs: voucher?.vendorInvoiceDate ? voucher?.vendorInvoiceDateBs : voucher?.voucherDateBs, format: dateFormat })
         : null;
     const purchaseItemLines = (voucher?.lines ?? []).filter((line: any) => Boolean(line.itemId));
     const sundries = voucher?.sundries ?? [];
     const invoiceNumber = voucher?.voucherNumber || "Purchase Return Draft";
-    const originalInvoiceReference = voucher?.vendorInvoiceNo || voucher?.referenceNo || "—";
+    const originalInvoiceReference = voucher?.vendorInvoiceNo || voucher?.originalPurchase?.voucherNumber || voucher?.referenceNo || "—";
     const purchaseReturnType = voucher?.purchaseType || "—";
     const paymentMethod = voucher?.paymentMethod || "—";
     const subtotal = purchaseItemLines.reduce((sum: number, line: any) => sum + Math.abs(Number(line.credit || 0) || Number(line.debit || 0)), 0);
@@ -76,6 +77,16 @@ export default function PurchaseReturnDetailPage() {
     const vatAmount = Number(vatSundry?.amount || 0) || purchaseItemLines.reduce((sum: number, line: any) => sum + Number(line.taxAmount || 0), 0);
     const payableLine = (voucher?.lines ?? []).find((line: any) => !line.itemId && line.partyId === voucher?.partyId && Number(line.debit) > 0);
     const grandTotal = payableLine ? Number(payableLine.debit) : subtotal + netSundryTotal;
+
+    async function printDocument() {
+        if (!id) return;
+        setError(null);
+        try {
+            await openTransactionPrint("voucher", id);
+        } catch (error) {
+            setError(error instanceof Error ? error.message : "Failed to open print preview");
+        }
+    }
 
     async function onPost() {
         if (!id) return;
@@ -144,7 +155,7 @@ export default function PurchaseReturnDetailPage() {
                     </div>
 
                     <div className="flex items-center gap-2">
-                        <Button variant="outline" className="rounded-full border-slate-200 dark:border-slate-800">
+                        <Button variant="outline" className="rounded-full border-slate-200 dark:border-slate-800" onClick={printDocument}>
                             <Printer className="mr-2 h-4 w-4" /> Print
                         </Button>
                         {status === "draft" && (
@@ -253,6 +264,11 @@ export default function PurchaseReturnDetailPage() {
                         <div className="rounded-3xl border bg-white/90 p-8 shadow-sm dark:bg-slate-900/80">
                             <div className="text-xs font-bold uppercase tracking-wider text-slate-400 mb-6">Purchase Return Details</div>
                             <div className="space-y-6">
+                                {voucher?.returnReason && <div>
+                                    <div className="text-xs font-medium text-muted-foreground">Return reason</div>
+                                    <p className="mt-1 text-sm">{voucher.returnReason}</p>
+                                </div>}
+
                                 <div className="flex items-start gap-4">
                                     <div className="h-10 w-10 flex items-center justify-center rounded-xl bg-amber-50 text-amber-600 dark:bg-amber-900/20 dark:text-amber-400 shrink-0"><Calendar className="h-5 w-5" /></div>
                                     <div>
