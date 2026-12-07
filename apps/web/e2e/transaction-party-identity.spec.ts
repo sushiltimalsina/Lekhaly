@@ -105,7 +105,7 @@ test("sales invoice blocks posting imported goods with an incomplete HS code bef
   await page.getByText("Standard", { exact: true }).click();
   await page.getByRole("button").filter({ hasText: "Search item" }).first().click();
   await page.getByPlaceholder(/Type to search/).fill("Portable Computer");
-  await page.getByText("Portable Computer [PC-1]", { exact: true }).click();
+  await page.getByRole("button", { name: /Portable Computer \[PC-1\]/ }).last().click();
   await page.getByRole("spinbutton").first().fill("1");
   await page.getByRole("button", { name: "Post & Finalize" }).click();
 
@@ -126,13 +126,47 @@ test("sales invoice saves a draft without a payment method but requires one befo
   await selectParty(page);
   await page.getByRole("button").filter({ hasText: "Search item" }).first().click();
   await page.getByPlaceholder(/Type to search/).fill("Portable Computer");
-  await page.getByText("Portable Computer [PC-1]", { exact: true }).click();
+  await page.getByRole("button", { name: /Portable Computer \[PC-1\]/ }).last().click();
   await page.getByRole("spinbutton").first().fill("1");
   await page.getByRole("button", { name: "Save Draft" }).click();
 
   await expect(page.getByText(/Saved draft/i)).toBeVisible();
   expect(draftRequests).toBe(1);
   expect(savedPayload?.paymentMethodId).toBeUndefined();
+  await page.getByRole("button", { name: "Post & Finalize" }).click();
+  await expect(page.getByText("Please select a payment method before posting.")).toBeVisible();
+  expect(draftRequests).toBe(1);
+});
+
+test("purchase invoice saves a draft without posting-only payment and alternative evidence", async ({ page }) => {
+  await stubEditorApis(page, "supplier");
+  await page.route("**/v1/purchase-types?**", (route) => route.fulfill({ json: [{ id: "purchase-type-1", name: "Standard" }] }));
+  let draftRequests = 0;
+  let savedPayload: Record<string, any> | undefined;
+  await page.route("**/v1/vouchers/draft", async (route) => {
+    draftRequests += 1;
+    savedPayload = route.request().postDataJSON();
+    await route.fulfill({ status: 201, json: { id: "incomplete-purchase-draft", status: "draft" } });
+  });
+
+  await page.goto("/purchase/create");
+  await page.getByRole("button").filter({ hasText: "Search vendor" }).click();
+  await page.getByPlaceholder(/Type to search/).fill("Dual Tax Party");
+  await page.getByRole("button", { name: "Dual Tax Party" }).click();
+  await page.getByLabel("Purchase documentation").selectOption("alternative");
+  await page.getByRole("button").filter({ hasText: "Select purchase type" }).click();
+  await page.getByText("Standard", { exact: true }).click();
+  await page.getByRole("button").filter({ hasText: "Search item" }).first().click();
+  await page.getByPlaceholder(/Type to search/).fill("Portable Computer");
+  await page.getByRole("button", { name: /Portable Computer \[PC-1\]/ }).last().click();
+  await page.getByRole("spinbutton").first().fill("1");
+  await page.getByRole("button", { name: "Save Draft" }).click();
+
+  await expect(page.getByText(/Saved draft/i)).toBeVisible();
+  expect(draftRequests).toBe(1);
+  expect(savedPayload?.paymentMethodId).toBeUndefined();
+  expect(savedPayload?.purchaseDocumentKind).toBe("alternative");
+  expect(savedPayload?.vendorInvoiceNo).toBeUndefined();
   await page.getByRole("button", { name: "Post & Finalize" }).click();
   await expect(page.getByText("Please select a payment method before posting.")).toBeVisible();
   expect(draftRequests).toBe(1);
