@@ -148,3 +148,9 @@ Append entries chronologically. Do not rewrite earlier results.
 - Web/desktop settlement panel review confirmed the correct receipt/payment class is prefilled with party and outstanding amount; allocation remains a separate action after posting. No browser E2E harness is configured.
 - Verification: isolated transaction integration suite passed 10/10 on `lekhaly_tx_settlement_alloc_20261207`; API typecheck passed. Initial invocation was rejected by its safety guard because the disposable DB name environment variable was missing; corrected invocation used only the isolated DB.
 - Exact next task: complete F10/F11 conditional registration/address/HS matrix and order print coverage; then exercise settlement/refund screens where a browser E2E harness is available.
+
+## 2026-12-07 — F10 order print identity coverage
+
+- Sales/purchase order detail APIs now return company name, address, PAN and VAT. Web and desktop order print views show issuer/purchaser identity fields alongside party identity and item HS codes.
+- Verification: sales/purchase order service tests passed 4/4; isolated PostgreSQL transaction suite passed 10/10 with company identity retrieval assertions; API, web and desktop typechecks passed.
+- Exact next task: finish the conditional PAN/VAT/address/HS rules matrix and any remaining print-field gaps, then run settlement/refund frontend E2E if an executable browser harness is available.

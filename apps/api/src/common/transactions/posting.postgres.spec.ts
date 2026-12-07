@@ -496,7 +496,9 @@ run("Transaction posting on PostgreSQL", () => {
     const validSales = await salesOrders.create(user, { ...salesInput, dueDate: new Date("2026-12-20T00:00:00.000Z") });
     expect(validSales.dueDate?.toISOString()).toBe("2026-12-20T00:00:00.000Z");
     await salesOrders.update(user, validSales.id, { ...salesInput, dueDate: new Date("2026-12-22T00:00:00.000Z") });
-    expect((await salesOrders.getById(user, validSales.id)).dueDate?.toISOString()).toBe("2026-12-22T00:00:00.000Z");
+    const fetchedSalesOrder = await salesOrders.getById(user, validSales.id);
+    expect(fetchedSalesOrder.dueDate?.toISOString()).toBe("2026-12-22T00:00:00.000Z");
+    expect(fetchedSalesOrder.company).toMatchObject({ name: "Posting test company", address: "Test billing address" });
 
     const purchaseInput = {
       partyId: vendorId, status: "draft" as const, orderDate: date,
@@ -507,7 +509,9 @@ run("Transaction posting on PostgreSQL", () => {
     const validPurchase = await purchaseOrders.create(user, { ...purchaseInput, dueDate: new Date("2026-12-25T00:00:00.000Z") });
     expect(validPurchase.dueDate?.toISOString()).toBe("2026-12-25T00:00:00.000Z");
     await purchaseOrders.update(user, validPurchase.id, { ...purchaseInput, dueDate: new Date("2026-12-27T00:00:00.000Z") });
-    expect((await purchaseOrders.getById(user, validPurchase.id)).dueDate?.toISOString()).toBe("2026-12-27T00:00:00.000Z");
+    const fetchedPurchaseOrder = await purchaseOrders.getById(user, validPurchase.id);
+    expect(fetchedPurchaseOrder.dueDate?.toISOString()).toBe("2026-12-27T00:00:00.000Z");
+    expect(fetchedPurchaseOrder.company).toMatchObject({ name: "Posting test company", address: "Test billing address" });
     expect(await db.voucher.count({ where: { companyId: user.companyId } })).toBe(voucherCountBefore);
   });
 

@@ -225,6 +225,10 @@ export default function SalesOrderDetailPage() {
                             <DocumentField label="Total Payable" value={<MoneyText value={order.total} />} isTotal />
                         </div>
                         <div className="mt-6 grid grid-cols-1 gap-4 border-t border-slate-100 pt-5 text-slate-700 dark:border-slate-800 dark:text-slate-300 sm:grid-cols-3 print:grid-cols-3">
+                            <DocumentField label="Seller" value={order.company?.name || "Company"} />
+                            <DocumentField label="Seller address" value={order.company?.address || "Not provided"} />
+                            <DocumentField label="Seller PAN" value={order.company?.panNumber || "Not provided"} />
+                            <DocumentField label="Seller VAT" value={order.company?.vatNumber || "Not provided"} />
                             <DocumentField label="Customer address" value={order.party?.address || "Not provided"} />
                             <DocumentField label="Customer PAN" value={order.party?.panNumber || "Not provided"} />
                             <DocumentField label="Customer VAT" value={order.party?.vatNumber || "Not provided"} />

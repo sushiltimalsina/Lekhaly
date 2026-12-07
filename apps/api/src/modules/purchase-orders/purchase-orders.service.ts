@@ -275,7 +275,8 @@ export class PurchaseOrdersService {
                 items: { include: { item: { select: { id: true, name: true, unit: true, hsCode: true, origin: true } } }, orderBy: { createdAt: "asc" } },
                 sundries: true,
                 invoice: { select: { id: true, status: true, voucherNumber: true, vendorInvoiceNo: true } },
-                party: true
+                party: true,
+                company: { select: { name: true, address: true, panNumber: true, vatNumber: true } }
             }
         });
         if (!order) throw new NotFoundException("Purchase order not found");

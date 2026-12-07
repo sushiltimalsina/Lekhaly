@@ -321,7 +321,8 @@ export class SalesOrdersService {
                 },
                 sundries: true,
                 invoice: { select: { id: true, status: true, invoiceNo: true } },
-                party: true
+                party: true,
+                company: { select: { name: true, address: true, panNumber: true, vatNumber: true } }
             }
         });
         if (!order) throw new NotFoundException("Sales order not found");

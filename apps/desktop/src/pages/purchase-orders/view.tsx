@@ -225,6 +225,10 @@ export default function PurchaseOrderDetailPage() {
                             <DocumentField label="Order Total" value={<MoneyText value={order.total} />} isTotal />
                         </div>
                         <div className="mt-6 grid grid-cols-1 gap-4 border-t border-slate-100 pt-5 text-slate-700 dark:border-slate-800 dark:text-slate-300 sm:grid-cols-3 print:grid-cols-3">
+                            <DocumentField label="Purchaser" value={order.company?.name || "Company"} isOrange />
+                            <DocumentField label="Purchaser address" value={order.company?.address || "Not provided"} isOrange />
+                            <DocumentField label="Purchaser PAN" value={order.company?.panNumber || "Not provided"} isOrange />
+                            <DocumentField label="Purchaser VAT" value={order.company?.vatNumber || "Not provided"} isOrange />
                             <DocumentField label="Supplier address" value={order.party?.address || "Not provided"} isOrange />
                             <DocumentField label="Supplier PAN" value={order.party?.panNumber || "Not provided"} isOrange />
                             <DocumentField label="Supplier VAT" value={order.party?.vatNumber || "Not provided"} isOrange />
