@@ -71,6 +71,7 @@ export default function PurchaseOrderDetailPage() {
     const status: DocStatus = (order?.status ?? "draft") as DocStatus;
     const orderDate = getDateDisplay({ ad: order?.date ?? order?.orderDate, bs: order?.dateBs ?? order?.orderDateBs, format: dateFormat });
     const deliveryDate = order?.expectedDelivery ? getDateDisplay({ ad: order?.expectedDelivery, bs: order?.expectedDeliveryBs, format: dateFormat }) : null;
+    const dueDateDisplay = order?.dueDate ? getDateDisplay({ ad: order?.dueDate, bs: order?.dueDateBs, format: dateFormat }) : null;
 
     async function onCancel() {
         if (!id) return;
@@ -220,7 +221,13 @@ export default function PurchaseOrderDetailPage() {
                             <DocumentField label="Vendor Partner" value={order.party?.name || order.partyName || "Unknown Vendor"} isOrange />
                             <DocumentField label="Order Date" value={orderDate.primary} subLabel={orderDate.secondary} isOrange />
                             <DocumentField label="Inward Date" value={deliveryDate?.primary || "TBD"} subLabel={deliveryDate?.secondary} isOrange />
+                            <DocumentField label="Due Date" value={dueDateDisplay?.primary || "Not set"} subLabel={dueDateDisplay?.secondary} isOrange />
                             <DocumentField label="Order Total" value={<MoneyText value={order.total} />} isTotal />
+                        </div>
+                        <div className="mt-6 grid grid-cols-1 gap-4 border-t border-slate-100 pt-5 text-slate-700 dark:border-slate-800 dark:text-slate-300 sm:grid-cols-3 print:grid-cols-3">
+                            <DocumentField label="Supplier address" value={order.party?.address || "Not provided"} isOrange />
+                            <DocumentField label="Supplier PAN" value={order.party?.panNumber || "Not provided"} isOrange />
+                            <DocumentField label="Supplier VAT" value={order.party?.vatNumber || "Not provided"} isOrange />
                         </div>
 
                         {order.memo && (
@@ -265,6 +272,7 @@ export default function PurchaseOrderDetailPage() {
                                                 <div className="flex flex-col">
                                                     <span className="font-bold text-slate-800 dark:text-slate-100">{l.itemName || l.itemId}</span>
                                                     {l.description && <span className="text-[11px] text-slate-400 font-medium italic mt-0.5">{l.description}</span>}
+                                                    {l.item?.hsCode && <span className="text-[10px] text-slate-500 mt-1">HS code: {l.item.hsCode}</span>}
                                                 </div>
                                             </td>
                                             <td className="px-8 py-5 text-center font-bold text-slate-600 dark:text-slate-400 tabular-nums">

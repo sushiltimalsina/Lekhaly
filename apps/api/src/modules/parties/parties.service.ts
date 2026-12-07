@@ -2,6 +2,7 @@ import { BadRequestException, Injectable, NotFoundException } from "@nestjs/comm
 import { Prisma } from "@prisma/client";
 import { PrismaService } from "../../common/prisma/prisma.service";
 import type { AuthUser } from "../../common/auth/auth.types";
+import { validateRegistrationIdentifiers } from "../../common/transactions/transaction-validation";
 
 @Injectable()
 export class PartiesService {
@@ -55,6 +56,10 @@ export class PartiesService {
 
   async create(user: AuthUser, input: Prisma.PartyCreateInput) {
     const partyType = input.type ?? "customer";
+    const taxRegistrationStatus = (input as any).taxRegistrationStatus ?? (input.vatNumber ? "vat_registered" : "unknown");
+    validateRegistrationIdentifiers({
+      status: taxRegistrationStatus, panNumber: input.panNumber, vatNumber: input.vatNumber, label: "Party"
+    });
     const data: any = {
       companyId: user.companyId,
       type: partyType,
@@ -63,7 +68,9 @@ export class PartiesService {
       phone: input.phone,
       address: input.address,
       panNumber: input.panNumber,
-      vatNumber: input.vatNumber
+      vatNumber: input.vatNumber,
+      taxRegistrationStatus,
+      creditDays: (input as any).creditDays ?? null
     };
 
     if (partyType === "customer" || partyType === "both") {
@@ -95,6 +102,13 @@ export class PartiesService {
 
     const nextType = (input.type ?? party.type) as any;
     const data: any = { ...input };
+    const nextRegistration = (input as any).taxRegistrationStatus ?? party.taxRegistrationStatus;
+    validateRegistrationIdentifiers({
+      status: nextRegistration,
+      panNumber: input.panNumber === undefined ? party.panNumber : input.panNumber as string | null,
+      vatNumber: input.vatNumber === undefined ? party.vatNumber : input.vatNumber as string | null,
+      label: "Party"
+    });
 
     if (nextType === "customer" || nextType === "both") {
       data.receivableAccountId = await this.validateControlAccount(

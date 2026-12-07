@@ -102,6 +102,7 @@ export const ProfileSchema = z.object({
 export const CompanySchema = z.object({
   name: z.string().trim().min(2).max(120).optional(),
   baseCurrency: z.string().trim().min(3).max(3).optional(),
+  taxRegistrationStatus: z.enum(["unknown", "vat_registered", "pan_registered", "unregistered_business", "foreign"]).optional(),
   timezone: z.string().trim().min(2).max(120).optional(),
   fiscalYearStartMonth: z.number().int().min(1).max(12).optional(),
   invoicePrefix: z.string().trim().min(1).max(10).optional(),
@@ -138,6 +139,8 @@ export const CompanySchema = z.object({
   creditLimitAmount: z.number().min(0).optional(),
   printLogo: z.boolean().optional(),
   address: z.string().trim().max(500).nullish(),
+  panNumber: z.string().trim().max(50).nullish(),
+  vatNumber: z.string().trim().max(50).nullish(),
   phone: z.string().trim().max(50).nullish(),
   mobileNumber: z.string().trim().max(50).nullish(),
   email: z.string().email().nullish(),

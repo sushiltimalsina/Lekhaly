@@ -21,6 +21,9 @@ export default function NewCustomerPage() {
         phone: "",
         address: "",
         panNo: "",
+        vatNo: "",
+        taxRegistrationStatus: "unknown" as "unknown" | "vat_registered" | "pan_registered" | "unregistered_business" | "unregistered_individual" | "foreign",
+        creditDays: "",
         openingBalance: "",
         balanceType: "dr" as "dr" | "cr",
     });
@@ -45,7 +48,10 @@ export default function NewCustomerPage() {
                 email: form.email.trim() || undefined,
                 phone: form.phone.trim() || undefined,
                 address: form.address.trim() || undefined,
-                panNo: form.panNo.trim() || undefined,
+                panNumber: form.panNo.trim() || undefined,
+                vatNumber: form.vatNo.trim() || undefined,
+                taxRegistrationStatus: form.taxRegistrationStatus,
+                creditDays: form.creditDays ? Number(form.creditDays) : undefined,
                 openingBalance: form.openingBalance ? Number(form.openingBalance) : undefined,
                 balanceType: form.balanceType,
             });
@@ -128,7 +134,7 @@ export default function NewCustomerPage() {
 
                         <div className="grid gap-8 sm:grid-cols-2">
                             <label className="space-y-2 text-sm">
-                                <span className="text-xs font-bold text-slate-500 uppercase tracking-wider ml-1">PAN / VAT Number</span>
+                                <span className="text-xs font-bold text-slate-500 uppercase tracking-wider ml-1">PAN Number</span>
                                 <div className="relative">
                                     <Hash className="absolute left-4 top-1/2 -translate-y-1/2 h-5 w-5 text-slate-400" />
                                     <Input
@@ -151,6 +157,11 @@ export default function NewCustomerPage() {
                                     />
                                 </div>
                             </label>
+                        </div>
+                        <div className="grid gap-8 sm:grid-cols-2">
+                            <label className="space-y-2 text-sm"><span className="text-xs font-bold text-slate-500 uppercase tracking-wider ml-1">VAT Number</span><Input value={form.vatNo} onChange={(e) => update("vatNo", e.target.value)} placeholder="VAT number if registered" className="h-14 rounded-2xl bg-slate-50 dark:bg-slate-900" /></label>
+                            <label className="space-y-2 text-sm"><span className="text-xs font-bold text-slate-500 uppercase tracking-wider ml-1">Tax Registration Status</span><select value={form.taxRegistrationStatus} onChange={(e) => update("taxRegistrationStatus", e.target.value)} className="h-14 w-full rounded-2xl border bg-slate-50 px-3 dark:bg-slate-900"><option value="unknown">Not classified</option><option value="vat_registered">VAT registered</option><option value="pan_registered">PAN only</option><option value="unregistered_business">Unregistered business</option><option value="unregistered_individual">Unregistered individual</option><option value="foreign">Foreign party</option></select></label>
+                            <label className="space-y-2 text-sm"><span className="text-xs font-bold text-slate-500 uppercase tracking-wider ml-1">Credit Days</span><Input type="number" min="0" value={form.creditDays} onChange={(e) => update("creditDays", e.target.value)} placeholder="Optional" className="h-14 rounded-2xl bg-slate-50 dark:bg-slate-900" /></label>
                         </div>
                     </div>
 

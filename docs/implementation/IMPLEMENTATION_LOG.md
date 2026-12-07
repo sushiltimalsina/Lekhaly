@@ -1,0 +1,137 @@
+# Implementation log
+
+Append entries chronologically. Do not rewrite earlier results.
+
+## 2026-12-07 — Checkpoint reconciliation
+
+- Read all six persistent implementation records. Reconciled the backlog/state next action and added F01 to unfinished work; execution state now enumerates every parent ID F01–F35 with an explicit status.
+- Existing count reconciliation holds: 3 verified/core, 10 implemented-unverified, 5 in progress, 14 not started, and 3 blocked. F29–F31 remain in the unfinished list as blocked tasks.
+- Next task remains F10: source-linked return requirements, historical snapshots, and print fields; then draft create/edit/persist/retrieve across six transaction pages.
+
+## 2026-12-07 — F10 draft edit and retrieval integration
+
+- Implemented: invoice draft editing now persists each line's `originalLineId`. Before this fix, editing a sales-return draft silently cleared its source-line link and posting then failed with “Each return line must identify a different item line on the original sale.”
+- Integration coverage: isolated PostgreSQL now edits and retrieves sales invoice, sales return, purchase invoice, purchase return, sales order, and purchase order drafts; it asserts return source-line linkage and updated order due dates.
+- Verification: the integration suite passed 8/8 after the regression fix. Full API suite remains 22 suites/100 passed/8 skipped. API, web, desktop and mobile typechecks passed.
+- Exact next task: finish the six-form PAN/VAT/address/HS and historical snapshot field matrix, then verify web/desktop print and interactions. Follow with outstanding-balance due-date policy and P0 accounting reconciliation.
+
+## 2026-12-07 — F11 HS snapshots, order print fields, and overdue balances
+
+- Implemented: sales and purchase order detail/print views now include party address/PAN/VAT and item HS code where present. Order detail APIs now return imported HS metadata.
+- Implemented: dashboard overdue balances now subtract actual settlement allocations per overdue invoice instead of capping invoice totals by the party-wide GL balance, preventing payments allocated to one invoice from hiding a separate overdue invoice and preventing current balances from marking a settled invoice overdue.
+- Verification: isolated PostgreSQL transaction suite passed 9/9, including missing-HS rejection and original HS snapshot rendering on sales invoice/return and purchase invoice/return. Dashboard allocation-based overdue unit tests passed 3/3. Full API suite passed 22 suites, 101 tests, 9 skipped. API/web/desktop typechecks passed; mobile typecheck passed in the preceding checkpoint.
+- Limitation: no web/desktop browser E2E harness is configured in this workspace; page interaction and print rendering still need a supported browser environment.
+- Exact next task: finish F10/F11 conditional PAN/VAT/address/HS checks and six-form print audit, then verify settlement/refund frontend flows and accounting/VAT reconciliation. Do not access the configured accounting database; use only the isolated verification database.
+
+## 2026-12-06 — PH3-MOBILE-RETURNS
+
+- Files inspected: `apps/mobile/src/App.tsx`, existing voucher and invoice controllers/services, return editor, purchase return calculation.
+- Files changed: `apps/mobile/src/App.tsx`; `docs/PHASE_3_IMPLEMENTATION_REPORT.md`.
+- Reused: source-linked return endpoints, server-side remaining quantity logic, VAT credit note validation, idempotency headers, permission checks.
+- Implemented: permission-aware direct posting of mobile sales returns and online financial-only purchase return source selection, draft creation, and authorized posting.
+- Tests: `pnpm run typecheck` in `apps/mobile` passed. No integration/e2e environment run.
+- Limitations: no physical mobile return, settlement integration, or actual DB posting verification from mobile.
+- Next: F02 settlement allocations.
+
+## 2026-12-07 — F02/F03 settlement allocation layer
+
+- Files inspected: Prisma voucher/party/account models; `VouchersService` control-account normalization and posting lock; web/desktop invoice and return detail screens.
+- Files changed: Prisma schema and `20261206180000_voucher_settlement_allocations` migration; voucher allocation DTO/controller/service; OpenAPI; focused service tests; web/desktop voucher API clients and allocation panels; sales, purchase, sales-return and purchase-return detail pages; persistent execution records.
+- Reused: posted receipt/payment vouchers, party control-account lines, company posting lock, idempotency service, tenant/permission guards. Allocation links existing GL postings and creates no duplicate journal entry.
+- Implemented: base-currency-only allocation for posted, same-party docs; opposite party-control balances; valid receipt/payment/credit-note pairings; source and target remaining capacity; idempotency; company lock; open balances and allocation history; web/desktop allocation UI.
+- Tests: focused `vouchers.service.spec.ts` passed 13/13; API, web and desktop TypeScript checks passed. Prisma format/generate passed.
+- Error: API TypeScript initially rejected property access on a JSON-or-object return union in a test; changed assertions to `toMatchObject`. Prisma migration diff failed with `spawn EPERM`; this is an environment/tool process failure, not a schema assertion.
+- Limitations: PostgreSQL migration/integration verification pending; settlement voucher creation is still separate from allocation; mobile allocation UI, integrated multi-tender creation, auto-FIFO allocation are pending.
+- Next: finish desktop typecheck, then F04 actual receipt/payment allocation and isolated PostgreSQL verification.
+
+## 2026-12-07 — F04 mixed tender and PostgreSQL checkpoint
+
+- Files changed: `apps/api/src/common/transactions/posting.postgres.spec.ts`; verification matrix and cumulative report.
+- Implemented/verified: added a PostgreSQL scenario that posts a receipt with cash and bank GL lines, allocates it against an invoice, and confirms both vouchers remain balanced. Existing scenarios cover sales/purchase partial allocations, return credits, refunds, excess prevention, and competing allocation requests.
+- Verification: isolated PostgreSQL transaction suite passed 6/6. Focused voucher tests (13/13) and API/web/desktop typechecks passed at the preceding checkpoint.
+- Limitation: receipt/payment creation remains the existing separate workflow; the new panels allocate posted documents. Prisma migration CLI remains unavailable with `spawn EPERM`; isolated SQL migration and PostgreSQL feature tests passed.
+- Exact next task: F04 connect receipt/payment creation to invoice and purchase allocation flow; then complete F09 due-date scenario coverage and F10 mandatory/conditional field enforcement.
+
+## 2026-12-07 — F04/F09 completion checkpoint; F10 started
+
+- Files changed: web/desktop settlement panel and receipt/payment draft pages; PostgreSQL transaction integration test; backlog, verification, state, and summary records.
+- Implemented: document panels now link to prefilled receipt/payment drafts with the party control line and current open amount. User selects the actual cash/bank account, posts the draft through the established voucher workflow, then allocates it. Added PostgreSQL checks for mixed cash/bank tenders, due-date derivation from customer/supplier credit days, and rejection of dates before the document date.
+- Verification: full API suite passed (97 passed, 6 skipped); isolated PostgreSQL transaction suite passed 7/7; API, web, desktop typechecks passed. `git diff --check` found no whitespace errors (Git emitted line-ending notices for preexisting/generated files).
+- Exact next task: F10 inspect six document schemas/services and close the highest-risk mandatory/conditional field gaps with focused backend tests, then ensure web/desktop input and print paths match.
+
+## 2026-12-07 — F10 item/service and unit field enforcement
+
+- Files inspected: approved final directive field matrix; invoice, sales order and purchase order DTO/service validation; current order and transaction tests.
+- Files changed: invoice DTO/service; sales and purchase order DTO/service; transaction rule tests; PostgreSQL integration assertions; backlog, verification matrix, execution state and cumulative report.
+- Implemented: sales invoice lines must identify a catalog item/service; selected sales invoice items require a unit; omitted descriptions are populated from the selected item's name and persisted. Sales and purchase order lines must identify an item/service and the item must have a unit. Existing frontend item selectors remain the source for these catalog fields.
+- Verification: full API suite passed (22 suites, 100 passed, 7 skipped); focused transaction-rule/order tests passed 27/27; isolated PostgreSQL suite passed 7/7; API/web/desktop typechecks passed.
+- Failure corrected during verification: PostgreSQL posting passes stored quantity as Prisma Decimal, while the validation input type initially accepted only number; propagated quantity into the posting reference check and widened the internal validation type to `number | Prisma.Decimal`. PostgreSQL suite and API typecheck passed after correction.
+- Limitations: F10 remains partial. Purchase invoice, both returns, six-form print, and web/desktop E2E field behavior still need auditing. New order-item unit validation has service/DTO regression coverage but no dedicated PostgreSQL order-creation test yet.
+- Exact next task: audit purchase invoices and returns for required descriptions/units without rejecting legitimate charge/sundry lines; verify inherited snapshots and print rendering.
+
+## 2026-12-07 — F10 purchase item and return snapshot enforcement
+
+- Files inspected: `purchase-return.ts`, invoice sales-return calculation, voucher reference validation, and isolated PostgreSQL transaction scenarios.
+- Files changed: voucher validation/posting handoff, purchase-return and sales-return source description inheritance, PostgreSQL assertions, verification matrix and execution checkpoint.
+- Implemented: purchase voucher item lines require a unit and positive quantity; missing descriptions are filled from the catalog item. Sales and purchase returns inherit descriptions from the original document snapshot when the original line description is empty. Charge and sundry lines without catalog items remain supported.
+- Verification: isolated PostgreSQL transaction suite passed 7/7, including item-unit, due-date, settlement, refund, return description and balanced GL scenarios. API typecheck passed. Full API suite (100 passed, 7 skipped) and web/desktop typechecks passed immediately before this final small API validation change.
+- Failure corrected: initial posting verification omitted stored line quantity when invoking purchase item validation, causing false missing-quantity rejections. The posting handoff now passes the persisted quantity as Prisma Decimal and the internal validator accepts Decimal safely. A test assertion was also moved to the invoice retrieval response because the post result does not include item rows.
+- Limitations: F10 still lacks full six-form header, editing, print and frontend E2E verification. Existing required/conditional rules are only partially audited.
+- Exact next task: finish mandatory/conditional header-field parity, draft retrieval/edit behavior and six-form print audit; then complete F11 PAN/VAT/address/HS verification.
+
+## 2026-12-07 — F10 order description population
+
+- Files changed: `apps/api/src/modules/sales-orders/sales-orders.service.ts` and `apps/api/src/modules/purchase-orders/purchase-orders.service.ts`.
+- Implemented: order preparation now loads the validated company catalog item and fills an omitted line description with the item's name, while preserving an entered description. Existing unit and item requirements remain authoritative.
+- Verification: API TypeScript check passed; sales and purchase order service suites passed 4/4. These changes reuse order detail's catalog item lookup and do not post accounting entries at order creation.
+- Limitation: no dedicated PostgreSQL order creation scenario or browser E2E was run; F10 remains in progress.
+- Exact next task: complete mandatory/conditional header fields, draft retrieval/edit behavior, and print coverage for all six document types.
+
+## 2026-12-07 — F10 order due dates and invoice method enforcement
+
+- Files inspected: sales/purchase order DTOs, services, shared web/desktop editors, order detail views, invoice posting services and payment method model.
+- Files changed: Prisma schema and additive `20261207190000_order_due_dates` migration; sales/purchase order DTOs/services; web/desktop order API types, editors, and detail views; invoice/voucher post validation; unit and PostgreSQL tests; persistent checkpoint records.
+- Implemented: optional nullable AD/BS due dates now persist on sales and purchase orders, are rejected when before the order date, appear in web/desktop forms and detail views, and survive retrieval. Conversion carries an order due date to an invoice only when it is not before the new invoice date. Sales/purchase invoice posting requires a selected method, with inactive/cross-company purchase method IDs rejected at draft/update validation. These methods classify the document; actual tender cash/bank accounting still comes from posted receipt/payment vouchers and allocation.
+- Migration/test database: additive SQL applied only to `lekhaly_tx_settlement_alloc_20261207`; isolated PostgreSQL test proves order create/get, earlier-date rejection, and order creation does not create a GL voucher.
+- Verification: PostgreSQL transaction suite passed 8/8; full API suite passed (22 suites, 100 tests, 8 skipped); API/web/desktop typechecks passed.
+- Verification correction: first full API regression found a purchase voucher unit fixture without a required payment method. Updated the fixture to model the selected method. Focused voucher tests and subsequent full API regression passed.
+- Limitations: F10 remains in progress; complete six-form conditional headers, edit/retrieval matrix, print layouts, and web/desktop E2E are not finished. Official Prisma deploy still hits `spawn EPERM` in this environment.
+- Exact next task: audit required/conditional header and edit/retrieval behavior on all six forms, then add due-date and field coverage to applicable print outputs.
+
+## 2026-12-07 — F10 mobile method parity and invoice due-date printing
+
+- Files changed: `apps/mobile/src/App.tsx`, `apps/api/src/modules/pdf/transaction-print.ts`, `apps/api/src/modules/pdf/pdf.service.ts`, and `apps/api/src/common/transactions/posting.postgres.spec.ts`.
+- Implemented: mobile sales invoice and purchase bill now require a configured payment-method classification before saving; payload includes it for purchase bills. Shared transaction print output now includes AD/BS due dates for sales invoices and purchase vouchers.
+- Verification: mobile typecheck passed; API PDF/transaction unit tests passed 25/25; isolated PostgreSQL transaction suite passed 8/8, including assertions that sales and purchase due dates render in printed output.
+- Limitations: order detail screens already show due dates and browser printing uses those details, but no browser E2E is available here. Full six-form required/conditional header and edit/retrieval audit remains open.
+- Exact next task: continue F10 across the six document types: document required/conditional header matrix and verify draft edit/retrieval, then audit print content beyond due dates.
+
+## 2026-12-07 — F10 active method enforcement and regression checkpoint
+
+- Implemented: sales invoice preview/post now validates payment method is active in the current company, matching purchase invoice enforcement.
+- Verification: PostgreSQL transaction suite passed 8/8 including inactive-method rejection; full API suite passed 22 suites and 100 tests (8 PostgreSQL tests skipped in that broad run); mobile typecheck and API typecheck passed; isolated PostgreSQL suite separately enabled and passed.
+- Additional matrix coverage: the same PostgreSQL flow now proves a taxable invoice draft cannot post without buyer billing address; it posts after the party address is restored. Historical party identity remains covered by the print snapshot assertion in the return scenario.
+- Exact next task: finish F10/F11 PAN/VAT/address/HS conditions and six-form print audit; continue settlement/refund web/desktop E2E and extend F13 reconciliation to purchase/payable balances and VAT.
+
+## 2026-12-07 — Resumption checkpoint update
+
+- Reconciled the six persistent records: F01 remains unfinished and all 35 parent groups now have explicit status entries. Current counts are 3 verified/core, 10 implemented-unverified, 6 in progress, 13 not started, and 3 blocked.
+- Latest verification after this continuation: full API 22 suites/101 passed/10 skipped; isolated PostgreSQL transaction suite 10/10; API typecheck passed; API root E2E smoke 1/1 passed on the isolated DB. Web, desktop and mobile typechecks passed after their latest changes.
+- Exact next task: finish F10/F11 conditional PAN/VAT/address/HS and six-form print coverage, then verify settlement/refund web/desktop flows and extend F13 reconciliation across purchase/payable balances and VAT.
+
+## 2026-12-07 — F10/F11/F13 continuation and checkpoint reconciliation
+
+- Read all six persistent implementation records. Execution state now tracks parent task IDs F01–F35 individually, includes F01 in unfinished work, and aligns its next action with the backlog. Reconciled counts are 3 verified/core, 10 implemented-unverified, 6 in progress, 13 not started, and 3 blocked.
+- Fixed an F10 bug found by draft edit coverage: invoice draft updates were dropping sales-return line `originalLineId`; editing then made the return unpostable. Edit/retrieve coverage now exercises all six transaction forms in PostgreSQL.
+- F11 coverage now proves imported goods without HS codes cannot post, and the original HS value survives catalog edits and prints correctly on sales invoices, sales returns, purchase invoices and purchase returns. Sales/purchase order printable details now show party identity and HS fields when present.
+- F09 dashboard overdue values now sum each overdue invoice's remaining balance after allocation. Unit and PostgreSQL tests cover settled, partially settled, and not-yet-due invoices.
+- F13 PostgreSQL coverage compares the sales-return customer statement to the AR GL balance and the net output VAT register to the output-tax GL balance.
+- Verification: isolated PostgreSQL suite passed 10/10; dashboard tests passed 3/3; full API suite previously passed 22 suites/101 passed/9 skipped; API, web, desktop and mobile typechecks passed. API root smoke E2E passed 1/1 using isolated local PostgreSQL. No browser E2E harness is configured.
+- Exact next task: complete the conditional PAN/VAT/address/HS matrix and six-form print audit, then verify settlement/refund frontend behavior and extend F13 reconciliation across purchase/payable balances and VAT.
+
+## 2026-12-07 — F10 mobile invoice due dates
+
+- Implemented: mobile sales invoices, purchase bills, sales orders and purchase orders can now set or clear an optional due date; AD and BS values are sent with the draft. The forms block a due date earlier than the document date, with API validation still authoritative. Quotations do not expose the field.
+- Verification: `apps/mobile` typecheck passed. API due-date derivation, rejection, persistence, retrieval and print behavior are covered by the isolated PostgreSQL suite (8/8).
+- Limitation: mobile UI behavior has not been exercised in an E2E/device run. F10 remains in progress.
+- Exact next task: document required/conditional header behavior and draft edit/retrieval across all six forms; continue print audit beyond due dates.

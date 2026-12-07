@@ -1,7 +1,7 @@
 "use client";
 
 import { listTaxes } from "@/lib/api/taxes";
-import { lineTaxes, roundMoney, type DocumentTaxCode } from "@/lib/transaction-tax";
+import { addCreditDays, lineTaxes, roundMoney, type DocumentTaxCode } from "@/lib/transaction-tax";
 
 import { listGoodsReceipts, type GoodsReceiptRecord } from "@/lib/api/inventory";
 
@@ -494,6 +494,8 @@ function PurchaseDocumentContent({ mode }: { mode: PurchaseDocumentMode }) {
         partyName: "",
         payableAccountId: "",
         purchaseDate: { bs: "", ad: "" },
+        dueDate: { bs: "", ad: "" },
+        orderDueDate: { bs: "", ad: "" },
         vendorInvoiceDate: { bs: "", ad: "" },
         referenceNo: "",
         vendorInvoiceNo: "",
@@ -751,6 +753,7 @@ function PurchaseDocumentContent({ mode }: { mode: PurchaseDocumentMode }) {
                             vendorInvoiceNo: order.vendorRef ?? "",
                             purchaseDate: { ad: datePart(order.date ?? order.orderDate), bs: order.dateBs ?? order.orderDateBs ?? "" },
                             vendorInvoiceDate: { ad: datePart(order.expectedDelivery), bs: order.expectedDeliveryBs ?? "" },
+                            orderDueDate: { ad: datePart(order.dueDate), bs: order.dueDateBs ?? "" },
                             paymentMethodId: order.paymentMethodId ?? "",
                             paymentMethod: payment?.name ?? "",
                             purchaseTypeId: order.purchaseTypeId ?? "",
@@ -816,6 +819,7 @@ function PurchaseDocumentContent({ mode }: { mode: PurchaseDocumentMode }) {
                             voucherNumber: v.voucherNumber,
                             referenceNo: v.referenceNo || "",
                             purchaseDate: { ad: parseDate(v.voucherDate), bs: v.voucherDateBs || "" },
+                            dueDate: { ad: parseDate(v.dueDate), bs: v.dueDateBs || "" },
                             vendorInvoiceNo: v.vendorInvoiceNo || "",
                             purchaseDocumentKind: v.purchaseDocumentKind === "alternative" ? "alternative" : "supplier_invoice",
                             inputVatRecoveryPercent: String((v.lines ?? []).find((line: any) => line.inputVatRecoveryPercent != null)?.inputVatRecoveryPercent ?? 0),
@@ -1140,6 +1144,8 @@ function PurchaseDocumentContent({ mode }: { mode: PurchaseDocumentMode }) {
             voucherType: "purchase",
             voucherDate: form.purchaseDate.ad || undefined,
             voucherDateBs: form.purchaseDate.bs || undefined,
+            dueDate: form.dueDate.ad || undefined,
+            dueDateBs: form.dueDate.bs || undefined,
             partyId: form.partyId,
             memo: form.memo || "Purchase from vendor",
             additionalNote: form.notes || undefined,
@@ -1209,6 +1215,8 @@ function PurchaseDocumentContent({ mode }: { mode: PurchaseDocumentMode }) {
                 orderDateBs: form.purchaseDate.bs || undefined,
                 expectedDelivery: form.vendorInvoiceDate.ad || undefined,
                 expectedDeliveryBs: form.vendorInvoiceDate.bs || undefined,
+                dueDate: form.orderDueDate.ad || undefined,
+                dueDateBs: form.orderDueDate.bs || undefined,
                 vendorRef: form.vendorInvoiceNo || undefined,
                 paymentMethodId: form.paymentMethodId || null,
                 purchaseTypeId: form.purchaseTypeId || null,
@@ -1380,7 +1388,11 @@ function PurchaseDocumentContent({ mode }: { mode: PurchaseDocumentMode }) {
                             label={orderMode ? "Order Date" : "Purchase Date"}
                             value={form.purchaseDate}
                             accentColor={calendarAccent}
-                            onChange={(next) => setForm((f) => ({ ...f, purchaseDate: next }))}
+                            onChange={(next) => setForm((f) => {
+                                const supplier = parties.find((party) => party.id === f.partyId);
+                                const due = !orderMode ? addCreditDays(next.ad, supplier?.creditDays) : "";
+                                return { ...f, purchaseDate: next, ...(due ? { dueDate: { ad: due, bs: "" } } : {}) };
+                            })}
                             onEnterNext={() => safeFocus(vendorInvoiceDateRef.current)}
                             disabled={!orderMode || !isEditMode}
                         />
@@ -1393,6 +1405,20 @@ function PurchaseDocumentContent({ mode }: { mode: PurchaseDocumentMode }) {
                             onEnterNext={() => safeFocus(vendorInvoiceNoRef.current)}
                             disabled={!isEditMode}
                         />
+                        {orderMode && <DualDateInput
+                            label="Due Date (optional)"
+                            value={form.orderDueDate}
+                            accentColor={calendarAccent}
+                            onChange={(next) => setForm((current) => ({ ...current, orderDueDate: next }))}
+                            disabled={!isEditMode}
+                        />}
+                        {!orderMode && (parties.find((party) => party.id === form.partyId)?.creditDays || form.dueDate.ad) ? <DualDateInput
+                            label="Due Date"
+                            value={form.dueDate}
+                            accentColor={calendarAccent}
+                            onChange={(next) => setForm((current) => ({ ...current, dueDate: next }))}
+                            disabled={!isEditMode}
+                        /> : null}
                     </div>
 
                     <div className="mb-4 grid gap-3 sm:grid-cols-2 lg:hidden">
@@ -1410,6 +1436,13 @@ function PurchaseDocumentContent({ mode }: { mode: PurchaseDocumentMode }) {
                             accentColor={calendarAccent}
                             disabled={!isEditMode}
                             required={!orderMode}
+                        />}
+                        {orderMode && <DualDateInput
+                            label="Due Date (optional)"
+                            value={form.orderDueDate}
+                            onChange={(orderDueDate) => setForm((current) => ({ ...current, orderDueDate }))}
+                            accentColor={calendarAccent}
+                            disabled={!isEditMode}
                         />}
                     </div>
                     <div className="grid gap-6 lg:grid-cols-12 lg:pr-[300px]">
@@ -1567,7 +1600,11 @@ function PurchaseDocumentContent({ mode }: { mode: PurchaseDocumentMode }) {
                             placeholder="Search vendorâ€¦"
                             valueId={form.partyId}
                             fallbackLabel={(form as any).partyName}
-                            onChange={(id) => setForm((f) => ({ ...f, partyId: id }))}
+                            onChange={(id) => setForm((f) => {
+                                const supplier = parties.find((party) => party.id === id);
+                                const due = !orderMode ? addCreditDays(f.purchaseDate.ad, supplier?.creditDays) : "";
+                                return { ...f, partyId: id, ...(due ? { dueDate: { ad: due, bs: "" } } : {}) };
+                            })}
                             options={parties}
                             getLabel={(p) => p.name}
                             leftIcon={<Search className="h-4 w-4" />}
@@ -1586,6 +1623,14 @@ function PurchaseDocumentContent({ mode }: { mode: PurchaseDocumentMode }) {
                                 New Vendor
                             </Button>
                         )}
+                        {parties.find((party) => party.id === form.partyId) && (() => {
+                            const party = parties.find((entry) => entry.id === form.partyId)!;
+                            return <div className="mt-2 text-xs text-muted-foreground">
+                                {party.address || "Address not recorded"} · {party.taxRegistrationStatus?.replaceAll("_", " ") || "registration not classified"}
+                                {party.vatNumber ? ` · VAT ${party.vatNumber}` : party.panNumber ? ` · PAN ${party.panNumber}` : " · no tax number recorded"}
+                                {party.creditDays ? ` · ${party.creditDays} credit days` : ""}
+                            </div>;
+                        })()}
                     </div>
                 </section>
 

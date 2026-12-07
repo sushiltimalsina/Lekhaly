@@ -20,6 +20,7 @@ import RegisterBackButton from "@/components/app/register-back-button";
 import { ArrowLeft, Printer, MoreVertical, Trash2, CheckCircle2, Receipt, Store, Calendar, FileText } from "lucide-react";
 import { Button } from "@lekhaly/ui";
 import { cn } from "@/lib/utils";
+import { SettlementAllocationPanel } from "@/components/app/settlement-allocation-panel";
 
 export default function PurchaseDetailPage() {
     const params = useParams<{ id: string }>();
@@ -192,6 +193,10 @@ export default function PurchaseDetailPage() {
                         {error}
                     </div>
                 ) : null}
+
+                {status === "posted" && voucher?.voucherType === "purchase" && voucher?.partyId && <SettlementAllocationPanel
+                    partyId={voucher.partyId} targetVoucherId={voucher.id} targetType="purchase"
+                    currency={voucher.documentCurrency || "NPR"} />}
 
                 <div className="grid gap-6 lg:grid-cols-3">
                     {/* Main Content */}

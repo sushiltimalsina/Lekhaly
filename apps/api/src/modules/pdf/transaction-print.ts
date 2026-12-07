@@ -19,6 +19,8 @@ export type PrintTransaction = {
   issueDate?: Date | null;
   date: Date;
   dateBs?: string | null;
+  dueDate?: Date | null;
+  dueDateBs?: string | null;
   invoiceReference?: string | null;
   invoiceDate?: Date | null;
   supplierNoteNo?: string | null;
@@ -81,6 +83,7 @@ export function renderTransactionPrint(document: PrintTransaction) {
     <h1>${escapeHtml(title)}</h1>
     <dl>${field("Document number", document.number)}${field("Transaction date (AD)", day(document.date))}
       ${field("Transaction date (BS)", document.dateBs)}${field("Issue date (AD)", day(document.issueDate))}
+      ${field("Due date (AD)", day(document.dueDate))}${field("Due date (BS)", document.dueDateBs)}
       ${field("Original invoice", document.invoiceReference)}${field("Original invoice date (AD)", day(document.invoiceDate))}
       ${field("Supplier credit note", document.supplierNoteNo)}${field("Supplier credit note date (AD)", day(document.supplierNoteDate))}
       ${field("Reason", document.reason)}${field("Payment classification", document.payment)}${field("Currency", document.currency)}</dl>

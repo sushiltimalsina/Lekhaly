@@ -11,6 +11,10 @@ export type PartyRecord = {
   mobile?: string | null;
   address?: string | null;
   pan?: string | null;
+  panNumber?: string | null;
+  vatNumber?: string | null;
+  taxRegistrationStatus?: "unknown" | "vat_registered" | "pan_registered" | "unregistered_business" | "unregistered_individual" | "foreign";
+  creditDays?: number | null;
   receivableAccountId?: string | null;
   payableAccountId?: string | null;
   isActive?: boolean;
@@ -30,7 +34,10 @@ export async function createParty(input: {
   email?: string;
   phone?: string;
   address?: string;
-  panNo?: string;
+  panNumber?: string;
+  vatNumber?: string;
+  taxRegistrationStatus?: PartyRecord["taxRegistrationStatus"];
+  creditDays?: number;
   openingBalance?: number;
   balanceType?: "dr" | "cr";
 }) {

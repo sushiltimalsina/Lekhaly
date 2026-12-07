@@ -71,6 +71,7 @@ export default function SalesOrderDetailPage() {
     const status: DocStatus = (order?.status ?? "draft") as DocStatus;
     const orderDate = getDateDisplay({ ad: order?.date ?? order?.orderDate, bs: order?.dateBs ?? order?.orderDateBs, format: dateFormat });
     const deliveryDate = order?.expectedDelivery ? getDateDisplay({ ad: order?.expectedDelivery, bs: order?.expectedDeliveryBs, format: dateFormat }) : null;
+    const dueDateDisplay = order?.dueDate ? getDateDisplay({ ad: order?.dueDate, bs: order?.dueDateBs, format: dateFormat }) : null;
 
     async function onCancel() {
         if (!id) return;
@@ -220,7 +221,13 @@ export default function SalesOrderDetailPage() {
                             <DocumentField label="Order For" value={order.party?.name || order.partyName || "Unknown Customer"} />
                             <DocumentField label="Order Date" value={orderDate.primary} subLabel={orderDate.secondary} />
                             <DocumentField label="Exp. Delivery" value={deliveryDate?.primary || "Undetermined"} subLabel={deliveryDate?.secondary} />
+                            <DocumentField label="Due Date" value={dueDateDisplay?.primary || "Not set"} subLabel={dueDateDisplay?.secondary} />
                             <DocumentField label="Total Payable" value={<MoneyText value={order.total} />} isTotal />
+                        </div>
+                        <div className="mt-6 grid grid-cols-1 gap-4 border-t border-slate-100 pt-5 text-slate-700 dark:border-slate-800 dark:text-slate-300 sm:grid-cols-3 print:grid-cols-3">
+                            <DocumentField label="Customer address" value={order.party?.address || "Not provided"} />
+                            <DocumentField label="Customer PAN" value={order.party?.panNumber || "Not provided"} />
+                            <DocumentField label="Customer VAT" value={order.party?.vatNumber || "Not provided"} />
                         </div>
 
                         {order.memo && (
@@ -265,6 +272,7 @@ export default function SalesOrderDetailPage() {
                                                 <div className="flex flex-col">
                                                     <span className="font-bold text-slate-800 dark:text-slate-100">{l.itemName || l.itemId}</span>
                                                     {l.description && <span className="text-[11px] text-slate-400 font-medium italic mt-0.5">{l.description}</span>}
+                                                    {l.item?.hsCode && <span className="text-[10px] text-slate-500 mt-1">HS code: {l.item.hsCode}</span>}
                                                 </div>
                                             </td>
                                             <td className="px-8 py-5 text-center font-bold text-slate-600 dark:text-slate-400 tabular-nums">

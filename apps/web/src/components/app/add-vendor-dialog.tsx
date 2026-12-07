@@ -23,6 +23,9 @@ export default function AddVendorDialog({ open, onClose, onSuccess }: AddVendorD
         phone: "",
         address: "",
         panNo: "",
+        vatNo: "",
+        taxRegistrationStatus: "unknown" as "unknown" | "vat_registered" | "pan_registered" | "unregistered_business" | "unregistered_individual" | "foreign",
+        creditDays: "",
         openingBalance: "",
         balanceType: "cr" as "dr" | "cr",
     });
@@ -59,7 +62,10 @@ export default function AddVendorDialog({ open, onClose, onSuccess }: AddVendorD
                 email: form.email.trim() || undefined,
                 phone: form.phone.trim() || undefined,
                 address: form.address.trim() || undefined,
-                panNo: form.panNo.trim() || undefined,
+                panNumber: form.panNo.trim() || undefined,
+                vatNumber: form.vatNo.trim() || undefined,
+                taxRegistrationStatus: form.taxRegistrationStatus as "unknown" | "vat_registered" | "pan_registered" | "unregistered_business" | "unregistered_individual" | "foreign",
+                creditDays: form.creditDays ? Number(form.creditDays) : undefined,
                 openingBalance: form.openingBalance ? Number(form.openingBalance) : undefined,
                 balanceType: form.balanceType,
             });
@@ -67,7 +73,7 @@ export default function AddVendorDialog({ open, onClose, onSuccess }: AddVendorD
             onClose();
             // Reset form
             setForm({
-                name: "", email: "", phone: "", address: "", panNo: "", openingBalance: "", balanceType: "cr"
+                name: "", email: "", phone: "", address: "", panNo: "", vatNo: "", taxRegistrationStatus: "unknown", creditDays: "", openingBalance: "", balanceType: "cr"
             });
         } catch (err: any) {
             setError(err?.message ?? "Failed to create vendor");
@@ -148,17 +154,27 @@ export default function AddVendorDialog({ open, onClose, onSuccess }: AddVendorD
 
                         <div className="grid grid-cols-2 gap-5">
                             <label className="space-y-1.5 block">
-                                <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider ml-1">PAN / VAT NUMBER</span>
+                                <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider ml-1">PAN NUMBER</span>
                                 <div className="relative">
                                     <Hash className="absolute left-4 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
                                     <Input
                                         value={form.panNo}
                                         onChange={e => update("panNo", e.target.value)}
-                                        placeholder="9-digit PAN/VAT"
+                                        placeholder="PAN if registered"
                                         className="h-12 rounded-2xl pl-11 bg-slate-50 dark:bg-slate-900"
                                     />
                                 </div>
                             </label>
+                            <label className="space-y-1.5 block">
+                                <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider ml-1">VAT NUMBER</span>
+                                <Input value={form.vatNo} onChange={e => update("vatNo", e.target.value)} placeholder="VAT number if registered" className="h-12 rounded-2xl bg-slate-50 dark:bg-slate-900" />
+                            </label>
+                        </div>
+                        <div className="grid grid-cols-2 gap-5">
+                            <label className="space-y-1.5 block"><span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider ml-1">REGISTRATION STATUS</span><select value={form.taxRegistrationStatus} onChange={e => update("taxRegistrationStatus", e.target.value)} className="h-12 w-full rounded-2xl border bg-slate-50 px-3 text-sm dark:bg-slate-900"><option value="unknown">Not classified</option><option value="vat_registered">VAT registered</option><option value="pan_registered">PAN registered, not VAT registered</option><option value="unregistered_business">Unregistered business</option><option value="unregistered_individual">Unregistered individual</option><option value="foreign">Foreign party</option></select></label>
+                            <label className="space-y-1.5 block"><span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider ml-1">CREDIT DAYS</span><Input type="number" min="0" value={form.creditDays} onChange={e => update("creditDays", e.target.value)} placeholder="Optional" className="h-12 rounded-2xl bg-slate-50 dark:bg-slate-900" /></label>
+                        </div>
+                        <div className="grid grid-cols-1 gap-5">
                             <label className="space-y-1.5 block">
                                 <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider ml-1">ADDRESS</span>
                                 <div className="relative">

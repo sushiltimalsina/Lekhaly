@@ -48,6 +48,13 @@ export const CreateInvoiceDraftSchema = z.object({
   if (!data.date && !data.dateBs) {
     ctx.addIssue({ code: "custom", message: "date or dateBs is required", path: ["date"] });
   }
+  if (data.type === "sales") {
+    data.items.forEach((item, index) => {
+      if (!item.itemId) {
+        ctx.addIssue({ code: "custom", message: "Select an item or service", path: ["items", index, "itemId"] });
+      }
+    });
+  }
 });
 
 export const InvoiceListQuerySchema = z.object({

@@ -37,6 +37,8 @@ const VoucherDraftBaseSchema = z.object({
   ]),
   voucherDate: z.coerce.date().optional(),
   voucherDateBs: z.string().trim().max(20).optional(),
+  dueDate: z.coerce.date().optional().nullable(),
+  dueDateBs: z.string().trim().max(20).optional().nullable(),
   referenceNo: z.string().trim().max(100).optional(),
   vendorInvoiceNo: z.string().trim().max(100).optional(),
   vendorInvoiceDate: z.coerce.date().optional(),
@@ -75,6 +77,13 @@ export const CreateVoucherDraftSchema = VoucherDraftBaseSchema.superRefine((data
 export const UpdateVoucherDraftSchema = VoucherDraftBaseSchema.partial().extend({
   lines: z.array(VoucherLineSchema).min(1).optional()
 });
+
+export const CreateVoucherSettlementAllocationSchema = z.object({
+  targetVoucherId: z.string().uuid(),
+  amount: z.number().finite().positive().max(999999999999.99)
+});
+
+export const ListOpenVoucherBalancesSchema = z.object({ partyId: z.string().uuid() });
 
 export const ListVoucherQuerySchema = z.object({
   status: z.enum(["draft", "posted", "void"]).optional(),

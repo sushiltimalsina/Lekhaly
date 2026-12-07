@@ -18,17 +18,20 @@ export class SalesOrdersService {
         companyId: string,
         items: Array<{ itemId?: string; taxCodeId?: string }>
     ) {
+        if (items.some((item) => !item.itemId)) throw new BadRequestException("Every sales order line requires an item or service");
         const itemIds = Array.from(new Set(items.map((i) => i.itemId).filter(Boolean))) as string[];
         const taxCodeIds = Array.from(new Set(items.map((i) => i.taxCodeId).filter(Boolean))) as string[];
 
-        if (itemIds.length) {
-            const dbItems = await this.prisma.item.findMany({ where: { id: { in: itemIds }, companyId } });
-            if (dbItems.length !== itemIds.length) throw new BadRequestException("Invalid item");
-        }
+        if (!itemIds.length) throw new BadRequestException("Every sales order line requires an item or service");
+        const dbItems = await this.prisma.item.findMany({ where: { id: { in: itemIds }, companyId }, select: { id: true, name: true, unit: true } });
+        if (dbItems.length !== itemIds.length) throw new BadRequestException("Invalid item");
+        const missingUnit = dbItems.find((item) => !item.unit?.trim());
+        if (missingUnit) throw new BadRequestException(`${missingUnit.name} requires a unit before it can be ordered`);
         if (taxCodeIds.length) {
             const dbTax = await this.prisma.taxCode.findMany({ where: { id: { in: taxCodeIds }, companyId } });
             if (dbTax.length !== taxCodeIds.length) throw new BadRequestException("Invalid tax code");
         }
+        return new Map(dbItems.map((item) => [item.id, item]));
     }
 
     private computeTotals(
@@ -112,7 +115,7 @@ export class SalesOrdersService {
     }
 
     private async prepareOrder(user: AuthUser, input: SalesOrderInput) {
-        await this.validateItems(user.companyId, input.items);
+        const catalog = await this.validateItems(user.companyId, input.items);
 
         const companyId = user.companyId;
         const warehouseIds = [...new Set(input.items.flatMap(item => item.warehouseId ? [item.warehouseId] : []))];
@@ -135,6 +138,10 @@ export class SalesOrdersService {
         }
 
         const resolvedDate = resolveAdDate(input.orderDate, input.orderDateBs);
+        const resolvedDueDate = input.dueDate || input.dueDateBs
+            ? resolveAdDate(input.dueDate ?? undefined, input.dueDateBs ?? undefined)
+            : { date: null, bs: null };
+        if (resolvedDueDate.date && resolvedDueDate.date < resolvedDate.date) throw new BadRequestException("Sales order due date cannot be before the order date");
         const resolvedDelivery = input.expectedDelivery || input.expectedDeliveryBs
             ? resolveAdDate(input.expectedDelivery, input.expectedDeliveryBs)
             : { date: null, bs: null };
@@ -152,6 +159,7 @@ export class SalesOrdersService {
                 : null;
             return {
                 ...item,
+                description: item.description?.trim() || catalog.get(item.itemId!)?.name,
                 expiryDate: expiry?.date,
                 expiryDateBs: expiry?.bs,
                 serialNumbers: item.serialNumbers ?? [],
@@ -178,6 +186,8 @@ export class SalesOrdersService {
             saleTypeId: input.saleTypeId,
             date: resolvedDate.date,
             dateBs: resolvedDate.bs || input.orderDateBs,
+            dueDate: resolvedDueDate.date,
+            dueDateBs: resolvedDueDate.bs || input.dueDateBs || null,
             expectedDelivery: resolvedDelivery.date,
             expectedDeliveryBs: resolvedDelivery.bs || input.expectedDeliveryBs || null,
             customerPoRef: input.customerPoRef ?? null,
@@ -307,7 +317,7 @@ export class SalesOrdersService {
             include: {
                 items: {
                     orderBy: { createdAt: "asc" },
-                    include: { item: { select: { id: true, name: true, unit: true } } }
+                    include: { item: { select: { id: true, name: true, unit: true, hsCode: true, origin: true } } }
                 },
                 sundries: true,
                 invoice: { select: { id: true, status: true, invoiceNo: true } },
@@ -341,6 +351,8 @@ export class SalesOrdersService {
             if (order.status === SalesOrderStatus.cancelled) {
                 throw new BadRequestException("Cancelled orders cannot be converted");
             }
+            const invoiceDate = new Date();
+            const convertibleDueDate = order.dueDate && order.dueDate >= invoiceDate ? order.dueDate : undefined;
 
             const sundries = await tx.billSundry.findMany({
                 where: { companyId: user.companyId, isActive: true },
@@ -350,7 +362,9 @@ export class SalesOrdersService {
             const invoice = await this.invoicesService.createDraft(user, {
                 type: "sales",
                 partyId: order.partyId,
-                date: new Date(),
+                date: invoiceDate,
+                dueDate: convertibleDueDate,
+                dueDateBs: convertibleDueDate ? order.dueDateBs ?? undefined : undefined,
                 referenceNo: order.orderNo ?? undefined,
                 memo: order.memo ?? undefined,
                 additionalNote: order.additionalNote ?? undefined,

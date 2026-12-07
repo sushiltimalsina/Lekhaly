@@ -1,7 +1,9 @@
 import { z } from "zod";
 import { InvoiceItemSchema } from "../../invoices/dto/invoice.schemas";
 
-export const SalesOrderItemSchema = InvoiceItemSchema.omit({ taxCodeIds: true, originalLineId: true });
+export const SalesOrderItemSchema = InvoiceItemSchema.omit({ taxCodeIds: true, originalLineId: true }).extend({
+    itemId: z.string().uuid()
+});
 
 export const CreateSalesOrderSchema = z.object({
     partyId: z.string().uuid(),
@@ -10,6 +12,8 @@ export const CreateSalesOrderSchema = z.object({
     saleTypeId: z.string().uuid().optional().nullable(),
     orderDate: z.coerce.date().optional(),
     orderDateBs: z.string().trim().max(20).optional(),
+    dueDate: z.coerce.date().optional().nullable(),
+    dueDateBs: z.string().trim().max(20).optional().nullable(),
     expectedDelivery: z.coerce.date().optional(),
     expectedDeliveryBs: z.string().trim().max(20).optional(),
     customerPoRef: z.string().trim().max(100).optional(),

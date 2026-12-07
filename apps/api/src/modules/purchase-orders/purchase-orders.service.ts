@@ -18,17 +18,20 @@ export class PurchaseOrdersService {
         companyId: string,
         items: Array<{ itemId?: string; taxCodeId?: string }>
     ) {
+        if (items.some((item) => !item.itemId)) throw new BadRequestException("Every purchase order line requires an item or service");
         const itemIds = Array.from(new Set(items.map((i) => i.itemId).filter(Boolean))) as string[];
         const taxCodeIds = Array.from(new Set(items.map((i) => i.taxCodeId).filter(Boolean))) as string[];
 
-        if (itemIds.length) {
-            const dbItems = await this.prisma.item.findMany({ where: { id: { in: itemIds }, companyId } });
-            if (dbItems.length !== itemIds.length) throw new BadRequestException("Invalid item");
-        }
+        if (!itemIds.length) throw new BadRequestException("Every purchase order line requires an item or service");
+        const dbItems = await this.prisma.item.findMany({ where: { id: { in: itemIds }, companyId }, select: { id: true, name: true, unit: true } });
+        if (dbItems.length !== itemIds.length) throw new BadRequestException("Invalid item");
+        const missingUnit = dbItems.find((item) => !item.unit?.trim());
+        if (missingUnit) throw new BadRequestException(`${missingUnit.name} requires a unit before it can be ordered`);
         if (taxCodeIds.length) {
             const dbTax = await this.prisma.taxCode.findMany({ where: { id: { in: taxCodeIds }, companyId } });
             if (dbTax.length !== taxCodeIds.length) throw new BadRequestException("Invalid tax code");
         }
+        return new Map(dbItems.map((item) => [item.id, item]));
     }
 
     private computeTotals(
@@ -52,7 +55,7 @@ export class PurchaseOrdersService {
     }
 
     private async prepareOrder(user: AuthUser, input: PurchaseOrderInput) {
-        await this.validateItems(user.companyId, input.items);
+        const catalog = await this.validateItems(user.companyId, input.items);
 
         const companyId = user.companyId;
         const warehouseIds = [...new Set(input.items.flatMap(item => item.warehouseId ? [item.warehouseId] : []))];
@@ -75,6 +78,10 @@ export class PurchaseOrdersService {
         }
 
         const resolvedDate = resolveAdDate(input.orderDate, input.orderDateBs);
+        const resolvedDueDate = input.dueDate || input.dueDateBs
+            ? resolveAdDate(input.dueDate ?? undefined, input.dueDateBs ?? undefined)
+            : { date: null, bs: null };
+        if (resolvedDueDate.date && resolvedDueDate.date < resolvedDate.date) throw new BadRequestException("Purchase order due date cannot be before the order date");
         const resolvedDelivery = input.expectedDelivery || input.expectedDeliveryBs
             ? resolveAdDate(input.expectedDelivery, input.expectedDeliveryBs)
             : { date: null, bs: null };
@@ -92,6 +99,7 @@ export class PurchaseOrdersService {
                 : null;
             return {
                 ...item,
+                description: item.description?.trim() || catalog.get(item.itemId!)?.name,
                 expiryDate: expiry?.date,
                 expiryDateBs: expiry?.bs,
                 serialNumbers: item.serialNumbers ?? [],
@@ -118,6 +126,8 @@ export class PurchaseOrdersService {
             purchaseTypeId: input.purchaseTypeId,
             date: resolvedDate.date,
             dateBs: resolvedDate.bs || input.orderDateBs,
+            dueDate: resolvedDueDate.date,
+            dueDateBs: resolvedDueDate.bs || input.dueDateBs || null,
             expectedDelivery: resolvedDelivery.date,
             expectedDeliveryBs: resolvedDelivery.bs || input.expectedDeliveryBs || null,
             vendorRef: input.vendorRef ?? null,
@@ -239,6 +249,8 @@ export class PurchaseOrdersService {
             ...order,
             orderDate: order.date,
             orderDateBs: order.dateBs,
+            dueDate: order.dueDate ?? undefined,
+            dueDateBs: order.dueDateBs ?? undefined,
             partyName: order.party?.name ?? null,
             items: order.items.map((line) => ({
                 ...line,
@@ -260,7 +272,7 @@ export class PurchaseOrdersService {
         const order = await this.prisma.purchaseOrder.findFirst({
             where: { id, companyId: user.companyId },
             include: {
-                items: { include: { item: { select: { id: true, name: true, unit: true } } }, orderBy: { createdAt: "asc" } },
+                items: { include: { item: { select: { id: true, name: true, unit: true, hsCode: true, origin: true } } }, orderBy: { createdAt: "asc" } },
                 sundries: true,
                 invoice: { select: { id: true, status: true, voucherNumber: true, vendorInvoiceNo: true } },
                 party: true
@@ -340,9 +352,13 @@ export class PurchaseOrdersService {
             });
             const payable = order.items.reduce((total, line) => total.add(line.amount).add(line.taxAmount), new Prisma.Decimal(0));
             const total = sundryLines.reduce((sum, line) => sum.add(line.debit).sub(line.credit), payable);
+            const invoiceDate = new Date();
+            const convertibleDueDate = order.dueDate && order.dueDate >= invoiceDate ? order.dueDate : undefined;
             const invoice = await this.vouchersService.createDraft(user, {
                 voucherType: VoucherType.purchase,
-                voucherDate: new Date(),
+                voucherDate: invoiceDate,
+                dueDate: convertibleDueDate,
+                dueDateBs: convertibleDueDate ? order.dueDateBs ?? undefined : undefined,
                 partyId: order.partyId,
                 referenceNo: order.orderNo ?? undefined,
                 purchaseTypeId: order.purchaseTypeId ?? undefined,

@@ -4,13 +4,19 @@ import { CurrentUser, RequirePerm, RequireStep } from "../../common/auth/auth.de
 import { ZodValidationPipe } from "../../common/zod/zod.pipe";
 import type { AuthUser } from "../../common/auth/auth.types";
 import { CreateVoucherAttachmentSchema } from "./dto/attachment.schemas";
-import { CreateVoucherDraftSchema, ListVoucherQuerySchema, UpdateVoucherDraftSchema } from "./dto/voucher.schemas";
+import { CreateVoucherDraftSchema, CreateVoucherSettlementAllocationSchema, ListOpenVoucherBalancesSchema, ListVoucherQuerySchema, UpdateVoucherDraftSchema } from "./dto/voucher.schemas";
 import { VouchersService } from "./vouchers.service";
 
 @Controller("vouchers")
 @Audit({ entityType: "voucher", idParam: "id" })
 export class VouchersController {
   constructor(private vouchers: VouchersService) { }
+
+  @Get("open-balances")
+  @RequirePerm("voucher.preview")
+  openBalances(@CurrentUser() user: AuthUser, @Query(new ZodValidationPipe(ListOpenVoucherBalancesSchema)) query: { partyId: string }) {
+    return this.vouchers.listOpenBalances(user, query.partyId);
+  }
 
   @Post("draft")
   @RequirePerm("voucher.draft.create")
@@ -98,6 +104,23 @@ export class VouchersController {
     @Headers("Idempotency-Key") idempotencyKey?: string
   ) {
     return this.vouchers.post(user, id, idempotencyKey);
+  }
+
+  @Post(":id/allocations")
+  @RequirePerm("voucher.post")
+  allocateSettlement(
+    @CurrentUser() user: AuthUser,
+    @Param("id") id: string,
+    @Body(new ZodValidationPipe(CreateVoucherSettlementAllocationSchema)) body: { targetVoucherId: string; amount: number },
+    @Headers("Idempotency-Key") idempotencyKey?: string
+  ) {
+    return this.vouchers.allocateSettlement(user, id, body, idempotencyKey);
+  }
+
+  @Get(":id/allocations")
+  @RequirePerm("voucher.preview")
+  listAllocations(@CurrentUser() user: AuthUser, @Param("id") id: string) {
+    return this.vouchers.listAllocations(user, id);
   }
 
   @Post(":id/void")

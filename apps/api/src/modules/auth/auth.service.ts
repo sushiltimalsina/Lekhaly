@@ -12,6 +12,7 @@ import * as qrcode from "qrcode";
 import crypto from "crypto";
 import { encryptTotpSecret, decryptTotpSecret } from "../../common/auth/totp-crypto";
 import { bsFiscalYearRangeFromStart } from "../../common/date/nepali-date";
+import { validateRegistrationIdentifiers } from "../../common/transactions/transaction-validation";
 
 type JwtAccessPayload = {
   sub: string; // userId
@@ -1007,6 +1008,7 @@ export class AuthService {
   async updateCompany(userId: string, dto: {
     name?: string;
     baseCurrency?: string;
+    taxRegistrationStatus?: "unknown" | "vat_registered" | "pan_registered" | "unregistered_business" | "foreign";
     timezone?: string;
     fiscalYearStartMonth?: number;
     invoicePrefix?: string;
@@ -1065,11 +1067,21 @@ export class AuthService {
     });
     if (!user) throw new UnauthorizedException();
 
+    const company = await this.prisma.company.findUnique({ where: { id: user.companyId } });
+    if (!company) throw new UnauthorizedException();
+    validateRegistrationIdentifiers({
+      status: dto.taxRegistrationStatus ?? company.taxRegistrationStatus,
+      panNumber: dto.panNumber === undefined ? company.panNumber : dto.panNumber,
+      vatNumber: dto.vatNumber === undefined ? company.vatNumber : dto.vatNumber,
+      label: "Company"
+    });
+
     return this.prisma.company.update({
       where: { id: user.companyId },
       data: {
         name: dto.name ?? undefined,
         baseCurrency: dto.baseCurrency ?? undefined,
+        taxRegistrationStatus: dto.taxRegistrationStatus ?? undefined,
         timezone: dto.timezone ?? undefined,
         fiscalYearStartMonth: dto.fiscalYearStartMonth ?? undefined,
         invoicePrefix: dto.invoicePrefix ?? undefined,

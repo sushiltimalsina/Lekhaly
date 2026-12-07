@@ -2,6 +2,10 @@ import { Prisma } from "@prisma/client";
 import { allocateReturnAmount, requireReturnReason, returnQuantity, validateReturnSerials } from "./return-allocation";
 import { requireMatchingFulfillment } from "./fulfilled-quantity";
 import { purchaseVat } from "./purchase-vat";
+import { deriveDueDate, isVatRegistered, requireImportedGoodsHsCode, requireSupplierVatEvidence, validateRegistrationIdentifiers } from "./transaction-validation";
+import { CreateInvoiceDraftSchema } from "../../modules/invoices/dto/invoice.schemas";
+import { CreateSalesOrderSchema } from "../../modules/sales-orders/dto/sales-order.schemas";
+import { CreatePurchaseOrderSchema } from "../../modules/purchase-orders/dto/purchase-order.schemas";
 
 const decimal = (value: number | string) => new Prisma.Decimal(value);
 
@@ -70,5 +74,81 @@ describe("Purchase VAT", () => {
     expect(() => purchaseVat(decimal(100), tax, decimal(100), true, false)).toThrow("supplier");
     expect(() => purchaseVat(decimal(100), tax, decimal(50), false, true)).toThrow("registration");
     expect(purchaseVat(decimal(100), tax, null, false, true).nonRecoverable.toFixed(2)).toBe("13.00");
+  });
+});
+
+describe("Conditional transaction validation", () => {
+  it("requires an item or service on every sales invoice line", () => {
+    const base = {
+      type: "sales" as const,
+      partyId: "11111111-1111-4111-8111-111111111111",
+      receivableAccountId: "22222222-2222-4222-8222-222222222222",
+      date: new Date("2026-12-06T00:00:00.000Z"),
+      items: [{ qty: 1, rate: 10 }]
+    };
+    expect(CreateInvoiceDraftSchema.safeParse(base).success).toBe(false);
+    expect(CreateInvoiceDraftSchema.safeParse({ ...base, items: [{ ...base.items[0], itemId: "33333333-3333-4333-8333-333333333333" }] }).success).toBe(true);
+  });
+
+  it.each([
+    ["sales", CreateSalesOrderSchema],
+    ["purchase", CreatePurchaseOrderSchema]
+  ] as const)("requires an item or service on every %s order line", (_kind, schema) => {
+    const base = {
+      partyId: "11111111-1111-4111-8111-111111111111",
+      orderDate: new Date("2026-12-06T00:00:00.000Z"),
+      items: [{ qty: 1, rate: 10 }]
+    };
+    expect(schema.safeParse(base).success).toBe(false);
+    expect(schema.safeParse({ ...base, items: [{ ...base.items[0], itemId: "33333333-3333-4333-8333-333333333333" }] }).success).toBe(true);
+  });
+
+  it("derives due dates from configured party credit days without shifting the calendar date", () => {
+    expect(deriveDueDate(new Date("2026-12-06T00:00:00.000Z"), 30)?.toISOString()).toBe("2027-01-05T00:00:00.000Z");
+    expect(deriveDueDate(new Date("2026-12-06T00:00:00.000Z"), 0)).toBeUndefined();
+    expect(deriveDueDate(new Date("2026-12-06T00:00:00.000Z"), null)).toBeUndefined();
+  });
+  it("distinguishes PAN registration from VAT registration", () => {
+    expect(isVatRegistered("pan_registered", "123456789")).toBe(false);
+    expect(isVatRegistered("vat_registered", null)).toBe(true);
+    expect(isVatRegistered("unknown", null)).toBe(false);
+    expect(isVatRegistered("unknown", "123456789")).toBe(true);
+  });
+
+  it("requires the identifier that matches an explicitly selected registration status", () => {
+    expect(() => validateRegistrationIdentifiers({ status: "vat_registered", panNumber: "111", label: "Supplier" })).toThrow("VAT number");
+    expect(() => validateRegistrationIdentifiers({ status: "pan_registered", vatNumber: "222", label: "Customer" })).toThrow("PAN number");
+    expect(() => validateRegistrationIdentifiers({ status: "pan_registered", panNumber: "111", label: "Supplier" })).not.toThrow();
+    expect(() => validateRegistrationIdentifiers({ status: "unregistered_individual", label: "Customer" })).not.toThrow();
+  });
+
+  it("requires invoice evidence and both VAT registrations before input VAT recovery", () => {
+    expect(() => requireSupplierVatEvidence({
+      companyStatus: "pan_registered", companyVatNumber: null,
+      supplierStatus: "vat_registered", supplierVatNumber: "123",
+      hasSupplierInvoice: true, recoveryPercent: decimal(100)
+    })).toThrow("VAT-registered purchasing company");
+    expect(() => requireSupplierVatEvidence({
+      companyStatus: "vat_registered", companyVatNumber: "123",
+      supplierStatus: "unregistered_business", supplierVatNumber: null,
+      hasSupplierInvoice: true, recoveryPercent: decimal(50)
+    })).toThrow("VAT-registered supplier");
+    expect(() => requireSupplierVatEvidence({
+      companyStatus: "vat_registered", companyVatNumber: "123",
+      supplierStatus: "vat_registered", supplierVatNumber: "456",
+      hasSupplierInvoice: false, recoveryPercent: decimal(100)
+    })).toThrow("supplier's VAT invoice");
+    expect(() => requireSupplierVatEvidence({
+      companyStatus: "pan_registered", supplierStatus: "unregistered_individual",
+      hasSupplierInvoice: false, recoveryPercent: decimal(0)
+    })).not.toThrow();
+  });
+
+  it("requires HS classification only for goods explicitly classified as imported", () => {
+    expect(() => requireImportedGoodsHsCode({ type: "goods", origin: "imported", hsCode: null })).toThrow("HS code");
+    expect(() => requireImportedGoodsHsCode({ type: "goods", origin: "imported", hsCode: "8471" })).not.toThrow();
+    expect(() => requireImportedGoodsHsCode({ type: "goods", origin: "domestic", hsCode: null })).not.toThrow();
+    expect(() => requireImportedGoodsHsCode({ type: "services", origin: "imported", hsCode: null })).not.toThrow();
+    expect(() => requireImportedGoodsHsCode({ type: "goods", origin: "unknown", hsCode: null })).not.toThrow();
   });
 });

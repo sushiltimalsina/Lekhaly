@@ -1,10 +1,15 @@
-import { Prisma } from "@prisma/client";
+﻿import { Prisma } from "@prisma/client";
 import type { AuthUser } from "../auth/auth.types";
 import { PrismaService } from "../prisma/prisma.service";
 import { InvoicesService } from "../../modules/invoices/invoices.service";
 import { InventoryService } from "../../modules/inventory/inventory.service";
 import { VouchersService } from "../../modules/vouchers/vouchers.service";
+import { SalesOrdersService } from "../../modules/sales-orders/sales-orders.service";
+import { PurchaseOrdersService } from "../../modules/purchase-orders/purchase-orders.service";
 import { PdfService } from "../../modules/pdf/pdf.service";
+import { ReportsService } from "../../modules/reports/reports.service";
+import { TaxesService } from "../../modules/taxes/taxes.service";
+import { DashboardService } from "../../modules/reports/dashboard.service";
 
 const enabled = process.env.LEKHALY_TX_TEST_DB === "1";
 const run = enabled ? describe : describe.skip;
@@ -15,28 +20,37 @@ run("Transaction posting on PostgreSQL", () => {
   let db: PrismaService;
   let invoices: InvoicesService;
   let vouchers: VouchersService;
+  let salesOrders: SalesOrdersService;
+  let purchaseOrders: PurchaseOrdersService;
   let inventory: InventoryService;
   let user: AuthUser;
   let customerId: string;
   let vendorId: string;
   let receivableId: string;
   let payableId: string;
+  let cashId: string;
+  let bankId: string;
   let expenseId: string;
   let itemId: string;
   let goodsId: string;
   let vatId: string;
+  let paymentMethodId: string;
   let fiscalId: string;
 
   beforeAll(async () => {
     const connection = new URL(process.env.DATABASE_URL!);
-    if (!["localhost", "127.0.0.1"].includes(connection.hostname) || connection.pathname !== "/lekhaly_tx_verify") {
-      throw new Error("Use the dedicated local transaction verification database");
+    const expectedDatabase = process.env.LEKHALY_TX_TEST_DATABASE_NAME ?? "lekhaly_tx_verify";
+    if (!["localhost", "127.0.0.1"].includes(connection.hostname) || connection.pathname !== `/${expectedDatabase}` ||
+        !/^lekhaly_(tx|settlement)_[a-z0-9_]+$/.test(expectedDatabase)) {
+      throw new Error("Use an explicitly named disposable local transaction verification database");
     }
     db = new PrismaService();
     await db.$connect();
     inventory = new InventoryService(db);
     invoices = new InvoicesService(db, inventory);
     vouchers = new VouchersService(db, inventory);
+    salesOrders = new SalesOrdersService(db, invoices);
+    purchaseOrders = new PurchaseOrdersService(db, vouchers);
     const company = await db.company.create({ data: { name: "Posting test company", address: "Test billing address", vatNumber: "123456789" } });
     const author = await db.user.create({ data: { companyId: company.id, email: "posting-test@example.invalid", passwordHash: "fixture" } });
     user = { sub: author.id, companyId: company.id } as AuthUser;
@@ -48,14 +62,17 @@ run("Transaction posting on PostgreSQL", () => {
     await db.inventorySettings.create({ data: { companyId: company.id } });
     const account = (code: string, name: string, type: "asset" | "expense" | "income" | "liability") =>
       db.chartOfAccount.create({ data: { companyId: company.id, code, name, type, isPostable: true } });
-    const [ar, ap, expense, income, inputTax, outputTax] = await Promise.all([
+    const [ar, ap, expense, income, inputTax, outputTax, cash, bank] = await Promise.all([
       account("1121", "Receivable", "asset"), account("3111", "Payable", "liability"),
       account("5110", "Cost of Goods Sold", "expense"), account("4000", "Revenue", "income"),
       account("1110", "Input VAT", "asset"), account("2111", "Output VAT", "liability"),
-      account("1130", "Inventory", "asset")
+      account("1130", "Inventory", "asset"), account("1010", "Cash", "asset"), account("1020", "Bank", "asset")
     ]);
     receivableId = ar.id;
     payableId = ap.id;
+    cashId = cash.id;
+    bankId = bank.id;
+    await db.bankAccount.create({ data: { companyId: company.id, accountId: bank.id, bankName: "Test Bank" } });
     expenseId = expense.id;
     const [customer, vendor, service, goods, tax] = await Promise.all([
       db.party.create({ data: {
@@ -73,6 +90,7 @@ run("Transaction posting on PostgreSQL", () => {
     itemId = service.id;
     goodsId = goods.id;
     vatId = tax.id;
+    paymentMethodId = (await db.paymentMethod.create({ data: { companyId: company.id, name: "Credit" } })).id;
   });
 
   afterAll(async () => {
@@ -86,11 +104,21 @@ run("Transaction posting on PostgreSQL", () => {
 
   it("posts a taxable service invoice once and serializes two competing sales returns", async () => {
     const created = await invoices.createDraft(user, {
-      type: "sales", date, partyId: customerId, receivableAccountId: receivableId,
+      type: "sales", date, partyId: customerId, receivableAccountId: receivableId, paymentMethodId,
       items: [{ itemId, qty: 3, rate: 10, taxCodeId: vatId }]
     });
     expect(created.status).toBe("draft");
     expect(created.voucherId).toBeNull();
+    await invoices.updateDraft(user, created.id, {
+      type: "sales", date, partyId: customerId, receivableAccountId: receivableId, paymentMethodId,
+      memo: "Edited before posting", items: [{ itemId, qty: 3, rate: 10, taxCodeId: vatId }]
+    });
+    const editedSale = await invoices.getById(user, created.id);
+    expect(editedSale.memo).toBe("Edited before posting");
+    expect(editedSale.items[0].qty.toNumber()).toBe(3);
+    await db.party.update({ where: { id: customerId }, data: { address: null } });
+    await expect(invoices.post(user, created.id)).rejects.toThrow("company and customer billing addresses");
+    await db.party.update({ where: { id: customerId }, data: { address: "Customer address" } });
     const [first, replay] = await Promise.all([invoices.post(user, created.id), invoices.post(user, created.id)]);
     expect(first.voucherId).toBe(replay.voucherId);
     expect(first.total.toFixed(2)).toBe("33.90");
@@ -102,6 +130,10 @@ run("Transaction posting on PostgreSQL", () => {
       items: [{ originalLineId: original.items[0].id, itemId, qty: 2, rate: 900 }]
     };
     const [draftOne, draftTwo] = await Promise.all([invoices.createDraft(user, input), invoices.createDraft(user, input)]);
+    await invoices.updateDraft(user, draftOne.id, { ...input, returnReason: "Edited customer service credit" });
+    const editedReturn = await invoices.getById(user, draftOne.id);
+    expect(editedReturn.returnReason).toBe("Edited customer service credit");
+    expect(editedReturn.items[0].originalLineId).toBe(original.items[0].id);
     const results = await Promise.allSettled([invoices.post(user, draftOne.id), invoices.post(user, draftTwo.id)]);
     const posted = results.filter((result) => result.status === "fulfilled");
     expect(posted).toHaveLength(1);
@@ -111,20 +143,35 @@ run("Transaction posting on PostgreSQL", () => {
     const credit = posted[0].value;
     expect(credit.total.toFixed(2)).toBe("22.60");
     expect(credit.voucherId).toBeTruthy();
+    expect((await invoices.getById(user, credit.id)).items[0].description).toBe("Service");
     await assertBalanced(credit.voucherId!);
     expect(await db.stockLedger.count({ where: { voucherId: credit.voucherId! } })).toBe(0);
     await db.party.update({ where: { id: customerId }, data: { name: "Changed customer" } });
     const { html } = await new PdfService(db).printInvoice(user, credit.id);
     expect(html).toContain("Credit Note");
     expect(html).toContain("Customer &lt;print&gt;");
-    expect(html).toContain("Customer service credit");
+    expect(html).toMatch(/Customer service credit|Edited customer service credit/);
     expect(html).not.toContain("Changed customer");
+    const partyStatement = await new ReportsService(db, {} as any).partyLedger(user.companyId, {
+      partyId: customerId, accountId: receivableId, from: date, to: new Date("2026-12-07T00:00:00.000Z")
+    });
+    expect(partyStatement.balance.toFixed(2)).toBe("11.30");
+    const taxCode = await db.taxCode.findUniqueOrThrow({ where: { id: vatId } });
+    if (!taxCode.outputTaxAccountId) throw new Error("Fixture VAT code is missing its output account");
+    const vatSummary = await new TaxesService(db).vatSummary(user, date, new Date("2026-12-07T00:00:00.000Z"));
+    const outputVat = await db.voucherLine.aggregate({
+      where: { companyId: user.companyId, accountId: taxCode.outputTaxAccountId, voucher: { status: "posted" } },
+      _sum: { debit: true, credit: true }
+    });
+    const outputSums = outputVat._sum ?? {};
+    expect(vatSummary.totalSalesVat.toFixed(2)).toBe("1.30");
+    expect((outputSums.credit ?? new Prisma.Decimal(0)).sub(outputSums.debit ?? new Prisma.Decimal(0)).toFixed(2)).toBe("1.30");
     await expect(invoices.void(user, first.id)).rejects.toThrow("linked sales returns");
   });
 
   it("rolls back posting and sequence assignment when the fiscal session is locked", async () => {
     const draft = await invoices.createDraft(user, {
-      type: "sales", date, partyId: customerId, receivableAccountId: receivableId,
+      type: "sales", date, partyId: customerId, receivableAccountId: receivableId, paymentMethodId,
       items: [{ itemId, qty: 1, rate: 20, taxCodeIds: [] }]
     });
     const locked = await db.fiscalSession.update({ where: { id: fiscalId }, data: { isLocked: true } });
@@ -139,13 +186,17 @@ run("Transaction posting on PostgreSQL", () => {
 
   it("splits input VAT, prevents duplicate supplier invoices, and reverses only the original claim", async () => {
     const input = {
-      voucherType: "purchase" as const, voucherDate: date, partyId: vendorId, vendorInvoiceNo: "VAT-PURCHASE-01", vendorInvoiceDate: date,
+      voucherType: "purchase" as const, voucherDate: date, partyId: vendorId, vendorInvoiceNo: "VAT-PURCHASE-01", vendorInvoiceDate: date, paymentMethodId,
       lines: [
         { itemId, accountId: expenseId, qty: 2, debit: 100, taxCodeId: vatId, taxAmount: 13, inputVatRecoveryPercent: 50 },
         { partyId: vendorId, accountId: payableId, credit: 113 }
       ]
     };
     const draft = await vouchers.createDraft(user, input) as { id: string };
+    await vouchers.updateDraft(user, draft.id, { ...input, memo: "Edited purchase draft" });
+    const editedPurchase = await vouchers.getById(user, draft.id);
+    expect(editedPurchase.memo).toBe("Edited purchase draft");
+    expect(editedPurchase.lines.find((line: any) => line.itemId)?.qty.toNumber()).toBe(2);
     await vouchers.post(user, draft.id);
     const source = await db.voucherLine.findFirstOrThrow({ where: { voucherId: draft.id, itemId } });
     expect(source.nonRecoverableVat?.toFixed(2)).toBe("6.50");
@@ -164,6 +215,13 @@ run("Transaction posting on PostgreSQL", () => {
       supplierCreditNoteNo: "SUPPLIER-CN-01", supplierCreditNoteDate: date,
       lines: [{ itemId, originalLineId: source.id, accountId: expenseId, qty: 1 }]
     }) as { id: string };
+    await vouchers.updateDraft(user, returnDraft.id, {
+      voucherType: "purchase_return", originalPurchaseId: draft.id, partyId: vendorId, voucherDate: date,
+      returnStockMode: "financial_only", returnReason: "Edited partial service refund",
+      supplierCreditNoteNo: "SUPPLIER-CN-01", supplierCreditNoteDate: date,
+      lines: [{ itemId, originalLineId: source.id, accountId: expenseId, qty: 1 }]
+    });
+    expect((await vouchers.getById(user, returnDraft.id)).returnReason).toBe("Edited partial service refund");
     await vouchers.post(user, returnDraft.id);
     const reverseTax = await db.voucherLine.findFirstOrThrow({
       where: { voucherId: returnDraft.id, taxCodeId: vatId, itemId: null, credit: { gt: 0 } }
@@ -177,7 +235,7 @@ run("Transaction posting on PostgreSQL", () => {
       supplierId: vendorId, date, lines: [{ itemId: goodsId, qty: 4, rate: 20 }]
     });
     const purchase = await vouchers.createDraft(user, {
-      voucherType: "purchase", voucherDate: date, partyId: vendorId, goodsReceiptId: receipt.receiptId,
+      voucherType: "purchase", voucherDate: date, partyId: vendorId, goodsReceiptId: receipt.receiptId, paymentMethodId,
       purchaseDocumentKind: "alternative", referenceNo: "GOODS-01",
       lines: [
         { itemId: goodsId, accountId: expenseId, qty: 4, debit: 80 },
@@ -191,7 +249,7 @@ run("Transaction posting on PostgreSQL", () => {
       customerId, date, lines: [{ itemId: goodsId, qty: 2 }]
     });
     const sale = await invoices.createDraft(user, {
-      type: "sales", date, partyId: customerId, stockDispatchId: dispatch.dispatchId, receivableAccountId: receivableId,
+      type: "sales", date, partyId: customerId, stockDispatchId: dispatch.dispatchId, receivableAccountId: receivableId, paymentMethodId,
       items: [{ itemId: goodsId, qty: 2, rate: 40 }]
     });
     const result = await invoices.post(user, sale.id);
@@ -200,5 +258,320 @@ run("Transaction posting on PostgreSQL", () => {
     const costLine = await db.voucherLine.findFirstOrThrow({ where: { voucherId: result.voucherId!, description: "Cost of goods sold" } });
     expect(new Prisma.Decimal(costLine.debit).toFixed(2)).toBe("40.00");
     await assertBalanced(result.voucherId!);
+  });
+
+  it("allocates posted customer receipts and supplier payments without changing balanced GL entries", async () => {
+    const saleDraft = await invoices.createDraft(user, {
+      type: "sales", date, partyId: customerId, receivableAccountId: receivableId, paymentMethodId,
+      items: [{ itemId, qty: 1, rate: 100, taxCodeIds: [] }]
+    });
+    const sale = await invoices.post(user, saleDraft.id);
+    const receipt = await vouchers.createDraft(user, {
+      voucherType: "receipt", voucherDate: date, partyId: customerId,
+      lines: [
+        { accountId: cashId, debit: 40, description: "Cash received" },
+        { accountId: receivableId, partyId: customerId, credit: 40, description: "Customer settlement" }
+      ]
+    }) as { id: string };
+    await vouchers.post(user, receipt.id);
+    const customerAllocation = await vouchers.allocateSettlement(user, receipt.id,
+      { targetVoucherId: sale.voucherId!, amount: 30 }, "integration-customer-allocate");
+    expect(customerAllocation).toMatchObject({ targetOutstandingAfter: new Prisma.Decimal(70) });
+    const customerBalances = await vouchers.listOpenBalances(user, customerId);
+    expect(customerBalances.data.find((row) => row.id === sale.voucherId)?.remainingAmount.toFixed(2)).toBe("70.00");
+    await assertBalanced(receipt.id);
+    await assertBalanced(sale.voucherId!);
+    await expect(vouchers.allocateSettlement(user, receipt.id,
+      { targetVoucherId: sale.voucherId!, amount: 11 }, "integration-customer-overallocate"))
+      .rejects.toThrow("Allocation exceeds the source settlement or credit balance");
+    const racingAllocations = await Promise.allSettled([
+      vouchers.allocateSettlement(user, receipt.id, { targetVoucherId: sale.voucherId!, amount: 6 }, "integration-race-allocate-a"),
+      vouchers.allocateSettlement(user, receipt.id, { targetVoucherId: sale.voucherId!, amount: 6 }, "integration-race-allocate-b")
+    ]);
+    expect(racingAllocations.filter((result) => result.status === "fulfilled")).toHaveLength(1);
+    expect(racingAllocations.filter((result) => result.status === "rejected")).toHaveLength(1);
+    const originalSale = await invoices.getById(user, sale.id);
+    const makeSalesCredit = async () => {
+      const draft = await invoices.createDraft(user, {
+        type: "sales_return", date, partyId: customerId, receivableAccountId: receivableId,
+        originalInvoiceId: sale.id, returnReason: "Settlement integration", returnStockMode: "financial_only",
+        items: [{ originalLineId: originalSale.items[0].id, itemId, qty: 0.2, rate: 100 }]
+      });
+      const posted = await invoices.post(user, draft.id);
+      return posted.voucherId!;
+    };
+    const appliedSalesCreditId = await makeSalesCredit();
+    const salesCreditAllocation = await vouchers.allocateSettlement(user, appliedSalesCreditId,
+      { targetVoucherId: sale.voucherId!, amount: 20 }, "integration-sales-credit-allocate");
+    expect(salesCreditAllocation).toMatchObject({ targetOutstandingAfter: new Prisma.Decimal(44) });
+    const refundCreditId = await makeSalesCredit();
+    const customerRefund = await vouchers.createDraft(user, {
+      voucherType: "payment", voucherDate: date, partyId: customerId,
+      lines: [
+        { accountId: receivableId, partyId: customerId, debit: 20, description: "Customer refund" },
+        { accountId: cashId, credit: 20, description: "Cash refund" }
+      ]
+    }) as { id: string };
+    await vouchers.post(user, customerRefund.id);
+    const refundAllocation = await vouchers.allocateSettlement(user, customerRefund.id,
+      { targetVoucherId: refundCreditId, amount: 20 }, "integration-sales-refund-allocate");
+    expect(refundAllocation).toMatchObject({ targetOutstandingAfter: new Prisma.Decimal(0) });
+    await assertBalanced(customerRefund.id);
+
+    const purchase = await vouchers.createDraft(user, {
+      voucherType: "purchase", voucherDate: date, partyId: vendorId, paymentMethodId,
+      purchaseDocumentKind: "alternative", referenceNo: "SETTLEMENT-TEST",
+      lines: [
+        { itemId, accountId: expenseId, qty: 1, debit: 80 },
+        { accountId: payableId, partyId: vendorId, credit: 80 }
+      ]
+    }) as { id: string };
+    await vouchers.post(user, purchase.id);
+    const payment = await vouchers.createDraft(user, {
+      voucherType: "payment", voucherDate: date, partyId: vendorId,
+      lines: [
+        { accountId: payableId, partyId: vendorId, debit: 50, description: "Supplier settlement" },
+        { accountId: cashId, credit: 50, description: "Cash paid" }
+      ]
+    }) as { id: string };
+    await vouchers.post(user, payment.id);
+    const supplierAllocation = await vouchers.allocateSettlement(user, payment.id,
+      { targetVoucherId: purchase.id, amount: 35 }, "integration-supplier-allocate");
+    expect(supplierAllocation).toMatchObject({ targetOutstandingAfter: new Prisma.Decimal(45) });
+    await assertBalanced(payment.id);
+    await assertBalanced(purchase.id);
+    const originalPurchaseLine = await db.voucherLine.findFirstOrThrow({ where: { voucherId: purchase.id, itemId } });
+    const makeSupplierCredit = async () => {
+      const draft = await vouchers.createDraft(user, {
+        voucherType: "purchase_return", voucherDate: date, partyId: vendorId, originalPurchaseId: purchase.id,
+        returnStockMode: "financial_only", returnReason: "Settlement integration",
+        lines: [{ originalLineId: originalPurchaseLine.id, itemId, qty: 0.25, accountId: expenseId }]
+      }) as { id: string };
+      await vouchers.post(user, draft.id);
+      return draft.id;
+    };
+    const appliedSupplierCreditId = await makeSupplierCredit();
+    const supplierCreditLine = await db.voucherLine.findFirstOrThrow({ where: { voucherId: appliedSupplierCreditId, originalLineId: originalPurchaseLine.id } });
+    expect(supplierCreditLine.description).toBe("Service");
+    const supplierCreditAllocation = await vouchers.allocateSettlement(user, appliedSupplierCreditId,
+      { targetVoucherId: purchase.id, amount: 20 }, "integration-supplier-credit-allocate");
+    expect(supplierCreditAllocation).toMatchObject({ targetOutstandingAfter: new Prisma.Decimal(25) });
+    const supplierRefundCreditId = await makeSupplierCredit();
+    const supplierRefund = await vouchers.createDraft(user, {
+      voucherType: "receipt", voucherDate: date, partyId: vendorId,
+      lines: [
+        { accountId: cashId, debit: 20, description: "Supplier refund" },
+        { accountId: payableId, partyId: vendorId, credit: 20, description: "Supplier credit settlement" }
+      ]
+    }) as { id: string };
+    await vouchers.post(user, supplierRefund.id);
+    const supplierRefundAllocation = await vouchers.allocateSettlement(user, supplierRefund.id,
+      { targetVoucherId: supplierRefundCreditId, amount: 20 }, "integration-purchase-refund-allocate");
+    expect(supplierRefundAllocation).toMatchObject({ targetOutstandingAfter: new Prisma.Decimal(0) });
+    await assertBalanced(supplierRefund.id);
+  });
+
+  it("posts and allocates mixed cash and bank receipts against a partially settled invoice", async () => {
+    const draft = await invoices.createDraft(user, {
+      type: "sales", date, partyId: customerId, receivableAccountId: receivableId, paymentMethodId,
+      items: [{ itemId, qty: 1, rate: 30, taxCodeIds: [] }]
+    });
+    const sale = await invoices.post(user, draft.id);
+    const receipt = await vouchers.createDraft(user, {
+      voucherType: "receipt", voucherDate: date, partyId: customerId,
+      lines: [
+        { accountId: cashId, debit: 10, description: "Cash tender" },
+        { accountId: bankId, debit: 20, description: "Bank transfer" },
+        { accountId: receivableId, partyId: customerId, credit: 30, description: "Mixed tender settlement" }
+      ]
+    }) as { id: string };
+    await vouchers.post(user, receipt.id);
+    const result = await vouchers.allocateSettlement(user, receipt.id,
+      { targetVoucherId: sale.voucherId!, amount: 30 }, "integration-mixed-tender-allocate");
+    expect(result).toMatchObject({ targetOutstandingAfter: new Prisma.Decimal(0) });
+    const tenders = await db.voucherLine.findMany({ where: { voucherId: receipt.id, accountId: { in: [cashId, bankId] } } });
+    expect(tenders).toHaveLength(2);
+    await assertBalanced(receipt.id);
+    await assertBalanced(sale.voucherId!);
+  });
+
+  it("derives credit due dates and rejects due dates before sales and purchase documents", async () => {
+    const catalogItem = await db.item.findUniqueOrThrow({ where: { id: itemId } });
+    await db.item.update({ where: { id: itemId }, data: { unit: null } });
+    await expect(invoices.createDraft(user, {
+      type: "sales", date, partyId: customerId, receivableAccountId: receivableId, paymentMethodId,
+      items: [{ itemId, qty: 1, rate: 10, taxCodeIds: [] }]
+    })).rejects.toThrow("requires a unit");
+    await expect(vouchers.createDraft(user, {
+      voucherType: "purchase", voucherDate: date, partyId: vendorId,
+      purchaseDocumentKind: "alternative", referenceNo: "UNIT-INVALID",
+      lines: [{ itemId, accountId: expenseId, qty: 1, debit: 10 }, { accountId: payableId, partyId: vendorId, credit: 10 }]
+    })).rejects.toThrow("requires a unit");
+    await db.item.update({ where: { id: itemId }, data: { unit: catalogItem.unit } });
+
+    const missingSalesMethod = await invoices.createDraft(user, {
+      type: "sales", date, partyId: customerId, receivableAccountId: receivableId,
+      items: [{ itemId, qty: 1, rate: 10, taxCodeIds: [] }]
+    });
+    await expect(invoices.post(user, missingSalesMethod.id)).rejects.toThrow("Select a payment method");
+    const inactiveMethodDraft = await invoices.createDraft(user, {
+      type: "sales", date, partyId: customerId, receivableAccountId: receivableId, paymentMethodId,
+      items: [{ itemId, qty: 1, rate: 10, taxCodeIds: [] }]
+    });
+    await db.paymentMethod.update({ where: { id: paymentMethodId }, data: { isActive: false } });
+    await expect(invoices.post(user, inactiveMethodDraft.id)).rejects.toThrow("Invalid payment method");
+    await db.paymentMethod.update({ where: { id: paymentMethodId }, data: { isActive: true } });
+    const missingPurchaseMethod = await vouchers.createDraft(user, {
+      voucherType: "purchase", voucherDate: date, partyId: vendorId,
+      purchaseDocumentKind: "alternative", referenceNo: "MISSING-METHOD",
+      lines: [{ itemId, accountId: expenseId, qty: 1, debit: 10 }, { accountId: payableId, partyId: vendorId, credit: 10 }]
+    }) as { id: string };
+    await expect(vouchers.post(user, missingPurchaseMethod.id)).rejects.toThrow("Select a payment method");
+
+    await db.party.update({ where: { id: customerId }, data: { creditDays: 30 } });
+    const salesDraft = await invoices.createDraft(user, {
+      type: "sales", date, partyId: customerId, receivableAccountId: receivableId, paymentMethodId,
+      dueDate: new Date("2026-12-05T00:00:00.000Z"),
+      items: [{ itemId, qty: 1, rate: 10, taxCodeIds: [] }]
+    });
+    await expect(invoices.post(user, salesDraft.id)).rejects.toThrow("Invoice due date cannot be before the invoice date");
+    await db.party.update({ where: { id: customerId }, data: { creditDays: 30 } });
+    const validSalesDraft = await invoices.createDraft(user, {
+      type: "sales", date, partyId: customerId, receivableAccountId: receivableId, paymentMethodId,
+      items: [{ itemId, qty: 1, rate: 10, taxCodeIds: [] }]
+    });
+    const sale = await invoices.post(user, validSalesDraft.id);
+    expect(sale.dueDate?.toISOString()).toBe("2027-01-05T00:00:00.000Z");
+    expect((await invoices.getById(user, sale.id)).items[0].description).toBe("Service");
+    const salePrint = await new PdfService(db).printInvoice(user, sale.id);
+    expect(salePrint.html).toContain("Due date (AD)");
+    expect(salePrint.html).toContain("2027-01-05");
+
+    await db.party.update({ where: { id: vendorId }, data: { creditDays: 14 } });
+    const purchaseDraft = await vouchers.createDraft(user, {
+      voucherType: "purchase", voucherDate: date, partyId: vendorId, paymentMethodId, dueDate: new Date("2026-12-05T00:00:00.000Z"),
+      purchaseDocumentKind: "alternative", referenceNo: "DUE-INVALID",
+      lines: [{ accountId: expenseId, debit: 10 }, { accountId: payableId, partyId: vendorId, credit: 10 }]
+    }) as { id: string };
+    await expect(vouchers.post(user, purchaseDraft.id)).rejects.toThrow("Purchase due date cannot be before the invoice date");
+    const validPurchaseDraft = await vouchers.createDraft(user, {
+      voucherType: "purchase", voucherDate: date, partyId: vendorId, paymentMethodId,
+      purchaseDocumentKind: "alternative", referenceNo: "DUE-VALID",
+      lines: [{ accountId: expenseId, debit: 10 }, { accountId: payableId, partyId: vendorId, credit: 10 }]
+    }) as { id: string };
+    await vouchers.post(user, validPurchaseDraft.id);
+    const purchase = await db.voucher.findUniqueOrThrow({ where: { id: validPurchaseDraft.id } });
+    expect(purchase.dueDate?.toISOString()).toBe("2026-12-20T00:00:00.000Z");
+    const purchasePrint = await new PdfService(db).printPurchase(user, purchase.id);
+    expect(purchasePrint.html).toContain("Due date (AD)");
+    expect(purchasePrint.html).toContain("2026-12-20");
+    await db.party.update({ where: { id: customerId }, data: { creditDays: null } });
+    await db.party.update({ where: { id: vendorId }, data: { creditDays: null } });
+  });
+
+  it("persists and retrieves optional due dates on sales and purchase orders without posting GL", async () => {
+    const voucherCountBefore = await db.voucher.count({ where: { companyId: user.companyId } });
+    const salesInput = {
+      partyId: customerId, status: "draft" as const, orderDate: date,
+      dueDate: new Date("2026-12-05T00:00:00.000Z"),
+      items: [{ itemId, qty: 1, rate: 12 }]
+    };
+    await expect(salesOrders.create(user, salesInput)).rejects.toThrow("Sales order due date cannot be before the order date");
+    const validSales = await salesOrders.create(user, { ...salesInput, dueDate: new Date("2026-12-20T00:00:00.000Z") });
+    expect(validSales.dueDate?.toISOString()).toBe("2026-12-20T00:00:00.000Z");
+    await salesOrders.update(user, validSales.id, { ...salesInput, dueDate: new Date("2026-12-22T00:00:00.000Z") });
+    expect((await salesOrders.getById(user, validSales.id)).dueDate?.toISOString()).toBe("2026-12-22T00:00:00.000Z");
+
+    const purchaseInput = {
+      partyId: vendorId, status: "draft" as const, orderDate: date,
+      dueDate: new Date("2026-12-05T00:00:00.000Z"),
+      items: [{ itemId: goodsId, qty: 1, rate: 15 }]
+    };
+    await expect(purchaseOrders.create(user, purchaseInput)).rejects.toThrow("Purchase order due date cannot be before the order date");
+    const validPurchase = await purchaseOrders.create(user, { ...purchaseInput, dueDate: new Date("2026-12-25T00:00:00.000Z") });
+    expect(validPurchase.dueDate?.toISOString()).toBe("2026-12-25T00:00:00.000Z");
+    await purchaseOrders.update(user, validPurchase.id, { ...purchaseInput, dueDate: new Date("2026-12-27T00:00:00.000Z") });
+    expect((await purchaseOrders.getById(user, validPurchase.id)).dueDate?.toISOString()).toBe("2026-12-27T00:00:00.000Z");
+    expect(await db.voucher.count({ where: { companyId: user.companyId } })).toBe(voucherCountBefore);
+  });
+
+  it("requires HS codes for imported goods and preserves the original code through invoice and return printing", async () => {
+    const revenue = await db.chartOfAccount.findFirstOrThrow({ where: { companyId: user.companyId, code: "4000" } });
+    const imported = await db.item.create({ data: {
+      companyId: user.companyId, name: "Imported device", type: "goods", origin: "imported", unit: "each", trackInventory: false,
+      incomeAccountId: revenue.id,
+      expenseAccountId: expenseId
+    } });
+    const salesDraft = await invoices.createDraft(user, {
+      type: "sales", date, partyId: customerId, receivableAccountId: receivableId, paymentMethodId,
+      items: [{ itemId: imported.id, qty: 1, rate: 40 }]
+    });
+    await expect(invoices.post(user, salesDraft.id)).rejects.toThrow("HS code is required for imported goods");
+    await db.item.update({ where: { id: imported.id }, data: { hsCode: "8471.30" } });
+    const sale = await invoices.post(user, salesDraft.id);
+    const saleLine = (await invoices.getById(user, sale.id)).items[0];
+    expect((await new PdfService(db).printInvoice(user, sale.id)).html).toContain("8471.30");
+    await db.item.update({ where: { id: imported.id }, data: { hsCode: "9999.00" } });
+    const salesReturn = await invoices.createDraft(user, {
+      type: "sales_return", date, partyId: customerId, receivableAccountId: receivableId,
+      originalInvoiceId: sale.id, returnReason: "Imported device return", returnStockMode: "financial_only",
+      items: [{ originalLineId: saleLine.id, itemId: imported.id, qty: 1, rate: 40 }]
+    });
+    await invoices.post(user, salesReturn.id);
+    expect((await new PdfService(db).printInvoice(user, salesReturn.id)).html).toContain("8471.30");
+
+    const purchaseDraft = await vouchers.createDraft(user, {
+      voucherType: "purchase", voucherDate: date, partyId: vendorId, paymentMethodId,
+      purchaseDocumentKind: "alternative", referenceNo: "IMPORTED-GOODS-01",
+      lines: [{ itemId: imported.id, accountId: expenseId, qty: 1, debit: 25 }, { accountId: payableId, partyId: vendorId, credit: 25 }]
+    }) as { id: string };
+    await expect(vouchers.post(user, purchaseDraft.id)).resolves.toBeDefined();
+    const purchaseLine = (await vouchers.getById(user, purchaseDraft.id)).lines.find((line: any) => line.itemId);
+    if (!purchaseLine) throw new Error("Posted purchase did not return its imported item line");
+    expect((await new PdfService(db).printPurchase(user, purchaseDraft.id)).html).toContain("9999.00");
+    await db.item.update({ where: { id: imported.id }, data: { hsCode: "1111.00" } });
+    const purchaseReturn = await vouchers.createDraft(user, {
+      voucherType: "purchase_return", voucherDate: date, partyId: vendorId, originalPurchaseId: purchaseDraft.id,
+      returnStockMode: "financial_only", returnReason: "Imported device purchase return",
+      lines: [{ originalLineId: purchaseLine.id, itemId: imported.id, qty: 1, accountId: expenseId }]
+    }) as { id: string };
+    await vouchers.post(user, purchaseReturn.id);
+    expect((await new PdfService(db).printPurchase(user, purchaseReturn.id)).html).toContain("9999.00");
+  });
+
+  it("reports only each overdue invoice's unpaid balance, excluding settled and not-yet-due invoices", async () => {
+    const customer = await db.party.create({ data: {
+      companyId: user.companyId, type: "customer", name: "Aging test customer", receivableAccountId: receivableId
+    } });
+    const createSale = async (amount: number, invoiceDate: Date, dueDate: Date) => {
+      const draft = await invoices.createDraft(user, {
+        type: "sales", date: invoiceDate, dueDate, partyId: customer.id, receivableAccountId: receivableId, paymentMethodId,
+        items: [{ itemId, qty: 1, rate: amount }]
+      });
+      return invoices.post(user, draft.id);
+    };
+    const settled = await createSale(100, new Date("2026-11-01T00:00:00.000Z"), new Date("2026-11-10T00:00:00.000Z"));
+    const partial = await createSale(200, new Date("2026-11-02T00:00:00.000Z"), new Date("2026-11-11T00:00:00.000Z"));
+    await createSale(80, new Date("2026-11-20T00:00:00.000Z"), new Date("2026-12-10T00:00:00.000Z"));
+
+    const createReceipt = async (amount: number) => {
+      const receipt = await vouchers.createDraft(user, {
+        voucherType: "receipt", voucherDate: new Date("2026-11-25T00:00:00.000Z"), partyId: customer.id,
+        lines: [
+          { accountId: cashId, debit: amount },
+          { accountId: receivableId, partyId: customer.id, credit: amount }
+        ]
+      }) as { id: string };
+      await vouchers.post(user, receipt.id);
+      return receipt.id;
+    };
+    const settledReceipt = await createReceipt(100);
+    await vouchers.allocateSettlement(user, settledReceipt, { targetVoucherId: settled.voucherId!, amount: 100 }, "aging-settled-allocation");
+    const partialReceipt = await createReceipt(50);
+    await vouchers.allocateSettlement(user, partialReceipt, { targetVoucherId: partial.voucherId!, amount: 50 }, "aging-partial-allocation");
+
+    const overdue = await (new DashboardService(db) as any).getOverdueReceivables(user.companyId, new Date("2026-12-01T00:00:00.000Z"));
+    expect(overdue.overdueReceivables.toFixed(2)).toBe("150.00");
+    expect(overdue.overdueCustomers).toEqual([{ partyId: customer.id, name: customer.name, amount: 150 }]);
   });
 });

@@ -75,7 +75,8 @@ export async function calculatePurchaseReturn(
       originalLineId: original.id,
       accountId: original.accountId,
       itemId: original.itemId,
-      description: original.description ?? undefined,
+      description: original.description ?? (original.itemSnapshot && typeof original.itemSnapshot === "object" && "name" in original.itemSnapshot
+        ? String((original.itemSnapshot as { name: unknown }).name) : undefined),
       qty: qty.toNumber(),
       credit: credit.toNumber(),
       taxAmount: taxAmount.toNumber(),

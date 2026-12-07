@@ -19,6 +19,8 @@ export type VoucherRecord = {
   voucherType: VoucherType;
   voucherDate: string;
   voucherDateBs: string;
+  dueDate?: string | null;
+  dueDateBs?: string | null;
   invoice?: { id: string } | null;
   partyId?: string;
   memo?: string;
@@ -52,6 +54,8 @@ export type VoucherDraftInput = {
   voucherType: VoucherType;
   voucherDate?: string; // ISO
   voucherDateBs?: string; // BS
+  dueDate?: string;
+  dueDateBs?: string;
   partyId?: string;
   memo?: string;
   additionalNote?: string;
@@ -96,6 +100,19 @@ export async function getVoucher(id: string) {
   return apiRequest<any>({
     method: "GET",
     path: `/vouchers/${id}`,
+  });
+}
+
+export async function listOpenVoucherBalances(partyId: string) {
+  return apiRequest<{ data: Array<{ id: string; voucherNumber: string | null; voucherType: VoucherType; voucherDate: string; accountId: string; documentCurrency: string; balanceSide: "debit" | "credit"; balanceAmount: string; allocatedAmount: string; remainingAmount: string }> }>({
+    method: "GET", path: "/vouchers/open-balances", query: { partyId }
+  });
+}
+
+export async function allocateVoucherBalance(sourceVoucherId: string, targetVoucherId: string, amount: number, idempotencyKey: string) {
+  return apiRequest<any>({
+    method: "POST", path: `/vouchers/${sourceVoucherId}/allocations`,
+    headers: { "Idempotency-Key": idempotencyKey }, body: { targetVoucherId, amount }
   });
 }
 

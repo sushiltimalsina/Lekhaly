@@ -4,6 +4,7 @@ export const CreateItemSchema = z.object({
   name: z.string().trim().min(2).max(120),
   sku: z.string().trim().max(64).optional(),
   hsCode: z.string().trim().max(32).optional(),
+  origin: z.enum(["unknown", "domestic", "imported"]).optional(),
   unit: z.string().trim().max(32).optional(),
   baseUnit: z.string().trim().max(32).optional(),
   uomConversions: z.array(z.object({

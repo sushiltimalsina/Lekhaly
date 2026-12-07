@@ -58,6 +58,7 @@ export default function NewItemPage() {
     name: "",
     sku: "",
     hsCode: "",
+    origin: "unknown" as "unknown" | "domestic" | "imported",
     unit: "",
     type: "goods" as ItemType,
     salesPrice: "",
@@ -141,6 +142,7 @@ export default function NewItemPage() {
         name: item.name ?? "",
         sku: item.sku ?? "",
         hsCode: item.hsCode ?? "",
+        origin: item.origin ?? "unknown",
         unit: item.unit ?? "",
         type: item.type === "services" ? "services" : "goods",
         salesPrice: item.salesPrice != null ? String(item.salesPrice) : "",
@@ -272,6 +274,7 @@ export default function NewItemPage() {
         name: form.name.trim(),
         sku: form.sku.trim() || undefined,
         hsCode: form.hsCode.trim() || undefined,
+        origin: form.origin,
         unit: form.unit.trim() || undefined,
         type: form.type,
         salesPrice: form.salesPrice ? Number(form.salesPrice) : undefined,
@@ -340,6 +343,7 @@ export default function NewItemPage() {
                 </Field>
                 <Field label="HS Code">
                   <Input value={form.hsCode} onChange={(e) => update("hsCode", e.target.value)} placeholder="e.g. 4820.10" />
+                  {form.type === "goods" && <select aria-label="Goods origin" value={form.origin} onChange={(e) => update("origin", e.target.value as typeof form.origin)} className="h-10 rounded-md border bg-background px-3 text-sm"><option value="unknown">Origin not classified</option><option value="domestic">Domestic goods</option><option value="imported">Imported goods</option></select>}
                 </Field>
                 <Field label="Group" action={<AddBtn onClick={() => setAddGroupOpen(true)} />}>
                   <SearchableSelect

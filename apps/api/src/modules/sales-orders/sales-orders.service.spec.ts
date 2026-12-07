@@ -13,6 +13,8 @@ describe("Sales order invoice conversion", () => {
     paymentMethodId: "cash",
     saleTypeId: "retail",
     terms: "Payment due in 30 days",
+    dueDate: new Date("2030-01-10T00:00:00.000Z"),
+    dueDateBs: "2086-09-26",
     items: [{
       itemId: "item-1",
       qty: new Prisma.Decimal(2),
@@ -48,6 +50,8 @@ describe("Sales order invoice conversion", () => {
       partyId: "customer-1",
       referenceNo: "SO-1",
       termsText: order.terms,
+      dueDate: order.dueDate,
+      dueDateBs: order.dueDateBs,
       paymentMethodId: order.paymentMethodId,
       saleTypeId: order.saleTypeId,
       items: [expect.objectContaining({

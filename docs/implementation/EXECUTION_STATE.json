@@ -1,0 +1,22 @@
+{
+  "phase": "P0 invoice settlement and balance allocation",
+  "current_task_id": "F10",
+  "current_task_status": "IN_PROGRESS",
+  "parent_task_ids": ["F01", "F02", "F03", "F04", "F05", "F06", "F07", "F08", "F09", "F10", "F11", "F12", "F13", "F14", "F15", "F16", "F17", "F18", "F19", "F20", "F21", "F22", "F23", "F24", "F25", "F26", "F27", "F28", "F29", "F30", "F31", "F32", "F33", "F34", "F35"],
+  "task_status_by_id": {
+    "F01": "IN_PROGRESS", "F02": "VERIFIED", "F03": "VERIFIED", "F04": "IMPLEMENTED_UNVERIFIED", "F05": "IMPLEMENTED_UNVERIFIED", "F06": "IMPLEMENTED_UNVERIFIED", "F07": "IMPLEMENTED_UNVERIFIED", "F08": "IMPLEMENTED_UNVERIFIED", "F09": "VERIFIED_CORE_RULES", "F10": "IN_PROGRESS", "F11": "IMPLEMENTED_UNVERIFIED", "F12": "IN_PROGRESS", "F13": "IN_PROGRESS", "F14": "NOT_STARTED", "F15": "IN_PROGRESS", "F16": "NOT_STARTED", "F17": "NOT_STARTED", "F18": "NOT_STARTED", "F19": "NOT_STARTED", "F20": "IMPLEMENTED_UNVERIFIED", "F21": "NOT_STARTED", "F22": "IMPLEMENTED_UNVERIFIED", "F23": "NOT_STARTED", "F24": "IN_PROGRESS", "F25": "IMPLEMENTED_UNVERIFIED", "F26": "NOT_STARTED", "F27": "NOT_STARTED", "F28": "IMPLEMENTED_UNVERIFIED", "F29": "BLOCKED_POLICY_DECISION", "F30": "BLOCKED_EXTERNAL", "F31": "BLOCKED_EXTERNAL", "F32": "NOT_STARTED", "F33": "NOT_STARTED", "F34": "NOT_STARTED", "F35": "NOT_STARTED"
+  },
+  "last_completed_task": "F10 six-form draft create/edit/persist/retrieve and return source-link fix; F11 imported HS validation and return print snapshots; F09 allocation-based overdue amounts; F13 sales party-statement and output VAT-register/GL reconciliation",
+  "next_executable_task": "F10/F11: finish conditional PAN/VAT/address/HS validation and six-form print audit; then verify settlement/refund UI integration and extend F13 reconciliation to purchases, party statements and VAT registers",
+  "completed_task_ids": ["PH3-MOBILE-RETURNS", "F02", "F03", "F09"],
+  "pending_task_ids": ["F01", "F04", "F05", "F06", "F07", "F08", "F10", "F11", "F12", "F13", "F14", "F15", "F16", "F17", "F18", "F19", "F20", "F21", "F22", "F23", "F24", "F25", "F26", "F27", "F28", "F29", "F30", "F31", "F32", "F33", "F34", "F35"],
+  "blocked_task_ids": ["F29", "F30", "F31"],
+  "current_test_failures": [],
+  "last_successful_verification": {
+    "commands": ["pnpm exec jest --runInBand in apps/api", "pnpm exec jest src/common/transactions/posting.postgres.spec.ts --runInBand against isolated lekhaly_tx_settlement_alloc_20261207", "pnpm exec jest --config test/jest-e2e.json --runInBand --forceExit against isolated local DB", "pnpm exec tsc --noEmit in apps/api, apps/web, apps/desktop", "pnpm run typecheck in apps/mobile"],
+    "result": "Full API suite passed 22 suites/101 passed/10 skipped. Isolated PostgreSQL transaction suite passed 10/10, including six-form draft create/edit/retrieve, imported-HS rejection/four print snapshots, allocation-based overdue balance, sales party statement and output VAT register vs GL. Dashboard overdue unit tests passed 3/3. API typecheck passed after the latest test extension; web/desktop/mobile typechecks passed after their latest source changes. API root E2E smoke passed 1/1 against isolated local PostgreSQL."
+  },
+  "latest_commit_reference": null,
+  "latest_migration_status": "The complete migration SQL chain and new order-due-date migration were applied in order to isolated local PostgreSQL database lekhaly_tx_settlement_alloc_20261207; feature integration passed. Prisma migrate deploy itself remains blocked by schema-engine spawn EPERM.",
+  "resumption_instructions": "Continue F10/F11 conditional PAN/VAT/address/HS matrix and six-form print/interaction audit; browser E2E harness is absent. Draft CRUD, imported HS snapshots, overdue allocation balance, sales party statement and output VAT/GL reconciliation have isolated PostgreSQL coverage. Extend reconciliation to purchases and settlement/refund UI. Preserve existing changes and do not stage generated build artifacts."
+}

@@ -7,6 +7,43 @@ import { bsFiscalYearRange, getCurrentBsDate, adToBsDate, bsToAdDate, parseBsDat
 export class DashboardService {
   constructor(private prisma: PrismaService) {}
 
+  private async getOverdueReceivables(companyId: string, dayStart: Date) {
+    const invoices = await this.prisma.invoice.findMany({
+      where: { companyId, type: "sales", status: "posted", dueDate: { lt: dayStart } },
+      select: { partyId: true, total: true, voucherId: true },
+      orderBy: { dueDate: "asc" }
+    });
+    const targetVoucherIds = Array.from(new Set(invoices.flatMap((invoice) => invoice.voucherId ? [invoice.voucherId] : [])));
+    const allocations = targetVoucherIds.length
+      ? await this.prisma.voucherSettlementAllocation.groupBy({
+          by: ["targetVoucherId"],
+          where: { companyId, targetVoucherId: { in: targetVoucherIds } },
+          _sum: { amount: true }
+        })
+      : [];
+    const allocatedByVoucher = new Map(allocations.map((row) => [row.targetVoucherId, row._sum.amount ?? new Prisma.Decimal(0)]));
+    const outstandingByParty = new Map<string, Prisma.Decimal>();
+    for (const invoice of invoices) {
+      const allocated = invoice.voucherId ? allocatedByVoucher.get(invoice.voucherId) ?? new Prisma.Decimal(0) : new Prisma.Decimal(0);
+      const outstanding = Prisma.Decimal.max(invoice.total.sub(allocated), new Prisma.Decimal(0));
+      if (outstanding.isZero()) continue;
+      outstandingByParty.set(invoice.partyId, (outstandingByParty.get(invoice.partyId) ?? new Prisma.Decimal(0)).add(outstanding));
+    }
+    const sorted = Array.from(outstandingByParty.entries()).sort((a, b) => b[1].sub(a[1]).toNumber());
+    const overdueReceivables = sorted.reduce((sum, [, amount]) => sum.add(amount), new Prisma.Decimal(0));
+    const topPartyIds = sorted.slice(0, 5).map(([partyId]) => partyId);
+    const parties = topPartyIds.length
+      ? await this.prisma.party.findMany({ where: { companyId, id: { in: topPartyIds } }, select: { id: true, name: true } })
+      : [];
+    const names = new Map(parties.map((party) => [party.id, party.name]));
+    return {
+      overdueReceivables,
+      overdueCustomers: sorted.slice(0, 5).map(([partyId, amount]) => ({
+        partyId, name: names.get(partyId) || "Customer", amount: amount.toNumber()
+      }))
+    };
+  }
+
   async getStats(companyId: string, calendar: "AD" | "BS" = "BS") {
     const company = await this.prisma.company.findUnique({ where: { id: companyId } });
     if (!company) throw new Error("Company not found");
@@ -88,7 +125,7 @@ export class DashboardService {
 
     const dayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate());
     const dayEnd = new Date(dayStart.getTime() + 24 * 60 * 60 * 1000);
-    const [todaySales, todayCollections, overdueInvoices] = await Promise.all([
+    const [todaySales, todayCollections, overdue] = await Promise.all([
       this.prisma.invoice.aggregate({
         where: {
           companyId,
@@ -110,58 +147,8 @@ export class DashboardService {
         },
         _sum: { debit: true }
       }),
-      this.prisma.invoice.findMany({
-        where: {
-          companyId,
-          type: "sales",
-          status: "posted",
-          dueDate: { lt: dayStart }
-        },
-        select: { partyId: true, total: true },
-        orderBy: { dueDate: "asc" }
-      })
+      this.getOverdueReceivables(companyId, dayStart)
     ]);
-
-    const overduePartyIds = Array.from(new Set(overdueInvoices.map((invoice) => invoice.partyId)));
-    const overdueLines = overduePartyIds.length
-      ? await this.prisma.voucherLine.findMany({
-          where: {
-            companyId,
-            accountId: { in: Array.from(controlAccounts.receivables) },
-            partyId: { in: overduePartyIds },
-            voucher: { status: "posted" }
-          },
-          select: { partyId: true, debit: true, credit: true }
-        })
-      : [];
-    const partyBalances = new Map<string, Prisma.Decimal>();
-    for (const line of overdueLines) {
-      if (!line.partyId) continue;
-      const current = partyBalances.get(line.partyId) ?? new Prisma.Decimal(0);
-      partyBalances.set(line.partyId, current.add(line.debit).sub(line.credit));
-    }
-
-    const overdueTotals = new Map<string, Prisma.Decimal>();
-    for (const invoice of overdueInvoices) {
-      const current = overdueTotals.get(invoice.partyId) ?? new Prisma.Decimal(0);
-      overdueTotals.set(invoice.partyId, current.add(invoice.total));
-    }
-    const allOverdueCustomers = Array.from(overdueTotals.entries())
-      .map(([partyId, due]) => ({
-        partyId,
-        amount: Prisma.Decimal.min(due, Prisma.Decimal.max(partyBalances.get(partyId) ?? new Prisma.Decimal(0), new Prisma.Decimal(0)))
-      }))
-      .filter((party) => party.amount.gt(0))
-      .sort((a, b) => b.amount.sub(a.amount).toNumber());
-    const overdueReceivables = allOverdueCustomers.reduce((sum, party) => sum.add(party.amount), new Prisma.Decimal(0));
-    const overdueCustomers = allOverdueCustomers.slice(0, 5);
-    const overdueParties = overdueCustomers.length
-      ? await this.prisma.party.findMany({
-          where: { companyId, id: { in: overdueCustomers.map((party) => party.partyId) } },
-          select: { id: true, name: true }
-        })
-      : [];
-    const overduePartyNames = new Map(overdueParties.map((party) => [party.id, party.name]));
 
     // Health Ratios
     const quickRatio = prevData.payables.isZero() ? 0 : snapshot.cashAtHand.add(snapshot.receivables).div(prevData.payables).toNumber();
@@ -199,12 +186,8 @@ export class DashboardService {
       runway: Math.round(runway),
       todaySales: Number(todaySales._sum.total || 0),
       todayCollections: Number(todayCollections._sum.debit || 0),
-      overdueReceivables: overdueReceivables.toNumber(),
-      overdueCustomers: overdueCustomers.map((party) => ({
-        id: party.partyId,
-        name: overduePartyNames.get(party.partyId) || "Customer",
-        amount: party.amount.toNumber()
-      })),
+      overdueReceivables: overdue.overdueReceivables.toNumber(),
+      overdueCustomers: overdue.overdueCustomers.map((party) => ({ id: party.partyId, name: party.name, amount: party.amount })),
       recentActivity
     };
   }

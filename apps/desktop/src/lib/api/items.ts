@@ -6,6 +6,7 @@ export type ItemRecord = {
   code?: string;
   sku?: string;
   hsCode?: string;
+  origin?: "unknown" | "domestic" | "imported";
   unit?: string;
   baseUnit?: string;
   type?: "goods" | "services";

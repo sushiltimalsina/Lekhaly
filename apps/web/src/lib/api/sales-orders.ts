@@ -25,6 +25,8 @@ export type SalesOrderInput = {
     partyId: string;
     orderDate?: string; // ISO
     orderDateBs?: string; // BS string
+    dueDate?: string | null;
+    dueDateBs?: string | null;
     expectedDelivery?: string; // ISO
     expectedDeliveryBs?: string; // BS string
     customerPoRef?: string;
@@ -67,6 +69,8 @@ export type SalesOrderRecord = {
     party?: SalesOrderParty | null;
     orderDate: string;
     orderDateBs: string;
+    dueDate?: string | null;
+    dueDateBs?: string | null;
     expectedDelivery?: string;
     expectedDeliveryBs?: string;
     customerPoRef?: string;

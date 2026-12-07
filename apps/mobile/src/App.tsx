@@ -72,6 +72,8 @@ type InvoiceDraftInput = {
   partyId: string;
   date: string;
   dateBs?: string;
+  dueDate?: string;
+  dueDateBs?: string;
   receivableAccountId: string;
   originalInvoiceId?: string;
   returnReason?: string;
@@ -162,6 +164,7 @@ export default function App() {
   const [saleDocumentType, setSaleDocumentType] = useState<InvoiceDraftInput["type"]>("sales");
   const [transactionOpen, setTransactionOpen] = useState(false);
   const [transactionKind, setTransactionKind] = useState<"receipt" | "payment" | "purchase">("receipt");
+  const [purchaseReturnOpen, setPurchaseReturnOpen] = useState(false);
   const [orderKind, setOrderKind] = useState<OrderKind>("quotation");
   const [orderOpen, setOrderOpen] = useState(false);
   const [savingOrder, setSavingOrder] = useState(false);
@@ -1063,6 +1066,7 @@ export default function App() {
     if (!companyId) return;
     setSavingSale(true);
     const id = saleAttemptId;
+    let savedReturnDraft: RecordRow | null = null;
     try {
       if (!isOnline || !token) {
         if (draft.type !== "sales") {
@@ -1089,16 +1093,31 @@ export default function App() {
       }
 
       setSaleAttemptedOnline(true);
-      await api("/invoices/draft", {
+      const savedDraft = await api<RecordRow>("/invoices/draft", {
         method: "POST",
         headers: { "Idempotency-Key": id },
         body: JSON.stringify(draft)
       }, token);
+      if (draft.type === "sales_return") savedReturnDraft = savedDraft;
+      if (draft.type === "sales_return" && hasPermission("voucher.post")) {
+        const posted = await api<RecordRow>(`/invoices/${savedDraft.id}/post`, { method: "POST" }, token);
+        setSaleOpen(false);
+        await loadInvoices();
+        Alert.alert("Sales return posted", `The server confirmed credit note ${posted.invoiceNo || posted.invoiceNumber || ""}.`);
+        setTab("Sales");
+        return;
+      }
       setSaleOpen(false);
       await loadInvoices();
       Alert.alert("Draft saved", draft.type === "sales_return" ? "Your sales return is ready to review and post." : "Your sales invoice is ready to review and post.");
       setTab("Sales");
     } catch (error) {
+      if (savedReturnDraft) {
+        setSaleOpen(false);
+        await loadInvoices();
+        Alert.alert("Sales return draft saved", `Posting did not complete: ${apiMessage(error)}. Reopen the draft to retry.`);
+        return;
+      }
       const status = error instanceof Error && "status" in error
         ? (error as Error & { status?: number }).status
         : undefined;
@@ -1132,6 +1151,55 @@ export default function App() {
     setTransactionAttemptedOnline(false);
     setTransactionKind(kind);
     setTransactionOpen(true);
+  };
+
+  const openPurchaseReturn = () => {
+    if (!hasPermission("voucher.draft.create")) {
+      Alert.alert("Permission required", "Your role does not allow creating return drafts.");
+      return;
+    }
+    if (!isOnline || !token) {
+      Alert.alert("Connection required", "Purchase returns require an internet connection.");
+      return;
+    }
+    setActionOpen(false);
+    setPurchaseReturnOpen(true);
+  };
+
+  const savePurchaseReturn = async (payload: RecordRow) => {
+    if (!token || !isOnline) return;
+    setSavingTransaction(true);
+    const key = Crypto.randomUUID();
+    let saved: RecordRow | null = null;
+    try {
+      saved = await api<RecordRow>("/vouchers/draft", {
+        method: "POST", headers: { "Idempotency-Key": key }, body: JSON.stringify(payload)
+      }, token);
+      if (hasPermission("voucher.post")) {
+        const posted = await api<RecordRow>(`/vouchers/${saved.id}/post`, {
+          method: "POST", headers: { "Idempotency-Key": `${key}-post` }
+        }, token);
+        setPurchaseReturnOpen(false);
+        await loadInvoices();
+        Alert.alert("Purchase return posted", `The server confirmed ${posted.voucherNumber || "the return"}.`);
+      } else {
+        setPurchaseReturnOpen(false);
+        setSelectedRecord({ ...saved, isVoucherDraft: true, kind: "purchase_return", items: saved.lines || payload.lines });
+        await loadInvoices();
+        Alert.alert("Purchase return draft saved", "Your role can create the draft but cannot post it.");
+      }
+    } catch (error) {
+      if (saved?.id) {
+        setPurchaseReturnOpen(false);
+        setSelectedRecord({ ...saved, isVoucherDraft: true, kind: "purchase_return", items: saved.lines || payload.lines });
+        await loadInvoices();
+        Alert.alert("Purchase return draft saved", `Posting did not complete: ${apiMessage(error)}. Open the draft and retry.`);
+      } else {
+        Alert.alert("Couldn't save purchase return", apiMessage(error));
+      }
+    } finally {
+      setSavingTransaction(false);
+    }
   };
 
   const saveTransaction = async (payload: RecordRow) => {
@@ -1586,6 +1654,7 @@ export default function App() {
         onLogout={() => { setDrawerOpen(false); doLogout(); }} />
       <ActionSheet visible={actionOpen} onClose={() => setActionOpen(false)} onSale={openSale}
         onSalesReturn={() => void openSale("sales_return")}
+        onPurchaseReturn={openPurchaseReturn}
         onPurchase={() => openTransaction("purchase")} onReceipt={() => openTransaction("receipt")}
         onPayment={() => openTransaction("payment")} onQuotation={() => void openOrder("quotation")}
         onSalesOrder={() => void openOrder("sales-order")} onPurchaseOrder={() => void openOrder("purchase-order")}
@@ -1597,6 +1666,9 @@ export default function App() {
           devanagariDigits={preferences.devanagariDigits} onClose={() => setSaleOpen(false)} onSave={createSaleDraft} />
         : <SaleSheet visible={saleOpen} documentType="sales" calendar={preferences.calendar} language={preferences.language} devanagariDigits={preferences.devanagariDigits} palette={{ ...C }}
           onClose={() => setSaleOpen(false)} catalog={saleCatalog} parties={partyList} items={itemList} online={isOnline} saving={savingSale} onSave={createSaleDraft} />}
+      {purchaseReturnOpen && token && <PurchaseReturnSheet token={token} saving={savingTransaction}
+        calendar={preferences.calendar} language={preferences.language} devanagariDigits={preferences.devanagariDigits}
+        onClose={() => setPurchaseReturnOpen(false)} onSave={savePurchaseReturn} />}
       <TransactionSheet visible={transactionOpen} onClose={() => setTransactionOpen(false)} kind={transactionKind}
         calendar={preferences.calendar} language={preferences.language} devanagariDigits={preferences.devanagariDigits} palette={{ ...C }} catalog={saleCatalog} parties={partyList} online={isOnline} saving={savingTransaction}
         canPost={hasPermission("voucher.post")} onSave={saveTransaction} />
@@ -2495,16 +2567,17 @@ function AlertCenterSheet({ preferences, lowStockItems, overdueCustomers, approv
   </Modal>;
 }
 
-function ActionSheet({ visible, onClose, onSale, onSalesReturn, onPurchase, onReceipt, onPayment, onQuotation, onSalesOrder, onPurchaseOrder, onJournal, onContra, onStockAdjustment, onStockTransfer }: {
+function ActionSheet({ visible, onClose, onSale, onSalesReturn, onPurchaseReturn, onPurchase, onReceipt, onPayment, onQuotation, onSalesOrder, onPurchaseOrder, onJournal, onContra, onStockAdjustment, onStockTransfer }: {
   visible: boolean; onClose: () => void; onSale: () => void; onPurchase: () => void;
   onReceipt: () => void; onPayment: () => void; onQuotation: () => void;
   onSalesOrder: () => void; onPurchaseOrder: () => void;
   onJournal: () => void; onContra: () => void; onStockAdjustment: () => void; onStockTransfer: () => void;
-  onSalesReturn: () => void;
+  onSalesReturn: () => void; onPurchaseReturn: () => void;
 }) {
   const actions = [
     { title: "Sales invoice", note: "Bill a customer", icon: "receipt-outline" as const, color: C.blue, tint: C.blueSoft, press: onSale },
     { title: "Sales return", note: "Credit a customer for returned goods", icon: "return-down-back-outline" as const, color: C.purple, tint: C.blueSoft, press: onSalesReturn },
+    { title: "Purchase return", note: "Record a supplier credit for returned goods", icon: "return-up-forward-outline" as const, color: C.amber, tint: C.amberSoft, press: onPurchaseReturn },
     { title: "Purchase bill", note: "Record a supplier bill", icon: "bag-add-outline" as const, color: C.amber, tint: C.amberSoft, press: onPurchase },
     { title: "Quotation", note: "Prepare a customer quote", icon: "document-text-outline" as const, color: C.purple, tint: "#FDEBF3", press: onQuotation },
     { title: "Sales order", note: "Track a customer order", icon: "cart-outline" as const, color: C.green, tint: C.greenSoft, press: onSalesOrder },
@@ -2532,6 +2605,7 @@ function OrderDraftSheet({ visible, kind, calendar, language, devanagariDigits, 
 }) {
   const [partyId, setPartyId] = useState("");
   const [date, setDate] = useState(localIsoDate());
+  const [dueDate, setDueDate] = useState("");
   const [search, setSearch] = useState("");
   const [scannerOpen, setScannerOpen] = useState(false);
   const [memo, setMemo] = useState("");
@@ -2548,6 +2622,7 @@ function OrderDraftSheet({ visible, kind, calendar, language, devanagariDigits, 
     if (visible) return;
     setPartyId("");
     setDate(localIsoDate());
+    setDueDate("");
     setSearch("");
     setMemo("");
     setLines([]);
@@ -2563,6 +2638,10 @@ function OrderDraftSheet({ visible, kind, calendar, language, devanagariDigits, 
     setLines((current) => current.map((line, i) => i === index ? { ...line, ...patch } : line));
   const submit = () => {
     if (!partyId || !lines.length) return;
+    if (kind !== "quotation" && dueDate && dueDate < date) {
+      Alert.alert("Check due date", "The due date cannot be before the order date.");
+      return;
+    }
     if (lines.some((line) => !Number.isFinite(line.qty) || line.qty <= 0 || !Number.isFinite(line.rate) || line.rate < 0)) {
       Alert.alert("Check item quantities", "Each item needs a positive quantity and a valid price.");
       return;
@@ -2572,6 +2651,7 @@ function OrderDraftSheet({ visible, kind, calendar, language, devanagariDigits, 
       partyId,
       [dateKey]: new Date(`${date}T12:00:00.000Z`).toISOString(),
       [`${dateKey}Bs`]: bsDateForAd(date),
+      ...(kind !== "quotation" && dueDate ? { dueDate: new Date(`${dueDate}T12:00:00.000Z`).toISOString(), dueDateBs: bsDateForAd(dueDate) } : {}),
       ...(memo.trim() ? { memo: memo.trim() } : {}),
       items: lines.map((line) => {
         const taxCodeId = line.item.taxCodeId || line.item.taxCodeIds?.[0];
@@ -2592,6 +2672,10 @@ function OrderDraftSheet({ visible, kind, calendar, language, devanagariDigits, 
         <View style={s.sheetHeading}><View><Text style={s.sheetTitle}>New {orderTitle(kind).toLowerCase()}</Text><Text style={s.sheetSubtitle}>Choose a {supplierFlow ? "supplier" : "customer"} and add items.</Text></View><Pressable onPress={onClose} style={s.closeButton}><Ionicons name="close" size={19} color={C.muted} /></Pressable></View>
         <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={s.formScroll}>
           <CalendarDatePicker value={date} calendar={calendar} language={language} devanagariDigits={devanagariDigits} palette={palette} label={`${orderTitle(kind)} date`} onChange={setDate} />
+          {kind !== "quotation" && <>
+            <Pressable style={[s.choiceChip, { alignSelf: "flex-start", marginTop: 8 }]} onPress={() => setDueDate((value) => value ? "" : localIsoDate())}><Text style={s.choiceText}>{dueDate ? "Clear due date" : "Set due date (optional)"}</Text></Pressable>
+            {!!dueDate && <CalendarDatePicker value={dueDate} calendar={calendar} language={language} devanagariDigits={devanagariDigits} palette={palette} onChange={setDueDate} label="Due date" />}
+          </>}
           <Text style={s.formSection}>{partyLabel}</Text>
           {eligibleParties.length ? <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.choiceRail}>
             {eligibleParties.map((party) => <Pressable key={party.id} onPress={() => setPartyId(party.id)} style={[s.choiceChip, partyId === party.id && s.choiceChipActive]}><Text numberOfLines={1} style={[s.choiceText, partyId === party.id && s.choiceTextActive]}>{party.name}</Text></Pressable>)}
@@ -2806,6 +2890,111 @@ function SalesReturnSheet({ token, saving, calendar, language, devanagariDigits,
   </Modal>;
 }
 
+function PurchaseReturnSheet({ token, saving, calendar, language, devanagariDigits, onClose, onSave }: {
+  token: string;
+  saving: boolean;
+  calendar: AppPreferences["calendar"];
+  language: AppPreferences["language"];
+  devanagariDigits: boolean;
+  onClose: () => void;
+  onSave: (payload: RecordRow) => void;
+}) {
+  const [query, setQuery] = useState("");
+  const [options, setOptions] = useState<RecordRow[]>([]);
+  const [purchase, setPurchase] = useState<RecordRow | null>(null);
+  const [quantities, setQuantities] = useState<Record<string, string>>({});
+  const [reason, setReason] = useState("");
+  const [creditNo, setCreditNo] = useState("");
+  const [creditDate, setCreditDate] = useState(localIsoDate());
+  const [date, setDate] = useState(localIsoDate());
+  const [error, setError] = useState("");
+  const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    const timer = setTimeout(() => {
+      void api<{ items?: RecordRow[]; data?: RecordRow[] }>(
+        `/vouchers?voucherType=purchase&status=posted&take=30&q=${encodeURIComponent(query.trim())}`, {}, token
+      ).then((data) => { if (active) setOptions(data.data ?? data.items ?? []); })
+        .catch((err) => { if (active) setError(apiMessage(err)); });
+    }, 250);
+    return () => { active = false; clearTimeout(timer); };
+  }, [token, query]);
+
+  const requiresCreditNote = Boolean(purchase && (purchase.lines as RecordRow[]).some((line) =>
+    Number(quantities[line.id] || 0) > 0 && Number(line.taxAmount) > 0
+  ));
+
+  async function select(id: string) {
+    setLoading(true); setError(""); setPurchase(null); setQuantities({});
+    try { setPurchase(await api<RecordRow>(`/vouchers/${id}`, {}, token)); }
+    catch (err) { setError(apiMessage(err)); }
+    finally { setLoading(false); }
+  }
+
+  function save() {
+    if (!purchase || saving || !date) return;
+    setError("");
+    if (!reason.trim() || /^other[\s.:,-]*$/i.test(reason.trim())) {
+      setError("Enter a reason for this return."); return;
+    }
+    const lines: RecordRow[] = [];
+    for (const line of purchase.lines as RecordRow[]) {
+      const entered = quantities[line.id];
+      if (!entered || Number(entered) === 0) continue;
+      const qty = Number(entered);
+      if (!Number.isFinite(qty) || qty <= 0 || qty > Number(line.returnableQty ?? line.qty)) {
+        setError(`Check the available quantity for ${line.description || line.item?.name || "the selected item"}.`); return;
+      }
+      lines.push({ originalLineId: line.id, itemId: line.itemId, qty });
+    }
+    if (!lines.length) { setError("Enter a quantity on at least one original purchase line."); return; }
+    if (requiresCreditNote && !creditNo.trim()) {
+      setError("Enter the supplier credit note number and date for the VAT adjustment."); return;
+    }
+    onSave({
+      voucherType: "purchase_return", partyId: purchase.partyId, originalPurchaseId: purchase.id,
+      returnReason: reason.trim(), returnStockMode: "financial_only", voucherDate: new Date(`${date}T12:00:00.000Z`).toISOString(),
+      voucherDateBs: bsDateForAd(date), lines,
+      ...(requiresCreditNote ? { supplierCreditNoteNo: creditNo.trim(), supplierCreditNoteDate: new Date(`${creditDate}T12:00:00.000Z`).toISOString() } : {})
+    });
+  }
+
+  return <Modal transparent visible animationType="slide" onRequestClose={onClose}>
+    <View style={s.formModal}><KeyboardAvoidingView style={s.formKeyboard} behavior={Platform.OS === "ios" ? "padding" : undefined}>
+      <View style={s.formSheet}><View style={s.sheetHandle} />
+        <View style={s.sheetHeading}><View><Text style={s.sheetTitle}>Purchase return</Text><Text style={s.sheetSubtitle}>Create a financial supplier credit against a posted purchase.</Text></View>
+          <Pressable accessibilityLabel="Close purchase return" onPress={onClose} style={s.closeButton}><Ionicons name="close" size={19} color={C.muted} /></Pressable></View>
+        <ScrollView contentContainerStyle={s.formScroll} keyboardShouldPersistTaps="handled">
+          <CalendarDatePicker value={date} calendar={calendar} language={language} devanagariDigits={devanagariDigits} palette={{ ...C }} onChange={setDate} label="Return date" />
+          <Field label="Original purchase" value={query} onChangeText={setQuery} placeholder="Search by purchase number, supplier, or memo" />
+          {loading && <ActivityIndicator color={C.blue} />}
+          <View style={s.itemChoices}>{options.map((option) => <Pressable key={option.id} style={s.itemChoice} disabled={loading || saving} onPress={() => void select(option.id)}>
+            <Ionicons name={purchase?.id === option.id ? "checkmark-circle" : "document-text-outline"} size={18} color={C.blue} />
+            <View style={s.itemChoiceCopy}><Text style={s.itemChoiceName}>{option.voucherNumber || option.vendorInvoiceNo || "Purchase"}</Text><Text style={s.itemChoicePrice}>{option.party?.name}</Text></View>
+            <Text style={s.itemChoicePrice}>{money(option.total || option.grandTotal)}</Text>
+          </Pressable>)}</View>
+          {purchase && <>
+            <Text style={s.formSection}>{purchase.voucherNumber} · {purchase.party?.name}</Text>
+            {(purchase.lines as RecordRow[]).filter((line) => line.itemId && Number(line.qty) > 0).map((line) => <View key={line.id} style={s.saleLineCard}>
+              <Text style={s.itemChoiceName}>{line.description || line.item?.name || "Item"}</Text>
+              <Text style={s.itemChoicePrice}>{line.returnableQty ?? line.qty} available</Text>
+              <Field label="Return quantity" value={quantities[line.id] ?? ""} keyboardType="decimal-pad" placeholder="0" onChangeText={(qty) => setQuantities((previous) => ({ ...previous, [line.id]: qty }))} />
+            </View>)}
+            <Field label="Return reason" value={reason} onChangeText={setReason} placeholder="Reason for the supplier credit" />
+            {requiresCreditNote && <>
+              <Field label="Supplier credit note number (if VAT is returned)" value={creditNo} onChangeText={setCreditNo} placeholder="Credit note reference" />
+              <CalendarDatePicker value={creditDate} calendar={calendar} language={language} devanagariDigits={devanagariDigits} palette={{ ...C }} onChange={setCreditDate} label="Supplier credit note date" />
+            </>}
+          </>}
+          {!!error && <Text accessibilityRole="alert" style={{ color: C.red }}>{error}</Text>}
+          <Pressable accessibilityRole="button" style={s.primaryButton} disabled={!purchase || loading || saving} onPress={save}><Text style={{ color: "#fff", fontWeight: "700" }}>{saving ? "Saving…" : "Save purchase return"}</Text></Pressable>
+        </ScrollView>
+      </View>
+    </KeyboardAvoidingView></View>
+  </Modal>;
+}
+
 function SaleSheet({ visible, documentType, calendar, language, devanagariDigits, palette, onClose, catalog, parties, items, online, saving, onSave }: {
   documentType: InvoiceDraftInput["type"];
   calendar: AppPreferences["calendar"]; language: AppPreferences["language"]; devanagariDigits: boolean; palette: typeof C;
@@ -2814,6 +3003,7 @@ function SaleSheet({ visible, documentType, calendar, language, devanagariDigits
 }) {
   const [party, setParty] = useState<RecordRow | null>(null);
   const [date, setDate] = useState(localIsoDate());
+  const [dueDate, setDueDate] = useState("");
   const [lines, setLines] = useState<SaleLine[]>([]);
   const [itemSearch, setItemSearch] = useState("");
   const [scannerOpen, setScannerOpen] = useState(false);
@@ -2833,6 +3023,7 @@ function SaleSheet({ visible, documentType, calendar, language, devanagariDigits
     if (visible) return;
     setParty(null);
     setDate(localIsoDate());
+    setDueDate("");
     setLines([]);
     setItemSearch("");
     setScannerOpen(false);
@@ -2868,6 +3059,14 @@ function SaleSheet({ visible, documentType, calendar, language, devanagariDigits
 
   const submit = () => {
     if (!party || !lines.length) return;
+    if (dueDate && dueDate < date) {
+      Alert.alert("Check due date", "The due date cannot be before the invoice date.");
+      return;
+    }
+    if (documentType === "sales" && !paymentMethodId) {
+      Alert.alert("Payment method required", "Choose the payment method classification for this sales invoice.");
+      return;
+    }
     const receivableAccountId = party.receivableAccountId || catalog?.accounts.find((account) => account.code === "1121" || /accounts receivable/i.test(account.name || ""))?.id;
     if (!receivableAccountId) {
       Alert.alert("Customer account required", "Add a receivable account to this customer in Lekhaly before creating a sale.");
@@ -2892,6 +3091,7 @@ function SaleSheet({ visible, documentType, calendar, language, devanagariDigits
       partyId: party.id,
       date: new Date(`${date}T12:00:00.000Z`).toISOString(),
       dateBs: bsDateForAd(date),
+      ...(dueDate ? { dueDate: new Date(`${dueDate}T12:00:00.000Z`).toISOString(), dueDateBs: bsDateForAd(dueDate) } : {}),
       receivableAccountId,
       items: lines.map((line) => ({
         itemId: line.item.id,
@@ -2914,6 +3114,8 @@ function SaleSheet({ visible, documentType, calendar, language, devanagariDigits
     <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={s.formScroll}>
       {!online && <View style={s.offlineFormNotice}><Ionicons name="cloud-offline-outline" size={16} color={C.amber} /><Text style={s.offlineFormText}>Prices and tax options are from the last successful cache.</Text></View>}
     <CalendarDatePicker value={date} calendar={calendar} language={language} devanagariDigits={devanagariDigits} palette={palette} onChange={setDate} label="Invoice date" />
+    <Pressable style={[s.choiceChip, { alignSelf: "flex-start", marginTop: 8 }]} onPress={() => setDueDate((value) => value ? "" : localIsoDate())}><Text style={s.choiceText}>{dueDate ? "Clear due date" : "Set due date (optional)"}</Text></Pressable>
+    {!!dueDate && <CalendarDatePicker value={dueDate} calendar={calendar} language={language} devanagariDigits={devanagariDigits} palette={palette} onChange={setDueDate} label="Due date" />}
     <Text style={[s.formSection, { marginTop: 14 }]}>CUSTOMER</Text>
       {customers.length ? <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.choiceRail}>{customers.map((entry) => <Pressable key={entry.id} onPress={() => setParty(entry)} style={[s.choiceChip, party?.id === entry.id && s.choiceChipActive]}><Text numberOfLines={1} style={[s.choiceText, party?.id === entry.id && s.choiceTextActive]}>{entry.name}</Text></Pressable>)}</ScrollView> : <Text style={s.emptyFieldHint}>No cached customers. Connect once to load sale options.</Text>}
       <Text style={[s.formSection, { marginTop: 19 }]}>ITEMS</Text>
@@ -2931,7 +3133,7 @@ function SaleSheet({ visible, documentType, calendar, language, devanagariDigits
       <Text style={[s.formSection, { marginTop: 18 }]}>DISCOUNT</Text>
       {discounts.length ? <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.choiceRail}>{discounts.map((entry) => <Pressable key={entry.id} onPress={() => setDiscountId(entry.id)} style={[s.choiceChip, discountId === entry.id && s.choiceChipActive]}><Text style={[s.choiceText, discountId === entry.id && s.choiceTextActive]}>{entry.name}</Text></Pressable>)}</ScrollView> : <Text style={s.emptyFieldHint}>Configure a discount account to apply invoice discounts.</Text>}
       {!!discountId && <Field label="DISCOUNT AMOUNT" value={discountAmount} onChangeText={setDiscountAmount} placeholder="0.00" keyboardType="decimal-pad" />}
-      <Text style={[s.formSection, { marginTop: 16 }]}>PAYMENT METHOD</Text>
+      <Text style={[s.formSection, { marginTop: 16 }]}>{documentType === "sales" ? "PAYMENT METHOD *" : "PAYMENT METHOD"}</Text>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.choiceRail}>
         {(catalog?.paymentMethods || []).map((method) => <Pressable key={method.id} onPress={() => setPaymentMethodId(method.id)} style={[s.choiceChip, paymentMethodId === method.id && s.choiceChipActive]}><Text style={[s.choiceText, paymentMethodId === method.id && s.choiceTextActive]}>{method.name}</Text></Pressable>)}
         {!!paymentMethodId && <Pressable onPress={() => setPaymentMethodId("")} style={s.choiceChip}><Text style={s.choiceText}>Clear</Text></Pressable>}
@@ -2966,11 +3168,13 @@ function TransactionSheet({ visible, onClose, kind, calendar, language, devanaga
 }) {
   const [party, setParty] = useState<RecordRow | null>(null);
   const [date, setDate] = useState(localIsoDate());
+  const [dueDate, setDueDate] = useState("");
   const [cashAccountId, setCashAccountId] = useState("");
   const [expenseAccountId, setExpenseAccountId] = useState("");
   const [amount, setAmount] = useState("");
   const [memo, setMemo] = useState("");
   const [purchaseEvidence, setPurchaseEvidence] = useState("");
+  const [paymentMethodId, setPaymentMethodId] = useState("");
   const [supplierInvoiceDate, setSupplierInvoiceDate] = useState(localIsoDate());
   const [alternativeEvidence, setAlternativeEvidence] = useState(false);
   const accounts = catalog?.accounts || [];
@@ -2994,11 +3198,13 @@ function TransactionSheet({ visible, onClose, kind, calendar, language, devanaga
     if (visible) return;
     setParty(null);
     setDate(localIsoDate());
+    setDueDate("");
     setCashAccountId("");
     setExpenseAccountId("");
     setAmount("");
     setMemo("");
     setPurchaseEvidence("");
+    setPaymentMethodId("");
     setSupplierInvoiceDate(localIsoDate());
     setAlternativeEvidence(false);
   }, [visible, kind]);
@@ -3007,6 +3213,10 @@ function TransactionSheet({ visible, onClose, kind, calendar, language, devanaga
     const value = Number(amount);
     if (!Number.isFinite(value) || value <= 0) {
       Alert.alert("Check amount", "Enter an amount greater than zero.");
+      return;
+    }
+    if (kind === "purchase" && dueDate && dueDate < date) {
+      Alert.alert("Check due date", "The due date cannot be before the supplier invoice date.");
       return;
     }
     const cashAccount = cashAccounts.find((account) => account.id === cashAccountId);
@@ -3020,6 +3230,10 @@ function TransactionSheet({ visible, onClose, kind, calendar, language, devanaga
     }
     if (kind === "purchase" && !expenseAccountId) {
       Alert.alert("Purchase account required", "Choose an expense or inventory account for the supplier bill.");
+      return;
+    }
+    if (kind === "purchase" && !paymentMethodId) {
+      Alert.alert("Payment method required", "Choose the payment method classification for this supplier invoice.");
       return;
     }
     if (kind === "purchase" && (!purchaseEvidence.trim() || (!alternativeEvidence && !supplierInvoiceDate))) {
@@ -3065,7 +3279,9 @@ function TransactionSheet({ visible, onClose, kind, calendar, language, devanaga
       voucherType: kind,
       voucherDate: new Date(`${date}T12:00:00.000Z`).toISOString(),
       voucherDateBs: bsDateForAd(date),
+      ...(kind === "purchase" && dueDate ? { dueDate: new Date(`${dueDate}T12:00:00.000Z`).toISOString(), dueDateBs: bsDateForAd(dueDate) } : {}),
       ...(party ? { partyId: party.id } : {}),
+      ...(kind === "purchase" ? { paymentMethodId } : {}),
       ...(kind === "purchase" ? alternativeEvidence
         ? { purchaseDocumentKind: "alternative", referenceNo: purchaseEvidence.trim() }
         : { purchaseDocumentKind: "supplier_invoice", vendorInvoiceNo: purchaseEvidence.trim(), vendorInvoiceDate: supplierInvoiceDate }
@@ -3086,6 +3302,14 @@ function TransactionSheet({ visible, onClose, kind, calendar, language, devanaga
           {!online && <View style={s.offlineFormNotice}><Ionicons name="cloud-offline-outline" size={16} color={C.amber} /><Text style={s.offlineFormText}>This transaction will not affect balances until the server confirms the sync.</Text></View>}
         <CalendarDatePicker value={date} calendar={calendar} language={language} devanagariDigits={devanagariDigits} palette={palette} onChange={setDate} label="Transaction date" />
         {kind === "purchase" && <>
+          <Pressable style={[s.choiceChip, { alignSelf: "flex-start", marginTop: 8 }]} onPress={() => setDueDate((value) => value ? "" : localIsoDate())}><Text style={s.choiceText}>{dueDate ? "Clear due date" : "Set due date (optional)"}</Text></Pressable>
+          {!!dueDate && <CalendarDatePicker value={dueDate} calendar={calendar} language={language} devanagariDigits={devanagariDigits} palette={palette} onChange={setDueDate} label="Due date" />}
+        </>}
+        {kind === "purchase" && <>
+          <Text style={s.formSection}>PAYMENT METHOD *</Text>
+          {(catalog?.paymentMethods || []).length ? <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.choiceRail}>
+            {(catalog?.paymentMethods || []).map((method) => <Pressable key={method.id} onPress={() => setPaymentMethodId(method.id)} style={[s.choiceChip, paymentMethodId === method.id && s.choiceChipActive]}><Text style={[s.choiceText, paymentMethodId === method.id && s.choiceTextActive]}>{method.name}</Text></Pressable>)}
+          </ScrollView> : <Text style={s.emptyFieldHint}>No active payment methods are available. Configure one before posting a supplier invoice.</Text>}
           <View style={s.choiceRail}>
             <Pressable style={[s.choiceChip, !alternativeEvidence && s.choiceChipActive]} onPress={() => setAlternativeEvidence(false)}>
               <Text style={[s.choiceText, !alternativeEvidence && s.choiceTextActive]}>Supplier invoice</Text>
@@ -3159,7 +3383,7 @@ function InvoiceDetailsSheet({ record, online, onClose, onPost, onShare, onRetry
   onAction: () => void; actionLabel: string;
 }) {
   const local = Boolean(record.isLocalProforma);
-  const sales = record.kind === "sales" || (!record.kind && !record.voucherType);
+  const sales = record.kind === "sales" || (!record.kind && !record.voucherType) || record.type === "sales_return";
   const lines = local
     ? sales ? record.payload.items || [] : record.payload.lines || []
     : record.items || record.lines || [];
@@ -3179,7 +3403,9 @@ function InvoiceDetailsSheet({ record, online, onClose, onPost, onShare, onRetry
     : record.transactionCategory === "sales-orders" ? "Sales order"
       : record.transactionCategory === "purchase-orders" ? "Purchase order"
         : record.transactionCategory === "purchases" ? "Purchase bill"
-          : record.kind === "receipt" ? "Receipt" : record.kind === "payment" ? "Payment" : "Sales invoice";
+          : record.voucherType === "purchase_return" || record.kind === "purchase_return" ? "Purchase return"
+            : record.type === "sales_return" ? "Sales return"
+              : record.kind === "receipt" ? "Receipt" : record.kind === "payment" ? "Payment" : "Sales invoice";
   return <Modal transparent visible animationType="slide" onRequestClose={onClose}><View style={s.formModal}><View style={s.detailsSheet}>
     <View style={s.sheetHandle} />
     <View style={s.sheetHeading}><View><Text style={s.sheetTitle}>{local ? `${documentTitle} proforma` : record.isVoucherDraft ? `${documentTitle} draft` : documentTitle}</Text><Text style={s.sheetSubtitle}>{number}</Text></View><Pressable onPress={onClose} style={s.closeButton}><Ionicons name="close" size={19} color={C.muted} /></Pressable></View>

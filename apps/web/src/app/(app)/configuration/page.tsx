@@ -239,7 +239,9 @@ function ConfigurationContent() {
         mobileNumber: companyForm.mobileNumber,
         email: companyForm.email,
         ownerName: companyForm.ownerName,
-        panVatNumber: companyForm.panVatNumber,
+        panNumber: companyForm.panNumber,
+        vatNumber: companyForm.vatNumber,
+        taxRegistrationStatus: companyForm.taxRegistrationStatus,
         companyRegistrationNumber: companyForm.companyRegistrationNumber,
         localRegistrationNumber: companyForm.localRegistrationNumber,
         dftqcNumber: companyForm.dftqcNumber,
@@ -492,7 +494,13 @@ function ConfigurationContent() {
             </div>
             <div className="space-y-2">
               <label htmlFor="company-pan-vat" className="text-sm font-medium">PAN/VAT Number</label>
-              <Input id="company-pan-vat" className="h-11" value={companyForm.panVatNumber ?? ""} onChange={(event) => setCompanyForm({ ...companyForm, panVatNumber: event.target.value })} />
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <Input id="company-pan" aria-label="Company PAN number" className="h-11" placeholder="PAN number" value={companyForm.panNumber ?? ""} onChange={(event) => setCompanyForm({ ...companyForm, panNumber: event.target.value })} />
+                <Input id="company-vat" aria-label="Company VAT number" className="h-11" placeholder="VAT number" value={companyForm.vatNumber ?? ""} onChange={(event) => setCompanyForm({ ...companyForm, vatNumber: event.target.value })} />
+              </div>
+              <select id="company-tax-registration-status" aria-label="Company tax registration status" className="mt-2 h-11 w-full border border-input bg-background px-3 text-sm" value={companyForm.taxRegistrationStatus ?? "unknown"} onChange={(event) => setCompanyForm({ ...companyForm, taxRegistrationStatus: event.target.value })}>
+                <option value="unknown">Tax registration not classified</option><option value="vat_registered">VAT registered</option><option value="pan_registered">PAN registered, not VAT registered</option><option value="unregistered_business">Unregistered business</option><option value="foreign">Foreign entity</option>
+              </select>
             </div>
             <div className="space-y-2">
               <label htmlFor="company-registration" className="text-sm font-medium">Company Registration Number</label>
@@ -572,7 +580,9 @@ function ConfigurationContent() {
               mobileNumber: companyForm.mobileNumber,
               email: companyForm.email?.trim() || null,
               ownerName: companyForm.ownerName,
-              panVatNumber: companyForm.panVatNumber,
+              panNumber: companyForm.panNumber,
+              vatNumber: companyForm.vatNumber,
+              taxRegistrationStatus: companyForm.taxRegistrationStatus,
               companyRegistrationNumber: companyForm.companyRegistrationNumber,
               localRegistrationNumber: companyForm.localRegistrationNumber,
               dftqcNumber: companyForm.dftqcNumber,

@@ -52,6 +52,7 @@ export default function AddItemDialog({ open, onClose, onSuccess }: AddItemDialo
         name: "",
         sku: "",
         hsCode: "",
+        origin: "unknown" as "unknown" | "domestic" | "imported",
         unit: "",
         type: "goods" as ItemType,
         salesPrice: "",
@@ -208,6 +209,7 @@ export default function AddItemDialog({ open, onClose, onSuccess }: AddItemDialo
                 name: form.name.trim(),
                 sku: form.sku.trim() || undefined,
                 hsCode: form.hsCode.trim() || undefined,
+                origin: form.origin,
                 unit: form.unit || undefined,
                 type: form.type,
                 salesPrice: form.salesPrice ? Number(form.salesPrice) : undefined,
@@ -238,7 +240,7 @@ export default function AddItemDialog({ open, onClose, onSuccess }: AddItemDialo
             onClose();
             // Reset form
             setForm({
-                name: "", sku: "", hsCode: "", unit: "", type: "goods",
+                name: "", sku: "", hsCode: "", origin: "unknown", unit: "", type: "goods",
                 salesPrice: "", purchasePrice: "", minStockLevel: "", reorderQty: "", openingQty: "", openingPrice: "",
                 groupId: "", incomeAccountId: "", expenseAccountId: "", taxCodeIds: []
                 , trackInventory: true, isSerialized: false, isKit: false, tracksBatch: false, tracksLot: false, tracksExpiry: false,
@@ -341,6 +343,17 @@ export default function AddItemDialog({ open, onClose, onSuccess }: AddItemDialo
                                     />
                                 </label>
                             </div>
+
+                            {form.type === "goods" && (
+                                <label className="space-y-1.5 block">
+                                    <span className="text-xs font-bold text-slate-600 dark:text-slate-400 ml-1">GOODS ORIGIN</span>
+                                    <select value={form.origin} onChange={e => update("origin", e.target.value as typeof form.origin)} className="h-12 w-full rounded-2xl border bg-slate-50 px-3 text-sm dark:bg-slate-900">
+                                        <option value="unknown">Not classified</option>
+                                        <option value="domestic">Domestic</option>
+                                        <option value="imported">Imported</option>
+                                    </select>
+                                </label>
+                            )}
 
                             <div className="grid grid-cols-2 gap-5">
                                 <label className="space-y-1.5">

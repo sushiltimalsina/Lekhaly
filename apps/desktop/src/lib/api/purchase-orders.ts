@@ -25,6 +25,8 @@ export type PurchaseOrderInput = {
     partyId: string;
     orderDate?: string; // ISO
     orderDateBs?: string; // BS string
+    dueDate?: string | null;
+    dueDateBs?: string | null;
     expectedDelivery?: string; // ISO
     expectedDeliveryBs?: string; // BS string
     vendorRef?: string;
@@ -49,6 +51,8 @@ export type PurchaseOrderRecord = {
     partyName?: string;
     orderDate: string;
     orderDateBs: string;
+    dueDate?: string | null;
+    dueDateBs?: string | null;
     expectedDelivery?: string;
     expectedDeliveryBs?: string;
     vendorRef?: string;

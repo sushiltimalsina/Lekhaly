@@ -14,6 +14,7 @@ import RegisterBackButton from "@/components/app/register-back-button";
 import { ArrowLeft, Printer, MoreVertical, Trash2, CheckCircle2, Receipt, UserRound, Calendar, FileText, Download } from "lucide-react";
 import { Button } from "@lekhaly/ui";
 import { cn } from "@/lib/utils";
+import { SettlementAllocationPanel } from "@/components/app/settlement-allocation-panel";
 
 export default function SalesReturnDetailPage() {
     const params = useParams();
@@ -164,6 +165,10 @@ export default function SalesReturnDetailPage() {
                 </div>
 
                 {error ? <div className="mb-6 rounded-xl border border-red-600/30 bg-red-600/10 px-4 py-3 text-sm text-red-700">{error}</div> : null}
+
+                {status === "posted" && invoice?.voucherId && invoice?.partyId && <SettlementAllocationPanel
+                    partyId={invoice.partyId} targetVoucherId={invoice.voucherId} targetType="sales_return"
+                    currency={invoice.documentCurrency || "NPR"} />}
 
                 <div className="grid gap-6 lg:grid-cols-3">
                     <div className="lg:col-span-2 space-y-6">

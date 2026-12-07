@@ -11,6 +11,8 @@ describe("Purchase order invoice conversion", () => {
       status: "received",
       vendorRef: "QUOTE-1",
       terms: "Delivery included",
+      dueDate: new Date("2030-01-10T00:00:00.000Z"),
+      dueDateBs: "2086-09-26",
       items: [{
         itemId: "item-1",
         item: { expenseAccountId: "expense" },
@@ -46,6 +48,8 @@ describe("Purchase order invoice conversion", () => {
       voucherType: "purchase",
       referenceNo: "PO-1",
       termsText: "Delivery included",
+      dueDate: order.dueDate,
+      dueDateBs: order.dueDateBs,
       lines: [
         expect.objectContaining({ accountId: "expense", itemId: "item-1", qty: 2, debit: 100 }),
         expect.objectContaining({ accountId: "input-vat", debit: 13 }),

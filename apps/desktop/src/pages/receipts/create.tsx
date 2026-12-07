@@ -116,6 +116,9 @@ export default function ReceiptCreatePage() {
     const navigate = useNavigate();
     const [searchParams] = useSearchParams();
     const editId = searchParams.get("id");
+    const prefillPartyId = searchParams.get("partyId");
+    const prefillAmount = searchParams.get("amount") || "";
+    const prefillApplied = React.useRef(false);
     const [loading, setLoading] = React.useState(false);
     const [sending, setSending] = React.useState(false);
     const [error, setError] = React.useState<string | null>(null);
@@ -177,6 +180,18 @@ export default function ReceiptCreatePage() {
             setRecentVouchers(list);
         }).catch(console.error);
     }, []);
+
+    React.useEffect(() => {
+        if (prefillApplied.current || !prefillPartyId || !parties.length || editId) return;
+        const party = parties.find((candidate) => candidate.id === prefillPartyId);
+        if (!party) return;
+        prefillApplied.current = true;
+        setLines([
+            { id: "settlement-tender", type: "dr", accountId: "", partyId: "", description: "Cash or bank received", amount: prefillAmount },
+            { id: "settlement-party", type: "cr", accountId: party.receivableAccountId || "", partyId: party.id, description: "Invoice settlement", amount: prefillAmount },
+        ]);
+        setForm((current) => ({ ...current, memo: `Settlement for ${party.name}` }));
+    }, [parties, prefillPartyId, prefillAmount, editId]);
 
     // Load existing draft in edit mode
     React.useEffect(() => {

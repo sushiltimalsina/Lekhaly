@@ -8,6 +8,8 @@ export const CreatePartySchema = z.object({
   address: z.string().trim().max(200).optional(),
   panNumber: z.string().trim().max(40).optional(),
   vatNumber: z.string().trim().max(40).optional(),
+  taxRegistrationStatus: z.enum(["unknown", "vat_registered", "pan_registered", "unregistered_business", "unregistered_individual", "foreign"]).optional(),
+  creditDays: z.number().int().min(0).max(3650).optional().nullable(),
   receivableAccountId: z.string().uuid().optional(),
   payableAccountId: z.string().uuid().optional()
 });

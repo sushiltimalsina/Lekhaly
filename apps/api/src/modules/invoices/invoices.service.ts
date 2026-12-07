@@ -2,7 +2,7 @@ import { BadRequestException, ConflictException, ForbiddenException, Injectable,
 import { Prisma, VoucherStatus, VoucherType } from "@prisma/client";
 import { PrismaService } from "../../common/prisma/prisma.service";
 import type { AuthUser } from "../../common/auth/auth.types";
-import { resolveAdDate } from "../../common/date/nepali-date";
+import { adToBsDate, resolveAdDate } from "../../common/date/nepali-date";
 import { InventoryService } from "../inventory/inventory.service";
 import crypto from "crypto";
 import {
@@ -10,6 +10,7 @@ import {
   validateReturnSerials, type ReturnStockMode
 } from "../../common/transactions/return-allocation";
 import { lockCompanyPosting } from "../../common/transactions/posting-lock";
+import { deriveDueDate, isVatRegistered, requireImportedGoodsHsCode } from "../../common/transactions/transaction-validation";
 import { requireMatchingFulfillment } from "../../common/transactions/fulfilled-quantity";
 import { identitySnapshot, itemSnapshot } from "../../common/transactions/document-snapshot";
 
@@ -360,7 +361,8 @@ export class InvoicesService {
         ...line,
         itemId: original.itemId,
         originalLineId: original.id,
-        description: original.description ?? undefined,
+        description: original.description ?? (original.itemSnapshot && typeof original.itemSnapshot === "object" && "name" in original.itemSnapshot
+          ? String((original.itemSnapshot as { name: unknown }).name) : undefined),
         qty: qty.toNumber(),
         rate: original.rate.toNumber(),
         taxCodeId: original.taxCodeId ?? undefined,
@@ -402,10 +404,13 @@ export class InvoicesService {
       throw new BadRequestException("Original invoice and return details only apply to a return");
     }
     const requestedItems = original?.items ?? input.items;
+    if (input.type === "sales" && input.items.some((line) => !line.itemId)) {
+      throw new BadRequestException("Sales invoice lines require an item or service");
+    }
     await this.validateItems(user.companyId, requestedItems, db);
     await Promise.all([
       input.paymentMethodId && db.paymentMethod.findFirstOrThrow({
-        where: { id: input.paymentMethodId, companyId: user.companyId }, select: { id: true }
+        where: { id: input.paymentMethodId, companyId: user.companyId, isActive: true }, select: { id: true }
       }).catch(() => { throw new BadRequestException("Invalid payment method"); }),
       input.saleTypeId && db.saleType.findFirstOrThrow({
         where: { id: input.saleTypeId, companyId: user.companyId }, select: { id: true }
@@ -435,9 +440,17 @@ export class InvoicesService {
     const itemDefaults = itemIds.length
       ? await db.item.findMany({
         where: { id: { in: itemIds }, companyId: user.companyId },
-        select: { id: true, taxCodeId: true }
+        select: { id: true, name: true, unit: true, taxCodeId: true }
       })
       : [];
+    if (input.type === "sales") {
+      const catalog = new Map(itemDefaults.map((item) => [item.id, item]));
+      for (const line of input.items) {
+        const item = line.itemId ? catalog.get(line.itemId) : undefined;
+        if (!item) throw new BadRequestException("Sales invoice lines require a valid item or service");
+        if (!item.unit?.trim()) throw new BadRequestException(`${item.name} requires a unit before it can be invoiced`);
+      }
+    }
 
     const explicitTaxIds = Array.from(
       new Set(
@@ -475,6 +488,7 @@ export class InvoicesService {
       if (tax) itemTaxMap.set(item.id, [tax]);
     }
 
+    const itemNameById = new Map(itemDefaults.map((item) => [item.id, item.name]));
     const itemsWithTax = original?.items ?? requestedItems.map((item) => {
       const price = new Prisma.Decimal(item.qty).mul(item.rate).toDecimalPlaces(2);
       const chosenTaxCodes = Array.isArray(item.taxCodeIds)
@@ -501,6 +515,7 @@ export class InvoicesService {
 
       return {
         ...item,
+        description: item.description?.trim() || (item.itemId ? itemNameById.get(item.itemId) : undefined),
         amount,
         taxAmount,
         taxCodeId: singleTaxId,
@@ -884,6 +899,9 @@ export class InvoicesService {
       if (!invoice) throw new NotFoundException("Invoice not found");
       if (invoice.status === "posted") return invoice;
       if (invoice.status !== "draft") throw new ForbiddenException("Only draft invoices can be posted");
+      if (invoice.type === "sales" && !invoice.paymentMethodId) {
+        throw new BadRequestException("Select a payment method before posting the sales invoice");
+      }
 
       const preview = await this.preview(user, {
         type: invoice.type as "sales" | "sales_return",
@@ -936,7 +954,7 @@ export class InvoicesService {
           id: true,
           activeFiscalSessionId: true,
           lockDate: true,
-          baseCurrency: true, name: true, address: true, panNumber: true, vatNumber: true,
+          baseCurrency: true, name: true, address: true, panNumber: true, vatNumber: true, taxRegistrationStatus: true,
           invoicePrefix: true,
           invoiceSuffix: true,
           nextInvoiceNumber: true,
@@ -962,6 +980,9 @@ export class InvoicesService {
       const inventorySettings = await this.getInventorySettings(user.companyId, tx);
       const itemIds = [...new Set(invoice.items.map((line) => line.itemId).filter((id): id is string => Boolean(id)))];
       const catalog = await tx.item.findMany({ where: { companyId: user.companyId, id: { in: itemIds } } });
+      if (!isSalesReturn) {
+        for (const item of catalog) requireImportedGoodsHsCode(item);
+      }
       const trackedItems = new Set(catalog.filter((item) => item.trackInventory && item.type !== "services").map((item) => item.id));
       const stockItems = invoice.items.filter((item) => item.itemId && trackedItems.has(item.itemId));
       const dispatches = !isSalesReturn && (invoice.stockDispatchId || invoice.salesOrderId)
@@ -996,8 +1017,18 @@ export class InvoicesService {
       }) : [];
       const issuerSnapshot = preview.originalIssuer ?? identitySnapshot(numberingCompany);
       const documentCurrency = preview.originalCurrency ?? numberingCompany.baseCurrency;
+      let dueDate = isSalesReturn ? undefined : invoice.dueDate ?? undefined;
+      let dueDateBs = isSalesReturn ? undefined : invoice.dueDateBs ?? undefined;
+      if (!isSalesReturn && !dueDate) {
+        const customerTerms = await tx.party.findFirst({
+          where: { id: invoice.partyId, companyId: user.companyId }, select: { creditDays: true }
+        });
+        dueDate = deriveDueDate(invoice.date, customerTerms?.creditDays);
+        if (dueDate) dueDateBs = adToBsDate(dueDate);
+      }
+      if (dueDate && dueDate < invoice.date) throw new BadRequestException("Invoice due date cannot be before the invoice date");
       if (!isSalesReturn && preview.totals.vatAmount.gt(0)) {
-        if (!numberingCompany.vatNumber?.trim()) throw new BadRequestException("A company VAT registration is required to issue an invoice with VAT");
+        if (!isVatRegistered(numberingCompany.taxRegistrationStatus, numberingCompany.vatNumber)) throw new BadRequestException("A VAT-registered company is required to issue an invoice with VAT");
         if (!numberingCompany.address?.trim() || !("address" in (preview.partySnapshot as object)) ||
             !(preview.partySnapshot as { address?: string }).address?.trim()) {
           throw new BadRequestException("Enter the company and customer billing addresses before issuing a full tax invoice");
@@ -1455,6 +1486,8 @@ export class InvoicesService {
           documentCurrency,
           vatAmount: preview.totals.vatAmount,
           total: preview.totals.total,
+          dueDate: dueDate ?? null,
+          dueDateBs: dueDateBs ?? null,
           voucherId: voucher.id,
           invoiceNo: voucherNumber
         }
@@ -1628,6 +1661,7 @@ export class InvoicesService {
           saleTypeId: input.saleTypeId,
           items: {
             create: preview.items.map((item: any) => ({
+              originalLineId: item.originalLineId || null,
               itemId: item.itemId,
               description: item.description,
               qty: new Prisma.Decimal(item.qty),

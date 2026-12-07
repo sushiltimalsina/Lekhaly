@@ -55,6 +55,8 @@ components:
           enum: [sales_invoice, sales_return, purchase, purchase_return, receipt, payment, journal, opening, reversal]
         voucherDate: { type: string, format: date-time }
         voucherDateBs: { type: string }
+        dueDate: { type: string, format: date-time, description: Optional unless party credit terms are configured; otherwise derived at posting }
+        dueDateBs: { type: string }
         partyId: { type: string }
         memo: { type: string }
         referenceNo: { type: string, description: Evidence reference for an alternative purchase document }
@@ -101,6 +103,18 @@ components:
         items:
           type: array
           items: { $ref: "#/components/schemas/InvoiceItemInput" }
+    PartyInput:
+      type: object
+      properties:
+        panNumber: { type: string }
+        vatNumber: { type: string }
+        taxRegistrationStatus: { type: string, enum: [unknown, vat_registered, pan_registered, unregistered_business, unregistered_individual, foreign] }
+        creditDays: { type: integer, minimum: 0, maximum: 3650 }
+    ItemInput:
+      type: object
+      properties:
+        hsCode: { type: string, maxLength: 32 }
+        origin: { type: string, enum: [unknown, domestic, imported] }
     ExpenseDraftInput:
       type: object
       required: [amount, expenseAccountId, paymentAccountId]
@@ -321,6 +335,43 @@ paths:
           required: true
           schema: { type: string }
       responses: { "200": { description: OK } }
+  /vouchers/open-balances:
+    get:
+      parameters:
+        - in: query
+          name: partyId
+          required: true
+          schema: { type: string, format: uuid }
+      responses: { "200": { description: Party voucher control-account balances and remaining allocatable amounts } }
+  /vouchers/{id}/allocations:
+    get:
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string, format: uuid }
+      responses: { "200": { description: Settlement allocations involving this voucher } }
+    post:
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string, format: uuid }
+        - in: header
+          name: Idempotency-Key
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [targetVoucherId, amount]
+              properties:
+                targetVoucherId: { type: string, format: uuid }
+                amount: { type: number, exclusiveMinimum: 0 }
+      responses: { "200": { description: Allocation created; source and target remaining amounts returned } }
   /vouchers/{id}/void:
     post:
       parameters:
