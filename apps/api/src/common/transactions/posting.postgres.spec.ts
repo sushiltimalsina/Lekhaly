@@ -993,6 +993,14 @@ run("Transaction posting on PostgreSQL", () => {
         }
       })
     ]);
+    expect(customerAdvanceAccount).toMatchObject({
+      type: "liability",
+      controlPurpose: "customer_advance"
+    });
+    expect(supplierAdvanceAccount).toMatchObject({
+      type: "asset",
+      controlPurpose: "supplier_advance"
+    });
     const openingParty = await db.party.create({
       data: {
         companyId: user.companyId,
@@ -1036,10 +1044,19 @@ run("Transaction posting on PostgreSQL", () => {
       expect(openingResponse.body.status).toBe("posted");
       const voucherCurrency = await db.voucher.findUniqueOrThrow({
         where: { id: openingVoucherId },
-        select: { documentCurrency: true, documentExchangeRate: true }
+        select: {
+          documentCurrency: true,
+          documentExchangeRate: true,
+          fiscalSessionId: true,
+          voucherDate: true,
+          voucherType: true
+        }
       });
       expect(voucherCurrency.documentCurrency).toBe("USD");
       expect(voucherCurrency.documentExchangeRate.equals(133)).toBe(true);
+      expect(voucherCurrency.fiscalSessionId).toBe(fiscalId);
+      expect(voucherCurrency.voucherDate.toISOString()).toBe(date.toISOString());
+      expect(voucherCurrency.voucherType).toBe("opening");
       const lines = await db.voucherLine.findMany({
         where: { voucherId: openingVoucherId },
         orderBy: { lineNo: "asc" }
