@@ -1731,7 +1731,7 @@ function PurchaseDocumentContent({ mode }: { mode: PurchaseDocumentMode }) {
                                                             }}
                                                             options={items}
                                                             getLabel={(it) => `${it.name}${it.sku ? ` [${it.sku}]` : ""}`}
-                                                            getDetail={(it) => `${it.sku || it.code ? (it.sku || it.code) + ' | ' : ''}Stock: ${it.stock ?? 0}`}
+                                                            getDetail={(it) => `${it.sku || it.code ? (it.sku || it.code) + ' | ' : ''}${it.hsCode ? `HS code: ${it.hsCode} | ` : ''}Stock: ${it.stock ?? 0}`}
                                                             onEnterNext={() => safeFocus(rowRefs.current.qty[idx])}
                                                             leftIcon={<Search className="h-4 w-4" />}
                                                             buttonClassName="h-11 rounded-2xl bg-white dark:bg-slate-900 pr-[100px]"

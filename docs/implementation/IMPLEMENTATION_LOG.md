@@ -307,3 +307,8 @@ Append entries chronologically. Do not rewrite earlier results.
 
 - Extended Chromium coverage to select customer/supplier parties in sales and purchase invoice editors as well as source parties in both return editors.
 - Verification: all four invoice/return editor journeys display separate PAN, VAT and address values (4/4); web `tsc --noEmit` passed. Remaining F11 work includes conditional registration behavior and HS UI parity across the six transaction page families.
+
+## F11 imported HS selector parity
+
+- Added imported item HS code to sales and purchase invoice item-selector detail text on web and desktop. HS code remains optional for unclassified/domestic items; existing backend validation continues to enforce declared imported-item codes.
+- Verification: Chromium sales/purchase invoice selectors find and display HS `8471.30`; combined invoice/return identity-and-HS suite passed 4/4. Web and desktop TypeScript checks passed. Six-form conditional validation remains open.

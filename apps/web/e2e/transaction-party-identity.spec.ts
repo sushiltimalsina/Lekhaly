@@ -7,6 +7,7 @@ const sourceParty = {
 
 async function stubEditorApis(page: import("@playwright/test").Page, type: "customer" | "supplier") {
   const party = { ...sourceParty, type, isActive: true, receivableAccountId: "ar-1", payableAccountId: "ap-1" };
+  const importedItem = { id: "imported-item", name: "Portable Computer", type: "goods", unit: "each", sku: "PC-1", hsCode: "8471.30", trackInventory: false, isActive: true, salesPrice: "100", purchasePrice: "80" };
   await page.addInitScript(() => localStorage.setItem("lekhaly_token", "playwright-placeholder"));
   await page.route("**/v1/auth/company", (route) => route.fulfill({ json: { id: "company-1", name: "E2E Company", onboardingCompleted: true } }));
   await page.route("**/v1/fiscal-sessions/active", (route) => route.fulfill({ status: 404, json: { message: "No active session" } }));
@@ -16,7 +17,7 @@ async function stubEditorApis(page: import("@playwright/test").Page, type: "cust
   await page.route("**/v1/inventory/goods-receipts?**", (route) => route.fulfill({ json: { data: [], meta: { total: 0, page: 1, lastPage: 1 } } }));
   await page.route("**/v1/parties?**", (route) => route.fulfill({ json: [party] }));
   await page.route("**/v1/accounts?**", (route) => route.fulfill({ json: [{ id: type === "customer" ? "ar-1" : "ap-1", code: type === "customer" ? "1121" : "3111", name: "Trade Control", type: type === "customer" ? "asset" : "liability", isActive: true, isPostable: true }] }));
-  await page.route("**/v1/items?**", (route) => route.fulfill({ json: [] }));
+  await page.route("**/v1/items?**", (route) => route.fulfill({ json: [importedItem] }));
   await page.route("**/v1/bill-sundries?**", (route) => route.fulfill({ json: [] }));
   await page.route("**/v1/taxes?**", (route) => route.fulfill({ json: [] }));
   await page.route("**/v1/payment-methods?**", (route) => route.fulfill({ json: [{ id: "payment-method-1", name: "Credit", isActive: true }] }));
@@ -35,6 +36,12 @@ async function selectParty(page: import("@playwright/test").Page) {
   await expect(page.getByText("PAN 111111111")).toBeVisible();
   await expect(page.getByText("VAT 222222222")).toBeVisible();
   await expect(page.getByText("42 Test Road")).toBeVisible();
+}
+
+async function expectImportedHsVisible(page: import("@playwright/test").Page) {
+  await page.getByRole("button").filter({ hasText: "Search item" }).first().click();
+  await page.getByPlaceholder(/Type to search/).fill("8471.30");
+  await expect(page.getByText("HS code: 8471.30")).toBeVisible();
 }
 
 test("sales return header shows both PAN and VAT from the original customer", async ({ page }) => {
@@ -64,6 +71,7 @@ test("purchase return header shows both PAN and VAT from the original supplier",
 test("sales invoice header shows both PAN and VAT for the selected customer", async ({ page }) => {
   await page.goto("/sales/create");
   await selectParty(page);
+  await expectImportedHsVisible(page);
 });
 
 test("purchase invoice header shows both PAN and VAT for the selected supplier", async ({ page }) => {
@@ -75,4 +83,5 @@ test("purchase invoice header shows both PAN and VAT for the selected supplier",
   await expect(page.getByText("PAN 111111111")).toBeVisible();
   await expect(page.getByText("VAT 222222222")).toBeVisible();
   await expect(page.getByText("42 Test Road")).toBeVisible();
+  await expectImportedHsVisible(page);
 });

@@ -1734,7 +1734,7 @@ function SalesDocumentContent({ mode }: { mode: DocumentMode }) {
                               }}
                               getDetail={(it) => {
                                 if (it.type === "services") return "Service";
-                                return `Stock: ${it.stock ?? 0} ${it.unit ?? ""}`;
+                                return `${it.hsCode ? `HS code: ${it.hsCode} | ` : ""}Stock: ${it.stock ?? 0} ${it.unit ?? ""}`;
                               }}
                               onEnterNext={() => safeFocus(rowRefs.current.qty[idx])}
                               onKeyDownCustom={(e) => {
