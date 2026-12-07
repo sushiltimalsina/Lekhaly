@@ -230,3 +230,10 @@ Append entries chronologically. Do not rewrite earlier results.
 - Added profile editing and statement views to web and desktop; the web directory-to-profile-to-statement Chromium journey passes.
 - Verification: API/web/desktop TypeScript checks passed; guarded PostgreSQL transaction suite 14/14 verifies custom AR invoice statement closing balance and unrelated journal exclusion; Playwright party-directory browser journey 1/1 passed.
 - Remaining: statement export/confirmation and full settlement/refund browser journeys; F04-F08 UI E2E remains the next P0 path.
+
+## 2026-12-07 — F04/F06/F07 settlement browser coverage
+
+- Added Chromium journeys for sales invoice receipt allocation, remaining-balance prefilled receipt link, purchase invoice supplier payment allocation, sales-return refund payment allocation, and purchase-return refund receipt allocation.
+- Browser assertions verify source/target IDs, allocated amount and success state. The browser tests stub API responses; accounting correctness remains separately verified in guarded PostgreSQL integration, including mixed cash/bank and partial allocation.
+- Verification: sales/purchase allocation E2E 2/2; return/refund E2E 2/2. Party profile/statement E2E 1/1 remains passing.
+- Remaining: mixed-tender UI, actual receipt/payment create-post-allocation through real API, desktop E2E, and unapplied-credit UX (F05/F08).
