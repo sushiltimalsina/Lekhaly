@@ -277,6 +277,7 @@ export default function PurchaseOrderDetailPage() {
                                                     <span className="font-bold text-slate-800 dark:text-slate-100">{l.itemName || l.itemId}</span>
                                                     {l.description && <span className="text-[11px] text-slate-400 font-medium italic mt-0.5">{l.description}</span>}
                                                     {l.item?.hsCode && <span className="text-[10px] text-slate-500 mt-1">HS code: {l.item.hsCode}</span>}
+                                                    {l.item && [l.item.productType, l.item.size, l.item.model, l.item.brand].some(Boolean) && <span className="text-[10px] text-slate-500 mt-1">{[l.item.productType, l.item.size, l.item.model, l.item.brand].filter(Boolean).join(" · ")}</span>}
                                                 </div>
                                             </td>
                                             <td className="px-8 py-5 text-center font-bold text-slate-600 dark:text-slate-400 tabular-nums">

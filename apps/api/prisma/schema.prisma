@@ -620,6 +620,10 @@ model Item {
   name     String
   sku      String?
   hsCode   String?
+  productType String?
+  size     String?
+  model    String?
+  brand    String?
   origin   ItemOrigin @default(unknown)
   unit     String?
   baseUnit String?

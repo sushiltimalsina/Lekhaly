@@ -216,6 +216,7 @@ export default function PurchaseReturnDetailPage() {
                                                         {description && description.toLowerCase() !== itemName.trim().toLowerCase() && (
                                                             <div className="text-xs text-muted-foreground mt-1">{description}</div>
                                                         )}
+                                                        {[l.itemSnapshot?.productType ?? l.item?.productType, l.itemSnapshot?.size ?? l.item?.size, l.itemSnapshot?.model ?? l.item?.model, l.itemSnapshot?.brand ?? l.item?.brand, l.itemSnapshot?.hsCode ?? l.item?.hsCode].filter(Boolean).length > 0 && <div className="text-[10px] text-muted-foreground mt-1">{[l.itemSnapshot?.productType ?? l.item?.productType, l.itemSnapshot?.size ?? l.item?.size, l.itemSnapshot?.model ?? l.item?.model, l.itemSnapshot?.brand ?? l.item?.brand, l.itemSnapshot?.hsCode ?? l.item?.hsCode].filter(Boolean).join(" · ")}</div>}
                                                     </td>
                                                     <td className="py-5 text-right font-medium text-foreground">{qty || 1}</td>
                                                     <td className="py-5 text-right font-medium text-foreground"><MoneyText value={rate} /></td>

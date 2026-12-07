@@ -5,6 +5,10 @@ type PrintLine = {
   description: string;
   unit?: string | null;
   hsCode?: string | null;
+  productType?: string | null;
+  size?: string | null;
+  model?: string | null;
+  brand?: string | null;
   qty: Prisma.Decimal;
   rate: Prisma.Decimal;
   amount: Prisma.Decimal;
@@ -92,7 +96,7 @@ export function renderTransactionPrint(document: PrintTransaction) {
     <div class="parties">${identity(document.sellerLabel ?? "Supplier", document.seller)}${identity(document.buyerLabel ?? "Buyer", document.buyer)}</div>
     <table><thead><tr><th>No.</th><th>Description</th>${showHsCode ? "<th>HS code</th>" : ""}<th>Unit</th>
       <th class="number">Quantity</th><th class="number">Unit price</th><th class="number">Value</th><th class="number">VAT</th></tr></thead>
-      <tbody>${document.lines.map((line, index) => `<tr><td>${index + 1}</td><td>${escapeHtml(line.description)}</td>
+      <tbody>${document.lines.map((line, index) => `<tr><td>${index + 1}</td><td>${escapeHtml(line.description)}${[line.productType, line.size, line.model, line.brand].some(Boolean) ? `<small class="product-details">${[line.productType, line.size, line.model, line.brand].filter(Boolean).map(escapeHtml).join(" · ")}</small>` : ""}</td>
         ${showHsCode ? `<td>${escapeHtml(line.hsCode)}</td>` : ""}<td>${escapeHtml(line.unit)}</td>
         <td class="number">${line.qty}</td><td class="number">${money(line.rate)}</td><td class="number">${money(line.amount)}</td>
         <td class="number">${money(line.vat)}</td></tr>`).join("")}</tbody></table>

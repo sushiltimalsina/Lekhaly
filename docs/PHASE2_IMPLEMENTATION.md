@@ -15,6 +15,7 @@ This report is the `.md` deliverable requested alongside the code. It records th
 - Added centralized validation helpers for registration identifiers, recoverable purchase VAT evidence, imported-goods HS codes, and credit-term due-date derivation.
 - Purchase posting now requires a VAT-registered company and supplier plus supplier invoice evidence when recovering input VAT. Imported goods require an HS code containing at least the first four numeric digits before posting, matching VAT Rules Rule 17; services and domestic goods do not trigger that rule.
 - Sales posting uses explicit VAT registration state for output VAT behavior and validates imported-goods HS classification.
+- Added optional product type, size, model and brand fields to item records and transaction snapshots; invoice/return print output and order detail print views include these values where recorded.
 - Added party credit days and due-date persistence for invoices/vouchers. Invoice posting derives a due date from party terms when configured and validates dates. Sales and purchase editors display party identity/status/terms and set due dates from terms.
 - Party and item create dialogs and full create pages now expose registration status/identifiers, credit terms, and item origin. The company configuration page supports separate PAN, VAT, and registration status.
 - Fixed party forms to submit the PAN field using the API's `panNumber` name.

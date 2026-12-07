@@ -191,3 +191,10 @@ Append entries chronologically. Do not rewrite earlier results.
 - Recoverable input VAT now requires both supplier and purchaser addresses to be recorded, in addition to registration status, supplier VAT invoice reference and date. Zero-recovery lines do not gain these new address restrictions.
 - Verification: isolated PostgreSQL verifies missing supplier/purchaser address rejection and restored valid purchase/return posting; suite 11/11 and API typecheck passed.
 - Basis: IRD VAT Rules Rule 17 Schedule 5 calls for seller and buyer address fields (official consolidated rules PDF: https://ird.gov.np/public/pdf/1365577538.pdf).
+
+## 2026-12-07 — F11 statutory item descriptors
+
+- Added optional product type, size, model and brand to item records, create/edit APIs, web/desktop item forms, transaction snapshots and print lines. Sales/purchase order detail print views show the same item descriptors and HS code.
+- Added an additive Prisma migration and applied the exact SQL through the guarded isolated PostgreSQL test setup. Regression verifies all four document kinds retain the original descriptors and HS code after catalog edits.
+- Verification: Prisma client generation and API typecheck passed; PostgreSQL + print tests passed 12/12; web and desktop typechecks passed.
+- Remaining: verify imported item descriptors are populated from import declaration evidence; the current catalog does not yet store the declaration number or source document.

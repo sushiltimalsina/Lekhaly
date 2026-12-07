@@ -1802,7 +1802,7 @@ export class VouchersService {
       include: {
         lines: {
           include: {
-            item: { select: { id: true, name: true, hsCode: true, unit: true, type: true, trackInventory: true, isSerialized: true } },
+            item: { select: { id: true, name: true, hsCode: true, productType: true, size: true, model: true, brand: true, unit: true, type: true, trackInventory: true, isSerialized: true } },
             account: { select: { id: true, name: true } },
             returnLines: { where: { voucher: { companyId: user.companyId, status: "posted" } }, select: { qty: true } }
           },

@@ -206,6 +206,7 @@ export default function SalesReturnDetailPage() {
                                                             <div className="font-bold text-foreground">{it.itemName || it.name || "—"}</div>
                                                         )}
                                                         <div className="text-xs text-muted-foreground mt-1">{it.description || "Sales return recorded"}</div>
+                                                        {[it.itemSnapshot?.productType ?? it.item?.productType, it.itemSnapshot?.size ?? it.item?.size, it.itemSnapshot?.model ?? it.item?.model, it.itemSnapshot?.brand ?? it.item?.brand, it.itemSnapshot?.hsCode ?? it.item?.hsCode].filter(Boolean).length > 0 && <div className="text-[10px] text-muted-foreground mt-1">{[it.itemSnapshot?.productType ?? it.item?.productType, it.itemSnapshot?.size ?? it.item?.size, it.itemSnapshot?.model ?? it.item?.model, it.itemSnapshot?.brand ?? it.item?.brand, it.itemSnapshot?.hsCode ?? it.item?.hsCode].filter(Boolean).join(" · ")}</div>}
                                                     </td>
                                                     <td className="py-5 text-right font-medium text-foreground">{qty}</td>
                                                     <td className="py-5 text-right font-medium text-foreground"><MoneyText value={rate} /></td>

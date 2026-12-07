@@ -46,6 +46,11 @@ run("Transaction posting on PostgreSQL", () => {
     }
     db = new PrismaService();
     await db.$connect();
+    const fs = require("node:fs") as typeof import("node:fs");
+    const path = require("node:path") as typeof import("node:path");
+    const descriptorMigration = fs.readFileSync(path.resolve(process.cwd(), "prisma/migrations/20261207210000_item_invoice_descriptors/migration.sql"), "utf8")
+      .replace(/--.*$/gm, "").trim().replace(/;$/, "");
+    await db.$executeRawUnsafe(descriptorMigration);
     inventory = new InventoryService(db);
     invoices = new InvoicesService(db, inventory);
     vouchers = new VouchersService(db, inventory);
@@ -568,6 +573,7 @@ run("Transaction posting on PostgreSQL", () => {
     const revenue = await db.chartOfAccount.findFirstOrThrow({ where: { companyId: user.companyId, code: "4000" } });
     const imported = await db.item.create({ data: {
       companyId: user.companyId, name: "Imported device", type: "goods", origin: "imported", unit: "each", trackInventory: false,
+      productType: "Portable computer", size: "14 inch", model: "X-1", brand: "Example",
       incomeAccountId: revenue.id,
       expenseAccountId: expenseId
     } });
@@ -579,15 +585,19 @@ run("Transaction posting on PostgreSQL", () => {
     await db.item.update({ where: { id: imported.id }, data: { hsCode: "8471.30" } });
     const sale = await invoices.post(user, salesDraft.id);
     const saleLine = (await invoices.getById(user, sale.id)).items[0];
-    expect((await new PdfService(db).printInvoice(user, sale.id)).html).toContain("8471.30");
-    await db.item.update({ where: { id: imported.id }, data: { hsCode: "9999.00" } });
+    const salesPrint = (await new PdfService(db).printInvoice(user, sale.id)).html;
+    expect(salesPrint).toContain("8471.30");
+    expect(salesPrint).toContain("Portable computer · 14 inch · X-1 · Example");
+    await db.item.update({ where: { id: imported.id }, data: { hsCode: "9999.00", productType: "Changed type", size: "Changed size", model: "Changed model", brand: "Changed brand" } });
     const salesReturn = await invoices.createDraft(user, {
       type: "sales_return", date, partyId: customerId, receivableAccountId: receivableId,
       originalInvoiceId: sale.id, returnReason: "Imported device return", returnStockMode: "financial_only",
       items: [{ originalLineId: saleLine.id, itemId: imported.id, qty: 1, rate: 40 }]
     });
     await invoices.post(user, salesReturn.id);
-    expect((await new PdfService(db).printInvoice(user, salesReturn.id)).html).toContain("8471.30");
+    const salesReturnPrint = (await new PdfService(db).printInvoice(user, salesReturn.id)).html;
+    expect(salesReturnPrint).toContain("8471.30");
+    expect(salesReturnPrint).toContain("Portable computer · 14 inch · X-1 · Example");
 
     const purchaseDraft = await vouchers.createDraft(user, {
       voucherType: "purchase", voucherDate: date, partyId: vendorId, paymentMethodId,
@@ -597,15 +607,19 @@ run("Transaction posting on PostgreSQL", () => {
     await expect(vouchers.post(user, purchaseDraft.id)).resolves.toBeDefined();
     const purchaseLine = (await vouchers.getById(user, purchaseDraft.id)).lines.find((line: any) => line.itemId);
     if (!purchaseLine) throw new Error("Posted purchase did not return its imported item line");
-    expect((await new PdfService(db).printPurchase(user, purchaseDraft.id)).html).toContain("9999.00");
-    await db.item.update({ where: { id: imported.id }, data: { hsCode: "1111.00" } });
+    const purchasePrint = (await new PdfService(db).printPurchase(user, purchaseDraft.id)).html;
+    expect(purchasePrint).toContain("9999.00");
+    expect(purchasePrint).toContain("Changed type · Changed size · Changed model · Changed brand");
+    await db.item.update({ where: { id: imported.id }, data: { hsCode: "1111.00", productType: "Final type", size: "Final size", model: "Final model", brand: "Final brand" } });
     const purchaseReturn = await vouchers.createDraft(user, {
       voucherType: "purchase_return", voucherDate: date, partyId: vendorId, originalPurchaseId: purchaseDraft.id,
       returnStockMode: "financial_only", returnReason: "Imported device purchase return",
       lines: [{ originalLineId: purchaseLine.id, itemId: imported.id, qty: 1, accountId: expenseId }]
     }) as { id: string };
     await vouchers.post(user, purchaseReturn.id);
-    expect((await new PdfService(db).printPurchase(user, purchaseReturn.id)).html).toContain("9999.00");
+    const purchaseReturnPrint = (await new PdfService(db).printPurchase(user, purchaseReturn.id)).html;
+    expect(purchaseReturnPrint).toContain("9999.00");
+    expect(purchaseReturnPrint).toContain("Changed type · Changed size · Changed model · Changed brand");
   });
 
   it("reports only each overdue invoice's unpaid balance, excluding settled and not-yet-due invoices", async () => {

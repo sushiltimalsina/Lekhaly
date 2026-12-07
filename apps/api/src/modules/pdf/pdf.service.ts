@@ -73,6 +73,10 @@ export class PdfService {
           description: line.description ?? textProperty(snapshot, "name") ?? "Item",
           unit: textProperty(snapshot, "unit"),
           hsCode: textProperty(snapshot, "hsCode"),
+          productType: textProperty(snapshot, "productType"),
+          size: textProperty(snapshot, "size"),
+          model: textProperty(snapshot, "model"),
+          brand: textProperty(snapshot, "brand"),
           qty: line.qty, rate: line.rate, amount: line.amount, vat: line.taxAmount
         };
       }),
@@ -102,6 +106,8 @@ export class PdfService {
       return {
         description: line.description ?? textProperty(snapshot, "name") ?? "Item",
         unit: textProperty(snapshot, "unit"), hsCode: textProperty(snapshot, "hsCode"),
+        productType: textProperty(snapshot, "productType"), size: textProperty(snapshot, "size"),
+        model: textProperty(snapshot, "model"), brand: textProperty(snapshot, "brand"),
         qty: line.qty, rate: line.qty.gt(0) ? amount.div(line.qty) : new Prisma.Decimal(0),
         amount, vat: line.taxAmount
       };

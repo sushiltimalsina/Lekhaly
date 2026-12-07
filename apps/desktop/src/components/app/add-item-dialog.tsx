@@ -52,6 +52,10 @@ export default function AddItemDialog({ open, onClose, onSuccess }: AddItemDialo
         name: "",
         sku: "",
         hsCode: "",
+        productType: "",
+        size: "",
+        model: "",
+        brand: "",
         origin: "unknown" as "unknown" | "domestic" | "imported",
         unit: "",
         type: "goods" as ItemType,
@@ -209,6 +213,10 @@ export default function AddItemDialog({ open, onClose, onSuccess }: AddItemDialo
                 name: form.name.trim(),
                 sku: form.sku.trim() || undefined,
                 hsCode: form.hsCode.trim() || undefined,
+                productType: form.productType.trim() || undefined,
+                size: form.size.trim() || undefined,
+                model: form.model.trim() || undefined,
+                brand: form.brand.trim() || undefined,
                 origin: form.origin,
                 unit: form.unit || undefined,
                 type: form.type,
@@ -240,7 +248,7 @@ export default function AddItemDialog({ open, onClose, onSuccess }: AddItemDialo
             onClose();
             // Reset form
             setForm({
-                name: "", sku: "", hsCode: "", origin: "unknown", unit: "", type: "goods",
+                name: "", sku: "", hsCode: "", productType: "", size: "", model: "", brand: "", origin: "unknown", unit: "", type: "goods",
                 salesPrice: "", purchasePrice: "", minStockLevel: "", reorderQty: "", openingQty: "", openingPrice: "",
                 groupId: "", incomeAccountId: "", expenseAccountId: "", taxCodeIds: []
                 , trackInventory: true, isSerialized: false, isKit: false, tracksBatch: false, tracksLot: false, tracksExpiry: false,
@@ -354,6 +362,12 @@ export default function AddItemDialog({ open, onClose, onSuccess }: AddItemDialo
                                     </select>
                                 </label>
                             )}
+                            {form.type === "goods" && <div className="grid grid-cols-2 gap-4">
+                                {([ ["productType", "PRODUCT TYPE"], ["size", "SIZE"], ["model", "MODEL"], ["brand", "BRAND"] ] as const).map(([key, label]) => <label key={key} className="space-y-1.5">
+                                    <span className="text-xs font-bold text-slate-600 dark:text-slate-400 ml-1">{label}</span>
+                                    <Input value={form[key]} onChange={e => update(key, e.target.value)} maxLength={80} />
+                                </label>)}
+                            </div>}
 
                             <div className="grid grid-cols-2 gap-5">
                                 <label className="space-y-1.5">

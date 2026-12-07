@@ -317,7 +317,7 @@ export class SalesOrdersService {
             include: {
                 items: {
                     orderBy: { createdAt: "asc" },
-                    include: { item: { select: { id: true, name: true, unit: true, hsCode: true, origin: true } } }
+                    include: { item: { select: { id: true, name: true, unit: true, hsCode: true, origin: true, productType: true, size: true, model: true, brand: true } } }
                 },
                 sundries: true,
                 invoice: { select: { id: true, status: true, invoiceNo: true } },

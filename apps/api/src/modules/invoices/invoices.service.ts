@@ -1595,7 +1595,7 @@ export class InvoicesService {
         saleType: { select: { id: true, name: true } },
         items: {
           include: {
-            item: { select: { id: true, name: true, hsCode: true, unit: true, type: true, trackInventory: true, isSerialized: true } },
+            item: { select: { id: true, name: true, hsCode: true, productType: true, size: true, model: true, brand: true, unit: true, type: true, trackInventory: true, isSerialized: true } },
             returnLines: { where: { invoice: { companyId: user.companyId, status: "posted" } }, select: { qty: true } },
             taxes: { include: { taxCode: true } }
           }

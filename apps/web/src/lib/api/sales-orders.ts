@@ -47,7 +47,7 @@ export type SalesOrderInput = {
 export type SalesOrderLine = {
     id: string;
     itemId?: string;
-    item?: { id: string; name?: string; unit?: string } | null;
+    item?: { id: string; name?: string; unit?: string; hsCode?: string | null; productType?: string | null; size?: string | null; model?: string | null; brand?: string | null } | null;
     description?: string;
     qty: number;
     rate: number;

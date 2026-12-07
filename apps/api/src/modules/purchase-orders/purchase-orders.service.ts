@@ -272,7 +272,7 @@ export class PurchaseOrdersService {
         const order = await this.prisma.purchaseOrder.findFirst({
             where: { id, companyId: user.companyId },
             include: {
-                items: { include: { item: { select: { id: true, name: true, unit: true, hsCode: true, origin: true } } }, orderBy: { createdAt: "asc" } },
+                items: { include: { item: { select: { id: true, name: true, unit: true, hsCode: true, origin: true, productType: true, size: true, model: true, brand: true } } }, orderBy: { createdAt: "asc" } },
                 sundries: true,
                 invoice: { select: { id: true, status: true, voucherNumber: true, vendorInvoiceNo: true } },
                 party: true,

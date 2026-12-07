@@ -10,11 +10,11 @@ describe("transaction print field coverage", () => {
       sellerLabel: "Seller", buyerLabel: "Customer",
       seller: { name: "Company <One>", address: "Kathmandu & Lalitpur", panNumber: "123456789", vatNumber: "VAT-1" },
       buyer: { name: "Customer", address: "Pokhara", panNumber: "987654321", vatNumber: null },
-      lines: [{ description: "Imported tea", unit: "kg", hsCode: "0902.10", qty: new Prisma.Decimal(2), rate: new Prisma.Decimal(100), amount: new Prisma.Decimal(200), vat: new Prisma.Decimal(26) }],
+      lines: [{ description: "Imported tea", unit: "kg", hsCode: "0902.10", productType: "Black tea", size: "100 g", model: "Classic", brand: "Example", qty: new Prisma.Decimal(2), rate: new Prisma.Decimal(100), amount: new Prisma.Decimal(200), vat: new Prisma.Decimal(26) }],
       adjustments: [], total: new Prisma.Decimal(226), vat: new Prisma.Decimal(26), authorization: true
     });
 
-    for (const value of ["Seller", "Customer", "Kathmandu &amp; Lalitpur", "PAN", "123456789", "VAT-1", "0902.10", "2083-08-21", "2083-09-01", "226.00"]) {
+    for (const value of ["Seller", "Customer", "Kathmandu &amp; Lalitpur", "PAN", "123456789", "VAT-1", "0902.10", "Black tea · 100 g · Classic · Example", "2083-08-21", "2083-09-01", "226.00"]) {
       expect(html).toContain(value);
     }
     expect(html).not.toContain("Company <One>");
