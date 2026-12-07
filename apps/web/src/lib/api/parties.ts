@@ -43,6 +43,8 @@ export async function createParty(input: {
   creditDays?: number;
   openingBalance?: number;
   balanceType?: "dr" | "cr";
+  receivableAccountId?: string;
+  payableAccountId?: string;
 }) {
   return apiRequest<PartyRecord>({
     method: "POST",

@@ -4,6 +4,7 @@ import * as React from "react";
 import PageHeader from "@/components/app/page-header";
 import { Input } from "@lekhaly/ui";
 import { createParty } from "@/lib/api/parties";
+import { AccountRecord, listAccounts } from "@/lib/api/accounts";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, Save, UserPlus, Mail, Phone, MapPin, Hash, Banknote } from "lucide-react";
 import Link from "next/link";
@@ -17,6 +18,9 @@ export default function NewCustomerPage() {
 
     const [form, setForm] = React.useState({
         name: "",
+        type: "customer" as "customer" | "supplier" | "both",
+        receivableAccountId: "",
+        payableAccountId: "",
         email: "",
         phone: "",
         address: "",
@@ -27,6 +31,12 @@ export default function NewCustomerPage() {
         openingBalance: "",
         balanceType: "dr" as "dr" | "cr",
     });
+    const [controlAccounts, setControlAccounts] = React.useState<AccountRecord[]>([]);
+    React.useEffect(() => {
+        Promise.all([listAccounts({ type: "asset", isActive: true, take: 100 }), listAccounts({ type: "liability", isActive: true, take: 100 })])
+            .then(([assets, liabilities]) => setControlAccounts([...assets, ...liabilities].filter((a) => a.isPostable && !a.isGroup && (a.controlPurpose === "trade_receivable" || a.controlPurpose === "trade_payable"))))
+            .catch(() => setControlAccounts([]));
+    }, []);
 
     const update = (key: keyof typeof form, value: any) => {
         setForm((prev) => ({ ...prev, [key]: value }));
@@ -44,7 +54,9 @@ export default function NewCustomerPage() {
         try {
             await createParty({
                 name: form.name.trim(),
-                type: "customer",
+                type: form.type,
+                receivableAccountId: form.receivableAccountId || undefined,
+                payableAccountId: form.payableAccountId || undefined,
                 email: form.email.trim() || undefined,
                 phone: form.phone.trim() || undefined,
                 address: form.address.trim() || undefined,
@@ -56,7 +68,7 @@ export default function NewCustomerPage() {
                 balanceType: form.balanceType,
             });
             setSuccess("Customer created successfully.");
-            setTimeout(() => router.push("/customers"), 1000);
+            setTimeout(() => router.push(form.type === "supplier" ? "/vendors" : "/customers"), 1000);
         } catch (err: any) {
             setError(err?.message ?? "Failed to create customer.");
         } finally {
@@ -93,6 +105,9 @@ export default function NewCustomerPage() {
                     </div>
 
                     <div className="grid gap-8">
+                        <label className="space-y-2 text-sm"><span className="text-xs font-bold text-slate-500 uppercase tracking-wider ml-1">Party role</span><select value={form.type} onChange={(e) => update("type", e.target.value)} className="h-14 w-full rounded-2xl border bg-slate-50 px-3 dark:bg-slate-900"><option value="customer">Customer</option><option value="supplier">Supplier</option><option value="both">Customer and supplier</option></select></label>
+                        {(form.type === "customer" || form.type === "both") && <label className="space-y-2 text-sm"><span className="text-xs font-bold text-slate-500 uppercase tracking-wider ml-1">Trade receivable account</span><select value={form.receivableAccountId} onChange={(e) => update("receivableAccountId", e.target.value)} className="h-14 w-full rounded-2xl border bg-slate-50 px-3 dark:bg-slate-900"><option value="">Use company default</option>{controlAccounts.filter((a) => a.controlPurpose === "trade_receivable").map((a) => <option key={a.id} value={a.id}>{a.code} — {a.name}</option>)}</select></label>}
+                        {(form.type === "supplier" || form.type === "both") && <label className="space-y-2 text-sm"><span className="text-xs font-bold text-slate-500 uppercase tracking-wider ml-1">Trade payable account</span><select value={form.payableAccountId} onChange={(e) => update("payableAccountId", e.target.value)} className="h-14 w-full rounded-2xl border bg-slate-50 px-3 dark:bg-slate-900"><option value="">Use company default</option>{controlAccounts.filter((a) => a.controlPurpose === "trade_payable").map((a) => <option key={a.id} value={a.id}>{a.code} — {a.name}</option>)}</select></label>}
                         <label className="space-y-2 text-sm">
                             <span className="text-xs font-bold text-slate-500 uppercase tracking-wider ml-1">Full Name *</span>
                             <Input
