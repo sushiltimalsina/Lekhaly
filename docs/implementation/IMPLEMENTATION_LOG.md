@@ -135,3 +135,9 @@ Append entries chronologically. Do not rewrite earlier results.
 - Verification: `apps/mobile` typecheck passed. API due-date derivation, rejection, persistence, retrieval and print behavior are covered by the isolated PostgreSQL suite (8/8).
 - Limitation: mobile UI behavior has not been exercised in an E2E/device run. F10 remains in progress.
 - Exact next task: document required/conditional header behavior and draft edit/retrieval across all six forms; continue print audit beyond due dates.
+
+## 2026-12-07 — F10/F11 print audit continuation
+
+- Print output now labels sales identities as Seller/Customer and purchase identities as Supplier/Purchaser. Added a renderer regression covering addresses, PAN/VAT identifiers, AD/BS due dates, HS code, escaped party content and totals.
+- Verification: focused print test passed 1/1; API `tsc --noEmit` passed. Shared renderer is used by sales invoice/return and purchase invoice/return (four document kinds); order screens use browser print and remain unverified.
+- Exact next task: complete the conditional registration/address/HS matrix and validate print content for all six forms, then continue settlement/refund UI and purchase-side F13 reconciliation.

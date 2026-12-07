@@ -34,6 +34,8 @@ export type PrintTransaction = {
   total: Prisma.Decimal;
   vat: Prisma.Decimal;
   authorization: boolean;
+  sellerLabel?: string;
+  buyerLabel?: string;
 };
 
 const escapeHtml = (value: unknown) => String(value ?? "").replace(/[&<>"']/g, (character) =>
@@ -87,7 +89,7 @@ export function renderTransactionPrint(document: PrintTransaction) {
       ${field("Original invoice", document.invoiceReference)}${field("Original invoice date (AD)", day(document.invoiceDate))}
       ${field("Supplier credit note", document.supplierNoteNo)}${field("Supplier credit note date (AD)", day(document.supplierNoteDate))}
       ${field("Reason", document.reason)}${field("Payment classification", document.payment)}${field("Currency", document.currency)}</dl>
-    <div class="parties">${identity("Supplier", document.seller)}${identity("Buyer", document.buyer)}</div>
+    <div class="parties">${identity(document.sellerLabel ?? "Supplier", document.seller)}${identity(document.buyerLabel ?? "Buyer", document.buyer)}</div>
     <table><thead><tr><th>No.</th><th>Description</th>${showHsCode ? "<th>HS code</th>" : ""}<th>Unit</th>
       <th class="number">Quantity</th><th class="number">Unit price</th><th class="number">Value</th><th class="number">VAT</th></tr></thead>
       <tbody>${document.lines.map((line, index) => `<tr><td>${index + 1}</td><td>${escapeHtml(line.description)}</td>

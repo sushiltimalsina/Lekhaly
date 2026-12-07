@@ -51,6 +51,8 @@ export class PdfService {
     const isReturn = invoice.type === "sales_return";
     return { html: renderTransactionPrint({
       title: isReturn ? "Credit Note" : seller.vatNumber ? "Tax Invoice" : "Sales Invoice",
+      sellerLabel: "Seller",
+      buyerLabel: "Customer",
       number: invoice.invoiceNo,
       status: invoice.status,
       currency: invoice.documentCurrency ?? invoice.company.baseCurrency,
@@ -109,6 +111,8 @@ export class PdfService {
     const vat = printedLines.reduce((sum, line) => sum.add(line.vat), new Prisma.Decimal(0));
     return { html: renderTransactionPrint({
       title: isReturn ? "Purchase Return / Debit Note" : "Internal Purchase Voucher",
+      sellerLabel: isReturn ? "Supplier (Credit Note Issuer)" : "Supplier",
+      buyerLabel: isReturn ? "Purchaser" : "Purchaser",
       number: voucher.voucherNumber,
       status: voucher.status,
       currency: voucher.documentCurrency ?? voucher.company.baseCurrency,
