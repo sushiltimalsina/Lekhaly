@@ -526,7 +526,7 @@ run("Transaction posting on PostgreSQL", () => {
       type: "sales", date, partyId: customerId, receivableAccountId: receivableId, paymentMethodId,
       items: [{ itemId: imported.id, qty: 1, rate: 40 }]
     });
-    await expect(invoices.post(user, salesDraft.id)).rejects.toThrow("HS code is required for imported goods");
+    await expect(invoices.post(user, salesDraft.id)).rejects.toThrow("four HS code digits");
     await db.item.update({ where: { id: imported.id }, data: { hsCode: "8471.30" } });
     const sale = await invoices.post(user, salesDraft.id);
     const saleLine = (await invoices.getById(user, sale.id)).items[0];

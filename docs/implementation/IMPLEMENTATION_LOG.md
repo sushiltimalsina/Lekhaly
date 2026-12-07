@@ -154,3 +154,10 @@ Append entries chronologically. Do not rewrite earlier results.
 - Sales/purchase order detail APIs now return company name, address, PAN and VAT. Web and desktop order print views show issuer/purchaser identity fields alongside party identity and item HS codes.
 - Verification: sales/purchase order service tests passed 4/4; isolated PostgreSQL transaction suite passed 10/10 with company identity retrieval assertions; API, web and desktop typechecks passed.
 - Exact next task: finish the conditional PAN/VAT/address/HS rules matrix and any remaining print-field gaps, then run settlement/refund frontend E2E if an executable browser harness is available.
+
+## 2026-12-07 — F11 imported HS minimum digits
+
+- Posting now rejects imported goods whose HS value contains fewer than four numeric digits; labels and registration code formatting are ignored when counting digits. Web and desktop item forms state the requirement. The catalog retains the full code for print and historical snapshots.
+- Basis: IRD VAT Rules Rule 17, consolidated Rules page and Schedule 5 requirements (official sources: https://ird.gov.np/category/valueaddedtaxrules/ and https://ird.gov.np/public/pdf/1365577538.pdf).
+- Verification: conditional validation tests 23/23, isolated PostgreSQL integration 10/10, and API/web/desktop typechecks passed.
+- Exact next task: complete remaining PAN/VAT/address conditional cases and historic return identity matrix, then continue frontend settlement/refund verification and remaining P0 checks.

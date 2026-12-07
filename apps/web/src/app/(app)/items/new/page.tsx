@@ -342,7 +342,7 @@ export default function NewItemPage() {
                   <Input value={form.sku} onChange={(e) => update("sku", e.target.value)} placeholder="e.g. LKH-001" />
                 </Field>
                 <Field label="HS Code">
-                  <Input value={form.hsCode} onChange={(e) => update("hsCode", e.target.value)} placeholder="e.g. 4820.10" />
+                  <Input value={form.hsCode} onChange={(e) => update("hsCode", e.target.value)} placeholder="e.g. 4820.10 (imported goods: first 4 digits required)" />
                   {form.type === "goods" && <select aria-label="Goods origin" value={form.origin} onChange={(e) => update("origin", e.target.value as typeof form.origin)} className="h-10 rounded-md border bg-background px-3 text-sm"><option value="unknown">Origin not classified</option><option value="domestic">Domestic goods</option><option value="imported">Imported goods</option></select>}
                 </Field>
                 <Field label="Group" action={<AddBtn onClick={() => setAddGroupOpen(true)} />}>

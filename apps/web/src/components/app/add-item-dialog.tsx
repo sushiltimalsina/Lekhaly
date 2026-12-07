@@ -338,7 +338,7 @@ export default function AddItemDialog({ open, onClose, onSuccess }: AddItemDialo
                                     <Input
                                         value={form.hsCode}
                                         onChange={e => update("hsCode", e.target.value)}
-                                        placeholder="4820.10"
+                                        placeholder="4820.10 (imported goods: first 4 digits required)"
                                         className="h-12 rounded-2xl bg-slate-50 dark:bg-slate-900 border-slate-200 dark:border-slate-800"
                                     />
                                 </label>

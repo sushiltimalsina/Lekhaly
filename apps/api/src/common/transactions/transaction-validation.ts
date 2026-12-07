@@ -53,7 +53,10 @@ export function requireSupplierVatEvidence(args: {
 }
 
 export function requireImportedGoodsHsCode(item: { type: string; origin: string; hsCode?: string | null }) {
-  if (item.type === "goods" && item.origin === "imported" && !item.hsCode?.trim()) {
-    throw new BadRequestException("HS code is required for imported goods before posting");
+  // VAT Rules, Rule 17 requires the first four digits from the customs HS code
+  // for imported goods on the tax invoice; the catalog may retain more digits.
+  const normalizedDigits = item.hsCode?.replace(/\D/g, "") ?? "";
+  if (item.type === "goods" && item.origin === "imported" && normalizedDigits.length < 4) {
+    throw new BadRequestException("Imported goods need at least the first four HS code digits before posting");
   }
 }

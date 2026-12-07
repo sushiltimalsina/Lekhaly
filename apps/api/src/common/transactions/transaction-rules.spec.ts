@@ -145,8 +145,11 @@ describe("Conditional transaction validation", () => {
   });
 
   it("requires HS classification only for goods explicitly classified as imported", () => {
-    expect(() => requireImportedGoodsHsCode({ type: "goods", origin: "imported", hsCode: null })).toThrow("HS code");
+    expect(() => requireImportedGoodsHsCode({ type: "goods", origin: "imported", hsCode: null })).toThrow("four HS code digits");
+    expect(() => requireImportedGoodsHsCode({ type: "goods", origin: "imported", hsCode: "123" })).toThrow("four HS code digits");
+    expect(() => requireImportedGoodsHsCode({ type: "goods", origin: "imported", hsCode: "ABCD" })).toThrow("four HS code digits");
     expect(() => requireImportedGoodsHsCode({ type: "goods", origin: "imported", hsCode: "8471" })).not.toThrow();
+    expect(() => requireImportedGoodsHsCode({ type: "goods", origin: "imported", hsCode: "8471.30" })).not.toThrow();
     expect(() => requireImportedGoodsHsCode({ type: "goods", origin: "domestic", hsCode: null })).not.toThrow();
     expect(() => requireImportedGoodsHsCode({ type: "services", origin: "imported", hsCode: null })).not.toThrow();
     expect(() => requireImportedGoodsHsCode({ type: "goods", origin: "unknown", hsCode: null })).not.toThrow();
