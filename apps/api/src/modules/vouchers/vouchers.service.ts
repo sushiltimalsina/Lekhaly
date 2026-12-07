@@ -1174,8 +1174,8 @@ export class VouchersService {
         const itemTaxLines = postingLines.filter((line) => line.itemId && line.taxCodeId);
         if (itemTaxLines.length) {
           const [company, supplier, taxes] = await Promise.all([
-            tx.company.findUnique({ where: { id: user.companyId }, select: { panNumber: true, vatNumber: true, taxRegistrationStatus: true } }),
-            tx.party.findFirst({ where: { id: voucher.partyId!, companyId: user.companyId }, select: { panNumber: true, vatNumber: true, taxRegistrationStatus: true } }),
+            tx.company.findUnique({ where: { id: user.companyId }, select: { name: true, address: true, panNumber: true, vatNumber: true, taxRegistrationStatus: true } }),
+            tx.party.findFirst({ where: { id: voucher.partyId!, companyId: user.companyId }, select: { name: true, address: true, panNumber: true, vatNumber: true, taxRegistrationStatus: true } }),
             tx.taxCode.findMany({ where: { companyId: user.companyId, isActive: true, id: { in: itemTaxLines.map((line) => line.taxCodeId!) } } })
           ]);
           for (const line of itemTaxLines) {
@@ -1189,6 +1189,12 @@ export class VouchersService {
               status: supplier.taxRegistrationStatus, panNumber: supplier.panNumber, vatNumber: supplier.vatNumber, label: "Supplier"
             });
             const recoveryPercent = new Prisma.Decimal(line.inputVatRecoveryPercent ?? 0);
+            if (!recoveryPercent.isZero() && !supplier.address?.trim()) {
+              throw new BadRequestException("Recoverable input VAT requires the supplier address from its VAT invoice");
+            }
+            if (!recoveryPercent.isZero() && !company.address?.trim()) {
+              throw new BadRequestException("Recoverable input VAT requires the purchaser address shown on the VAT invoice");
+            }
             const hasSupplierVatInvoice = Boolean(supplier.vatNumber?.trim() && voucher.vendorInvoiceNo && voucher.vendorInvoiceDate && voucher.purchaseDocumentKind !== "alternative");
             requireSupplierVatEvidence({
               companyStatus: company.taxRegistrationStatus,

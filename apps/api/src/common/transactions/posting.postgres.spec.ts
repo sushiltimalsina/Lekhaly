@@ -225,6 +225,12 @@ run("Transaction posting on PostgreSQL", () => {
     await db.party.update({ where: { id: vendorId }, data: { taxRegistrationStatus: "vat_registered", vatNumber: null } });
     await expect(vouchers.post(user, draft.id)).rejects.toThrow("Supplier is classified VAT registered but has no VAT number");
     await db.party.update({ where: { id: vendorId }, data: { taxRegistrationStatus: "unknown", vatNumber: "987654321" } });
+    await db.party.update({ where: { id: vendorId }, data: { address: null } });
+    await expect(vouchers.post(user, draft.id)).rejects.toThrow("supplier address from its VAT invoice");
+    await db.party.update({ where: { id: vendorId }, data: { address: "Supplier address" } });
+    await db.company.update({ where: { id: user.companyId }, data: { address: null } });
+    await expect(vouchers.post(user, draft.id)).rejects.toThrow("purchaser address shown on the VAT invoice");
+    await db.company.update({ where: { id: user.companyId }, data: { address: "Test billing address" } });
     await vouchers.post(user, draft.id);
     const source = await db.voucherLine.findFirstOrThrow({ where: { voucherId: draft.id, itemId } });
     expect(source.nonRecoverableVat?.toFixed(2)).toBe("6.50");

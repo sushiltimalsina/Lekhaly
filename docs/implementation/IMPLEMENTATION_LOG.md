@@ -185,3 +185,9 @@ Append entries chronologically. Do not rewrite earlier results.
 - Extended isolated PostgreSQL transaction coverage for missing company address on a taxable sales invoice and missing PAN for a buyer explicitly classified PAN registered. Earlier cases cover missing VAT IDs for registered issuer, customer and supplier, plus customer-address rejection.
 - Verification: isolated PostgreSQL transaction suite 11/11 and API typecheck passed.
 - Exact next task: finish review of conditional fields across all six transaction forms and continue any executable P0 integration work.
+
+## 2026-12-07 — F11 purchase VAT invoice address evidence
+
+- Recoverable input VAT now requires both supplier and purchaser addresses to be recorded, in addition to registration status, supplier VAT invoice reference and date. Zero-recovery lines do not gain these new address restrictions.
+- Verification: isolated PostgreSQL verifies missing supplier/purchaser address rejection and restored valid purchase/return posting; suite 11/11 and API typecheck passed.
+- Basis: IRD VAT Rules Rule 17 Schedule 5 calls for seller and buyer address fields (official consolidated rules PDF: https://ird.gov.np/public/pdf/1365577538.pdf).
