@@ -167,3 +167,9 @@ Append entries chronologically. Do not rewrite earlier results.
 - Taxable sales posting now validates issuer and customer identifiers against explicit registration statuses after the full-tax-invoice address check. Taxed purchase posting validates purchaser and supplier identifiers; return postings continue using source identity snapshots.
 - Verification: isolated PostgreSQL and conditional-rule suites passed 33/33; full API regression passed 23 suites, 102 tests (10 skipped); API typecheck passed.
 - Remaining: audit historical source identity for supplier returns and conditional party/address exceptions across all six pages; settlement UI E2E remains without a browser harness.
+
+## 2026-12-07 — F11 purchase return identity snapshot
+
+- Extended the purchase return integration case to change the supplier and purchaser master identities after posting, then verify the debit-note print retains the original supplier/company identity snapshots.
+- Verification: isolated PostgreSQL transaction suite passed 10/10; API typecheck passed.
+- Exact next task: finish document-specific PAN/VAT/address matrix and execute available web/desktop settlement flows; then continue outstanding P0 migration and end-to-end checks.

@@ -243,6 +243,21 @@ run("Transaction posting on PostgreSQL", () => {
     expect(reverseTax.credit.toFixed(2)).toBe("3.25");
     await assertBalanced(returnDraft.id);
 
+    const originalSupplier = await db.party.findUniqueOrThrow({ where: { id: vendorId } });
+    const originalCompany = await db.company.findUniqueOrThrow({ where: { id: user.companyId } });
+    try {
+      await db.party.update({ where: { id: vendorId }, data: { name: "Changed supplier", address: "Changed supplier address", panNumber: "000000000" } });
+      await db.company.update({ where: { id: user.companyId }, data: { name: "Changed purchaser", address: "Changed purchaser address", panNumber: "000000001" } });
+      const purchaseReturnPrint = (await new PdfService(db).printPurchase(user, returnDraft.id)).html;
+      expect(purchaseReturnPrint).toContain("Supplier address");
+      expect(purchaseReturnPrint).toContain("Purchaser");
+      expect(purchaseReturnPrint).not.toContain("Changed supplier");
+      expect(purchaseReturnPrint).not.toContain("Changed purchaser");
+    } finally {
+      await db.party.update({ where: { id: vendorId }, data: { name: originalSupplier.name, address: originalSupplier.address, panNumber: originalSupplier.panNumber } });
+      await db.company.update({ where: { id: user.companyId }, data: { name: originalCompany.name, address: originalCompany.address, panNumber: originalCompany.panNumber } });
+    }
+
     const supplierStatement = await new ReportsService(db, {} as any).partyLedger(user.companyId, {
       partyId: vendorId, accountId: payableId, from: date, to: new Date("2026-12-07T00:00:00.000Z")
     });
