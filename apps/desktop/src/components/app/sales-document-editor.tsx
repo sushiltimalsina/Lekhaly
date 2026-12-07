@@ -1084,7 +1084,7 @@ function SalesDocumentContent({ mode }: { mode: DocumentMode }) {
     if (!form.partyId || !form.receivableAccountId) {
       throw new Error("Customer and receivable account are required.");
     }
-    if (!form.paymentMethod) {
+    if (!form.paymentMethodId) {
       throw new Error("Please select a payment method.");
     }
 

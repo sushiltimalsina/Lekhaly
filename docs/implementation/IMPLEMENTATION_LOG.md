@@ -287,3 +287,8 @@ Append entries chronologically. Do not rewrite earlier results.
 - Added Chromium checks for sales and purchase order detail print actions; 2/2 passed serially. Together with existing guarded PostgreSQL snapshot assertions for sales/purchase invoices and returns, all six print paths are exercised. F14 remains in progress until order print markup/field output parity is asserted.
 - Initial package-script invocation accidentally ran the full web suite with eight workers and all 11 failed under resource contention/timeouts; rerunning only the new spec serially passed 2/2. Do not treat the parallel run as product regressions. Playwright artifacts are left untouched.
 - Remaining: F10 header visibility and F11 six-page conditional identity audit, joint browser-to-live-API settlement flow, F12/F13 broader integration/reconciliation, F01 safe migration preflight/verification. F01 remains in pending task IDs.
+
+## 2026-12-07 — F10 sales payment-method validation parity
+
+- Corrected the web and desktop sales editors to validate the selected payment-method ID, which is the value submitted to the API, instead of checking only the display name. Purchase editors already validated the ID.
+- Verification: web and desktop `tsc --noEmit` passed. This closes one header-validation inconsistency; full six-form UI field visibility and conditional identity audit remains open.
