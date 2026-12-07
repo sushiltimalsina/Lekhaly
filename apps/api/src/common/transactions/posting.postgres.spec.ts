@@ -603,7 +603,7 @@ run("Transaction posting on PostgreSQL", () => {
     await assertBalanced(supplierRefund.id);
   });
 
-  it("creates, edits, retrieves, posts, and allocates a receipt through the authenticated HTTP API", async () => {
+  it("persists six transaction draft forms through authenticated HTTP and settles receipts and payments", async () => {
     const saleDraft = await invoices.createDraft(user, {
       type: "sales", date, partyId: customerId, receivableAccountId: receivableId, paymentMethodId,
       items: [{ itemId, qty: 1, rate: 100 }]
@@ -623,6 +623,26 @@ run("Transaction posting on PostgreSQL", () => {
       });
       const api = (method: "get" | "post" | "put", path: string) =>
         request(app.getHttpServer())[method](path).set("Authorization", `Bearer ${token}`);
+
+      const salesDraftBody = {
+        type: "sales", date: date.toISOString(), partyId: customerId, receivableAccountId: receivableId,
+        items: [{ itemId, qty: 1, rate: 25 }], memo: "Sales draft initial"
+      };
+      const salesDraftResponse = await api("post", "/v1/invoices/draft").send(salesDraftBody).expect(201);
+      const salesDraftId = salesDraftResponse.body.id as string;
+      await api("post", `/v1/invoices/${salesDraftId}/draft`).send({ ...salesDraftBody, memo: "Sales draft edited" }).expect(201);
+      expect((await api("get", `/v1/invoices/${salesDraftId}`).expect(200)).body).toMatchObject({ status: "draft", memo: "Sales draft edited" });
+
+      const postedSale = await invoices.getById(user, sale.id);
+      const salesReturnBody = {
+        ...salesDraftBody, type: "sales_return", originalInvoiceId: sale.id, returnReason: "API return draft",
+        returnStockMode: "financial_only", items: [{ originalLineId: postedSale.items[0].id, itemId, qty: 0.2, rate: 25 }]
+      };
+      const salesReturnResponse = await api("post", "/v1/invoices/draft").send(salesReturnBody).expect(201);
+      const salesReturnDraftId = salesReturnResponse.body.id as string;
+      await api("post", `/v1/invoices/${salesReturnDraftId}/draft`).send({ ...salesReturnBody, returnReason: "Edited API return draft" }).expect(201);
+      expect((await api("get", `/v1/invoices/${salesReturnDraftId}`).expect(200)).body).toMatchObject({ status: "draft", returnReason: "Edited API return draft" });
+
       const receiptLines = [
         { accountId: cashId, debit: 60, credit: 0, description: "Cash received" },
         { accountId: receivableId, partyId: customerId, debit: 0, credit: 60, description: "Customer settlement" }
@@ -664,6 +684,33 @@ run("Transaction posting on PostgreSQL", () => {
         ]
       }) as { id: string };
       await vouchers.post(user, purchase.id);
+
+      const purchaseDraftBody = {
+        voucherType: "purchase", voucherDate: date.toISOString(), partyId: vendorId,
+        purchaseDocumentKind: "alternative", referenceNo: "HTTP-PURCHASE-DRAFT-01", memo: "Purchase draft initial",
+        lines: [
+          { itemId, accountId: expenseId, qty: 1, debit: 25 },
+          { accountId: payableId, partyId: vendorId, credit: 25 }
+        ]
+      };
+      const purchaseDraftResponse = await api("post", "/v1/vouchers/draft").send(purchaseDraftBody).expect(201);
+      const purchaseDraftId = purchaseDraftResponse.body.id as string;
+      await api("put", `/v1/vouchers/${purchaseDraftId}/draft`).send({ ...purchaseDraftBody, memo: "Purchase draft edited" }).expect(200);
+      expect((await api("get", `/v1/vouchers/${purchaseDraftId}`).expect(200)).body).toMatchObject({ status: "draft", memo: "Purchase draft edited" });
+
+      const postedPurchase = await vouchers.getById(user, purchase.id);
+      const postedPurchaseItem = postedPurchase.lines.find((line: any) => line.itemId);
+      if (!postedPurchaseItem) throw new Error("Posted purchase is missing its source item line");
+      const purchaseReturnBody = {
+        voucherType: "purchase_return", voucherDate: date.toISOString(), partyId: vendorId,
+        originalPurchaseId: purchase.id, returnReason: "API supplier return draft", returnStockMode: "financial_only",
+        lines: [{ originalLineId: postedPurchaseItem.id, itemId, accountId: expenseId, qty: 0.2 }]
+      };
+      const purchaseReturnResponse = await api("post", "/v1/vouchers/draft").send(purchaseReturnBody).expect(201);
+      const purchaseReturnDraftId = purchaseReturnResponse.body.id as string;
+      await api("put", `/v1/vouchers/${purchaseReturnDraftId}/draft`).send({ ...purchaseReturnBody, returnReason: "Edited API supplier return" }).expect(200);
+      expect((await api("get", `/v1/vouchers/${purchaseReturnDraftId}`).expect(200)).body).toMatchObject({ status: "draft", returnReason: "Edited API supplier return" });
+
       const paymentLines = [
         { accountId: payableId, partyId: vendorId, debit: 60, credit: 0, description: "Supplier payment" },
         { accountId: cashId, debit: 0, credit: 60, description: "Cash paid" }

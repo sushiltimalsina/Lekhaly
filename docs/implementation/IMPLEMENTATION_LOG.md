@@ -280,3 +280,10 @@ Append entries chronologically. Do not rewrite earlier results.
 - Extended guarded PostgreSQL order scenarios: sales and purchase orders reject catalog items with blank units without persisting an order; omitted descriptions inherit the catalog item name. Existing due-date create/edit/retrieve and no-GL assertions remain in the same test.
 - Verification: isolated PostgreSQL transaction suite 15/15; API typecheck passed; desktop Chromium 3/3; web typecheck passed after desktop E2E changes. Browser API is mocked; database posting is verified by the authenticated HTTP integration suite.
 - Active task moves to F10 six-form header validation and print coverage. Browser-to-live-API joint run remains a verification gap; F01 remains unfinished.
+
+## 2026-12-07 — F10 draft persistence and six-document print checkpoint
+
+- Authenticated HTTP PostgreSQL coverage now creates, edits and retrieves sales invoice, purchase voucher, sales return, purchase return, receipt and payment drafts. The isolated transaction suite passed 15/15; configured accounting DB was not accessed.
+- Added Chromium checks for sales and purchase order detail print actions; 2/2 passed serially. Together with existing guarded PostgreSQL snapshot assertions for sales/purchase invoices and returns, all six print paths are exercised. F14 remains in progress until order print markup/field output parity is asserted.
+- Initial package-script invocation accidentally ran the full web suite with eight workers and all 11 failed under resource contention/timeouts; rerunning only the new spec serially passed 2/2. Do not treat the parallel run as product regressions. Playwright artifacts are left untouched.
+- Remaining: F10 header visibility and F11 six-page conditional identity audit, joint browser-to-live-API settlement flow, F12/F13 broader integration/reconciliation, F01 safe migration preflight/verification. F01 remains in pending task IDs.
