@@ -186,6 +186,12 @@ run("Transaction posting on PostgreSQL", () => {
     await db.party.update({ where: { id: customerId }, data: { taxRegistrationStatus: "vat_registered", vatNumber: null } });
     await expect(invoices.post(user, identityCheckDraft.id)).rejects.toThrow("Customer is classified VAT registered but has no VAT number");
     await db.party.update({ where: { id: customerId }, data: { taxRegistrationStatus: "unknown", vatNumber: "998877665" } });
+    await db.company.update({ where: { id: user.companyId }, data: { address: null } });
+    await expect(invoices.post(user, identityCheckDraft.id)).rejects.toThrow("company and customer billing addresses");
+    await db.company.update({ where: { id: user.companyId }, data: { address: "Test billing address" } });
+    await db.party.update({ where: { id: customerId }, data: { taxRegistrationStatus: "pan_registered", panNumber: null } });
+    await expect(invoices.post(user, identityCheckDraft.id)).rejects.toThrow("Customer is classified PAN registered but has no PAN number");
+    await db.party.update({ where: { id: customerId }, data: { taxRegistrationStatus: "unknown", panNumber: null } });
   });
 
   it("rolls back posting and sequence assignment when the fiscal session is locked", async () => {

@@ -179,3 +179,9 @@ Append entries chronologically. Do not rewrite earlier results.
 - Added `apps/api/prisma/preflight/duplicate-item-sku.sql` to report existing duplicate `(companyId, sku)` groups before the historical unique-index migration. It is read-only and lists item IDs for review.
 - Verification: the exact SQL file ran in the isolated PostgreSQL transaction suite and returned no duplicate groups; suite passed 11/11 and API typecheck passed. No configured or production database was queried.
 - Limitation: this does not establish whether a separate existing deployment contains duplicates; run the preflight against that target only within its authorized migration process.
+
+## 2026-12-07 — F10 conditional identity/address regression
+
+- Extended isolated PostgreSQL transaction coverage for missing company address on a taxable sales invoice and missing PAN for a buyer explicitly classified PAN registered. Earlier cases cover missing VAT IDs for registered issuer, customer and supplier, plus customer-address rejection.
+- Verification: isolated PostgreSQL transaction suite 11/11 and API typecheck passed.
+- Exact next task: finish review of conditional fields across all six transaction forms and continue any executable P0 integration work.
