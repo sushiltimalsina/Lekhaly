@@ -1,6 +1,6 @@
 {
     "phase":  "P0 invoice settlement and balance allocation",
-    "current_task_id":  "F04",
+    "current_task_id":  "F10",
     "current_task_status":  "IN_PROGRESS",
     "parent_task_ids":  [
                             "F01",
@@ -95,7 +95,7 @@
                               "PM18":  "NOT_STARTED"
                           },
     "last_completed_task":  "F10 six-form draft create/edit/persist/retrieve and return source-link fix; F11 imported HS validation and return print snapshots; F09 allocation-based overdue amounts; F13 sales party-statement and output VAT-register/GL reconciliation; F20 receipt-backed landed-cost adjustment and consumed-stock safety",
-    "next_executable_task":  "F04/F05: authenticated HTTP receipt/payment routes pass isolated PostgreSQL integration (15/15); web and desktop receipt/payment UI payload flows are covered separately with mocked APIs. Next add a browser-to-live-API journey and desktop detail post/allocation E2E. Then finish F10/F11 six-form field/print matrix, F12 integration, F13 reconciliation, F14 print outputs and F15 P0 regression. F01 remains unfinished pending safe migration evidence; never use configured production DB. After P0, continue executable P1-P3 and PM tasks; no merge.",
+    "next_executable_task":  "F10/F11: complete the six-document mandatory/conditional header matrix across sales/purchase invoices, sales/purchase returns, receipts and payments; add focused persistence/retrieval tests for any uncovered fields, validate PAN/VAT and conditional addresses/HS, then audit print coverage including orders. Isolated PostgreSQL now rejects unitless order lines without persistence, inherits catalog descriptions, and verifies due-date create/edit/retrieve; suite 15/15. Desktop receipt/payment post-allocation UI passes 3/3 serially; API/web typechecks pass. F04/F05 browser-to-live-API combined run remains open. Then finish F12-F15 P0. F01 remains unfinished; never use configured production DB. Continue executable backlog after P0; no merge.",
     "completed_task_ids":  [
                                "PH3-MOBILE-RETURNS",
                                "F02",
@@ -175,7 +175,7 @@
                                      },
     "latest_commit_reference":  "401906d7",
     "latest_migration_status":  "The complete migration SQL chain and new order-due-date migration were applied in order to isolated local PostgreSQL database lekhaly_tx_settlement_alloc_20261207; feature integration passed. Prisma migrate deploy itself remains blocked by schema-engine spawn EPERM.",
-    "resumption_instructions":  "F04/F05: authenticated HTTP receipt/payment paths pass isolated PostgreSQL (15/15); web mixed-tender UI and desktop receipt/payment draft UI are separately browser-tested with mocked APIs. Desktop receipt/payment Chromium 2/2; web/desktop/API typechecks passed; full API unit suite 108 passed/15 skipped. Next browser-to-live-API journey and desktop detail post/allocation E2E; then F10/F11 six-form validation/print matrix and F12-F15 P0 closeout, followed by PM04/PM05 and remaining backlog. F01 remains unfinished. Keep all 35 parent groups tracked and never use configured production DB.",
+    "resumption_instructions":  "Active task F10/F11 six-form mandatory/conditional field and print audit. Guarded PostgreSQL suite 15/15 now includes actual authenticated receipt/payment HTTP create-edit-retrieve-post-allocate and F10 order unit/description/due-date checks; desktop Chromium receipt/payment save/post/allocate passes 3/3 serially; web and API typechecks pass. Full API unit suite last passed 108/15 skipped. Joint browser-to-live-API test remains open; F01 remains unfinished. Preserve all 35 parent task IDs, never use configured production DB, and proceed through F12-F15 after the F10/F11 matrix.",
     "party_master_task_ids":  [
                                   "PM01",
                                   "PM02",

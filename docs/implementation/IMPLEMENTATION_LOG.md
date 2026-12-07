@@ -273,3 +273,10 @@ Append entries chronologically. Do not rewrite earlier results.
 - Guarded the Tauri close-window hook against browser preview environments where `getCurrentWindow()` throws synchronously because the native bridge is absent.
 - Verification: desktop browser journeys 2/2; web and desktop TypeScript checks passed. Browser API endpoints are mocked; live accounting behavior remains verified by authenticated HTTP integration on isolated PostgreSQL (15/15).
 - Remaining: browser-to-live-API end-to-end and desktop detail posting/allocation journey; then F10/F11 six-form field/print closeout and the remaining P0 gates. F01 remains unfinished.
+
+## 2026-12-07 — F04/F05 desktop posting/allocation and F10 order line validation
+
+- Expanded desktop Chromium coverage to post a customer receipt, allocate it to a sales invoice, post a supplier payment, and allocate it to a purchase invoice. The desktop suite passed 3/3 when serialized; running all three browser workers concurrently produced a UI allocation timeout, so its Playwright config now uses one worker for stable execution.
+- Extended guarded PostgreSQL order scenarios: sales and purchase orders reject catalog items with blank units without persisting an order; omitted descriptions inherit the catalog item name. Existing due-date create/edit/retrieve and no-GL assertions remain in the same test.
+- Verification: isolated PostgreSQL transaction suite 15/15; API typecheck passed; desktop Chromium 3/3; web typecheck passed after desktop E2E changes. Browser API is mocked; database posting is verified by the authenticated HTTP integration suite.
+- Active task moves to F10 six-form header validation and print coverage. Browser-to-live-API joint run remains a verification gap; F01 remains unfinished.

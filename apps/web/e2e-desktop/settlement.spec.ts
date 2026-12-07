@@ -85,3 +85,91 @@ test("desktop payment editor sends a balanced supplier settlement draft", async 
     ])
   });
 });
+
+test("desktop posts a receipt and allocates it to an open sales invoice", async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("lekhaly_token", "playwright-placeholder"));
+  await page.route("**/v1/auth/company", (route) => route.fulfill({ json: { id: "company-1", name: "E2E Company", onboardingCompleted: true } }));
+  let posted = false;
+  await page.route("**/v1/vouchers/receipt-1", (route) => route.fulfill({ json: {
+    id: "receipt-1", voucherType: "receipt", voucherNumber: "RCP-1", status: posted ? "posted" : "draft",
+    partyId: "party-1", voucherDate: "2026-12-07T00:00:00.000Z", documentCurrency: "NPR", lines: []
+  } }));
+  await page.route("**/v1/vouchers/receipt-1/preview", (route) => route.fulfill({ json: { lines: [], totalDebit: 40, totalCredit: 40 } }));
+  await page.route("**/v1/vouchers/receipt-1/attachments", (route) => route.fulfill({ json: [] }));
+  await page.route("**/v1/vouchers/receipt-1/post", async (route) => {
+    posted = true;
+    await route.fulfill({ json: { id: "receipt-1", status: "posted" } });
+  });
+  let paymentPosted = false;
+  await page.route("**/v1/vouchers/payment-1", (route) => route.fulfill({ json: {
+    id: "payment-1", voucherType: "payment", voucherNumber: "PAY-1", status: paymentPosted ? "posted" : "draft",
+    partyId: "party-2", voucherDate: "2026-12-07T00:00:00.000Z", documentCurrency: "NPR", lines: []
+  } }));
+  await page.route("**/v1/vouchers/payment-1/preview", (route) => route.fulfill({ json: { lines: [], totalDebit: 60, totalCredit: 60 } }));
+  await page.route("**/v1/vouchers/payment-1/attachments", (route) => route.fulfill({ json: [] }));
+  await page.route("**/v1/vouchers/payment-1/post", async (route) => {
+    paymentPosted = true;
+    await route.fulfill({ json: { id: "payment-1", status: "posted" } });
+  });
+
+  await page.goto("/vouchers/view/receipt-1", { waitUntil: "domcontentloaded" });
+  await page.getByRole("button", { name: "Post Voucher" }).click();
+  await page.getByRole("button", { name: "Confirm & Post" }).click();
+  await expect.poll(() => posted).toBeTruthy();
+  await expect(page.getByRole("button", { name: "Post Voucher" })).toHaveCount(0);
+
+  await page.route("**/v1/invoices/invoice-1", (route) => route.fulfill({ json: {
+    id: "invoice-1", type: "sales", status: "posted", invoiceNumber: "INV-1", voucherId: "sales-voucher-1",
+    partyId: "party-1", partyName: "Acme Customer", documentCurrency: "NPR", date: "2026-12-01T00:00:00.000Z",
+    subtotal: "100", vatAmount: "0", total: "100", items: [], party: { name: "Acme Customer" }
+  } }));
+  await page.route("**/v1/vouchers/open-balances?**", (route) => {
+    const partyId = new URL(route.request().url()).searchParams.get("partyId");
+    const data = partyId === "party-2" ? [
+      { id: "purchase-1", voucherNumber: "PUR-1", voucherType: "purchase", documentCurrency: "NPR", remainingAmount: "90.00", balanceSide: "credit" },
+      { id: "payment-1", voucherNumber: "PAY-1", voucherType: "payment", documentCurrency: "NPR", remainingAmount: "60.00", balanceSide: "debit" }
+    ] : [
+      { id: "sales-voucher-1", voucherNumber: "INV-1", voucherType: "sales_invoice", documentCurrency: "NPR", remainingAmount: "100.00", balanceSide: "debit" },
+      { id: "receipt-1", voucherNumber: "RCP-1", voucherType: "receipt", documentCurrency: "NPR", remainingAmount: "40.00", balanceSide: "credit" }
+    ];
+    return route.fulfill({ json: { data } });
+  });
+  let allocated = false;
+  await page.route("**/v1/vouchers/receipt-1/allocations", async (route) => {
+    expect(route.request().postDataJSON()).toMatchObject({ targetVoucherId: "sales-voucher-1", amount: 40 });
+    allocated = true;
+    await route.fulfill({ status: 201, json: { id: "allocation-1", amount: "40.00" } });
+  });
+
+  await page.goto("/sales/view/invoice-1", { waitUntil: "domcontentloaded" });
+  await expect(page.getByText("Settlement allocation")).toBeVisible();
+  await page.getByLabel("Settlement or credit document").selectOption("receipt-1");
+  await page.getByLabel("Allocation amount").fill("40");
+  await page.getByRole("button", { name: "Allocate" }).click();
+  await expect(page.getByText(/Allocation saved/)).toBeVisible();
+  expect(allocated).toBeTruthy();
+
+  await page.goto("/vouchers/view/payment-1", { waitUntil: "domcontentloaded" });
+  await page.getByRole("button", { name: "Post Voucher" }).click();
+  await page.getByRole("button", { name: "Confirm & Post" }).click();
+  await expect.poll(() => paymentPosted).toBeTruthy();
+  await expect(page.getByRole("button", { name: "Post Voucher" })).toHaveCount(0);
+  await page.route("**/v1/vouchers/purchase-1", (route) => route.fulfill({ json: {
+    id: "purchase-1", voucherType: "purchase", voucherNumber: "PUR-1", status: "posted", partyId: "party-2",
+    voucherDate: "2026-12-01T00:00:00.000Z", documentCurrency: "NPR", total: "100", lines: []
+  } }));
+  await page.route("**/v1/vouchers/purchase-1/attachments", (route) => route.fulfill({ json: [] }));
+  let supplierAllocated = false;
+  await page.route("**/v1/vouchers/payment-1/allocations", async (route) => {
+    expect(route.request().postDataJSON()).toMatchObject({ targetVoucherId: "purchase-1", amount: 60 });
+    supplierAllocated = true;
+    await route.fulfill({ status: 201, json: { id: "allocation-2", amount: "60.00" } });
+  });
+  await page.goto("/purchase/view/purchase-1", { waitUntil: "domcontentloaded" });
+  await expect(page.getByText("Settlement allocation")).toBeVisible();
+  await page.getByLabel("Settlement or credit document").selectOption("payment-1");
+  await page.getByLabel("Allocation amount").fill("60");
+  await page.getByRole("button", { name: "Allocate" }).click();
+  await expect(page.getByText(/Allocation saved/)).toBeVisible();
+  expect(supplierAllocated).toBeTruthy();
+});

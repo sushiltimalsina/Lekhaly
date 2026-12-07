@@ -790,6 +790,22 @@ run("Transaction posting on PostgreSQL", () => {
 
   it("persists and retrieves optional due dates on sales and purchase orders without posting GL", async () => {
     const voucherCountBefore = await db.voucher.count({ where: { companyId: user.companyId } });
+    const missingUnitItem = await db.item.create({ data: {
+      companyId: user.companyId, name: "Unitless order item", type: "goods", unit: null,
+      incomeAccountId: (await db.chartOfAccount.findFirstOrThrow({ where: { companyId: user.companyId, code: "4000" } })).id,
+      expenseAccountId: expenseId
+    } });
+    const salesOrderCountBefore = await db.salesOrder.count({ where: { companyId: user.companyId } });
+    const purchaseOrderCountBefore = await db.purchaseOrder.count({ where: { companyId: user.companyId } });
+    await expect(salesOrders.create(user, {
+      partyId: customerId, orderDate: date, items: [{ itemId: missingUnitItem.id, qty: 1, rate: 10 }]
+    })).rejects.toThrow("Unitless order item requires a unit before it can be ordered");
+    await expect(purchaseOrders.create(user, {
+      partyId: vendorId, orderDate: date, items: [{ itemId: missingUnitItem.id, qty: 1, rate: 10 }]
+    })).rejects.toThrow("Unitless order item requires a unit before it can be ordered");
+    expect(await db.salesOrder.count({ where: { companyId: user.companyId } })).toBe(salesOrderCountBefore);
+    expect(await db.purchaseOrder.count({ where: { companyId: user.companyId } })).toBe(purchaseOrderCountBefore);
+
     const salesInput = {
       partyId: customerId, status: "draft" as const, orderDate: date,
       dueDate: new Date("2026-12-05T00:00:00.000Z"),
@@ -798,6 +814,7 @@ run("Transaction posting on PostgreSQL", () => {
     await expect(salesOrders.create(user, salesInput)).rejects.toThrow("Sales order due date cannot be before the order date");
     const validSales = await salesOrders.create(user, { ...salesInput, dueDate: new Date("2026-12-20T00:00:00.000Z") });
     expect(validSales.dueDate?.toISOString()).toBe("2026-12-20T00:00:00.000Z");
+    expect(validSales.items[0].description).toBe("Service");
     await salesOrders.update(user, validSales.id, { ...salesInput, dueDate: new Date("2026-12-22T00:00:00.000Z") });
     const fetchedSalesOrder = await salesOrders.getById(user, validSales.id);
     expect(fetchedSalesOrder.dueDate?.toISOString()).toBe("2026-12-22T00:00:00.000Z");
@@ -811,6 +828,7 @@ run("Transaction posting on PostgreSQL", () => {
     await expect(purchaseOrders.create(user, purchaseInput)).rejects.toThrow("Purchase order due date cannot be before the order date");
     const validPurchase = await purchaseOrders.create(user, { ...purchaseInput, dueDate: new Date("2026-12-25T00:00:00.000Z") });
     expect(validPurchase.dueDate?.toISOString()).toBe("2026-12-25T00:00:00.000Z");
+    expect(validPurchase.items[0].description).toBe("Goods");
     await purchaseOrders.update(user, validPurchase.id, { ...purchaseInput, dueDate: new Date("2026-12-27T00:00:00.000Z") });
     const fetchedPurchaseOrder = await purchaseOrders.getById(user, validPurchase.id);
     expect(fetchedPurchaseOrder.dueDate?.toISOString()).toBe("2026-12-27T00:00:00.000Z");
