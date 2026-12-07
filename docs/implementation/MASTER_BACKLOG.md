@@ -23,7 +23,7 @@ Statuses reflect verified evidence, not presence of a UI or schema field.
 | F17 | P1 | Realized/unrealized FX | F16 | Revaluation postings | Reports/UI | Gain/loss accounting | FX tests | NOT_STARTED | No complete implementation |
 | F18 | P1 | Customer advances | F02 | Advance ledger/allocation | Receipt workflow | Liability/receivable control | Tests | NOT_STARTED | Existing receipt vouchers |
 | F19 | P1 | Supplier advances | F02 | Advance ledger/allocation | Payment workflow | Advance asset control | Tests | NOT_STARTED | Existing payment vouchers |
-| F20 | P1 | Landed costs | Existing allocation | Verify/correct late-cost behavior | Integrate import screens | Inventory/GL reconciliation | PostgreSQL tests | IMPLEMENTED_UNVERIFIED | `inventory.service.ts` landed cost subsystem |
+| F20 | P1 | Landed costs | Existing allocation | Reject duplicate/out-of-scope lines and cap allocations to remaining expense; use decimal GL math | Integrate import screens | Inventory/GL reconciliation | Unit guards pass; isolated PostgreSQL accounting test pending | IN_PROGRESS | `inventory.service.ts` landed cost subsystem |
 | F21 | P1 | Customs/import documentation | F20 | Persist declaration references | Purchase UI/print | Capitalization/VAT | Tests | NOT_STARTED | Purchase voucher and import fields |
 | F22 | P1 | Advanced inventory tracking | Existing tracking | Verify serial/batch/expiry returns | Web/desktop/mobile inputs | No duplicate movements | Integration tests | IMPLEMENTED_UNVERIFIED | inventory and return services |
 | F23 | P1 | Damaged/expired/quarantine disposition | F22 | Disposition state and movement rules | Return condition UI | Exclude unavailable goods from saleable stock | Tests | NOT_STARTED | Stock/serial status models |

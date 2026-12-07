@@ -2,6 +2,12 @@
 
 Append entries chronologically. Do not rewrite earlier results.
 
+## 2026-12-07 — F20 landed-cost allocation safety
+
+- Added duplicate/out-of-scope purchase-line rejection, remaining expense caps checked inside serializable PostgreSQL transaction, and decimal-only GL allocation totals.
+- Verification: inventory service suite 6/6 and API `tsc --noEmit` passed. PostgreSQL landed-cost accounting integration remains pending.
+- Commit: `4264965a`.
+
 ## 2026-12-07 — Checkpoint reconciliation
 
 - Read all six persistent implementation records. Reconciled the backlog/state next action and added F01 to unfinished work; execution state now enumerates every parent ID F01–F35 with an explicit status.
