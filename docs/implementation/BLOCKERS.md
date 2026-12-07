@@ -1,4 +1,4 @@
-﻿# Current blockers
+# Current blockers
 
 ## F29 — NFRS 15 recognition policy
 
@@ -22,7 +22,7 @@
 ## Settlement/refund browser journeys
 
 - Playwright is now installed in the web workspace; Chromium is installed and `apps/web/e2e/auth-smoke.spec.ts` passed in a real browser. The earlier missing-harness limitation is resolved.
-- Web settlement/refund journeys and desktop receipt/payment post/allocation flows now pass with mocked browser APIs; guarded PostgreSQL independently verifies accounting. Remaining: a joint browser-to-live-API journey. This is active verification work, not an external blocker.
+- Web settlement/refund Chromium suites pass 6/6 and desktop identity plus settlement regression passes 12/12 with mocked browser APIs; guarded PostgreSQL suite independently passes 15/15 for accounting on the pinned localhost test database. Remaining: a joint browser-to-live-API journey. This is active verification work, not an external blocker.
 
 ## Order print output parity — resolved 2026-12-07
 

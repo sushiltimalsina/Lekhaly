@@ -32,3 +32,4 @@ This report is maintained during execution. It is not a declaration of project c
 The exact checkpoint and resumption action are in `EXECUTION_STATE.json`.
 
 - Continuation checkpoint 2026-12-07: web sales and desktop purchase draft/post split implemented and focused browser/typechecks passed; F10 remains open pending all six forms and live-API settlement. Desktop identity/HS/draft suite 8/8 and combined desktop settlement regression 12/12; web identity/HS/draft suite 7/7. Party Master backlog PM01-PM18 remains tracked separately, with PM01-PM06 and PM18 still part of P0 closeout.
+- Settlement checkpoint 2026-12-07: web receipt/payment allocation and refund/credit E2E passed 6/6; desktop identity and settlement suite passed 12/12; guarded PostgreSQL integration passed 15/15 against the named localhost test database. Joint browser-to-live-API and remaining six-form header rules remain unfinished.
