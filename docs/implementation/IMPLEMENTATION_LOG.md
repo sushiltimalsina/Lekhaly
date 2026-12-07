@@ -302,3 +302,8 @@ Append entries chronologically. Do not rewrite earlier results.
 
 - Updated web and desktop sales/purchase invoice selectors and shared return editors to show PAN and VAT as separate values when both are present, retaining the existing missing-ID fallback.
 - Verification: Chromium sales-return and purchase-return identity checks passed 2/2 for both IDs and address. Web and desktop typechecks passed. Invoice editor browser parity and the broader six-form audit remain open.
+
+## F11 invoice and return identity E2E
+
+- Extended Chromium coverage to select customer/supplier parties in sales and purchase invoice editors as well as source parties in both return editors.
+- Verification: all four invoice/return editor journeys display separate PAN, VAT and address values (4/4); web `tsc --noEmit` passed. Remaining F11 work includes conditional registration behavior and HS UI parity across the six transaction page families.

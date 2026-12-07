@@ -5,13 +5,37 @@ const sourceParty = {
   panNumber: "111111111", vatNumber: "222222222",
 };
 
-test.beforeEach(async ({ page }) => {
+async function stubEditorApis(page: import("@playwright/test").Page, type: "customer" | "supplier") {
+  const party = { ...sourceParty, type, isActive: true, receivableAccountId: "ar-1", payableAccountId: "ap-1" };
   await page.addInitScript(() => localStorage.setItem("lekhaly_token", "playwright-placeholder"));
   await page.route("**/v1/auth/company", (route) => route.fulfill({ json: { id: "company-1", name: "E2E Company", onboardingCompleted: true } }));
   await page.route("**/v1/fiscal-sessions/active", (route) => route.fulfill({ status: 404, json: { message: "No active session" } }));
   await page.route("**/v1/inventory/settings", (route) => route.fulfill({ json: { inventoryTrackingEnabled: false } }));
   await page.route("**/v1/warehouses?**", (route) => route.fulfill({ json: [] }));
+  await page.route("**/v1/inventory/report?**", (route) => route.fulfill({ json: [] }));
+  await page.route("**/v1/inventory/goods-receipts?**", (route) => route.fulfill({ json: { data: [], meta: { total: 0, page: 1, lastPage: 1 } } }));
+  await page.route("**/v1/parties?**", (route) => route.fulfill({ json: [party] }));
+  await page.route("**/v1/accounts?**", (route) => route.fulfill({ json: [{ id: type === "customer" ? "ar-1" : "ap-1", code: type === "customer" ? "1121" : "3111", name: "Trade Control", type: type === "customer" ? "asset" : "liability", isActive: true, isPostable: true }] }));
+  await page.route("**/v1/items?**", (route) => route.fulfill({ json: [] }));
+  await page.route("**/v1/bill-sundries?**", (route) => route.fulfill({ json: [] }));
+  await page.route("**/v1/taxes?**", (route) => route.fulfill({ json: [] }));
+  await page.route("**/v1/payment-methods?**", (route) => route.fulfill({ json: [{ id: "payment-method-1", name: "Credit", isActive: true }] }));
+  await page.route("**/v1/sale-types?**", (route) => route.fulfill({ json: [] }));
+  await page.route("**/v1/purchase-types?**", (route) => route.fulfill({ json: [] }));
+}
+
+test.beforeEach(async ({ page }) => {
+  await stubEditorApis(page, "customer");
 });
+
+async function selectParty(page: import("@playwright/test").Page) {
+  await page.getByRole("button").filter({ hasText: "Search customer" }).click();
+  await page.getByPlaceholder(/Type to search/).fill("Dual Tax Party");
+  await page.getByRole("button", { name: "Dual Tax Party" }).click();
+  await expect(page.getByText("PAN 111111111")).toBeVisible();
+  await expect(page.getByText("VAT 222222222")).toBeVisible();
+  await expect(page.getByText("42 Test Road")).toBeVisible();
+}
 
 test("sales return header shows both PAN and VAT from the original customer", async ({ page }) => {
   const source = { id: "sales-source", type: "sales", status: "posted", invoiceNo: "INV-1", party: sourceParty, items: [] };
@@ -32,6 +56,22 @@ test("purchase return header shows both PAN and VAT from the original supplier",
 
   await page.goto("/purchase-return/create");
   await page.getByLabel("Original purchase invoice").selectOption("purchase-source");
+  await expect(page.getByText("PAN 111111111")).toBeVisible();
+  await expect(page.getByText("VAT 222222222")).toBeVisible();
+  await expect(page.getByText("42 Test Road")).toBeVisible();
+});
+
+test("sales invoice header shows both PAN and VAT for the selected customer", async ({ page }) => {
+  await page.goto("/sales/create");
+  await selectParty(page);
+});
+
+test("purchase invoice header shows both PAN and VAT for the selected supplier", async ({ page }) => {
+  await stubEditorApis(page, "supplier");
+  await page.goto("/purchase/create");
+  await page.getByRole("button").filter({ hasText: "Search vendor" }).click();
+  await page.getByPlaceholder(/Type to search/).fill("Dual Tax Party");
+  await page.getByRole("button", { name: "Dual Tax Party" }).click();
   await expect(page.getByText("PAN 111111111")).toBeVisible();
   await expect(page.getByText("VAT 222222222")).toBeVisible();
   await expect(page.getByText("42 Test Road")).toBeVisible();
