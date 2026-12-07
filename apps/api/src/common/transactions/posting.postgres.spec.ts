@@ -972,7 +972,7 @@ run("Transaction posting on PostgreSQL", () => {
     expect(overdue.overdueCustomers).toEqual([{ partyId: customer.id, name: customer.name, amount: 150 }]);
   });
 
-  it("posts and reconciles separate opening AR, AP and advance balances exactly once", async () => {
+  it("reconciles separate opening balances and rejects duplicate or cross-tenant posts", async () => {
     const [customerAdvanceAccount, supplierAdvanceAccount, counterpart] = await Promise.all([
       db.chartOfAccount.create({
         data: {
@@ -1091,6 +1091,29 @@ run("Transaction posting on PostgreSQL", () => {
         .set("Authorization", `Bearer ${token}`)
         .send({ ...openingInput, openingDate: openingInput.openingDate.toISOString() })
         .expect(409);
+
+      const otherCompany = await db.company.create({
+        data: { name: "Opening balance tenant isolation", address: "Other tenant" }
+      });
+      const otherUser = await db.user.create({
+        data: {
+          companyId: otherCompany.id,
+          email: `opening-isolation-${Date.now()}@example.invalid`,
+          passwordHash: "fixture"
+        }
+      });
+      const otherToken = app.get(JwtService).sign({
+        sub: otherUser.id,
+        companyId: otherCompany.id,
+        perms: ["masters.write"],
+        step: "none",
+        ver: 0
+      });
+      await request(app.getHttpServer())
+        .post(`/v1/parties/${openingParty.id}/opening-balance`)
+        .set("Authorization", `Bearer ${otherToken}`)
+        .send({ ...openingInput, openingDate: openingInput.openingDate.toISOString() })
+        .expect(404);
       expect(await db.voucher.count({
         where: { companyId: user.companyId, referenceNo: openingInput.referenceNo }
       })).toBe(1);
