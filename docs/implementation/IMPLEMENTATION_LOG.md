@@ -141,3 +141,10 @@ Append entries chronologically. Do not rewrite earlier results.
 - Print output now labels sales identities as Seller/Customer and purchase identities as Supplier/Purchaser. Added a renderer regression covering addresses, PAN/VAT identifiers, AD/BS due dates, HS code, escaped party content and totals.
 - Verification: focused print test passed 1/1; API `tsc --noEmit` passed. Shared renderer is used by sales invoice/return and purchase invoice/return (four document kinds); order screens use browser print and remain unverified.
 - Exact next task: complete the conditional registration/address/HS matrix and validate print content for all six forms, then continue settlement/refund UI and purchase-side F13 reconciliation.
+
+## 2026-12-07 — F13 purchase reconciliation continuation
+
+- Added isolated PostgreSQL reconciliation assertions after a partially returned taxable purchase: supplier payable party-ledger ending balance equals the remaining payable, and net input VAT register equals the input VAT control-account balance.
+- Web/desktop settlement panel review confirmed the correct receipt/payment class is prefilled with party and outstanding amount; allocation remains a separate action after posting. No browser E2E harness is configured.
+- Verification: isolated transaction integration suite passed 10/10 on `lekhaly_tx_settlement_alloc_20261207`; API typecheck passed. Initial invocation was rejected by its safety guard because the disposable DB name environment variable was missing; corrected invocation used only the isolated DB.
+- Exact next task: complete F10/F11 conditional registration/address/HS matrix and order print coverage; then exercise settlement/refund screens where a browser E2E harness is available.

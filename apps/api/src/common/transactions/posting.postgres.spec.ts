@@ -228,6 +228,22 @@ run("Transaction posting on PostgreSQL", () => {
     });
     expect(reverseTax.credit.toFixed(2)).toBe("3.25");
     await assertBalanced(returnDraft.id);
+
+    const supplierStatement = await new ReportsService(db, {} as any).partyLedger(user.companyId, {
+      partyId: vendorId, accountId: payableId, from: date, to: new Date("2026-12-07T00:00:00.000Z")
+    });
+    expect(supplierStatement.balance.toFixed(2)).toBe("-56.50");
+    const taxCode = await db.taxCode.findUniqueOrThrow({ where: { id: vatId } });
+    if (!taxCode.inputTaxAccountId) throw new Error("Fixture VAT code is missing its input account");
+    const vatRegister = await new TaxesService(db).vatReport(user, date, new Date("2026-12-07T00:00:00.000Z"));
+    const purchaseVat = vatRegister.rows.filter((row) => row.type === "purchase")
+      .reduce((sum, row) => sum.add(row.vatAmount), new Prisma.Decimal(0));
+    const inputVatGl = await db.voucherLine.aggregate({
+      where: { companyId: user.companyId, accountId: taxCode.inputTaxAccountId, voucher: { status: "posted" } },
+      _sum: { debit: true, credit: true }
+    });
+    expect(purchaseVat.toFixed(2)).toBe("3.25");
+    expect((inputVatGl._sum.debit ?? new Prisma.Decimal(0)).sub(inputVatGl._sum.credit ?? new Prisma.Decimal(0)).toFixed(2)).toBe("3.25");
   });
 
   it("posts a receipt-backed purchase and dispatch-backed sale without repeating stock movements", async () => {
