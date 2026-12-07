@@ -1121,4 +1121,68 @@ run("Transaction posting on PostgreSQL", () => {
       await app.close();
     }
   });
+
+  it("reconciles an allocated invoice's party profile to the receivable GL", async () => {
+    const party = await db.party.create({
+      data: {
+        companyId: user.companyId,
+        type: "customer",
+        name: "Allocated balance reconciliation customer",
+        receivableAccountId: receivableId
+      }
+    });
+    const saleDraft = await invoices.createDraft(user, {
+      type: "sales",
+      date,
+      partyId: party.id,
+      receivableAccountId: receivableId,
+      paymentMethodId,
+      items: [{ itemId, qty: 1, rate: 100 }]
+    });
+    const sale = await invoices.post(user, saleDraft.id);
+    if (!sale.voucherId) throw new Error("Posted reconciliation invoice is missing its voucher");
+
+    const receipt = await vouchers.createDraft(user, {
+      voucherType: "receipt",
+      voucherDate: date,
+      partyId: party.id,
+      lines: [
+        { accountId: cashId, debit: 30, description: "Partial reconciliation receipt" },
+        { accountId: receivableId, partyId: party.id, credit: 30, description: "Partial settlement" }
+      ]
+    }) as { id: string };
+    await vouchers.post(user, receipt.id);
+    await vouchers.allocateSettlement(
+      user,
+      receipt.id,
+      { targetVoucherId: sale.voucherId, amount: 30 },
+      "integration-party-ledger-reconciliation"
+    );
+
+    const profile = await new PartiesService(db).get(user, party.id);
+    const receivableGl = await db.voucherLine.aggregate({
+      where: {
+        companyId: user.companyId,
+        partyId: party.id,
+        accountId: receivableId,
+        voucher: { status: "posted" }
+      },
+      _sum: { debit: true, credit: true }
+    });
+    const glBalance = (receivableGl._sum.debit ?? new Prisma.Decimal(0))
+      .sub(receivableGl._sum.credit ?? new Prisma.Decimal(0));
+    const receivableLedger = await new ReportsService(db, {} as any).partyLedger(user.companyId, {
+      partyId: party.id, accountId: receivableId, from: date, to: date
+    });
+
+    expect(profile.tradeReceivableBalance.toFixed(2)).toBe("70.00");
+    expect(profile.tradePayableBalance.toFixed(2)).toBe("0.00");
+    expect(profile.openDocuments).toHaveLength(1);
+    expect(profile.openDocuments[0].allocated.toFixed(2)).toBe("30.00");
+    expect(profile.openDocuments[0].outstanding.toFixed(2)).toBe("70.00");
+    expect(glBalance.toFixed(2)).toBe("70.00");
+    expect(receivableLedger.balance.toFixed(2)).toBe("70.00");
+    await assertBalanced(receipt.id);
+    await assertBalanced(sale.voucherId);
+  });
 });
