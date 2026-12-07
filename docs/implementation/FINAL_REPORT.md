@@ -20,6 +20,6 @@ This report is maintained during execution. It is not a declaration of project c
 - Migration note: all migration SQL was applied to isolated local database `lekhaly_tx_settlement_alloc_20261207`. Prisma migration-engine commands still fail with `spawn EPERM`; feature schema and accounting flows were verified via SQL application and PostgreSQL integration tests.
 - Overall executable work remains: full six-form field/print matrix and validation, FX, advances, landed costs/import docs, inventory dispositions, mobile parity, reporting, security, builds and regression.
 - Genuine blockers: F29 policy decision; F30/F31 official external specs and credentials; F34 official Prisma migrator deployment verification. See `BLOCKERS.md`.
-- Current test errors: none known. Latest PostgreSQL transaction run: 10 passed; conditional transaction rules: 23 passed; full API run: 23 suites, 102 passed and 10 skipped. The API root E2E smoke passed 1/1 against isolated local PostgreSQL; web/desktop browser E2E and production builds remain outstanding. API, web, desktop and mobile typechecks passed.
+- Current test errors: none known. Latest PostgreSQL transaction run: 11 passed, including the read-only SKU preflight; conditional transaction rules: 23 passed; full API run: 23 suites, 102 passed and 10 skipped. The API root E2E smoke passed 1/1 against isolated local PostgreSQL; web/desktop browser E2E and production builds remain outstanding. API, web, desktop and mobile typechecks passed.
 
 The exact checkpoint and resumption action are in `EXECUTION_STATE.json`.

@@ -18,3 +18,8 @@
 - Verified alternative: migration SQL chain was applied to isolated local database `lekhaly_tx_settlement_alloc_20261207`; PostgreSQL settlement and concurrency integration suite passed. The configured `lekhaly_accounting` database was not used.
 - Remaining: execute official Prisma migration deployment verification in an environment where Prisma child processes are permitted before production release.
 - This limitation does not prevent further code work or isolated feature verification.
+
+## Web/desktop browser E2E environment
+
+- No Playwright/Cypress configuration or web/desktop E2E test files are present in the workspace, and no browser E2E package scripts are defined.
+- Settlement/refund paths are covered by service, API, PostgreSQL and typecheck verification; interactive browser-level completion remains unverified until a harness is available.

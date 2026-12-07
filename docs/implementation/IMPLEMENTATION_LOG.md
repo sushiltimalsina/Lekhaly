@@ -173,3 +173,9 @@ Append entries chronologically. Do not rewrite earlier results.
 - Extended the purchase return integration case to change the supplier and purchaser master identities after posting, then verify the debit-note print retains the original supplier/company identity snapshots.
 - Verification: isolated PostgreSQL transaction suite passed 10/10; API typecheck passed.
 - Exact next task: finish document-specific PAN/VAT/address matrix and execute available web/desktop settlement flows; then continue outstanding P0 migration and end-to-end checks.
+
+## 2026-12-07 — F01 read-only SKU preflight
+
+- Added `apps/api/prisma/preflight/duplicate-item-sku.sql` to report existing duplicate `(companyId, sku)` groups before the historical unique-index migration. It is read-only and lists item IDs for review.
+- Verification: the exact SQL file ran in the isolated PostgreSQL transaction suite and returned no duplicate groups; suite passed 11/11 and API typecheck passed. No configured or production database was queried.
+- Limitation: this does not establish whether a separate existing deployment contains duplicates; run the preflight against that target only within its authorized migration process.

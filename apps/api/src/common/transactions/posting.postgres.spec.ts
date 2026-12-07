@@ -102,6 +102,14 @@ run("Transaction posting on PostgreSQL", () => {
     expect(totals._sum.debit?.equals(totals._sum.credit ?? 0)).toBe(true);
   }
 
+  it("runs the read-only existing-database item SKU migration preflight", async () => {
+    const fs = require("node:fs") as typeof import("node:fs");
+    const path = require("node:path") as typeof import("node:path");
+    const sql = fs.readFileSync(path.resolve(process.cwd(), "prisma/preflight/duplicate-item-sku.sql"), "utf8");
+    const duplicateGroups = await db.$queryRawUnsafe<Array<{ companyId: string; sku: string; duplicate_count: bigint }>>(sql);
+    expect(duplicateGroups).toEqual([]);
+  });
+
   it("posts a taxable service invoice once and serializes two competing sales returns", async () => {
     const created = await invoices.createDraft(user, {
       type: "sales", date, partyId: customerId, receivableAccountId: receivableId, paymentMethodId,

@@ -4,6 +4,7 @@ Status vocabulary: VERIFIED, IMPLEMENTED_UNVERIFIED, NOT_STARTED, NOT_APPLICABLE
 
 | Feature | Database | Backend | API | Web | Desktop | Mobile | Accounting | Inventory | Tax | Print | Security | Unit | Integration | E2E |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| F01 existing-schema SKU migration preflight | Read-only query | SQL artifact | N/A | N/A | N/A | N/A | N/A | N/A | N/A | N/A | No data writes | N/A | Exact query executed on isolated local PostgreSQL; zero duplicate groups | Intended existing deployment database not queried |
 | Phase 2 registration/origin/due dates | IMPLEMENTED_UNVERIFIED | IMPLEMENTED_UNVERIFIED | IMPLEMENTED_UNVERIFIED | IMPLEMENTED_UNVERIFIED | IMPLEMENTED_UNVERIFIED | NOT_STARTED | IMPLEMENTED_UNVERIFIED | NOT_APPLICABLE | IMPLEMENTED_UNVERIFIED | NOT_STARTED | IMPLEMENTED_UNVERIFIED | VERIFIED (95 passed, 4 skipped in prior run) | NOT_STARTED for feature flow | NOT_STARTED |
 | Mobile sales return draft/post | Existing | Existing | Existing | NOT_APPLICABLE | NOT_APPLICABLE | IMPLEMENTED_UNVERIFIED | IMPLEMENTED_UNVERIFIED | Financial-only; physical existing backend | IMPLEMENTED_UNVERIFIED | NOT_STARTED | IMPLEMENTED_UNVERIFIED | Typecheck only | NOT_STARTED | NOT_STARTED |
 | Mobile purchase return draft/post | Existing | Existing | Existing | NOT_APPLICABLE | NOT_APPLICABLE | IMPLEMENTED_UNVERIFIED | IMPLEMENTED_UNVERIFIED | Financial-only | IMPLEMENTED_UNVERIFIED | NOT_STARTED | IMPLEMENTED_UNVERIFIED | Typecheck only | NOT_STARTED | NOT_STARTED |
