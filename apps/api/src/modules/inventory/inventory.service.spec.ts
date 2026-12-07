@@ -39,8 +39,11 @@ describe("InventoryService", () => {
         updateMany: jest.fn()
       },
       voucher: {
-        create: jest.fn()
+        create: jest.fn(),
+        findFirst: jest.fn()
       },
+      landedCostAllocation: { aggregate: jest.fn() },
+      company: { findUnique: jest.fn(), findFirst: jest.fn() },
       $transaction: jest.fn()
     };
     prisma.$transaction.mockImplementation((cb: any) => cb(prisma));
@@ -73,6 +76,44 @@ describe("InventoryService", () => {
 
     const result = await service.getStock(user, "item-1", {});
     expect(result.qty.toString()).toBe("7");
+  });
+
+  it("rejects landed cost allocations above the unallocated expense balance", async () => {
+    prisma.voucher.findFirst
+      .mockResolvedValueOnce({ id: "expense-1", voucherNumber: "EX-1", lines: [{ debit: new Prisma.Decimal(100) }] })
+      .mockResolvedValueOnce({ id: "purchase-1", voucherNumber: "PU-1", lines: [{
+        id: "purchase-line-1", itemId: "item-1", item: { name: "Item", sku: "SKU" },
+        qty: new Prisma.Decimal(10), debit: new Prisma.Decimal(500)
+      }] });
+    prisma.company.findUnique.mockResolvedValue({
+      fiscalSessions: [{ id: "fiscal-1", journalPrefix: "JV", nextJournalNumber: 1 }]
+    });
+    prisma.company.findFirst.mockResolvedValue({ activeFiscalSessionId: "fiscal-1" });
+    prisma.landedCostAllocation.aggregate.mockResolvedValue({ _sum: { amount: new Prisma.Decimal(60) } });
+
+    await expect(service.allocateLandedCost(user, {
+      expenseVoucherId: "expense-1", purchaseVoucherId: "purchase-1", allocationMethod: "value",
+      allocationLines: [{ purchaseVoucherLineId: "purchase-line-1", amount: 50 }]
+    })).rejects.toThrow("cannot exceed the expense voucher balance");
+    expect(prisma.voucher.create).not.toHaveBeenCalled();
+  });
+
+  it("rejects duplicate purchase lines in a landed cost allocation", async () => {
+    prisma.voucher.findFirst
+      .mockResolvedValueOnce({ id: "expense-1", voucherNumber: "EX-1", lines: [{ debit: new Prisma.Decimal(100) }] })
+      .mockResolvedValueOnce({ id: "purchase-1", voucherNumber: "PU-1", lines: [{
+        id: "purchase-line-1", itemId: "item-1", item: { name: "Item", sku: "SKU" },
+        qty: new Prisma.Decimal(10), debit: new Prisma.Decimal(500)
+      }] });
+
+    await expect(service.allocateLandedCost(user, {
+      expenseVoucherId: "expense-1", purchaseVoucherId: "purchase-1", allocationMethod: "value",
+      allocationLines: [
+        { purchaseVoucherLineId: "purchase-line-1", amount: 20 },
+        { purchaseVoucherLineId: "purchase-line-1", amount: 20 }
+      ]
+    })).rejects.toThrow("can only appear once");
+    expect(prisma.voucher.create).not.toHaveBeenCalled();
   });
 
   it("limits an item stock lookup to the selected warehouse", async () => {

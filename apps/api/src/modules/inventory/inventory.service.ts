@@ -3749,6 +3749,21 @@ export class InventoryService {
     }
   ) {
     const preview = await this.previewAllocation(user, input);
+    const targetIds = input.allocationLines.map((line) => line.purchaseVoucherLineId);
+    if (new Set(targetIds).size !== targetIds.length) {
+      throw new BadRequestException("A purchase line can only appear once in a landed cost allocation");
+    }
+    const eligibleTargetIds = new Set(preview.lines.map((line) => line.purchaseVoucherLineId));
+    if (targetIds.some((id) => !eligibleTargetIds.has(id))) {
+      throw new BadRequestException("Landed cost allocations must target item lines from the selected purchase");
+    }
+    const requestedTotal = input.allocationLines.reduce(
+      (sum, line) => sum.add(new Prisma.Decimal(line.amount)),
+      new Prisma.Decimal(0)
+    );
+    if (requestedTotal.lte(0)) {
+      throw new BadRequestException("Landed cost allocation must be greater than zero");
+    }
     const company = await this.prisma.company.findUnique({
       where: { id: user.companyId },
       include: {
@@ -3769,6 +3784,17 @@ export class InventoryService {
     }
 
     return this.prisma.$transaction(async (tx) => {
+      // The preview is informational; enforce the expense cap again in the
+      // write transaction so concurrent callers cannot over-capitalise it.
+      const previous = await (tx as any).landedCostAllocation.aggregate({
+        where: { companyId: user.companyId, expenseVoucherId: input.expenseVoucherId },
+        _sum: { amount: true }
+      });
+      const previouslyAllocated = previous._sum.amount ?? new Prisma.Decimal(0);
+      if (previouslyAllocated.add(requestedTotal).gt(preview.totalExpense)) {
+        throw new BadRequestException("Landed cost allocations cannot exceed the expense voucher balance");
+      }
+
       // 1. Create adjusting journal voucher
       const prefix = activeSession.journalPrefix || "JV";
       const sequence = activeSession.nextJournalNumber;
@@ -3899,8 +3925,11 @@ export class InventoryService {
       });
       if (!expenseVoucher) throw new BadRequestException("Expense voucher not found");
 
-      const totalAllocated = input.allocationLines.reduce((sum, al) => sum + al.amount, 0);
-      const totalExpense = expenseVoucher.lines.reduce((sum, l) => sum.add(l.debit), new Prisma.Decimal(0)).toNumber();
+      const totalAllocated = input.allocationLines.reduce(
+        (sum, line) => sum.add(new Prisma.Decimal(line.amount)),
+        new Prisma.Decimal(0)
+      );
+      const totalExpense = expenseVoucher.lines.reduce((sum, l) => sum.add(l.debit), new Prisma.Decimal(0));
       
       const creditLines: any[] = [];
       let creditSum = new Prisma.Decimal(0);
@@ -3908,9 +3937,9 @@ export class InventoryService {
       expenseVoucher.lines.forEach((el, index) => {
         let creditAmt = new Prisma.Decimal(0);
         if (index === expenseVoucher.lines.length - 1) {
-          creditAmt = new Prisma.Decimal(totalAllocated).sub(creditSum);
+          creditAmt = totalAllocated.sub(creditSum);
         } else {
-          creditAmt = new Prisma.Decimal(totalAllocated).mul(el.debit).div(totalExpense);
+          creditAmt = totalAllocated.mul(el.debit).div(totalExpense);
           creditAmt = new Prisma.Decimal(creditAmt.toFixed(2));
           creditSum = creditSum.add(creditAmt);
         }
@@ -3938,9 +3967,9 @@ export class InventoryService {
         success: true,
         adjustmentVoucherId: voucher.id,
         adjustmentVoucherNumber: voucher.voucherNumber,
-        allocatedAmount: totalAllocated
+        allocatedAmount: totalAllocated.toNumber()
       };
-    });
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
   }
 }
 
