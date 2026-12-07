@@ -196,5 +196,5 @@ Append entries chronologically. Do not rewrite earlier results.
 
 - Added optional product type, size, model and brand to item records, create/edit APIs, web/desktop item forms, transaction snapshots and print lines. Sales/purchase order detail print views show the same item descriptors and HS code.
 - Added an additive Prisma migration and applied the exact SQL through the guarded isolated PostgreSQL test setup. Regression verifies all four document kinds retain the original descriptors and HS code after catalog edits.
-- Verification: Prisma client generation and API typecheck passed; PostgreSQL + print tests passed 12/12; web and desktop typechecks passed.
+- Verification: Prisma client generation and API typecheck passed; item create/edit service persistence and four document print snapshots passed in PostgreSQL + print tests 13/13; web and desktop typechecks passed.
 - Remaining: verify imported item descriptors are populated from import declaration evidence; the current catalog does not yet store the declaration number or source document.

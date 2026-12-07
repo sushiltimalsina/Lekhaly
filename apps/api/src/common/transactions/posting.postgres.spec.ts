@@ -10,6 +10,7 @@ import { PdfService } from "../../modules/pdf/pdf.service";
 import { ReportsService } from "../../modules/reports/reports.service";
 import { TaxesService } from "../../modules/taxes/taxes.service";
 import { DashboardService } from "../../modules/reports/dashboard.service";
+import { ItemsService } from "../../modules/items/items.service";
 
 const enabled = process.env.LEKHALY_TX_TEST_DB === "1";
 const run = enabled ? describe : describe.skip;
@@ -113,6 +114,17 @@ run("Transaction posting on PostgreSQL", () => {
     const sql = fs.readFileSync(path.resolve(process.cwd(), "prisma/preflight/duplicate-item-sku.sql"), "utf8");
     const duplicateGroups = await db.$queryRawUnsafe<Array<{ companyId: string; sku: string; duplicate_count: bigint }>>(sql);
     expect(duplicateGroups).toEqual([]);
+  });
+
+  it("persists statutory item descriptors through the item create and edit services", async () => {
+    const service = new ItemsService(db, inventory);
+    const created = await service.create(user, {
+      name: "Descriptor API item", type: "goods", trackInventory: false,
+      productType: "Office equipment", size: "Medium", model: "M-1", brand: "Lekhaly"
+    });
+    expect(created).toMatchObject({ productType: "Office equipment", size: "Medium", model: "M-1", brand: "Lekhaly" });
+    const updated = await service.update(user, created.id, { productType: "Updated equipment", size: "Large", model: "M-2", brand: "Lekhaly Pro" });
+    expect(updated).toMatchObject({ productType: "Updated equipment", size: "Large", model: "M-2", brand: "Lekhaly Pro" });
   });
 
   it("posts a taxable service invoice once and serializes two competing sales returns", async () => {
