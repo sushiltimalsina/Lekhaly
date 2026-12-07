@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import * as React from "react";
 import PageHeader from "@/components/app/page-header";
@@ -6,9 +6,8 @@ import { Input } from "@lekhaly/ui";
 import { createParty } from "@/lib/api/parties";
 import { AccountRecord, listAccounts } from "@/lib/api/accounts";
 import { useNavigate } from "react-router-dom";
-import { ArrowLeft, Save, UserPlus, Mail, Phone, MapPin, Hash, Banknote } from "lucide-react";
+import { ArrowLeft, Save, UserPlus, Mail, Phone, MapPin, Hash } from "lucide-react";
 import { Link } from "react-router-dom";
-import { cn } from "@/lib/utils";
 
 export default function NewCustomerPage() {
     const navigate = useNavigate();
@@ -28,8 +27,7 @@ export default function NewCustomerPage() {
         vatNo: "",
         taxRegistrationStatus: "unknown" as "unknown" | "vat_registered" | "pan_registered" | "unregistered_business" | "unregistered_individual" | "foreign",
         creditDays: "",
-        openingBalance: "",
-        balanceType: "dr" as "dr" | "cr",
+
     });
     const [controlAccounts, setControlAccounts] = React.useState<AccountRecord[]>([]);
     React.useEffect(() => {
@@ -64,8 +62,6 @@ export default function NewCustomerPage() {
                 vatNumber: form.vatNo.trim() || undefined,
                 taxRegistrationStatus: form.taxRegistrationStatus,
                 creditDays: form.creditDays ? Number(form.creditDays) : undefined,
-                openingBalance: form.openingBalance ? Number(form.openingBalance) : undefined,
-                balanceType: form.balanceType,
             });
             setSuccess("Customer created successfully.");
             setTimeout(() => navigate(form.type === "supplier" ? "/vendors" : "/customers"), 1000);
@@ -105,8 +101,8 @@ export default function NewCustomerPage() {
 
                     <div className="grid gap-8">
                         <label className="space-y-2 text-sm"><span className="text-xs font-bold text-slate-500 uppercase tracking-wider ml-1">Party role</span><select value={form.type} onChange={(e) => update("type", e.target.value)} className="h-14 w-full rounded-2xl border bg-slate-50 px-3 dark:bg-slate-900"><option value="customer">Customer</option><option value="supplier">Supplier</option><option value="both">Customer and supplier</option></select></label>
-                        {(form.type === "customer" || form.type === "both") && <label className="space-y-2 text-sm"><span className="text-xs font-bold text-slate-500 uppercase tracking-wider ml-1">Trade receivable account</span><select value={form.receivableAccountId} onChange={(e) => update("receivableAccountId", e.target.value)} className="h-14 w-full rounded-2xl border bg-slate-50 px-3 dark:bg-slate-900"><option value="">Use company default</option>{controlAccounts.filter((a) => a.controlPurpose === "trade_receivable").map((a) => <option key={a.id} value={a.id}>{a.code} — {a.name}</option>)}</select></label>}
-                        {(form.type === "supplier" || form.type === "both") && <label className="space-y-2 text-sm"><span className="text-xs font-bold text-slate-500 uppercase tracking-wider ml-1">Trade payable account</span><select value={form.payableAccountId} onChange={(e) => update("payableAccountId", e.target.value)} className="h-14 w-full rounded-2xl border bg-slate-50 px-3 dark:bg-slate-900"><option value="">Use company default</option>{controlAccounts.filter((a) => a.controlPurpose === "trade_payable").map((a) => <option key={a.id} value={a.id}>{a.code} — {a.name}</option>)}</select></label>}
+                        {(form.type === "customer" || form.type === "both") && <label className="space-y-2 text-sm"><span className="text-xs font-bold text-slate-500 uppercase tracking-wider ml-1">Trade receivable account</span><select value={form.receivableAccountId} onChange={(e) => update("receivableAccountId", e.target.value)} className="h-14 w-full rounded-2xl border bg-slate-50 px-3 dark:bg-slate-900"><option value="">Use company default</option>{controlAccounts.filter((a) => a.controlPurpose === "trade_receivable").map((a) => <option key={a.id} value={a.id}>{a.code} â€” {a.name}</option>)}</select></label>}
+                        {(form.type === "supplier" || form.type === "both") && <label className="space-y-2 text-sm"><span className="text-xs font-bold text-slate-500 uppercase tracking-wider ml-1">Trade payable account</span><select value={form.payableAccountId} onChange={(e) => update("payableAccountId", e.target.value)} className="h-14 w-full rounded-2xl border bg-slate-50 px-3 dark:bg-slate-900"><option value="">Use company default</option>{controlAccounts.filter((a) => a.controlPurpose === "trade_payable").map((a) => <option key={a.id} value={a.id}>{a.code} â€” {a.name}</option>)}</select></label>}
                         <label className="space-y-2 text-sm">
                             <span className="text-xs font-bold text-slate-500 uppercase tracking-wider ml-1">Full Name *</span>
                             <Input
@@ -180,61 +176,15 @@ export default function NewCustomerPage() {
                         </div>
                     </div>
 
-                    <div className="space-y-6">
-                        <div className="flex items-center gap-4">
-                            <div className="h-14 w-14 rounded-2xl bg-emerald-600 flex items-center justify-center text-white shadow-xl shadow-emerald-200 dark:shadow-none">
-                                <Banknote className="h-7 w-7" />
-                            </div>
-                            <div>
-                                <div className="text-lg font-bold">Opening Balance</div>
-                                <div className="text-sm text-muted-foreground">Initial receivable or payable amount.</div>
-                            </div>
-                        </div>
-
-                        <div className="grid gap-8 sm:grid-cols-2">
-                            <label className="space-y-2 text-sm">
-                                <span className="text-xs font-bold text-slate-500 uppercase tracking-wider ml-1">Opening Amount</span>
-                                <Input
-                                    type="number"
-                                    value={form.openingBalance}
-                                    onChange={(e) => update("openingBalance", e.target.value)}
-                                    placeholder="0.00"
-                                    className="h-14 rounded-2xl bg-slate-50 dark:bg-slate-900 border-slate-200 dark:border-slate-800"
-                                />
-                            </label>
-
-                            <div className="space-y-2">
-                                <span className="text-xs font-bold text-slate-500 uppercase tracking-wider ml-1">Balance Type</span>
-                                <div className="flex items-center gap-2 p-1.5 bg-slate-100 dark:bg-slate-900 rounded-[1.25rem] h-14 w-fit">
-                                    {(["dr", "cr"] as const).map((t) => (
-                                        <button
-                                            key={t}
-                                            type="button"
-                                            onClick={() => update("balanceType", t)}
-                                            className={cn(
-                                                "px-8 h-full rounded-xl text-xs font-bold transition-all uppercase tracking-widest",
-                                                form.balanceType === t
-                                                    ? "bg-white dark:bg-slate-800 shadow-md text-indigo-600 dark:text-indigo-400"
-                                                    : "text-slate-500 hover:text-slate-700"
-                                            )}
-                                        >
-                                            {t === "dr" ? "Debit (Receivable)" : "Credit (Payable)"}
-                                        </button>
-                                    ))}
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-
                     <div className="pt-6 flex flex-col sm:flex-row items-center justify-between gap-4 border-t dark:border-slate-800">
                         <div className="text-sm">
                             {error ? (
                                 <div className="text-red-600 font-medium animate-in fade-in slide-in-from-left-2">
-                                    ⚠️ {error}
+                                    âš ï¸ {error}
                                 </div>
                             ) : success ? (
                                 <div className="text-emerald-600 font-medium animate-in fade-in slide-in-from-left-2">
-                                    ✅ {success}
+                                    âœ… {success}
                                 </div>
                             ) : null}
                         </div>
@@ -269,6 +219,4 @@ export default function NewCustomerPage() {
         </div>
     );
 }
-
-
 

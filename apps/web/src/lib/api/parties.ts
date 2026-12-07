@@ -41,8 +41,6 @@ export async function createParty(input: {
   vatNumber?: string;
   taxRegistrationStatus?: PartyRecord["taxRegistrationStatus"];
   creditDays?: number;
-  openingBalance?: number;
-  balanceType?: "dr" | "cr";
   receivableAccountId?: string;
   payableAccountId?: string;
 }) {

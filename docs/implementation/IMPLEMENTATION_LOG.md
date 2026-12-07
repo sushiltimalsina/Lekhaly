@@ -222,7 +222,7 @@ Append entries chronologically. Do not rewrite earlier results.
 - Party directory balances now sum only posted lines on purpose-classified trade control accounts, keeping AR and AP separate and excluding unrelated party-tagged journal lines. Web and desktop customer/vendor lists now use live server-filtered pages and show distinct trade balances with loading/error/empty states; fabricated sample data and fixed KPI totals were removed.
 - Verification: Prisma generate and API/web/desktop TypeScript checks passed; focused party/account tests 12/12; full API unit suite 108 passed/14 skipped; guarded local PostgreSQL transaction suite 14/14, including custom AR mapping, invoice posting, party balance and unrelated journal exclusion.
 - Added Customer/Supplier/Both role choice and purpose-filtered control-account selectors to customer/vendor create forms on web and desktop; mapping IDs flow to the validated party API.
-- Remaining: PM01 profile/edit/statement actions, PM03 complete posting-path audit, PM04 proper opening-balance accounting (existing opening-balance inputs are not persisted by the API), and PM05 advances/unapplied credits/as-of overdue summary. F01 and all unfinished F groups remain tracked.
+- Remaining: PM01 profile/edit/statement actions, PM03 complete posting-path audit, PM04 proper opening-balance accounting, and PM05 advances/unapplied credits/as-of overdue summary. Non-persisted opening-balance inputs were removed from web/desktop forms to prevent misleading entry; F01 and all unfinished F groups remain tracked.
 
 ## 2026-12-07 — PM01/PM13 party profile and trade statement
 
@@ -237,3 +237,9 @@ Append entries chronologically. Do not rewrite earlier results.
 - Browser assertions verify source/target IDs, allocated amount and success state. The browser tests stub API responses; accounting correctness remains separately verified in guarded PostgreSQL integration, including mixed cash/bank and partial allocation.
 - Verification: sales/purchase allocation E2E 2/2; return/refund E2E 2/2. Party profile/statement E2E 1/1 remains passing.
 - Remaining: mixed-tender UI, actual receipt/payment create-post-allocation through real API, desktop E2E, and unapplied-credit UX (F05/F08).
+
+## 2026-12-07 — PM04 opening-balance input safety
+
+- Removed opening-balance amount/type inputs from web and desktop party forms and quick-create dialogs because the party API did not persist them or create balanced opening vouchers. The create-party client types no longer imply those values are accepted.
+- PM04 remains NOT_STARTED: implement dated, balanced, idempotent AR/AP and advance opening vouchers before restoring an opening-balance UI.
+- Verification: web and desktop typechecks passed; `git diff --check` is clean.

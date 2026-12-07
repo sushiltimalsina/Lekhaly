@@ -32,7 +32,8 @@ test("posted sales invoice allocates a receipt against its outstanding balance",
   await expect(page.getByText(/Allocation saved\. The posted cash or bank entry is unchanged/)).toBeVisible();
   await page.getByRole("link", { name: /Create a prefilled receipt draft/ }).click();
   await expect(page).toHaveURL(/\/receipts\/create\?partyId=party-1&amount=40/);
-  await expect(page.getByPlaceholder("0.00").nth(0)).toHaveValue("40.00");
+  await expect(page.locator('input[placeholder="0.00"]:enabled').nth(0)).toHaveValue("40.00");
+  await expect(page.locator('input[placeholder="0.00"]:enabled').nth(1)).toHaveValue("40.00");
 });
 
 test("posted purchase allocates a supplier payment against its payable balance", async ({ page }) => {

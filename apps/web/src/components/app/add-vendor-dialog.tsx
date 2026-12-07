@@ -3,8 +3,7 @@
 import * as React from "react";
 import { Input } from "@lekhaly/ui";
 import { createParty } from "@/lib/api/parties";
-import { X, Save, UserPlus, Mail, Phone, MapPin, Hash, Banknote } from "lucide-react";
-import { cn } from "@/lib/utils";
+import { X, Save, UserPlus, Mail, Phone, MapPin, Hash } from "lucide-react";
 import { createPortal } from "react-dom";
 
 type AddVendorDialogProps = {
@@ -26,8 +25,6 @@ export default function AddVendorDialog({ open, onClose, onSuccess }: AddVendorD
         vatNo: "",
         taxRegistrationStatus: "unknown" as "unknown" | "vat_registered" | "pan_registered" | "unregistered_business" | "unregistered_individual" | "foreign",
         creditDays: "",
-        openingBalance: "",
-        balanceType: "cr" as "dr" | "cr",
     });
 
     const update = (key: keyof typeof form, value: string) => {
@@ -66,14 +63,12 @@ export default function AddVendorDialog({ open, onClose, onSuccess }: AddVendorD
                 vatNumber: form.vatNo.trim() || undefined,
                 taxRegistrationStatus: form.taxRegistrationStatus as "unknown" | "vat_registered" | "pan_registered" | "unregistered_business" | "unregistered_individual" | "foreign",
                 creditDays: form.creditDays ? Number(form.creditDays) : undefined,
-                openingBalance: form.openingBalance ? Number(form.openingBalance) : undefined,
-                balanceType: form.balanceType,
-            });
+                            });
             onSuccess(res);
             onClose();
             // Reset form
             setForm({
-                name: "", email: "", phone: "", address: "", panNo: "", vatNo: "", taxRegistrationStatus: "unknown", creditDays: "", openingBalance: "", balanceType: "cr"
+                name: "", email: "", phone: "", address: "", panNo: "", vatNo: "", taxRegistrationStatus: "unknown", creditDays: "",
             });
         } catch (err: any) {
             setError(err?.message ?? "Failed to create vendor");
@@ -189,53 +184,7 @@ export default function AddVendorDialog({ open, onClose, onSuccess }: AddVendorD
                             </label>
                         </div>
 
-                        {/* Opening Balance Section */}
-                        <div className="space-y-4 pt-2 border-t dark:border-slate-800">
-                            <div className="flex items-center gap-3">
-                                <div className="h-10 w-10 rounded-xl bg-purple-600 flex items-center justify-center text-white shadow-lg shadow-purple-200 dark:shadow-none">
-                                    <Banknote className="h-5 w-5" />
-                                </div>
-                                <div>
-                                    <div className="text-sm font-bold">Opening Balance</div>
-                                    <div className="text-[10px] text-muted-foreground uppercase tracking-wider">Initial Account Standing</div>
-                                </div>
-                            </div>
-
-                            <div className="grid grid-cols-2 gap-5 py-1">
-                                <label className="space-y-1.5 block">
-                                    <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider ml-1">Opening Amount</span>
-                                    <Input
-                                        type="number"
-                                        value={form.openingBalance}
-                                        onChange={(e) => update("openingBalance", e.target.value)}
-                                        placeholder="0.00"
-                                        className="h-11 rounded-2xl bg-slate-50 dark:bg-slate-900 border-slate-200 dark:border-slate-800"
-                                    />
-                                </label>
-
-                                <div className="space-y-1.5">
-                                    <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider ml-1">Balance Type</span>
-                                    <div className="flex items-center gap-1 p-1 bg-slate-100 dark:bg-slate-900 rounded-2xl h-11 w-full">
-                                        {(["dr", "cr"] as const).map((t) => (
-                                            <button
-                                                key={t}
-                                                type="button"
-                                                onClick={() => update("balanceType", t)}
-                                                className={cn(
-                                                    "flex-1 h-full rounded-xl text-[10px] font-bold transition-all uppercase tracking-widest",
-                                                    form.balanceType === t
-                                                        ? "bg-white dark:bg-slate-800 shadow-sm text-purple-600 dark:text-purple-400"
-                                                        : "text-slate-500 hover:text-slate-700 font-medium"
-                                                )}
-                                            >
-                                                {t === "dr" ? "Debit" : "Credit"}
-                                            </button>
-                                        ))}
-                                    </div>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
+                                            </div>
 
                     <div className="flex justify-end gap-3 pt-4 border-t dark:border-slate-800">
                         <button
