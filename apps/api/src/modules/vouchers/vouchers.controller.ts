@@ -4,7 +4,7 @@ import { CurrentUser, RequirePerm, RequireStep } from "../../common/auth/auth.de
 import { ZodValidationPipe } from "../../common/zod/zod.pipe";
 import type { AuthUser } from "../../common/auth/auth.types";
 import { CreateVoucherAttachmentSchema } from "./dto/attachment.schemas";
-import { CreateVoucherDraftSchema, CreateVoucherSettlementAllocationSchema, ListOpenVoucherBalancesSchema, ListVoucherQuerySchema, UpdateVoucherDraftSchema } from "./dto/voucher.schemas";
+import { CreateVoucherDraftSchema, CreateVoucherSettlementAllocationSchema, ListOpenVoucherBalancesSchema, ListVoucherQuerySchema, ReverseVoucherSettlementAllocationSchema, UpdateVoucherDraftSchema } from "./dto/voucher.schemas";
 import { VouchersService } from "./vouchers.service";
 
 @Controller("vouchers")
@@ -111,10 +111,22 @@ export class VouchersController {
   allocateSettlement(
     @CurrentUser() user: AuthUser,
     @Param("id") id: string,
-    @Body(new ZodValidationPipe(CreateVoucherSettlementAllocationSchema)) body: { targetVoucherId: string; amount: number },
+    @Body(new ZodValidationPipe(CreateVoucherSettlementAllocationSchema)) body: any,
     @Headers("Idempotency-Key") idempotencyKey?: string
   ) {
     return this.vouchers.allocateSettlement(user, id, body, idempotencyKey);
+  }
+
+  @Post(":id/allocations/:allocationId/reverse")
+  @RequirePerm("voucher.post")
+  reverseSettlementAllocation(
+    @CurrentUser() user: AuthUser,
+    @Param("id") id: string,
+    @Param("allocationId") allocationId: string,
+    @Body(new ZodValidationPipe(ReverseVoucherSettlementAllocationSchema)) body: { reason: string },
+    @Headers("Idempotency-Key") idempotencyKey?: string
+  ) {
+    return this.vouchers.reverseSettlementAllocation(user, id, allocationId, body.reason, idempotencyKey);
   }
 
   @Get(":id/allocations")

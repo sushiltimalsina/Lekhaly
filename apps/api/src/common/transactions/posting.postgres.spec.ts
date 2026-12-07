@@ -64,6 +64,14 @@ run("Transaction posting on PostgreSQL", () => {
     const partyControlPurposeMigration = fs.readFileSync(path.resolve(process.cwd(), "prisma/migrations/20261208100000_party_control_account_purpose/migration.sql"), "utf8")
       .replace(/--.*$/gm, "").trim().replace(/;$/, "");
     await db.$executeRawUnsafe(partyControlPurposeMigration);
+    const openingDetailTable = await db.$queryRaw<Array<{ exists: boolean }>>`
+      SELECT to_regclass('"PartyOpeningBalanceDetail"') IS NOT NULL AS exists
+    `;
+    if (!openingDetailTable[0]?.exists) {
+      const openingDetailMigration = fs.readFileSync(path.resolve(process.cwd(), "prisma/migrations/20261208190000_party_opening_balance_details/migration.sql"), "utf8")
+        .replace(/--.*$/gm, "").trim().replace(/;$/, "");
+      await db.$executeRawUnsafe(openingDetailMigration);
+    }
     inventory = new InventoryService(db);
     invoices = new InvoicesService(db, inventory);
     vouchers = new VouchersService(db, inventory);
@@ -1031,7 +1039,7 @@ run("Transaction posting on PostgreSQL", () => {
       const token = app.get(JwtService).sign({
         sub: user.sub,
         companyId: user.companyId,
-        perms: ["masters.write"],
+        perms: ["masters.write", "voucher.post"],
         step: "none",
         ver: 0
       });
@@ -1042,6 +1050,24 @@ run("Transaction posting on PostgreSQL", () => {
         .expect(201);
       const openingVoucherId = openingResponse.body.id as string;
       expect(openingResponse.body.status).toBe("posted");
+      const voucherCountBeforeDetail = await db.voucher.count({ where: { companyId: user.companyId } });
+      const reconciledDetails = await request(app.getHttpServer())
+        .post(`/v1/parties/${openingParty.id}/opening-details`)
+        .set("Authorization", `Bearer ${token}`)
+        .set("Idempotency-Key", `opening-detail-${openingParty.id}`)
+        .send({
+          details: [{
+            accountId: receivableId,
+            referenceNo: "OPEN-INV-01",
+            documentDate: date.toISOString(),
+            dueDate: new Date(date.getTime() + 30 * 86400000).toISOString(),
+            amount: 5000
+          }]
+        })
+        .expect(201);
+      const openingDetailId = reconciledDetails.body.data[0].id as string;
+      expect(reconciledDetails.body.data[0].amount).toBe("5000");
+      expect(await db.voucher.count({ where: { companyId: user.companyId } })).toBe(voucherCountBeforeDetail);
       const voucherCurrency = await db.voucher.findUniqueOrThrow({
         where: { id: openingVoucherId },
         select: {
@@ -1093,6 +1119,90 @@ run("Transaction posting on PostgreSQL", () => {
       expect(balance?.supplierAdvanceBalance.toFixed(2)).toBe("1330.00");
       expect(balance?.netFinancialExposure.toFixed(2)).toBe("5320.00");
 
+      const openingReceipt = await vouchers.createDraft(user, {
+        voucherType: "receipt",
+        voucherDate: date,
+        partyId: openingParty.id,
+        lines: [
+          { accountId: cashId, debit: 1330 },
+          { accountId: receivableId, partyId: openingParty.id, credit: 1330 }
+        ]
+      }) as { id: string };
+      await vouchers.post(user, openingReceipt.id);
+      await vouchers.allocateSettlement(
+        user,
+        openingReceipt.id,
+        { targetVoucherId: openingVoucherId, amount: 1330 },
+        `opening-receipt-${openingParty.id}`
+      );
+      const originalOpeningAllocation = await db.voucherSettlementAllocation.findFirstOrThrow({
+        where: { sourceVoucherId: openingReceipt.id, targetVoucherId: openingVoucherId }
+      });
+      expect(originalOpeningAllocation.openingDetailId).toBe(openingDetailId);
+      await request(app.getHttpServer())
+        .post(`/v1/vouchers/${openingReceipt.id}/allocations/${originalOpeningAllocation.id}/reverse`)
+        .set("Authorization", `Bearer ${token}`)
+        .set("Idempotency-Key", `reverse-opening-${openingParty.id}`)
+        .send({ reason: "Correct opening invoice allocation" })
+        .expect(201);
+      const reassignedOpeningAllocation = await vouchers.allocateSettlement(
+        user,
+        openingReceipt.id,
+        {
+          targetVoucherId: openingVoucherId,
+          amount: 1330,
+          allocationMode: "explicit",
+          detailAllocations: [{ detailId: openingDetailId, amount: 1000 }],
+          reassignmentOfAllocationId: originalOpeningAllocation.id
+        },
+        `reassign-opening-${openingParty.id}`
+      );
+      expect(reassignedOpeningAllocation.allocations.map((allocation: any) => allocation.amount.toFixed(2)))
+        .toEqual(["1000.00", "330.00"]);
+      expect(reassignedOpeningAllocation.allocations[0].reassignmentOfAllocationId).toBe(originalOpeningAllocation.id);
+      const openingDetailAfterAllocation = await db.partyOpeningBalanceDetail.findUniqueOrThrow({
+        where: { id: openingDetailId }
+      });
+      expect(openingDetailAfterAllocation.amount.toFixed(2)).toBe("5000.00");
+      expect(await db.voucherSettlementAllocation.findUniqueOrThrow({
+        where: { id: originalOpeningAllocation.id }
+      })).toMatchObject({
+        reversedByUserId: user.sub,
+        reversalReason: "Correct opening invoice allocation"
+      });
+      const openingPayment = await vouchers.createDraft(user, {
+        voucherType: "payment",
+        voucherDate: date,
+        partyId: openingParty.id,
+        lines: [
+          { accountId: payableId, partyId: openingParty.id, debit: 2660 },
+          { accountId: cashId, credit: 2660 }
+        ]
+      }) as { id: string };
+      await vouchers.post(user, openingPayment.id);
+      await vouchers.allocateSettlement(
+        user,
+        openingPayment.id,
+        { targetVoucherId: openingVoucherId, amount: 2660 },
+        `opening-payment-${openingParty.id}`
+      );
+      const openingAging = await parties.aging(user, openingParty.id, { asOf: new Date() });
+      expect(openingAging.receivable.unagedOpeningBalance.toFixed(2)).toBe("10630.00");
+      expect(openingAging.payable.unagedOpeningBalance.toFixed(2)).toBe("7980.00");
+      expect(openingAging.receivable.totals.current.toFixed(2)).toBe("4000.00");
+      expect(openingAging.payable.totals.over_90.toFixed(2)).toBe("0.00");
+      const openingStatement = await parties.statement(user, openingParty.id, { from: date, to: new Date() });
+      expect(openingStatement.receivable?.closingBalance.toFixed(2)).toBe("14630.00");
+      expect(openingStatement.receivable?.unagedOpeningBalance.toFixed(2)).toBe("10630.00");
+      expect(openingStatement.payable?.closingBalance.toFixed(2)).toBe("7980.00");
+      expect(openingStatement.payable?.unagedOpeningBalance.toFixed(2)).toBe("7980.00");
+      const openBalances = await vouchers.listOpenBalances(user, openingParty.id);
+      expect(openBalances.data).toHaveLength(2);
+      expect(openBalances.data.map((entry) => entry.remainingAmount.toFixed(2)).sort()).toEqual(["14630.00", "7980.00"]);
+      const reconciledProfile = await parties.get(user, openingParty.id);
+      expect(reconciledProfile.openDocuments.find((document) => document.invoiceNo === "OPEN-INV-01")?.outstanding.toFixed(2))
+        .toBe("4000.00");
+
       const reports = new ReportsService(db, {} as any);
       const receivableLedger = await reports.partyLedger(user.companyId, {
         partyId: openingParty.id, accountId: receivableId, from: date, to: date
@@ -1100,8 +1210,8 @@ run("Transaction posting on PostgreSQL", () => {
       const payableLedger = await reports.partyLedger(user.companyId, {
         partyId: openingParty.id, accountId: payableId, from: date, to: date
       });
-      expect(receivableLedger.balance.toFixed(2)).toBe("15960.00");
-      expect(payableLedger.balance.toFixed(2)).toBe("-10640.00");
+      expect(receivableLedger.balance.toFixed(2)).toBe("14630.00");
+      expect(payableLedger.balance.toFixed(2)).toBe("-7980.00");
 
       await request(app.getHttpServer())
         .post(`/v1/parties/${openingParty.id}/opening-balance`)

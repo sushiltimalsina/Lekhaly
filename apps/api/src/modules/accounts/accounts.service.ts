@@ -1,7 +1,8 @@
 import { BadRequestException, Injectable, NotFoundException } from "@nestjs/common";
-import { CoaType, Prisma } from "@prisma/client";
+import { CoaControlPurpose, CoaType, Prisma } from "@prisma/client";
 import { PrismaService } from "../../common/prisma/prisma.service";
 import type { AuthUser } from "../../common/auth/auth.types";
+import { assertCompatiblePurpose, inheritedPurpose } from "./account-purpose";
 
 @Injectable()
 export class AccountsService {
@@ -33,16 +34,18 @@ export class AccountsService {
     id?: string,
     db: PrismaService | Prisma.TransactionClient = this.prisma
   ) {
-    if (!parentId) return { parentId: null, level: 0, parentCode: undefined, parentLevel: null };
+    if (!parentId) return { parentId: null, level: 0, parentCode: undefined, parentLevel: null, ancestors: [] as { controlPurpose: CoaControlPurpose; purposeOverride: boolean }[] };
     if (id && parentId === id) throw new BadRequestException("Account cannot be its own parent");
     const parent = await db.chartOfAccount.findFirst({
       where: { id: parentId, companyId }
     });
     if (!parent) throw new BadRequestException("Invalid parent account");
     if (!parent.isGroup) throw new BadRequestException("Parent account must be a group");
+    if (parent.isActive === false) throw new BadRequestException("Parent account group must be active");
     if (parent.type !== type) throw new BadRequestException("Parent and child accounts must have the same type");
 
-    const visited = new Set<string>();
+    const ancestors: { controlPurpose: CoaControlPurpose; purposeOverride: boolean }[] = [parent];
+    const visited = new Set<string>([parentId]);
     let ancestorId = parent.parentId;
     while (ancestorId) {
       if (ancestorId === id) throw new BadRequestException("Account cannot be moved under one of its descendants");
@@ -50,12 +53,14 @@ export class AccountsService {
       visited.add(ancestorId);
       const ancestor = await db.chartOfAccount.findFirst({
         where: { id: ancestorId, companyId },
-        select: { parentId: true }
+        select: { parentId: true, controlPurpose: true, purposeOverride: true }
       });
+      if (!ancestor) throw new BadRequestException("Invalid account hierarchy");
+      ancestors.push(ancestor);
       ancestorId = ancestor?.parentId ?? null;
     }
 
-    return { parentId, level: parent.level + 1, parentCode: parent.code, parentLevel: parent.level };
+    return { parentId, level: parent.level + 1, parentCode: parent.code, parentLevel: parent.level, ancestors };
   }
 
   private async nextAvailableAccountCode(
@@ -115,11 +120,9 @@ export class AccountsService {
     const type = input.type as CoaType;
     const isGroup = input.isGroup ?? false;
     const isContra = (input as any).isContra ?? false;
-    const controlPurpose = (input as any).controlPurpose ?? "general";
-    if ((controlPurpose === "trade_receivable" && (type !== CoaType.asset || isGroup)) ||
-        (controlPurpose === "trade_payable" && (type !== CoaType.liability || isGroup))) {
-      throw new BadRequestException("Trade receivable/payable purpose must match an active postable asset/liability ledger");
-    }
+    const requestedPurpose = (input as any).controlPurpose as CoaControlPurpose | undefined;
+    if (requestedPurpose) assertCompatiblePurpose(type, requestedPurpose);
+    if (requestedPurpose && !user.perms?.includes("masters.write")) throw new BadRequestException("Accounting purpose override requires masters.write permission");
     if (isContra && (isGroup || (type !== CoaType.income && type !== CoaType.expense))) {
       throw new BadRequestException("Contra accounts must be income or expense ledgers");
     }
@@ -136,6 +139,7 @@ export class AccountsService {
           if (existing) throw new BadRequestException(`Account code ${requestedCode} is already in use.`);
         }
         const parent = await this.validateParent(user.companyId, (input as any).parentId, type, undefined, tx);
+        const controlPurpose = requestedPurpose ?? inheritedPurpose(type, parent.ancestors);
         const code = requestedCode || await this.nextAvailableAccountCode(tx, user.companyId, type, parent);
 
         return tx.chartOfAccount.create({
@@ -150,6 +154,7 @@ export class AccountsService {
             isPostable: !isGroup,
             isContra,
             controlPurpose,
+            purposeOverride: Boolean(requestedPurpose),
             isActive: input.isActive ?? true
           }
         });
@@ -172,11 +177,11 @@ export class AccountsService {
     const parent = await this.validateParent(user.companyId, parentId, type, id);
     const isGroup = (input as any).isGroup ?? account.isGroup;
     const isContra = (input as any).isContra ?? account.isContra;
-    const controlPurpose = (input as any).controlPurpose ?? account.controlPurpose;
-    if ((controlPurpose === "trade_receivable" && (type !== CoaType.asset || isGroup)) ||
-        (controlPurpose === "trade_payable" && (type !== CoaType.liability || isGroup))) {
-      throw new BadRequestException("Trade receivable/payable purpose must match an active postable asset/liability ledger");
-    }
+    const requestedPurpose = (input as any).controlPurpose as CoaControlPurpose | undefined;
+    if (requestedPurpose) assertCompatiblePurpose(type, requestedPurpose);
+    if (requestedPurpose && !user.perms?.includes("masters.write")) throw new BadRequestException("Accounting purpose override requires masters.write permission");
+    const purposeOverride = requestedPurpose !== undefined ? true : account.purposeOverride;
+    const controlPurpose = requestedPurpose ?? (purposeOverride ? account.controlPurpose : inheritedPurpose(type, parent.ancestors));
     if (isContra && (isGroup || (type !== CoaType.income && type !== CoaType.expense))) {
       throw new BadRequestException("Contra accounts must be income or expense ledgers");
     }
@@ -184,11 +189,11 @@ export class AccountsService {
       const childCount = await this.prisma.chartOfAccount.count({ where: { companyId: user.companyId, parentId: id } });
       if (childCount > 0) throw new BadRequestException("A group with child accounts cannot change financial type");
     }
-    if (type !== account.type || isContra !== account.isContra || controlPurpose !== account.controlPurpose) {
+    if (type !== account.type || isContra !== account.isContra || controlPurpose !== account.controlPurpose || parentId !== account.parentId) {
       const references = await this.getReferenceCounts(user.companyId, id);
       const referenceCount = Object.values(references ?? {}).reduce((total, count) => total + count, 0);
       if (referenceCount > 0) {
-        throw new BadRequestException("Financial type, control purpose or contra status cannot change while the account is referenced");
+        throw new BadRequestException("Financial type, control purpose, parent or contra status cannot change while the account is referenced");
       }
     }
     if (!isGroup && account.isGroup) {
@@ -196,7 +201,23 @@ export class AccountsService {
       if (childCount > 0) throw new BadRequestException("A group with child accounts cannot be changed to a ledger account");
     }
 
-    return this.prisma.chartOfAccount.update({
+    let descendantsToReclassify: { id: string; parentId: string | null; controlPurpose: CoaControlPurpose; purposeOverride: boolean }[] = [];
+    if (account.isGroup && (controlPurpose !== account.controlPurpose || parentId !== account.parentId || type !== account.type)) {
+      const descendants = await this.prisma.chartOfAccount.findMany({ where: { companyId: user.companyId }, select: { id: true, parentId: true, controlPurpose: true, purposeOverride: true } });
+      const affected = new Set([id]);
+      for (let changed = true; changed;) {
+        changed = false;
+        for (const child of descendants) if (child.parentId && affected.has(child.parentId) && !affected.has(child.id)) { affected.add(child.id); changed = true; }
+      }
+      for (const descendantId of affected) {
+        const refs = await this.getReferenceCounts(user.companyId, descendantId);
+        if (Object.values(refs ?? {}).some(count => count > 0)) throw new BadRequestException("Group purpose or parent cannot change with referenced descendants; use an authorized reclassification workflow");
+      }
+      descendantsToReclassify = descendants.filter(child => child.id !== id && child.parentId && affected.has(child.parentId));
+    }
+
+    return this.prisma.$transaction(async tx => {
+    const updated = await tx.chartOfAccount.update({
       where: { id },
       data: {
         code: (input as any).code,
@@ -208,8 +229,26 @@ export class AccountsService {
         isPostable: !isGroup,
         isContra,
         controlPurpose,
+        purposeOverride,
         isActive: (input as any).isActive
       }
+    });
+    const resolved = new Map<string, CoaControlPurpose>([[id, controlPurpose]]);
+    const pending = [...descendantsToReclassify];
+    while (pending.length) {
+      const index = pending.findIndex(child => child.parentId && resolved.has(child.parentId));
+      if (index < 0) throw new BadRequestException("Invalid account hierarchy");
+      const [child] = pending.splice(index, 1);
+      const inherited = child.purposeOverride ? child.controlPurpose : resolved.get(child.parentId!)!;
+      resolved.set(child.id, inherited);
+      if (!child.purposeOverride && child.controlPurpose !== inherited) {
+        await tx.chartOfAccount.update({ where: { id: child.id }, data: { controlPurpose: inherited } });
+      }
+    }
+    if (controlPurpose !== account.controlPurpose || parentId !== account.parentId) {
+      await tx.auditLog.create({ data: { companyId: user.companyId, actorType: "user", actorUserId: user.sub, action: "account_purpose_or_parent_changed", entityType: "ChartOfAccount", entityId: id } });
+    }
+    return updated;
     });
   }
 

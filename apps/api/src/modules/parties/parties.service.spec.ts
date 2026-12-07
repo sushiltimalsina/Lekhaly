@@ -21,8 +21,14 @@ describe("PartiesService", () => {
       },
       voucherLine: {
         groupBy: jest.fn()
-      }
+      },
+      invoice: { findMany: jest.fn() },
+      voucher: { findMany: jest.fn(), findFirst: jest.fn() },
+      voucherSettlementAllocation: { findMany: jest.fn() },
+      partyOpeningBalanceDetail: { findMany: jest.fn(), groupBy: jest.fn() }
     };
+    prisma.partyOpeningBalanceDetail.findMany.mockResolvedValue([]);
+    prisma.partyOpeningBalanceDetail.groupBy.mockResolvedValue([]);
     service = new PartiesService(prisma);
   });
 
@@ -108,6 +114,28 @@ describe("PartiesService", () => {
     } });
   });
 
+  it("reports normalized duplicate party candidates without merging or changing roles", async () => {
+    prisma.party.findFirst.mockResolvedValue({
+      id: "party-1",
+      name: "Acme Traders",
+      panNumber: "PAN-123",
+      vatNumber: "VAT-456"
+    });
+    prisma.party.findMany.mockResolvedValue([
+      { id: "party-2", name: "acme traders", type: "supplier", panNumber: "PAN-123", vatNumber: null, isActive: true }
+    ]);
+
+    const result = await service.findDuplicates({ companyId: "company-1" } as any, "party-1");
+
+    expect(result.warnings).toEqual([
+      expect.objectContaining({
+        id: "party-2",
+        type: "supplier",
+        reasons: ["name", "PAN"]
+      })
+    ]);
+  });
+
   it("includes both-role parties in customer and supplier portal filtering", async () => {
     prisma.party.findMany.mockResolvedValue([]);
     await service.list({ companyId: "company-1" } as any, { type: "customer" });
@@ -132,5 +160,335 @@ describe("PartiesService", () => {
     expect(result[0].tradeReceivableBalance.toString()).toBe("130");
     expect(result[0].tradePayableBalance.toString()).toBe("80");
     expect(result[0].netFinancialExposure.toString()).toBe("50");
+  });
+
+  it("classifies net debit, net credit and net zero positions without changing party roles", async () => {
+    prisma.party.findMany.mockResolvedValue([
+      { id: "party-debit", type: "customer", name: "Debit Party" },
+      { id: "party-credit", type: "supplier", name: "Credit Party" },
+      { id: "party-zero", type: "both", name: "Zero Party" }
+    ]);
+    prisma.chartOfAccount.findMany.mockResolvedValue([
+      { id: "ar-1", controlPurpose: "trade_receivable" },
+      { id: "ap-1", controlPurpose: "trade_payable" }
+    ]);
+    prisma.voucherLine.groupBy.mockResolvedValue([
+      { partyId: "party-debit", accountId: "ar-1", _sum: { debit: new Prisma.Decimal(100), credit: new Prisma.Decimal(0) } },
+      { partyId: "party-credit", accountId: "ap-1", _sum: { debit: new Prisma.Decimal(0), credit: new Prisma.Decimal(80) } },
+      { partyId: "party-zero", accountId: "ar-1", _sum: { debit: new Prisma.Decimal(50), credit: new Prisma.Decimal(0) } },
+      { partyId: "party-zero", accountId: "ap-1", _sum: { debit: new Prisma.Decimal(0), credit: new Prisma.Decimal(50) } }
+    ]);
+
+    const debitOnly = await service.list({ companyId: "company-1" } as any, {
+      includeBalance: true,
+      financialPosition: "net_debit"
+    });
+    expect(debitOnly).toHaveLength(1);
+    expect(debitOnly[0]).toMatchObject({
+      id: "party-debit",
+      type: "customer",
+      financialPosition: "net_debit"
+    });
+    expect(debitOnly[0].tradeReceivableBalance.toString()).toBe("100");
+    expect(debitOnly[0].tradePayableBalance.toString()).toBe("0");
+
+    const creditOnly = await service.list({ companyId: "company-1" } as any, {
+      includeBalance: true,
+      financialPosition: "net_credit"
+    });
+    expect(creditOnly).toHaveLength(1);
+    expect(creditOnly[0].type).toBe("supplier");
+    expect(creditOnly[0].financialPosition).toBe("net_credit");
+
+    const zeroOnly = await service.list({ companyId: "company-1" } as any, {
+      includeBalance: true,
+      financialPosition: "net_zero"
+    });
+    expect(zeroOnly).toHaveLength(1);
+    expect(zeroOnly[0].type).toBe("both");
+    expect(zeroOnly[0].financialPosition).toBe("net_zero");
+  });
+
+  it("includes allocation-adjusted unaged opening balances in balance-filtered directories", async () => {
+    prisma.party.findMany.mockResolvedValue([
+      { id: "party-1", type: "customer", name: "Opening Customer", openingVoucherId: "opening-1" }
+    ]);
+    prisma.chartOfAccount.findMany.mockResolvedValue([
+      { id: "ar-1", controlPurpose: "trade_receivable" },
+      { id: "ap-1", controlPurpose: "trade_payable" }
+    ]);
+    prisma.voucherLine.groupBy.mockImplementation(({ by }: any) => Promise.resolve(
+      by.includes("voucherId")
+        ? [{
+          voucherId: "opening-1",
+          partyId: "party-1",
+          accountId: "ar-1",
+          _sum: { debit: new Prisma.Decimal(100), credit: new Prisma.Decimal(0) }
+        }]
+        : [{
+          partyId: "party-1",
+          accountId: "ar-1",
+          _sum: { debit: new Prisma.Decimal(75), credit: new Prisma.Decimal(0) }
+        }]
+    ));
+    prisma.voucherSettlementAllocation.findMany.mockResolvedValue([
+      { targetVoucherId: "opening-1", accountId: "ar-1", amount: new Prisma.Decimal(25) }
+    ]);
+
+    const result = await service.list({ companyId: "company-1" } as any, {
+      includeBalance: true,
+      asOf: new Date("2026-12-07T00:00:00Z")
+    });
+
+    expect(result[0].tradeReceivableBalance.toString()).toBe("75");
+    expect(result[0].unagedOpeningReceivableBalance.toString()).toBe("75");
+    expect(result[0].unagedOpeningPayableBalance.toString()).toBe("0");
+    expect(prisma.voucherLine.groupBy).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({
+        voucher: { status: "posted", voucherDate: { lte: new Date("2026-12-07T23:59:59.999Z") } }
+      })
+    }));
+  });
+
+  it("builds invoice-level receivable and payable aging buckets as of a date", async () => {
+    prisma.party.findFirst.mockResolvedValue({ id: "party-1", companyId: "company-1", name: "Aging Party" });
+    prisma.invoice.findMany.mockResolvedValue([
+      { id: "sale-1", invoiceNo: "SI-1", date: new Date("2026-11-01T00:00:00Z"), dueDate: new Date("2026-11-15T00:00:00Z"), total: new Prisma.Decimal(100), voucherId: "sale-voucher-1" },
+      { id: "sale-2", invoiceNo: "SI-2", date: new Date("2026-12-01T00:00:00Z"), dueDate: new Date("2027-01-01T00:00:00Z"), total: new Prisma.Decimal(80), voucherId: "sale-voucher-2" }
+    ]);
+    prisma.voucher.findMany.mockResolvedValue([
+      { id: "purchase-1", voucherNumber: "PV-1", referenceNo: null, voucherDate: new Date("2026-10-01T00:00:00Z"), dueDate: new Date("2026-10-15T00:00:00Z"), lines: [{ accountId: "ap-1", debit: new Prisma.Decimal(0), credit: new Prisma.Decimal(200) }] }
+    ]);
+    prisma.chartOfAccount.findMany.mockResolvedValue([
+      { id: "ar-1", controlPurpose: "trade_receivable" },
+      { id: "ap-1", controlPurpose: "trade_payable" }
+    ]);
+    prisma.voucherSettlementAllocation.findMany.mockResolvedValue([
+      { sourceVoucherId: "receipt-1", targetVoucherId: "sale-voucher-1", amount: new Prisma.Decimal(20) }
+    ]);
+
+    const result = await service.aging({ companyId: "company-1" } as any, "party-1", {
+      asOf: new Date("2026-12-07T00:00:00Z")
+    });
+
+    expect(result.receivable.documents).toHaveLength(2);
+    expect(result.receivable.documents[0].outstanding.toString()).toBe("80");
+    expect(result.receivable.totals["1_30"].toString()).toBe("80");
+    expect(result.receivable.totals.current.toString()).toBe("80");
+    expect(result.payable.documents).toHaveLength(1);
+    expect(result.payable.totals["31_60"].toString()).toBe("200");
+  });
+
+  it("keeps dated allocations and opening balances separate in historical aging", async () => {
+    prisma.party.findFirst.mockResolvedValue({
+      id: "party-1",
+      openingVoucherId: "opening-1"
+    });
+    prisma.invoice.findMany.mockResolvedValue([]);
+    prisma.voucher.findMany.mockResolvedValue([]);
+    prisma.voucher.findFirst.mockResolvedValue({
+      id: "opening-1",
+      lines: [
+        { accountId: "ar-1", debit: new Prisma.Decimal(100), credit: new Prisma.Decimal(0) },
+        { accountId: "ap-1", debit: new Prisma.Decimal(0), credit: new Prisma.Decimal(80) },
+        { accountId: "advance-1", debit: new Prisma.Decimal(0), credit: new Prisma.Decimal(40) }
+      ]
+    });
+    prisma.chartOfAccount.findMany.mockResolvedValue([
+      { id: "ar-1", controlPurpose: "trade_receivable" },
+      { id: "ap-1", controlPurpose: "trade_payable" },
+      { id: "advance-1", controlPurpose: "customer_advance" }
+    ]);
+    prisma.voucherSettlementAllocation.findMany.mockResolvedValue([
+      { sourceVoucherId: "receipt-1", targetVoucherId: "opening-1", accountId: "ar-1", amount: new Prisma.Decimal(25) },
+      { sourceVoucherId: "payment-1", targetVoucherId: "opening-1", accountId: "ap-1", amount: new Prisma.Decimal(30) }
+    ]);
+
+    const result = await service.aging({ companyId: "company-1" } as any, "party-1", {
+      asOf: new Date("2026-12-07T00:00:00Z")
+    });
+
+    expect(result.asOf.toISOString()).toBe("2026-12-07T23:59:59.999Z");
+    expect(result.receivable.unagedOpeningBalance.toString()).toBe("75");
+    expect(result.payable.unagedOpeningBalance.toString()).toBe("50");
+    expect(result.receivable.totals).toMatchObject({
+      current: new Prisma.Decimal(0),
+      "1_30": new Prisma.Decimal(0),
+      "31_60": new Prisma.Decimal(0),
+      "61_90": new Prisma.Decimal(0),
+      over_90: new Prisma.Decimal(0)
+    });
+    expect(prisma.voucherSettlementAllocation.findMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({
+        createdAt: { lt: new Date("2026-12-08T00:00:00.000Z") }
+      })
+    }));
+  });
+
+  it("builds an individual financial profile with gross balances, overdue documents and allocation-adjusted exposure", async () => {
+    prisma.party.findFirst.mockResolvedValue({
+      id: "party-1",
+      companyId: "company-1",
+      type: "both",
+      name: "Profile Party",
+      creditDays: 30
+    });
+    prisma.chartOfAccount.findMany.mockResolvedValue([
+      { id: "ar-1", controlPurpose: "trade_receivable" },
+      { id: "ap-1", controlPurpose: "trade_payable" },
+      { id: "cust-advance-1", controlPurpose: "customer_advance" },
+      { id: "supp-advance-1", controlPurpose: "supplier_advance" }
+    ]);
+    prisma.voucherLine.groupBy.mockResolvedValue([
+      { accountId: "ar-1", _sum: { debit: new Prisma.Decimal(500), credit: new Prisma.Decimal(100) } },
+      { accountId: "ap-1", _sum: { debit: new Prisma.Decimal(50), credit: new Prisma.Decimal(100) } },
+      { accountId: "cust-advance-1", _sum: { debit: new Prisma.Decimal(0), credit: new Prisma.Decimal(75) } },
+      { accountId: "supp-advance-1", _sum: { debit: new Prisma.Decimal(25), credit: new Prisma.Decimal(0) } }
+    ]);
+    prisma.invoice.findMany.mockResolvedValue([
+      {
+        id: "invoice-1",
+        invoiceNo: "SI-1",
+        type: "sales",
+        date: new Date("2026-11-01T00:00:00Z"),
+        dueDate: new Date("2026-11-20T00:00:00Z"),
+        total: new Prisma.Decimal(300),
+        voucherId: "voucher-1"
+      }
+    ]);
+    prisma.voucherSettlementAllocation.findMany.mockResolvedValue([
+      { sourceVoucherId: "receipt-1", targetVoucherId: "voucher-1", amount: new Prisma.Decimal(50) }
+    ]);
+
+    const profile = await service.get({ companyId: "company-1" } as any, "party-1");
+
+    expect(profile.tradeReceivableBalance.toString()).toBe("400");
+    expect(profile.tradePayableBalance.toString()).toBe("50");
+    expect(profile.customerAdvanceBalance.toString()).toBe("75");
+    expect(profile.supplierAdvanceBalance.toString()).toBe("25");
+    expect(profile.netFinancialExposure.toString()).toBe("350");
+    expect(profile.financialPosition).toBe("net_debit");
+    expect(profile.overdueReceivable.toString()).toBe("250");
+    expect(profile.openDocuments).toHaveLength(1);
+    expect(profile.openDocuments[0].outstanding.toString()).toBe("250");
+  });
+
+  it("returns separate advance balances and unapplied trade credits as of a date", async () => {
+    prisma.party.findMany.mockResolvedValue([
+      { id: "party-both", type: "both", name: "Both Party" }
+    ]);
+    prisma.chartOfAccount.findMany.mockResolvedValue([
+      { id: "ar-1", controlPurpose: "trade_receivable" },
+      { id: "ap-1", controlPurpose: "trade_payable" },
+      { id: "cust-advance-1", controlPurpose: "customer_advance" },
+      { id: "supp-advance-1", controlPurpose: "supplier_advance" }
+    ]);
+    prisma.voucherLine.groupBy.mockResolvedValue([
+      { partyId: "party-both", accountId: "ar-1", _sum: { debit: new Prisma.Decimal(40), credit: new Prisma.Decimal(60) } },
+      { partyId: "party-both", accountId: "ap-1", _sum: { debit: new Prisma.Decimal(30), credit: new Prisma.Decimal(20) } },
+      { partyId: "party-both", accountId: "cust-advance-1", _sum: { debit: new Prisma.Decimal(5), credit: new Prisma.Decimal(25) } },
+      { partyId: "party-both", accountId: "supp-advance-1", _sum: { debit: new Prisma.Decimal(35), credit: new Prisma.Decimal(10) } }
+    ]);
+
+    const result = await service.list({ companyId: "company-1" } as any, {
+      includeBalance: true,
+      asOf: new Date("2026-12-07T00:00:00Z")
+    });
+
+    expect(result[0]).toMatchObject({
+      tradeReceivableBalance: new Prisma.Decimal(-20),
+      tradePayableBalance: new Prisma.Decimal(-10),
+      customerAdvanceBalance: new Prisma.Decimal(20),
+      supplierAdvanceBalance: new Prisma.Decimal(25),
+      receivableCreditBalance: new Prisma.Decimal(20),
+      payableCreditBalance: new Prisma.Decimal(10),
+      unappliedCreditBalance: new Prisma.Decimal(30),
+      financialPosition: "net_credit"
+    });
+    expect(prisma.voucherLine.groupBy).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({
+        voucher: expect.objectContaining({
+          status: "posted",
+          voucherDate: { lte: new Date("2026-12-07T23:59:59.999Z") }
+        })
+      })
+    }));
+  });
+
+  it("posts a balanced, currency-converted party receivable opening voucher once", async () => {
+    prisma.$transaction = jest.fn(async (operation: (tx: any) => unknown) => operation(prisma));
+    prisma.$queryRaw = jest.fn();
+    prisma.party.findFirst.mockResolvedValue({
+      id: "party-1",
+      companyId: "company-1",
+      type: "customer",
+      name: "Opening Customer",
+      isActive: true,
+      openingVoucherId: null,
+      receivableAccountId: "ar-1",
+      payableAccountId: null
+    });
+    prisma.company = {
+      findUnique: jest.fn().mockResolvedValue({
+        id: "company-1",
+        baseCurrency: "NPR",
+        lockDate: null,
+        activeFiscalSessionId: "session-1"
+      })
+    };
+    prisma.fiscalSession = {
+      findFirst: jest.fn().mockResolvedValue({
+        id: "session-1",
+        isLocked: false,
+        startDate: new Date("2026-04-13T00:00:00Z"),
+        endDate: new Date("2027-04-12T00:00:00Z"),
+        nextJournalNumber: 41,
+        journalPrefix: "JV",
+        journalSuffix: "80/81"
+      }),
+      update: jest.fn()
+    };
+    prisma.chartOfAccount.findFirst.mockImplementation(async ({ where }: any) =>
+      where.controlPurpose === "trade_receivable"
+        ? { id: "ar-1" }
+        : { id: "opening-equity-1" }
+    );
+    prisma.voucher = {
+      findFirst: jest.fn().mockResolvedValue(null),
+      create: jest.fn().mockImplementation(async ({ data }: any) => ({ id: "opening-voucher-1", ...data }))
+    };
+    prisma.party.update = jest.fn();
+
+    const result = await service.postOpeningBalance({ companyId: "company-1", sub: "user-1" } as any, "party-1", {
+      openingDate: new Date("2026-04-13T00:00:00Z"),
+      openingDateBs: "2083-01-01",
+      referenceNo: "TRIAL-001",
+      currency: "USD",
+      exchangeRate: 133,
+      counterpartAccountId: "opening-equity-1",
+      receivableAmount: 100,
+      payableAmount: 0,
+      customerAdvanceAmount: 0,
+      supplierAdvanceAmount: 0
+    });
+
+    expect(prisma.voucher.create).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({
+        voucherType: "opening",
+        status: "posted",
+        voucherNumber: "JV-41-80/81",
+        documentCurrency: "USD",
+        referenceNo: "TRIAL-001",
+        lines: expect.objectContaining({ create: expect.arrayContaining([
+          expect.objectContaining({ accountId: "ar-1", partyId: "party-1", debit: expect.any(Prisma.Decimal) }),
+          expect.objectContaining({ accountId: "opening-equity-1", partyId: null, credit: expect.any(Prisma.Decimal) })
+        ]) })
+      })
+    }));
+    expect(prisma.party.update).toHaveBeenCalledWith({
+      where: { id: "party-1" },
+      data: { openingVoucherId: "opening-voucher-1" }
+    });
+    expect(result.documentCurrency).toBe("USD");
   });
 });

@@ -16,7 +16,7 @@ type AccountGroupInput = {
     parentId?: string | null;
     isPostable: boolean;
     isContra: boolean;
-    controlPurpose: "general" | "trade_receivable" | "trade_payable";
+    controlPurpose: "general" | "general_asset" | "general_liability" | "general_income" | "general_expense" | "cash" | "bank" | "inventory" | "fixed_asset" | "trade_receivable" | "trade_payable" | "customer_advance" | "supplier_advance";
 };
 
 type ParentGroupOption = { id: string; name: string; code: string; type: AccountType; parentId?: string | null };
@@ -96,6 +96,7 @@ export default function AddAccountGroupDialog({ open, mode, onClose, onSuccess, 
         }
     }
     const [saving, setSaving] = React.useState(false);
+    const [purposeOverride, setPurposeOverride] = React.useState(false);
     const [error, setError] = React.useState<string | null>(null);
     const [createGroupOpen, setCreateGroupOpen] = React.useState(false);
     const [createdGroup, setCreatedGroup] = React.useState<any>(null);
@@ -134,6 +135,7 @@ export default function AddAccountGroupDialog({ open, mode, onClose, onSuccess, 
         setSubgroupPath(isGroup && editingAccount ? getGroupPath(parentOptions, editingAccount.type, editingAccount.parentId) : []);
         setLedgerGroupPath(!isGroup ? getGroupPath(parentOptions, editingAccount?.type ?? initialType, editingAccount?.parentId ?? initialParentId) : []);
         setError(null);
+        setPurposeOverride(false);
         setCreatedGroup(null);
         setCreateLedgerOpen(false);
         return () => {
@@ -170,6 +172,7 @@ export default function AddAccountGroupDialog({ open, mode, onClose, onSuccess, 
                 path: isEditing ? `/accounts/${encodeURIComponent(editingAccount!.id)}` : "/accounts",
                 body: {
                     ...form,
+                    controlPurpose: purposeOverride ? form.controlPurpose : undefined,
                     isGroup,
                     isPostable: !isGroup,
                     name: form.name.trim(),
@@ -297,19 +300,22 @@ export default function AddAccountGroupDialog({ open, mode, onClose, onSuccess, 
                         </label>
                     )}
 
-                    {!isGroup && (form.type === "asset" || form.type === "liability") && (
-                        <label className="space-y-1.5 block">
-                            <span className="text-[10px] font-black text-slate-500 ml-1 uppercase tracking-widest">Accounting Purpose</span>
-                            <select value={form.controlPurpose} onChange={event => setForm(current => ({
-                                ...current, controlPurpose: event.target.value as AccountGroupInput["controlPurpose"]
-                            }))} className="h-12 w-full rounded-2xl bg-slate-50 border-none dark:bg-slate-900 px-4 text-sm">
-                                <option value="general">General {form.type === "asset" ? "asset" : "liability"}</option>
-                                {form.type === "asset" && <option value="trade_receivable">Trade receivable control</option>}
-                                {form.type === "liability" && <option value="trade_payable">Trade payable control</option>}
+                    <details className="rounded-xl border border-border/60 px-4 py-3">
+                        <summary className="cursor-pointer text-sm font-semibold">Advanced Settings</summary>
+                        <label className="mt-3 block space-y-1.5">
+                            <span className="text-xs font-semibold">Accounting Purpose</span>
+                            <select value={purposeOverride ? form.controlPurpose : "auto"} onChange={event => {
+                                setPurposeOverride(event.target.value !== "auto");
+                                if (event.target.value !== "auto") setForm(current => ({ ...current, controlPurpose: event.target.value as AccountGroupInput["controlPurpose"] }));
+                            }} className="h-12 w-full rounded-2xl bg-slate-50 dark:bg-slate-900 px-4 text-sm">
+                                <option value="auto">Automatic from account group</option>
+                                <option value={form.type === "asset" ? "general_asset" : form.type === "liability" ? "general_liability" : form.type === "income" ? "general_income" : form.type === "expense" ? "general_expense" : "general"}>General {form.type}</option>
+                                {form.type === "asset" && <><option value="cash">Cash</option><option value="bank">Bank</option><option value="inventory">Inventory</option><option value="fixed_asset">Fixed asset</option><option value="trade_receivable">Trade receivable control</option><option value="supplier_advance">Supplier advance control</option></>}
+                                {form.type === "liability" && <><option value="trade_payable">Trade payable control</option><option value="customer_advance">Customer advance control</option></>}
                             </select>
-                            <span className="block px-1 text-xs text-muted-foreground">Control purpose cannot change after this account has accounting history.</span>
+                            <span className="block text-xs text-muted-foreground">Automatic purpose follows the selected group. Existing transaction history restricts changes.</span>
                         </label>
-                    )}
+                    </details>
 
                     {!isGroup && (form.type === "income" || form.type === "expense") && (
                         <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-border/60 px-4 py-3">

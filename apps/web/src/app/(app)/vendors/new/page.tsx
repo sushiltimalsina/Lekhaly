@@ -27,6 +27,7 @@ export default function NewVendorPage() {
         vatNo: "",
         taxRegistrationStatus: "unknown" as "unknown" | "vat_registered" | "pan_registered" | "unregistered_business" | "unregistered_individual" | "foreign",
         creditDays: "",
+        creditLimit: "",
 
     });
     const [controlAccounts, setControlAccounts] = React.useState<AccountRecord[]>([]);
@@ -62,6 +63,7 @@ export default function NewVendorPage() {
                 vatNumber: form.vatNo.trim() || undefined,
                 taxRegistrationStatus: form.taxRegistrationStatus,
                 creditDays: form.creditDays ? Number(form.creditDays) : undefined,
+                creditLimit: form.creditLimit ? Number(form.creditLimit) : undefined,
             });
             setSuccess("Vendor created successfully.");
             setTimeout(() => router.push(form.type === "customer" ? "/customers" : "/vendors"), 1000);
@@ -174,6 +176,7 @@ export default function NewVendorPage() {
                             <label className="space-y-2 text-sm"><span className="text-xs font-bold text-slate-500 uppercase tracking-wider ml-1">VAT Number</span><Input value={form.vatNo} onChange={(e) => update("vatNo", e.target.value)} placeholder="VAT number if registered" className="h-14 rounded-2xl bg-slate-50 dark:bg-slate-900" /></label>
                             <label className="space-y-2 text-sm"><span className="text-xs font-bold text-slate-500 uppercase tracking-wider ml-1">Tax Registration Status</span><select value={form.taxRegistrationStatus} onChange={(e) => update("taxRegistrationStatus", e.target.value)} className="h-14 w-full rounded-2xl border bg-slate-50 px-3 dark:bg-slate-900"><option value="unknown">Not classified</option><option value="vat_registered">VAT registered</option><option value="pan_registered">PAN only</option><option value="unregistered_business">Unregistered business</option><option value="unregistered_individual">Unregistered individual</option><option value="foreign">Foreign party</option></select></label>
                             <label className="space-y-2 text-sm"><span className="text-xs font-bold text-slate-500 uppercase tracking-wider ml-1">Credit Days</span><Input type="number" min="0" value={form.creditDays} onChange={(e) => update("creditDays", e.target.value)} placeholder="Optional" className="h-14 rounded-2xl bg-slate-50 dark:bg-slate-900" /></label>
+                            <label className="space-y-2 text-sm"><span className="text-xs font-bold text-slate-500 uppercase tracking-wider ml-1">Credit Limit</span><Input type="number" min="0" step="0.01" value={form.creditLimit} onChange={(e) => update("creditLimit", e.target.value)} placeholder="Optional" className="h-14 rounded-2xl bg-slate-50 dark:bg-slate-900" /></label>
                         </div>
                     </div>
 

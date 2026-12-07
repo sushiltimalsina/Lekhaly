@@ -15,15 +15,50 @@ export type PartyRecord = {
   vatNumber?: string | null;
   taxRegistrationStatus?: "unknown" | "vat_registered" | "pan_registered" | "unregistered_business" | "unregistered_individual" | "foreign";
   creditDays?: number | null;
+  creditLimit?: number | string | null;
+  relatedPartyType?: "none" | "subsidiary" | "associate" | "joint_venture" | "key_management" | "close_family" | "other";
+  relatedPartyFrom?: string | null;
+  relatedPartyTo?: string | null;
   receivableAccountId?: string | null;
   payableAccountId?: string | null;
+  openingVoucherId?: string | null;
   isActive?: boolean;
   tradeReceivableBalance?: number | string;
   tradePayableBalance?: number | string;
+  customerAdvanceBalance?: number | string;
+  supplierAdvanceBalance?: number | string;
+  unagedOpeningReceivableBalance?: number | string;
+  unagedOpeningPayableBalance?: number | string;
   netFinancialExposure?: number | string;
+  financialPosition?: "net_debit" | "net_credit" | "net_zero";
+  overdueReceivable?: number | string;
+  overduePayable?: number | string;
+  openDocuments?: Array<{
+    id: string;
+    invoiceNo: string | null;
+    type: string;
+    date: string;
+    dueDate: string | null;
+    total: number | string;
+    allocated: number | string;
+    outstanding: number | string;
+    overdue: boolean;
+  }>;
 };
 
-export async function listParties(params?: { type?: string; q?: string; skip?: number; take?: number; includeBalance?: boolean }) {
+export type PartyOpeningBalanceDetail = {
+  id: string;
+  accountId: string;
+  referenceNo: string;
+  documentDate: string;
+  dueDate: string;
+  amount: string | number;
+  allocatedAmount: string | number;
+  remainingAmount: string | number;
+  account: { id: string; code: string; name: string; controlPurpose: string | null };
+};
+
+export async function listParties(params?: { type?: string; q?: string; skip?: number; take?: number; includeBalance?: boolean; financialPosition?: "net_debit" | "net_credit" | "net_zero"; asOf?: string }) {
   const safeParams = params?.take && params.take > 100 ? { ...params, take: 100 } : params;
   return apiRequest<PartyRecord[]>({
     method: "GET",
@@ -41,6 +76,10 @@ export async function createParty(input: {
   vatNumber?: string;
   taxRegistrationStatus?: PartyRecord["taxRegistrationStatus"];
   creditDays?: number;
+  creditLimit?: number;
+  relatedPartyType?: PartyRecord["relatedPartyType"];
+  relatedPartyFrom?: string;
+  relatedPartyTo?: string;
   receivableAccountId?: string;
   payableAccountId?: string;
 }) {
@@ -61,4 +100,49 @@ export async function updateParty(id: string, input: Partial<Parameters<typeof c
 
 export async function getPartyStatement(id: string, params?: { from?: string; to?: string; type?: "receivable" | "payable" }) {
   return apiRequest<any>({ method: "GET", path: `/parties/${id}/statement`, query: params });
+}
+
+export async function postPartyOpeningBalance(id: string, input: {
+  openingDate: string;
+  openingDateBs?: string;
+  referenceNo: string;
+  currency?: string;
+  exchangeRate: number;
+  counterpartAccountId: string;
+  receivableAmount: number;
+  payableAmount: number;
+  customerAdvanceAmount: number;
+  supplierAdvanceAmount: number;
+}) {
+  return apiRequest<any>({ method: "POST", path: `/parties/${id}/opening-balance`, body: input });
+}
+
+export async function getPartyAging(id: string, params?: { asOf?: string }) {
+  return apiRequest<any>({ method: "GET", path: `/parties/${id}/aging`, query: params });
+}
+
+export async function getPartyOpeningBalanceDetails(id: string) {
+  return apiRequest<{
+    partyId: string;
+    openingVoucherId: string | null;
+    unagedOpeningBalance: { receivable: string | number; payable: string | number };
+    data: PartyOpeningBalanceDetail[];
+  }>({ method: "GET", path: `/parties/${id}/opening-details` });
+}
+
+export async function reconcilePartyOpeningBalanceDetails(
+  id: string,
+  details: Array<{ accountId: string; referenceNo: string; documentDate: string; dueDate: string; amount: number }>,
+  idempotencyKey: string
+) {
+  return apiRequest<any>({
+    method: "POST",
+    path: `/parties/${id}/opening-details`,
+    headers: { "Idempotency-Key": idempotencyKey },
+    body: { details }
+  });
+}
+
+export async function getPartyDuplicates(id: string) {
+  return apiRequest<any>({ method: "GET", path: `/parties/${id}/duplicates` });
 }

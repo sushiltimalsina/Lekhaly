@@ -1018,6 +1018,33 @@ export class InvoicesService {
       }) : [];
       const issuerSnapshot = preview.originalIssuer ?? identitySnapshot(numberingCompany);
       const documentCurrency = preview.originalCurrency ?? numberingCompany.baseCurrency;
+      if (!isSalesReturn) {
+        const customerTerms = await tx.party.findFirst({
+          where: { id: invoice.partyId, companyId: user.companyId },
+          select: { creditLimit: true }
+        });
+        if (customerTerms?.creditLimit) {
+          const receivableLines = await tx.voucherLine.findMany({
+            where: {
+              companyId: user.companyId,
+              partyId: invoice.partyId,
+              voucher: { status: "posted" },
+              account: { controlPurpose: "trade_receivable" }
+            },
+            select: { debit: true, credit: true }
+          });
+          const existingExposure = receivableLines.reduce(
+            (sum, line) => sum.add(line.debit).sub(line.credit),
+            new Prisma.Decimal(0)
+          );
+          const proposedExposure = existingExposure.add(preview.totals.total);
+          if (proposedExposure.gt(customerTerms.creditLimit)) {
+            throw new BadRequestException(
+              `Credit limit exceeded: exposure ${proposedExposure.toFixed(2)} exceeds limit ${customerTerms.creditLimit.toFixed(2)}`
+            );
+          }
+        }
+      }
       let dueDate = isSalesReturn ? undefined : invoice.dueDate ?? undefined;
       let dueDateBs = isSalesReturn ? undefined : invoice.dueDateBs ?? undefined;
       if (!isSalesReturn && !dueDate) {

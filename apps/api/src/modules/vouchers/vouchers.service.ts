@@ -34,6 +34,8 @@ type DraftInput = PurchaseReturnDetails & {
   memo?: string;
   additionalNote?: string;
   termsText?: string;
+  documentCurrency?: string;
+  documentExchangeRate?: number;
   lines?: Array<{
     originalLineId?: string | null;
     accountId?: string;
@@ -807,6 +809,8 @@ export class VouchersService {
           memo: input.memo,
           additionalNote: input.additionalNote,
           termsText: input.termsText,
+          documentCurrency: input.documentCurrency ?? null,
+          documentExchangeRate: input.documentExchangeRate ? new Prisma.Decimal(input.documentExchangeRate) : new Prisma.Decimal(1),
           createdByUserId: user.sub,
           lines: {
             create: lines.map((l) => ({ ...l, accountId: l.accountId!, companyId: user.companyId }))
@@ -894,6 +898,11 @@ export class VouchersService {
       if (input.memo !== undefined) data.memo = input.memo;
       if (input.additionalNote !== undefined) data.additionalNote = input.additionalNote;
       if (input.termsText !== undefined) data.termsText = input.termsText;
+      if (input.documentCurrency !== undefined) data.documentCurrency = input.documentCurrency;
+      if (input.documentExchangeRate !== undefined) {
+        if (input.documentExchangeRate <= 0) throw new BadRequestException("Exchange rate must be positive");
+        data.documentExchangeRate = new Prisma.Decimal(input.documentExchangeRate);
+      }
 
       if (purchaseReturn) {
         data.originalPurchaseId = purchaseReturn.source.id;
@@ -980,9 +989,12 @@ export class VouchersService {
   }
 
   async listOpenBalances(user: AuthUser, partyId: string) {
-    const party = await this.prisma.party.findFirst({ where: { id: partyId, companyId: user.companyId }, select: { id: true } });
+    const party = await this.prisma.party.findFirst({
+      where: { id: partyId, companyId: user.companyId },
+      select: { id: true, openingVoucherId: true }
+    });
     if (!party) throw new NotFoundException("Party not found");
-    const [company, vouchers] = await Promise.all([
+    const [company, vouchers, openingVoucher, controlAccounts] = await Promise.all([
       this.prisma.company.findUnique({ where: { id: user.companyId }, select: { baseCurrency: true } }),
       this.prisma.voucher.findMany({
         where: {
@@ -992,12 +1004,35 @@ export class VouchersService {
         },
         orderBy: [{ voucherDate: "asc" }, { createdAt: "asc" }],
         include: { lines: true }
+      }),
+      party.openingVoucherId ? this.prisma.voucher.findFirst({
+        where: {
+          id: party.openingVoucherId,
+          companyId: user.companyId,
+          status: VoucherStatus.posted,
+          voucherType: VoucherType.opening
+        },
+        include: { lines: true }
+      }) : Promise.resolve(null),
+      this.prisma.chartOfAccount.findMany({
+        where: {
+          companyId: user.companyId,
+          controlPurpose: { in: ["trade_receivable", "trade_payable"] }
+        },
+        select: { id: true, controlPurpose: true }
       })
     ]);
     if (!company) throw new NotFoundException("Company not found");
-    const voucherIds = vouchers.map((voucher) => voucher.id);
+    const allVouchers = [...vouchers, ...(openingVoucher ? [openingVoucher] : [])];
+    const voucherIds = allVouchers.map((voucher) => voucher.id);
+    const purposeByAccount = new Map(controlAccounts.map((account) => [account.id, account.controlPurpose]));
     const allocations = voucherIds.length ? await this.prisma.voucherSettlementAllocation.findMany({
-      where: { companyId: user.companyId, partyId, OR: [{ sourceVoucherId: { in: voucherIds } }, { targetVoucherId: { in: voucherIds } }] },
+      where: {
+        companyId: user.companyId,
+        partyId,
+        reversedAt: null,
+        OR: [{ sourceVoucherId: { in: voucherIds } }, { targetVoucherId: { in: voucherIds } }]
+      },
       select: { sourceVoucherId: true, targetVoucherId: true, accountId: true, amount: true }
     }) : [];
     const allocationTotals = new Map<string, Prisma.Decimal>();
@@ -1007,10 +1042,11 @@ export class VouchersService {
         allocationTotals.set(key, (allocationTotals.get(key) ?? new Prisma.Decimal(0)).add(allocation.amount));
       }
     }
-    const data = vouchers.flatMap((voucher) => {
+    const data = allVouchers.flatMap((voucher) => {
       const byAccount = new Map<string, Prisma.Decimal>();
       for (const line of voucher.lines) {
         if (line.partyId !== partyId || line.itemId) continue;
+        if (!["trade_receivable", "trade_payable"].includes(purposeByAccount.get(line.accountId) ?? "")) continue;
         byAccount.set(line.accountId, (byAccount.get(line.accountId) ?? new Prisma.Decimal(0)).add(line.debit).sub(line.credit));
       }
       return [...byAccount.entries()].flatMap(([accountId, balance]) => {
@@ -1020,7 +1056,10 @@ export class VouchersService {
         if (remaining.lte(0)) return [];
         return [{
           id: voucher.id, voucherNumber: voucher.voucherNumber, voucherType: voucher.voucherType,
-          voucherDate: voucher.voucherDate, partyId, accountId, documentCurrency: voucher.documentCurrency || company.baseCurrency,
+          voucherDate: voucher.voucherDate, partyId, accountId,
+          documentCurrency: voucher.voucherType === VoucherType.opening
+            ? company.baseCurrency
+            : voucher.documentCurrency || company.baseCurrency,
           balanceSide: balance.gt(0) ? "debit" : "credit", balanceAmount: balance.abs(), allocatedAmount: allocated,
           remainingAmount: remaining
         }];
@@ -1037,7 +1076,9 @@ export class VouchersService {
       orderBy: { createdAt: "asc" },
       include: {
         sourceVoucher: { select: { id: true, voucherNumber: true, voucherType: true, voucherDate: true } },
-        targetVoucher: { select: { id: true, voucherNumber: true, voucherType: true, voucherDate: true } }
+        targetVoucher: { select: { id: true, voucherNumber: true, voucherType: true, voucherDate: true } },
+        openingDetail: { select: { id: true, referenceNo: true, documentDate: true, dueDate: true } },
+        reassignmentOfAllocation: { select: { id: true, reversedAt: true } }
       }
     });
   }
@@ -1045,12 +1086,26 @@ export class VouchersService {
   async allocateSettlement(
     user: AuthUser,
     sourceVoucherId: string,
-    input: { targetVoucherId: string; amount: number },
+    input: {
+      targetVoucherId: string;
+      amount: number;
+      allocationMode?: "automatic" | "explicit" | "unaged";
+      detailAllocations?: Array<{ detailId: string; amount: number }>;
+      reassignmentOfAllocationId?: string;
+    },
     idempotencyKey?: string
   ) {
     if (!idempotencyKey?.trim()) throw new BadRequestException("Idempotency-Key is required for settlement allocation");
     if (sourceVoucherId === input.targetVoucherId) throw new BadRequestException("A voucher cannot be allocated to itself");
-    const request = { sourceVoucherId, targetVoucherId: input.targetVoucherId, amount: String(input.amount) };
+    if (!Number.isFinite(input.amount) || input.amount <= 0) throw new BadRequestException("Allocation amount must be a positive finite number");
+    const request = {
+      sourceVoucherId,
+      targetVoucherId: input.targetVoucherId,
+      amount: String(input.amount),
+      allocationMode: input.allocationMode ?? null,
+      detailAllocations: input.detailAllocations?.map((row) => ({ detailId: row.detailId, amount: String(row.amount) })) ?? [],
+      reassignmentOfAllocationId: input.reassignmentOfAllocationId ?? null
+    };
     const action = "voucher.settlement.allocate";
     const guard = await this.idempotencyGuard(user, action, idempotencyKey, request);
     if (guard?.kind === "existing") return guard.response;
@@ -1069,26 +1124,52 @@ export class VouchersService {
       if (source.status !== VoucherStatus.posted || target.status !== VoucherStatus.posted) {
         throw new BadRequestException("Only posted vouchers can be allocated");
       }
-      if (!source.partyId || source.partyId !== target.partyId) throw new BadRequestException("Settlement and target must belong to the same party");
+      if (!source.partyId) throw new BadRequestException("Settlement and target must belong to the same party");
+      const targetIsOpening = target.voucherType === VoucherType.opening;
+      const targetParty = targetIsOpening
+        ? await tx.party.findFirst({
+          where: { companyId: user.companyId, id: source.partyId, openingVoucherId: target.id },
+          select: { id: true }
+        })
+        : target.partyId === source.partyId ? { id: source.partyId } : null;
+      if (!targetParty) throw new BadRequestException("Settlement and target must belong to the same party");
       const allowedPairs: Partial<Record<VoucherType, VoucherType[]>> = {
         [VoucherType.receipt]: [VoucherType.sales_invoice, VoucherType.purchase_return],
         [VoucherType.payment]: [VoucherType.purchase, VoucherType.sales_return],
         [VoucherType.sales_return]: [VoucherType.sales_invoice],
         [VoucherType.purchase_return]: [VoucherType.purchase]
       };
-      if (!allowedPairs[source.voucherType]?.includes(target.voucherType)) {
+      const openingTargetSourceTypes: VoucherType[] = [
+        VoucherType.receipt,
+        VoucherType.payment,
+        VoucherType.sales_return,
+        VoucherType.purchase_return
+      ];
+      const canAllocateOpening = openingTargetSourceTypes.includes(source.voucherType);
+      if (targetIsOpening
+        ? !canAllocateOpening
+        : !allowedPairs[source.voucherType]?.includes(target.voucherType)) {
         throw new BadRequestException("This settlement/credit document cannot be allocated to the selected invoice");
       }
       const sourceCurrency = (source.documentCurrency || company.baseCurrency).toUpperCase();
-      const targetCurrency = (target.documentCurrency || company.baseCurrency).toUpperCase();
+      const targetCurrency = (targetIsOpening ? company.baseCurrency : target.documentCurrency || company.baseCurrency).toUpperCase();
       if (sourceCurrency !== targetCurrency || sourceCurrency !== company.baseCurrency.toUpperCase()) {
         throw new BadRequestException("Settlement allocation currently requires both documents to use the company base currency");
       }
 
+      const controlAccounts = await tx.chartOfAccount.findMany({
+        where: {
+          companyId: user.companyId,
+          id: { in: [...new Set([...source.lines, ...target.lines].map((line) => line.accountId))] },
+          controlPurpose: { in: ["trade_receivable", "trade_payable"] }
+        },
+        select: { id: true }
+      });
+      const controlAccountIds = new Set(controlAccounts.map((account) => account.id));
       const partyControl = (voucher: typeof source) => {
         const byAccount = new Map<string, Prisma.Decimal>();
         for (const line of voucher.lines) {
-          if (line.partyId !== voucher.partyId || line.itemId) continue;
+          if (line.partyId !== source.partyId || line.itemId || !controlAccountIds.has(line.accountId)) continue;
           const net = line.debit.sub(line.credit);
           if (net.isZero()) continue;
           byAccount.set(line.accountId, (byAccount.get(line.accountId) ?? new Prisma.Decimal(0)).add(net));
@@ -1110,11 +1191,21 @@ export class VouchersService {
       const targetNet = targetControl.get(accountId)!;
       const [sourceAllocated, targetAllocated] = await Promise.all([
         tx.voucherSettlementAllocation.aggregate({
-          where: { companyId: user.companyId, accountId, OR: [{ sourceVoucherId }, { targetVoucherId: sourceVoucherId }] },
+          where: {
+            companyId: user.companyId,
+            accountId,
+            reversedAt: null,
+            OR: [{ sourceVoucherId }, { targetVoucherId: sourceVoucherId }]
+          },
           _sum: { amount: true }
         }),
         tx.voucherSettlementAllocation.aggregate({
-          where: { companyId: user.companyId, accountId, OR: [{ sourceVoucherId: input.targetVoucherId }, { targetVoucherId: input.targetVoucherId }] },
+          where: {
+            companyId: user.companyId,
+            accountId,
+            reversedAt: null,
+            OR: [{ sourceVoucherId: input.targetVoucherId }, { targetVoucherId: input.targetVoucherId }]
+          },
           _sum: { amount: true }
         })
       ]);
@@ -1125,19 +1216,234 @@ export class VouchersService {
       if (amount.gt(sourceAvailable)) throw new BadRequestException("Allocation exceeds the source settlement or credit balance");
       if (amount.gt(targetAvailable)) throw new BadRequestException("Allocation exceeds the target invoice outstanding balance");
 
-      const allocation = await tx.voucherSettlementAllocation.create({
-        data: { companyId: user.companyId, sourceVoucherId, targetVoucherId: input.targetVoucherId,
-          partyId: source.partyId, accountId, amount }
-      });
+      if (input.reassignmentOfAllocationId) {
+        const reassigned = await tx.voucherSettlementAllocation.findFirst({
+          where: {
+            id: input.reassignmentOfAllocationId,
+            companyId: user.companyId,
+            sourceVoucherId,
+            partyId: targetParty.id,
+            accountId,
+            reversedAt: { not: null }
+          },
+          select: { id: true, amount: true }
+        });
+        if (!reassigned) throw new BadRequestException("Reassignment must reference a reversed allocation from this settlement and control account");
+        if (amount.gt(reassigned.amount)) throw new BadRequestException("Reassignment cannot exceed the reversed allocation amount");
+        const alreadyReassigned = await tx.voucherSettlementAllocation.findFirst({
+          where: { companyId: user.companyId, reassignmentOfAllocationId: input.reassignmentOfAllocationId },
+          select: { id: true }
+        });
+        if (alreadyReassigned) throw new ConflictException("This reversed allocation has already been reassigned");
+      }
+
+      type AllocationPlan = { openingDetailId: string | null; amount: Prisma.Decimal };
+      const plans: AllocationPlan[] = [];
+      let unagedOpeningBalanceAfter: Prisma.Decimal | null = null;
+      if (targetIsOpening) {
+        const mode = input.allocationMode ?? (input.detailAllocations?.length ? "explicit" : "automatic");
+        const requestedDetails = input.detailAllocations ?? [];
+        if (mode === "explicit" && requestedDetails.length === 0) {
+          throw new BadRequestException("Select at least one invoice detail for explicit allocation");
+        }
+        if (mode === "unaged" && requestedDetails.length) {
+          throw new BadRequestException("An unaged allocation cannot include invoice details");
+        }
+        if (mode === "automatic" && requestedDetails.length) {
+          throw new BadRequestException("Automatic FIFO allocation cannot include explicit invoice details");
+        }
+        const detailIds = [...new Set(requestedDetails.map((detail) => detail.detailId))];
+        if (detailIds.length !== requestedDetails.length) {
+          throw new BadRequestException("An invoice detail can only be selected once");
+        }
+        const details = mode === "explicit"
+          ? await tx.partyOpeningBalanceDetail.findMany({
+            where: {
+              companyId: user.companyId,
+              partyId: targetParty.id,
+              openingVoucherId: target.id,
+              accountId,
+              id: { in: detailIds }
+            },
+            orderBy: [{ dueDate: "asc" }, { documentDate: "asc" }, { id: "asc" }]
+          })
+          : mode === "automatic"
+            ? await tx.partyOpeningBalanceDetail.findMany({
+              where: {
+                companyId: user.companyId,
+                partyId: targetParty.id,
+                openingVoucherId: target.id,
+                accountId
+              },
+              orderBy: [{ dueDate: "asc" }, { documentDate: "asc" }, { id: "asc" }]
+            })
+            : [];
+        if (mode === "explicit" && details.length !== detailIds.length) {
+          throw new BadRequestException("One or more selected invoice details do not belong to this party's opening balance");
+        }
+
+        const detailAllocations = details.length
+          ? await tx.voucherSettlementAllocation.groupBy({
+            by: ["openingDetailId"],
+            where: {
+              companyId: user.companyId,
+              partyId: targetParty.id,
+              targetVoucherId: target.id,
+              accountId,
+              openingDetailId: { in: details.map((detail) => detail.id) },
+              reversedAt: null
+            },
+            _sum: { amount: true }
+          })
+          : [];
+        const allocatedByDetail = new Map(
+          detailAllocations.map((allocation) => [
+            allocation.openingDetailId,
+            allocation._sum.amount ?? new Prisma.Decimal(0)
+          ])
+        );
+        let remainingToDistribute = amount;
+        if (mode === "explicit") {
+          const requestedByDetail = new Map(requestedDetails.map((row) => [
+            row.detailId,
+            new Prisma.Decimal(String(row.amount))
+          ]));
+          for (const detail of details) {
+            const requested = requestedByDetail.get(detail.id)!;
+            const detailRemaining = detail.amount.sub(allocatedByDetail.get(detail.id) ?? new Prisma.Decimal(0));
+            if (requested.lte(0)) throw new BadRequestException("Detail allocation amount must be positive");
+            if (requested.decimalPlaces() > 2) throw new BadRequestException("Detail allocation cannot have more than two decimal places");
+            if (requested.gt(detailRemaining)) throw new BadRequestException(`Allocation exceeds invoice ${detail.referenceNo} outstanding balance`);
+            plans.push({ openingDetailId: detail.id, amount: requested });
+            remainingToDistribute = remainingToDistribute.sub(requested);
+          }
+          if (remainingToDistribute.lt(0)) {
+            throw new BadRequestException("Selected invoice allocations exceed the requested settlement amount");
+          }
+        } else if (mode === "automatic") {
+          for (const detail of details) {
+            if (remainingToDistribute.isZero()) break;
+            const detailRemaining = Prisma.Decimal.max(
+              detail.amount.sub(allocatedByDetail.get(detail.id) ?? new Prisma.Decimal(0)),
+              new Prisma.Decimal(0)
+            );
+            const applied = Prisma.Decimal.min(remainingToDistribute, detailRemaining);
+            if (applied.gt(0)) {
+              plans.push({ openingDetailId: detail.id, amount: applied });
+              remainingToDistribute = remainingToDistribute.sub(applied);
+            }
+          }
+        }
+
+        const [detailTotals, unagedAllocations] = await Promise.all([
+          tx.partyOpeningBalanceDetail.aggregate({
+            where: { companyId: user.companyId, partyId: targetParty.id, openingVoucherId: target.id, accountId },
+            _sum: { amount: true }
+          }),
+          tx.voucherSettlementAllocation.aggregate({
+            where: {
+              companyId: user.companyId,
+              partyId: targetParty.id,
+              targetVoucherId: target.id,
+              accountId,
+              openingDetailId: null,
+              reversedAt: null
+            },
+            _sum: { amount: true }
+          })
+        ]);
+        const unagedAvailable = Prisma.Decimal.max(
+          targetNet.abs()
+            .sub(detailTotals._sum.amount ?? new Prisma.Decimal(0))
+            .sub(unagedAllocations._sum.amount ?? new Prisma.Decimal(0)),
+          new Prisma.Decimal(0)
+        );
+        if (remainingToDistribute.gt(unagedAvailable)) {
+          throw new BadRequestException("Allocation exceeds the remaining unaged opening balance");
+        }
+        unagedOpeningBalanceAfter = unagedAvailable.sub(remainingToDistribute);
+        if (remainingToDistribute.gt(0)) {
+          plans.push({ openingDetailId: null, amount: remainingToDistribute });
+        }
+      } else {
+        if (input.detailAllocations?.length || input.allocationMode) {
+          throw new BadRequestException("Invoice detail allocation options are only available for opening balances");
+        }
+        plans.push({ openingDetailId: null, amount });
+      }
+
+      const allocations = [];
+      for (const [index, plan] of plans.entries()) {
+        allocations.push(await tx.voucherSettlementAllocation.create({
+          data: {
+            companyId: user.companyId,
+            sourceVoucherId,
+            targetVoucherId: input.targetVoucherId,
+            partyId: targetParty.id,
+            accountId,
+            openingDetailId: plan.openingDetailId,
+            reassignmentOfAllocationId: index === 0 ? input.reassignmentOfAllocationId : undefined,
+            amount: plan.amount
+          }
+        }));
+      }
       const result = {
-        ...allocation,
+        ...(allocations.length === 1 ? allocations[0] : {}),
+        allocations,
+        amount,
         sourceAvailableAfter: sourceAvailable.sub(amount),
-        targetOutstandingAfter: targetAvailable.sub(amount)
+        targetOutstandingAfter: targetAvailable.sub(amount),
+        unagedOpeningBalanceAfter
       };
       const json = this.toJsonSafe(result);
       await this.storeIdempotency(user, action, idempotencyKey, repeated?.kind === "new" ? repeated.requestHash : null, json, tx);
       return result;
-    });
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+  }
+
+  async reverseSettlementAllocation(
+    user: AuthUser,
+    sourceVoucherId: string,
+    allocationId: string,
+    reason: string,
+    idempotencyKey?: string
+  ) {
+    if (!idempotencyKey?.trim()) throw new BadRequestException("Idempotency-Key is required for settlement allocation reversal");
+    const request = { sourceVoucherId, allocationId, reason: reason.trim() };
+    const action = "voucher.settlement.reverse";
+    const guard = await this.idempotencyGuard(user, action, idempotencyKey, request);
+    if (guard?.kind === "existing") return guard.response;
+
+    return this.prisma.$transaction(async (tx) => {
+      await lockCompanyPosting(tx, user.companyId);
+      const repeated = await this.idempotencyGuard(user, action, idempotencyKey, request, tx);
+      if (repeated?.kind === "existing") return repeated.response;
+
+      const allocation = await tx.voucherSettlementAllocation.findFirst({
+        where: { id: allocationId, companyId: user.companyId, sourceVoucherId },
+        select: { id: true, reversedAt: true }
+      });
+      if (!allocation) throw new NotFoundException("Settlement allocation not found");
+      if (allocation.reversedAt) throw new ConflictException("Settlement allocation has already been reversed");
+      const reversedAt = new Date();
+      const updated = await tx.voucherSettlementAllocation.updateMany({
+        where: { id: allocationId, companyId: user.companyId, sourceVoucherId, reversedAt: null },
+        data: { reversedAt, reversedByUserId: user.sub, reversalReason: reason.trim() }
+      });
+      if (updated.count !== 1) throw new ConflictException("Settlement allocation was reversed by another request");
+      const result = await tx.voucherSettlementAllocation.findFirst({
+        where: { id: allocationId, companyId: user.companyId },
+        include: {
+          sourceVoucher: { select: { id: true, voucherNumber: true, voucherType: true, voucherDate: true } },
+          targetVoucher: { select: { id: true, voucherNumber: true, voucherType: true, voucherDate: true } },
+          openingDetail: { select: { id: true, referenceNo: true, documentDate: true, dueDate: true } }
+        }
+      });
+      if (!result) throw new NotFoundException("Settlement allocation not found after reversal");
+      const json = this.toJsonSafe(result);
+      await this.storeIdempotency(user, action, idempotencyKey, repeated?.kind === "new" ? repeated.requestHash : null, json, tx);
+      return result;
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
   }
 
   async post(user: AuthUser, voucherId: string, idempotencyKey?: string) {
@@ -1234,6 +1540,7 @@ export class VouchersService {
 
       const normalized = postingLines.map((l) => ({
         lineNo: l.lineNo,
+        id: l.id,
         accountId: l.accountId,
         debit: l.debit,
         credit: l.credit,
@@ -1242,16 +1549,31 @@ export class VouchersService {
         taxAmount: l.taxAmount
       }));
       const taxLines = await this.buildTaxLines(user.companyId, voucher.voucherType, normalized, tx, voucher.originalPurchaseId ?? undefined);
-      const totals = this.computeTotals(
-        [...normalized, ...taxLines].map((l) => ({ debit: l.debit, credit: l.credit }))
-      );
-      if (!totals.debit.equals(totals.credit)) throw new BadRequestException("Voucher not balanced");
-
       const company = await tx.company.findUnique({
         where: { id: user.companyId },
         include: { fiscalSessions: { where: { id: (await tx.company.findFirst({ where: { id: user.companyId } }))?.activeFiscalSessionId || undefined } } }
       });
       if (!company) throw new BadRequestException("Company not found");
+      const postingDocumentCurrency = voucher.documentCurrency || company.baseCurrency;
+      const exchangeRate = voucher.documentExchangeRate ?? new Prisma.Decimal(1);
+      if (postingDocumentCurrency !== company.baseCurrency) {
+        for (const line of normalized) {
+          line.debit = line.debit.mul(exchangeRate).toDecimalPlaces(2);
+          line.credit = line.credit.mul(exchangeRate).toDecimalPlaces(2);
+          await tx.voucherLine.update({
+            where: { id: line.id },
+            data: { debit: line.debit, credit: line.credit }
+          });
+        }
+        for (const line of taxLines) {
+          line.debit = line.debit.mul(exchangeRate).toDecimalPlaces(2);
+          line.credit = line.credit.mul(exchangeRate).toDecimalPlaces(2);
+        }
+      }
+      const totals = this.computeTotals(
+        [...normalized, ...taxLines].map((l) => ({ debit: l.debit, credit: l.credit }))
+      );
+      if (!totals.debit.equals(totals.credit)) throw new BadRequestException("Voucher not balanced");
 
       const activeSession = company.fiscalSessions[0];
       if (!activeSession) {

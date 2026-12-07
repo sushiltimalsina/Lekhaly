@@ -59,6 +59,8 @@ const VoucherDraftBaseSchema = z.object({
   memo: z.string().trim().max(500).optional(),
   additionalNote: z.string().trim().max(2000).optional(),
   termsText: z.string().trim().max(10000).optional(),
+  documentCurrency: z.string().trim().regex(/^[A-Z]{3}$/).optional(),
+  documentExchangeRate: z.number().finite().positive().max(999999999999.99999999).optional(),
   lines: z.array(VoucherLineSchema).min(1)
 });
 
@@ -80,9 +82,35 @@ export const UpdateVoucherDraftSchema = VoucherDraftBaseSchema.partial().extend(
   lines: z.array(VoucherLineSchema).min(1).optional()
 });
 
+const SettlementAmountSchema = z.number().finite().positive().max(999999999999.99)
+  .refine((amount) => /^\d+(?:\.\d{1,2})?$/.test(String(amount)), {
+    message: "Use no more than two decimal places."
+  });
+
 export const CreateVoucherSettlementAllocationSchema = z.object({
   targetVoucherId: z.string().uuid(),
-  amount: z.number().finite().positive().max(999999999999.99)
+  amount: SettlementAmountSchema,
+  allocationMode: z.enum(["automatic", "explicit", "unaged"]).optional(),
+  detailAllocations: z.array(z.object({
+    detailId: z.string().uuid(),
+    amount: SettlementAmountSchema
+  })).max(500).optional(),
+  reassignmentOfAllocationId: z.string().uuid().optional()
+}).superRefine((input, ctx) => {
+  if (input.allocationMode === "explicit" && !input.detailAllocations?.length) {
+    ctx.addIssue({ code: "custom", message: "Select at least one invoice detail for explicit allocation.", path: ["detailAllocations"] });
+  }
+  if (input.allocationMode === "unaged" && input.detailAllocations?.length) {
+    ctx.addIssue({ code: "custom", message: "An unaged allocation cannot include invoice details.", path: ["detailAllocations"] });
+  }
+  const detailIds = input.detailAllocations?.map((row) => row.detailId) ?? [];
+  if (new Set(detailIds).size !== detailIds.length) {
+    ctx.addIssue({ code: "custom", message: "An invoice detail can only be selected once.", path: ["detailAllocations"] });
+  }
+});
+
+export const ReverseVoucherSettlementAllocationSchema = z.object({
+  reason: z.string().trim().min(8).max(500)
 });
 
 export const ListOpenVoucherBalancesSchema = z.object({ partyId: z.string().uuid() });

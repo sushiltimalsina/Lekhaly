@@ -42,8 +42,18 @@ enum CoaType {
 
 enum CoaControlPurpose {
   general
+  general_asset
+  general_liability
+  general_income
+  general_expense
+  cash
+  bank
+  inventory
+  fixed_asset
   trade_receivable
   trade_payable
+  customer_advance
+  supplier_advance
 }
 
 enum VoucherType {
@@ -212,6 +222,7 @@ model Company {
   users                  User[]
   roles                  Role[]
   parties                Party[]
+  partyOpeningBalanceDetails PartyOpeningBalanceDetail[]
   items                  Item[]
   itemGroups             ItemGroup[]
   units                  Unit[]
@@ -390,6 +401,10 @@ model Party {
   vatNumber             String?
   taxRegistrationStatus TaxRegistrationStatus @default(unknown)
   creditDays            Int?
+  creditLimit           Decimal? @db.Decimal(14, 2)
+  relatedPartyType      String?
+  relatedPartyFrom      DateTime?
+  relatedPartyTo        DateTime?
 
   receivableAccountId String?
   receivableAccount   ChartOfAccount? @relation("PartyReceivableAccount", fields: [receivableAccountId], references: [id])
@@ -397,12 +412,16 @@ model Party {
   payableAccountId String?
   payableAccount   ChartOfAccount? @relation("PartyPayableAccount", fields: [payableAccountId], references: [id])
 
+  openingVoucherId String?  @unique
+  openingVoucher   Voucher? @relation("PartyOpeningVoucher", fields: [openingVoucherId], references: [id])
+
   isActive  Boolean  @default(true)
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
   vouchers              Voucher[]
   settlementAllocations VoucherSettlementAllocation[]
+  openingBalanceDetails PartyOpeningBalanceDetail[]
   voucherLines          VoucherLine[]
   expenses              Expense[]
   vatRegisterLines      VatRegisterLine[]
@@ -427,6 +446,7 @@ model ChartOfAccount {
   name     String
   type     CoaType
   controlPurpose CoaControlPurpose @default(general)
+  purposeOverride Boolean @default(false)
   level    Int              @default(0)
   isGroup  Boolean          @default(false)
   parentId String?
@@ -445,6 +465,7 @@ model ChartOfAccount {
 
   voucherLines          VoucherLine[]
   settlementAllocations VoucherSettlementAllocation[]
+  openingBalanceDetails PartyOpeningBalanceDetail[]
   incomeItems           Item[]                        @relation("IncomeAccount")
   expenseItems          Item[]                        @relation("ExpenseAccount")
   // Back-relations for Tax codes
@@ -841,6 +862,7 @@ model Voucher {
 
   partyId String?
   party   Party?  @relation(fields: [partyId], references: [id])
+  partyOpeningParty Party? @relation("PartyOpeningVoucher")
 
   memo             String?
   additionalNote   String? @db.Text
@@ -848,6 +870,7 @@ model Voucher {
   partySnapshot    Json?
   issuerSnapshot   Json?
   documentCurrency String?
+  documentExchangeRate Decimal @db.Decimal(18, 8) @default(1)
 
   source String @default("api") // web|desktop|sync|ai_client later
 
@@ -877,6 +900,7 @@ model Voucher {
   lines                     VoucherLine[]
   settlementAllocationsFrom VoucherSettlementAllocation[] @relation("SettlementAllocationSource")
   settlementAllocationsTo   VoucherSettlementAllocation[] @relation("SettlementAllocationTarget")
+  openingBalanceDetails     PartyOpeningBalanceDetail[]
   attachments               VoucherAttachment[]
   bankStatementLines        BankStatementLine[]
   invoice                   Invoice?
@@ -913,12 +937,45 @@ model VoucherSettlementAllocation {
   party           Party          @relation(fields: [partyId], references: [id], onDelete: Restrict)
   accountId       String
   account         ChartOfAccount @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  openingDetailId String?
+  openingDetail   PartyOpeningBalanceDetail? @relation(fields: [openingDetailId], references: [id], onDelete: Restrict)
   amount          Decimal        @db.Decimal(14, 2)
   createdAt       DateTime       @default(now())
+  reversedAt      DateTime?
+  reversedByUserId String?
+  reversalReason  String?        @db.Text
+  reassignmentOfAllocationId String?
+  reassignmentOfAllocation VoucherSettlementAllocation? @relation("SettlementAllocationReassignment", fields: [reassignmentOfAllocationId], references: [id], onDelete: Restrict)
+  reassignedAllocations VoucherSettlementAllocation[] @relation("SettlementAllocationReassignment")
 
   @@index([companyId, sourceVoucherId])
   @@index([companyId, targetVoucherId])
   @@index([companyId, partyId, accountId])
+  @@index([companyId, openingDetailId, reversedAt])
+  @@index([companyId, reassignmentOfAllocationId])
+}
+
+model PartyOpeningBalanceDetail {
+  id              String         @id @default(uuid())
+  companyId       String
+  company         Company        @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  partyId         String
+  party           Party          @relation(fields: [partyId], references: [id], onDelete: Restrict)
+  openingVoucherId String
+  openingVoucher  Voucher        @relation(fields: [openingVoucherId], references: [id], onDelete: Restrict)
+  accountId       String
+  account         ChartOfAccount @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  referenceNo     String
+  documentDate    DateTime
+  dueDate         DateTime
+  amount          Decimal        @db.Decimal(14, 2)
+  createdByUserId String?
+  createdAt       DateTime       @default(now())
+  allocations     VoucherSettlementAllocation[]
+
+  @@unique([companyId, partyId, openingVoucherId, accountId, referenceNo])
+  @@index([companyId, partyId, dueDate])
+  @@index([companyId, openingVoucherId, accountId])
 }
 
 model Invoice {
