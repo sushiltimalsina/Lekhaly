@@ -22,6 +22,7 @@ Append entries chronologically. Do not rewrite earlier results.
 - Added profile warnings when current gross trade receivables exceed the configured party credit limit; the displayed exposure includes opening receivables and is informational alongside the existing posting guard.
 - Verification: mocked web party journey 1/1 and desktop party suite 3/3 assert duplicate warnings and credit-limit overage; web and desktop TypeScript checks passed.
 - Remaining: create-time duplicate checks, broader live tenant/permission acceptance, and the zero-credit-limit posting edge require focused verification.
+- Implementation commit: `c02dd0c3`.
 
 ## 2026-12-08 — PM04 unaged opening-balance reconciliation
 

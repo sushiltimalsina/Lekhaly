@@ -12,7 +12,7 @@ This report is maintained during execution. It is not a declaration of project c
 - Not started: 8.
 - Blocked by policy/external dependencies: 3 (F29-F31).
 
-- Current branch/HEAD: `codex/transaction-standardization` / `b05a58cd`. The worktree has 3,199 changed paths, predominantly tracked generated API build output; unrelated source, generated and dependency changes remain unstaged and preserved.
+- Branch: `codex/transaction-standardization`; latest Party Master implementation commit: `c02dd0c3`. The worktree has 3,189 changed paths, predominantly tracked generated API build output; unrelated source, generated and dependency changes remain unstaged and preserved.
 - Phase 1 transaction standardization: existing implementation preserved.
 - Phase 2: registration/PAN/VAT classification, imported goods origin/HS checks, VAT evidence, party credit days and invoice due-date work exist in the working tree; complete acceptance audit remains.
 - Phase 3 mobile returns: mobile sales returns now post when authorized; mobile purchase returns create and post online financial-only returns using existing APIs. Mobile typecheck passed. API/database integration was not run for this UI slice.
@@ -44,8 +44,9 @@ The exact checkpoint and resumption action are in `EXECUTION_STATE.json`.
 
 ## Current continuation checkpoint — 2026-12-08
 
-- Branch/HEAD: `codex/transaction-standardization` / `b05a58cd`. The worktree has 3,199 changed paths, mostly generated API output; unrelated changes were preserved and not staged.
+- Branch: `codex/transaction-standardization`; latest Party Master implementation commit: `c02dd0c3`. The worktree has 3,189 changed paths, mostly generated API output; unrelated changes were preserved and not staged.
 - The approved PM04 policy is implemented: explicit invoice allocations take priority, automatic allocations use oldest due date, remaining settlement reduces unaged opening balances, authorized users can allocate directly to that unaged pool, and excess remains classified as unapplied credit/advance. Opening details are subledger-only.
 - Verification: focused party/voucher unit suites 45/45; isolated PostgreSQL 17/17; authenticated live web-to-API party flow 1/1; mocked routed directory/profile/statement 1/1 from a cold start; web TypeScript check passed. All 63 migrations are applied to the isolated local database and Prisma reports the schema up to date. Production/configured accounting databases were not accessed.
 - PM04 policy decision is removed from blockers. Remaining Party Master work includes PDF statement export, full live desktop/transaction journeys, create-time duplicate warning, zero-limit edge verification and broader historical mapping/tenant audit. F18/F19 advance application still needs balanced reclassification vouchers, audited reversal and GL/subledger reconciliation.
+- The verified implementation slice was committed as `c02dd0c3`; no unrelated worktree changes were staged.
 - The clean full desktop regression remains unverified after a prior concurrent run timed out and collided on shared test artifacts. Keep F29/F30/F31 and PM14 as genuine policy/external blockers; F34 official Prisma migrator verification remains environment-limited.

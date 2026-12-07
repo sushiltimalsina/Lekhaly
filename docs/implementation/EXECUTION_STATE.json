@@ -170,9 +170,9 @@
     "desktop_settlement_and_identity": "Earlier 14/14 pass; later concurrent run failed with navigation timeouts and shared-artifact collisions, so clean full-suite result is unverified",
     "api_web_and_desktop_typechecks": "passed"
   },
-  "latest_commit_reference": "b05a58cd",
+  "latest_commit_reference": "c02dd0c3",
   "latest_migration_status": "All 63 migrations are applied to isolated local PostgreSQL database lekhaly_tx_verify; Prisma migrate status reports the schema up to date. No production or configured accounting database was accessed.",
-  "resumption_instructions": "Current branch codex/transaction-standardization at b05a58cd; preserve the 3,199-path dirty worktree, mostly generated API output. Stage only reviewed task files; use isolated test databases only and never access production.",
+  "resumption_instructions": "Branch codex/transaction-standardization; latest Party Master implementation commit c02dd0c3. Preserve the 3,189-path dirty worktree, mostly generated API output. Stage only reviewed task files; use isolated test databases only and never access production.",
   "party_master_task_ids": [
     "PM01",
     "PM02",
