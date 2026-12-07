@@ -259,3 +259,10 @@ Append entries chronologically. Do not rewrite earlier results.
 
 - Regression after the F08 browser addition: full API suite passed 23 suites / 108 tests, with 14 skipped. No DB was used.
 - Web and desktop TypeScript checks both passed after the settlement E2E addition.
+
+## 2026-12-07 — F04 authenticated settlement API integration
+
+- Extended the guarded local PostgreSQL transaction suite to call the authenticated voucher HTTP API: create/edit/retrieve/post/allocate a receipt against a posted sales invoice and a payment against a posted purchase, retrieve each party's open balance and verify allocation history and balanced GL vouchers.
+- Verification: isolated `lekhaly_tx_settlement_alloc_20261207` PostgreSQL transaction suite passed 15/15; API `tsc --noEmit` passed. The first run exposed a mistaken test expectation about the allocation-list response shape; corrected it to assert the endpoint’s actual array response and reran green.
+- F04/F05 remain IMPLEMENTED_UNVERIFIED pending browser-to-real-API and desktop UI flows. F01 remains unfinished; production database was not accessed.
+- Follow-up regression: the same guarded PostgreSQL suite passed 15/15; the full API unit suite passed 23 suites / 108 passed / 15 skipped.

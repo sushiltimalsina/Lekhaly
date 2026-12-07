@@ -12,6 +12,11 @@ import { TaxesService } from "../../modules/taxes/taxes.service";
 import { DashboardService } from "../../modules/reports/dashboard.service";
 import { ItemsService } from "../../modules/items/items.service";
 import { PartiesService } from "../../modules/parties/parties.service";
+import { Test } from "@nestjs/testing";
+import { INestApplication } from "@nestjs/common";
+import { JwtService } from "@nestjs/jwt";
+import request from "supertest";
+import { AppModule } from "../../app.module";
 
 const enabled = process.env.LEKHALY_TX_TEST_DB === "1";
 const run = enabled ? describe : describe.skip;
@@ -596,6 +601,93 @@ run("Transaction posting on PostgreSQL", () => {
       { targetVoucherId: supplierRefundCreditId, amount: 20 }, "integration-purchase-refund-allocate");
     expect(supplierRefundAllocation).toMatchObject({ targetOutstandingAfter: new Prisma.Decimal(0) });
     await assertBalanced(supplierRefund.id);
+  });
+
+  it("creates, edits, retrieves, posts, and allocates a receipt through the authenticated HTTP API", async () => {
+    const saleDraft = await invoices.createDraft(user, {
+      type: "sales", date, partyId: customerId, receivableAccountId: receivableId, paymentMethodId,
+      items: [{ itemId, qty: 1, rate: 100 }]
+    });
+    const sale = await invoices.post(user, saleDraft.id);
+    if (!sale.voucherId) throw new Error("Posted sales invoice is missing its settlement voucher");
+
+    const testingModule = await Test.createTestingModule({ imports: [AppModule] }).compile();
+    const app: INestApplication = testingModule.createNestApplication();
+    app.setGlobalPrefix("v1");
+    await app.init();
+    try {
+      const jwt = app.get(JwtService);
+      const token = jwt.sign({
+        sub: user.sub, companyId: user.companyId, perms: ["voucher.draft.create", "voucher.draft.edit", "voucher.preview", "voucher.post"],
+        step: "none", ver: 0
+      });
+      const api = (method: "get" | "post" | "put", path: string) =>
+        request(app.getHttpServer())[method](path).set("Authorization", `Bearer ${token}`);
+      const receiptLines = [
+        { accountId: cashId, debit: 60, credit: 0, description: "Cash received" },
+        { accountId: receivableId, partyId: customerId, debit: 0, credit: 60, description: "Customer settlement" }
+      ];
+      const created = await api("post", "/v1/vouchers/draft").send({
+        voucherType: "receipt", voucherDate: date.toISOString(), partyId: customerId, memo: "API settlement draft", lines: receiptLines
+      }).expect(201);
+      const receiptId = created.body.id as string;
+      expect(receiptId).toBeTruthy();
+
+      await api("put", `/v1/vouchers/${receiptId}/draft`).send({
+        voucherType: "receipt", voucherDate: date.toISOString(), partyId: customerId, memo: "Edited API settlement", lines: receiptLines
+      }).expect(200);
+      const retrieved = await api("get", `/v1/vouchers/${receiptId}`).expect(200);
+      expect(retrieved.body).toMatchObject({ id: receiptId, status: "draft", memo: "Edited API settlement" });
+
+      await api("post", `/v1/vouchers/${receiptId}/post`).set("Idempotency-Key", "http-api-settlement-post").expect(201);
+      const posted = await api("get", `/v1/vouchers/${receiptId}`).expect(200);
+      expect(posted.body.status).toBe("posted");
+
+      const allocation = await api("post", `/v1/vouchers/${receiptId}/allocations`)
+        .set("Idempotency-Key", "http-api-settlement-allocation")
+        .send({ targetVoucherId: sale.voucherId, amount: 60 }).expect(201);
+      expect(allocation.body.amount).toBe("60");
+      const balances = await api("get", "/v1/vouchers/open-balances").query({ partyId: customerId }).expect(200);
+      expect(balances.body.data.find((row: any) => row.id === sale.voucherId)?.remainingAmount).toBe("40");
+      const allocations = await api("get", `/v1/vouchers/${receiptId}/allocations`).expect(200);
+      expect(allocations.body).toHaveLength(1);
+      expect(allocations.body[0]).toMatchObject({ sourceVoucherId: receiptId, targetVoucherId: sale.voucherId, amount: "60" });
+      await assertBalanced(receiptId);
+      await assertBalanced(sale.voucherId);
+
+      const purchase = await vouchers.createDraft(user, {
+        voucherType: "purchase", voucherDate: date, partyId: vendorId, paymentMethodId,
+        purchaseDocumentKind: "alternative", referenceNo: "HTTP-SETTLEMENT-01",
+        lines: [
+          { itemId, accountId: expenseId, qty: 1, debit: 100 },
+          { accountId: payableId, partyId: vendorId, credit: 100 }
+        ]
+      }) as { id: string };
+      await vouchers.post(user, purchase.id);
+      const paymentLines = [
+        { accountId: payableId, partyId: vendorId, debit: 60, credit: 0, description: "Supplier payment" },
+        { accountId: cashId, debit: 0, credit: 60, description: "Cash paid" }
+      ];
+      const paymentDraft = await api("post", "/v1/vouchers/draft").send({
+        voucherType: "payment", voucherDate: date.toISOString(), partyId: vendorId, memo: "API payment draft", lines: paymentLines
+      }).expect(201);
+      const paymentId = paymentDraft.body.id as string;
+      await api("put", `/v1/vouchers/${paymentId}/draft`).send({
+        voucherType: "payment", voucherDate: date.toISOString(), partyId: vendorId, memo: "Edited API payment", lines: paymentLines
+      }).expect(200);
+      expect((await api("get", `/v1/vouchers/${paymentId}`).expect(200)).body.memo).toBe("Edited API payment");
+      await api("post", `/v1/vouchers/${paymentId}/post`).set("Idempotency-Key", "http-api-settlement-payment-post").expect(201);
+      const paymentAllocation = await api("post", `/v1/vouchers/${paymentId}/allocations`)
+        .set("Idempotency-Key", "http-api-settlement-payment-allocation")
+        .send({ targetVoucherId: purchase.id, amount: 60 }).expect(201);
+      expect(paymentAllocation.body.amount).toBe("60");
+      const supplierBalances = await api("get", "/v1/vouchers/open-balances").query({ partyId: vendorId }).expect(200);
+      expect(supplierBalances.body.data.find((row: any) => row.id === purchase.id)?.remainingAmount).toBe("40");
+      await assertBalanced(paymentId);
+      await assertBalanced(purchase.id);
+    } finally {
+      await app.close();
+    }
   });
 
   it("posts and allocates mixed cash and bank receipts against a partially settled invoice", async () => {
