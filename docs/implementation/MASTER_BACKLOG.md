@@ -24,7 +24,7 @@ Statuses reflect verified evidence, not presence of a UI or schema field.
 | F18 | P1 | Customer advances | F02 | Advance ledger/allocation | Receipt workflow | Liability/receivable control | Tests | NOT_STARTED | Existing receipt vouchers |
 | F19 | P1 | Supplier advances | F02 | Advance ledger/allocation | Payment workflow | Advance asset control | Tests | NOT_STARTED | Existing payment vouchers |
 | F20 | P1 | Landed costs | Existing allocation | Resolve receipt-backed stock layers, reject duplicate/out-of-scope lines, cap remaining expense, reject after stock consumption, decimal GL math | Existing landed-cost screen; import integration pending | Adjustment voucher balances; receipt inventory layer valuation reconciled | Isolated PostgreSQL landed-cost valuation/GL test 13/13; inventory unit suite 6/6 | IMPLEMENTED_UNVERIFIED | `inventory.service.ts`; purchase-order multi-receipt case still needs specific integration coverage |
-| F21 | P1 | Customs/import documentation | F20 | Persist declaration references | Purchase UI/print | Capitalization/VAT | Tests | NOT_STARTED | Purchase voucher and import fields |
+| F21 | P1 | Customs/import documentation | F20 | Persist optional declaration reference/date | Purchase web/desktop editing, details and print | No changes to capitalization/VAT posting | Isolated PostgreSQL create/edit/retrieve/print regression passed; frontend typechecks passed | IMPLEMENTED_UNVERIFIED | `20261208090000_purchase_customs_declaration` additive migration |
 | F22 | P1 | Advanced inventory tracking | Existing tracking | Verify serial/batch/expiry returns | Web/desktop/mobile inputs | No duplicate movements | Integration tests | IMPLEMENTED_UNVERIFIED | inventory and return services |
 | F23 | P1 | Damaged/expired/quarantine disposition | F22 | Disposition state and movement rules | Return condition UI | Exclude unavailable goods from saleable stock | Tests | NOT_STARTED | Stock/serial status models |
 | F24 | P2 | Mobile invoice workflows | F02-F11 | Reuse APIs | Complete forms | Correct posting | Mobile integration tests | IN_PROGRESS | `apps/mobile/src/App.tsx` |
@@ -39,6 +39,29 @@ Statuses reflect verified evidence, not presence of a UI or schema field.
 | F33 | P3 | Security verification | All flows | Tenant/permission/concurrency audit | Permission states | Protect financial actions | Security tests | NOT_STARTED | Existing guards and locks |
 | F34 | P3 | Builds/migrations | All changes | Production build, drift checks | Web/desktop/mobile build | N/A | Build + migration | NOT_STARTED | Workspace scripts |
 | F35 | P3 | Final regression/audit | All tasks | End-to-end | All platforms | All dimensions | Full suite | NOT_STARTED | After task completion |
+
+## Party Master and Subledger backlog (additional to the 35 F parent groups)
+
+| ID | Priority | Feature | Dependencies | Acceptance gate | Current evidence / status |
+|---|---|---|---|---|---|
+| PM01 | P0 | Live customer/vendor portals | Party API | Remove examples; live search/pagination, calculated balances, loading/empty/error and working view/edit/statement actions on web/desktop | NOT_STARTED; hardcoded examples found in web and desktop customer/vendor pages |
+| PM02 | P0 | Unified customer/supplier/both roles | Party model/API | Role defaults, both-role visibility, one unique party, no balance-driven role changes | IN_PROGRESS; model supports roles, portal behavior unverified |
+| PM03 | P0 | Configurable COA control mapping | PM02 | Company-owned active postable receivable asset/payable liability mapping; audit all posting paths and preserve historical postings | NOT_STARTED; service currently restricts exact codes 1121/3111 |
+| PM04 | P0 | Actual opening balance accounting | PM03 | Balanced opening vouchers for AR/AP and customer/supplier advances; dates/currency/rates/counterpart, idempotency, migration/aging support | NOT_STARTED; openingBalance fields and behavior need audit |
+| PM05 | P0 | Authoritative separate party balances | PM03, F02-F03 | AR/AP, advances, unapplied credits, overdue, reporting date and informational net exposure; reconcile GL and allocations without duplicate posting | IN_PROGRESS; current includeBalance groups all party-tagged voucher lines and is not authoritative |
+| PM06 | P0 | Dynamic financial-position classification | PM05 | Debit/credit/net-zero filters while preserving gross AR/AP and separate commercial roles; no balance-driven role conversion or inappropriate offsets | NOT_STARTED |
+| PM07 | P1 | Shared party create/edit | PM02-PM04 | Web/desktop reusable form, defaults, registration validation, metadata and conditional details; verify panNumber mapping on each path | IN_PROGRESS; separate create forms exist |
+| PM08 | P1 | Party financial profile | PM05, F02-F03 | Actual role, balance, advances, exposure, overdue, statement, transactions, allocations, aging and accounting settings | NOT_STARTED |
+| PM09 | P1 | Invoice-level AR/AP aging | F09, F13, F32, PM05 | As-of reporting on open documents using actual due dates and allocations/reversals; configurable buckets | NOT_STARTED |
+| PM10 | P1 | Customer/supplier advances | F18-F19, PM05 | Correct liability/asset classification, unallocated balances and safe allocation | NOT_STARTED |
+| PM11 | P1 | Credit terms and limits | F09, PM05 | Separate dual-role days and configurable credit limit warnings/blocking using actual exposure | NOT_STARTED |
+| PM12 | P1 | Duplicate detection and party integrity | PM02, PM07 | Normalized identifier warnings, controlled role extension; no automatic merge; safe audited merge only if supported | NOT_STARTED |
+| PM13 | P1 | Statements and balance confirmation | PM05, PM08 | Accurate opening/movements/settlements/returns/closing; date range, PDF/export, separate AR/AP | IN_PROGRESS; reports exist but require acceptance audit |
+| PM14 | P2 | Impairment and ECL | Approved reporting framework | Approved NFRS 9 methodology, provision matrices, authorized write-off/recovery | BLOCKED_POLICY_DECISION |
+| PM15 | P2 | Related-party reporting | PM07 | Explicit relationship type/effective dates and NAS 24 reporting; no name-based inference | NOT_STARTED |
+| PM16 | P2 | Foreign-currency party balances | F16-F17, PM05 | Transaction/base balances, historical rates and realized/unrealized differences | NOT_STARTED |
+| PM17 | P2 | Mobile party management | PM02-PM08 | Authoritative APIs, roles, registrations, COA defaults and profile with tenant/permission controls | NOT_STARTED |
+| PM18 | P0 gate | Party accounting reconciliation | PM03-PM06, F02-F03 | AR/AP/advances/credits/open invoices reconcile; historical opening balances preserved; mapping, role, tenant and duplicate-posting controls pass | NOT_STARTED |
 
 ## Current execution checkpoint
 

@@ -2,6 +2,17 @@
 
 Append entries chronologically. Do not rewrite earlier results.
 
+## 2026-12-08 — F21 customs declaration references
+
+- Added optional customs declaration number/date to purchase voucher drafts, with an additive SQL migration; connected web/desktop editors and purchase detail/print views. The integration test creates, edits, retrieves, posts and prints declaration data.
+- Verification: guarded isolated PostgreSQL + print suites 14/14; API `tsc --noEmit` and web/desktop `tsc --noEmit` passed. Full API suite 23 suites/104 passed/13 skipped ran before this F21 test was added; rerun after following P0 code slices.
+- Commit: `0c891f77`.
+
+## 2026-12-08 — Browser E2E harness bootstrap
+
+- Added Playwright to the web workspace and a reusable config plus login rendering smoke test. Installed Chromium and ran the real web server/browser test successfully (1/1). The sandbox first denied child process spawning; the authorized elevated run passed after fixing a Next CLI argument issue.
+- This proves the harness works; transaction/refund browser journeys are still outstanding. Do not call the absent-harness issue a blocker now.
+
 ## 2026-12-07 — F20 landed-cost allocation safety
 
 - Added duplicate/out-of-scope purchase-line rejection, remaining expense caps checked inside a serializable PostgreSQL transaction, decimal-only GL totals, and stock-layer lookup through goods-receipt lines. Allocations after any source-layer consumption are rejected to avoid misstating inventory/COGS.

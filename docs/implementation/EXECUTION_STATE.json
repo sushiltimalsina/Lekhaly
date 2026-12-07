@@ -60,7 +60,7 @@
                               "F18":  "NOT_STARTED",
                               "F19":  "NOT_STARTED",
                               "F20":  "IMPLEMENTED_UNVERIFIED",
-                              "F21":  "NOT_STARTED",
+                              "F21":  "IMPLEMENTED_UNVERIFIED",
                               "F22":  "IMPLEMENTED_UNVERIFIED",
                               "F23":  "NOT_STARTED",
                               "F24":  "IN_PROGRESS",
@@ -74,10 +74,28 @@
                               "F32":  "NOT_STARTED",
                               "F33":  "NOT_STARTED",
                               "F34":  "NOT_STARTED",
-                              "F35":  "NOT_STARTED"
+                              "F35":  "NOT_STARTED",
+                              "PM01":  "NOT_STARTED",
+                              "PM02":  "IN_PROGRESS",
+                              "PM03":  "NOT_STARTED",
+                              "PM04":  "NOT_STARTED",
+                              "PM05":  "IN_PROGRESS",
+                              "PM06":  "NOT_STARTED",
+                              "PM07":  "IN_PROGRESS",
+                              "PM08":  "NOT_STARTED",
+                              "PM09":  "NOT_STARTED",
+                              "PM10":  "NOT_STARTED",
+                              "PM11":  "NOT_STARTED",
+                              "PM12":  "NOT_STARTED",
+                              "PM13":  "IN_PROGRESS",
+                              "PM14":  "BLOCKED_POLICY_DECISION",
+                              "PM15":  "NOT_STARTED",
+                              "PM16":  "NOT_STARTED",
+                              "PM17":  "NOT_STARTED",
+                              "PM18":  "NOT_STARTED"
                           },
     "last_completed_task":  "F10 six-form draft create/edit/persist/retrieve and return source-link fix; F11 imported HS validation and return print snapshots; F09 allocation-based overdue amounts; F13 sales party-statement and output VAT-register/GL reconciliation; F20 receipt-backed landed-cost adjustment and consumed-stock safety",
-    "next_executable_task":  "Close executable P0 F10/F11/F12/F13/F14 parity and reconciliation items; browser UI E2E remains unavailable. After P0 executable checks, F20 multi-receipt purchase-order integration, then F21 customs/import references and continue P1-P3.",
+    "next_executable_task":  "Complete P0 F01/F04-F15 and PM01-PM06/PM18, beginning with PM03/PM05 authoritative balances and configurable control-account audit before portal balance display. Add settlement/refund browser journeys using the now-working Playwright harness. Finish six-form PAN/VAT/address/print parity. Then verify F20 multi-receipt and late-arriving costs.",
     "completed_task_ids":  [
                                "PH3-MOBILE-RETURNS",
                                "F02",
@@ -116,12 +134,31 @@
                              "F32",
                              "F33",
                              "F34",
-                             "F35"
+                             "F35",
+                             "PM01",
+                             "PM02",
+                             "PM03",
+                             "PM04",
+                             "PM05",
+                             "PM06",
+                             "PM07",
+                             "PM08",
+                             "PM09",
+                             "PM10",
+                             "PM11",
+                             "PM12",
+                             "PM13",
+                             "PM14",
+                             "PM15",
+                             "PM16",
+                             "PM17",
+                             "PM18"
                          ],
     "blocked_task_ids":  [
                              "F29",
                              "F30",
-                             "F31"
+                             "F31",
+                             "PM14"
                          ],
     "current_test_failures":  [
 
@@ -134,9 +171,29 @@
                                                           "pnpm exec tsc --noEmit in apps/api, apps/web, apps/desktop",
                                                           "pnpm run typecheck in apps/mobile"
                                                       ],
-                                         "result":  "Full API suite passed 22 suites/101 passed/10 skipped. Isolated PostgreSQL transaction suite passed 10/10, including six-form draft create/edit/retrieve, imported-HS rejection/four print snapshots, allocation-based overdue balance, sales party statement and output VAT register vs GL. Dashboard overdue unit tests passed 3/3. API typecheck passed after the latest test extension; web/desktop/mobile typechecks passed after their latest source changes. API root E2E smoke passed 1/1 against isolated local PostgreSQL. Latest print renderer regression passed 1/1 and API tsc --noEmit passed; git diff --check passed for reviewed source changes. Purchase-side F13 reconciliation also passed in the same isolated PostgreSQL suite: supplier payable statement and net input VAT register match their control-account balances after a partial purchase return. Order print/API retrieval continuation passed sales/purchase service tests 4/4, isolated PostgreSQL transaction suite 10/10, API/web/desktop typechecks, and focused HTML print test 1/1. F11 HS threshold regression passed in 23/23 transaction-rule tests and 10/10 isolated PostgreSQL tests; API/web/desktop typechecks passed. Latest full API regression passed 23 suites/102 passed/10 skipped; transaction rules + isolated PostgreSQL passed 33/33 and API typecheck passed. Purchase-return historical supplier/company identity snapshot test passed as part of isolated PostgreSQL 10/10; API typecheck passed. Latest isolated PostgreSQL suite passed 11/11, including exact read-only SKU preflight SQL; API typecheck passed. Full API suite remains 23/102/10 skipped. Conditional F10/F11 missing issuer/customer address and PAN/VAT identifier cases passed in PostgreSQL integration; suite 11/11 and API typecheck passed. Item descriptor migration applied in the guarded isolated PostgreSQL setup; descriptor/HS snapshot printing passed across sales/purchase invoices and returns. PostgreSQL + print tests 12/12; full API suite 23/102/11 skipped; API/web/desktop typechecks passed. Item create/edit API service persistence and all four invoice/return snapshot print cases passed; PostgreSQL + print suite 13/13. API/web/desktop typechecks passed; full API suite 102 passed/11 skipped. F20 landed-cost allocation unit regressions passed 6/6, including duplicate targets and over-allocation rejection; API tsc --noEmit passed. The expense cap is enforced in a serializable write transaction and GL allocations use Prisma Decimal. Full API suite now passes 23 suites/104 tests/12 skipped. Latest isolated PostgreSQL transaction suite passes 13/13 including receipt-backed landed-cost ledger/layer reconciliation, balanced GL adjustment and rejection after partial consumption; API typecheck and inventory service suite 6/6 pass."
+                                         "result":  "Full API suite passed 22 suites/101 passed/10 skipped. Isolated PostgreSQL transaction suite passed 10/10, including six-form draft create/edit/retrieve, imported-HS rejection/four print snapshots, allocation-based overdue balance, sales party statement and output VAT register vs GL. Dashboard overdue unit tests passed 3/3. API typecheck passed after the latest test extension; web/desktop/mobile typechecks passed after their latest source changes. API root E2E smoke passed 1/1 against isolated local PostgreSQL. Latest print renderer regression passed 1/1 and API tsc --noEmit passed; git diff --check passed for reviewed source changes. Purchase-side F13 reconciliation also passed in the same isolated PostgreSQL suite: supplier payable statement and net input VAT register match their control-account balances after a partial purchase return. Order print/API retrieval continuation passed sales/purchase service tests 4/4, isolated PostgreSQL transaction suite 10/10, API/web/desktop typechecks, and focused HTML print test 1/1. F11 HS threshold regression passed in 23/23 transaction-rule tests and 10/10 isolated PostgreSQL tests; API/web/desktop typechecks passed. Latest full API regression passed 23 suites/102 passed/10 skipped; transaction rules + isolated PostgreSQL passed 33/33 and API typecheck passed. Purchase-return historical supplier/company identity snapshot test passed as part of isolated PostgreSQL 10/10; API typecheck passed. Latest isolated PostgreSQL suite passed 11/11, including exact read-only SKU preflight SQL; API typecheck passed. Full API suite remains 23/102/10 skipped. Conditional F10/F11 missing issuer/customer address and PAN/VAT identifier cases passed in PostgreSQL integration; suite 11/11 and API typecheck passed. Item descriptor migration applied in the guarded isolated PostgreSQL setup; descriptor/HS snapshot printing passed across sales/purchase invoices and returns. PostgreSQL + print tests 12/12; full API suite 23/102/11 skipped; API/web/desktop typechecks passed. Item create/edit API service persistence and all four invoice/return snapshot print cases passed; PostgreSQL + print suite 13/13. API/web/desktop typechecks passed; full API suite 102 passed/11 skipped. F20 landed-cost allocation unit regressions passed 6/6, including duplicate targets and over-allocation rejection; API tsc --noEmit passed. The expense cap is enforced in a serializable write transaction and GL allocations use Prisma Decimal. Full API suite now passes 23 suites/104 tests/12 skipped. Latest isolated PostgreSQL transaction suite passes 13/13 including receipt-backed landed-cost ledger/layer reconciliation, balanced GL adjustment and rejection after partial consumption; API typecheck and inventory service suite 6/6 pass. F21 optional customs declaration reference/date PostgreSQL create-edit-retrieve-post-print regression passed within isolated PostgreSQL + print suites 14/14; API/web/desktop typechecks passed. Full API regression before F21 test addition was 23 suites/104 passed/13 skipped. Playwright browser harness added in apps/web and Chromium login smoke passed 1/1; web server and browser launched successfully in elevated test run. Settlement/refund transaction browser flows remain outstanding. Latest full API regression after F21 passed 23 suites/104 passed/13 skipped. Web typecheck passed with Playwright config/spec included. Real Chromium web login smoke passed 1/1."
                                      },
-    "latest_commit_reference":  "c2e77645",
+    "latest_commit_reference":  "0c891f77",
     "latest_migration_status":  "The complete migration SQL chain and new order-due-date migration were applied in order to isolated local PostgreSQL database lekhaly_tx_settlement_alloc_20261207; feature integration passed. Prisma migrate deploy itself remains blocked by schema-engine spawn EPERM.",
-    "resumption_instructions":  "Continue from commit c2e77645. F20 receipt-backed landed costs use receipt-line stock ledger links; serializable remaining-expense cap and duplicate/target checks are active, allocation after layer consumption is rejected. Isolated PostgreSQL 13/13, full API suite 104/12 skipped, inventory suite 6/6, API typecheck passed. Next complete P0 six-form field/print audit and integration reconciliation; browser E2E cannot run without a harness. Then verify multi-receipt landed cost and implement F21 import documentation. Preserve all 35 groups and F01 pending; never stage generated dist or tsbuildinfo or access production DB."
+    "resumption_instructions":  "Current commit 0c891f77. F21 customs reference/date persist through purchase voucher draft create/edit/retrieve/post/print; isolated PostgreSQL+print 14/14, API/web/desktop types passed. Playwright @playwright/test and Chromium now work; login E2E passes 1/1, so expand browser tests to settlement/refund (no longer a harness blocker). PM01-PM18 are tracked separately, all 35 F parent IDs remain tracked, F01 is pending. Local PM inspection confirmed hardcoded samples/static metrics on customer/vendor pages. Fix `PartiesService.list(includeBalance)` (all party-tagged lines are improperly grouped), support role-type=both, audit exact 1121/3111 mapping and transaction paths, then connect live portals. Continue outstanding P0 tasks, no production DB access, and never stage unrelated generated dist/tsbuildinfo. Playwright harness package and login smoke are now committed/pending checkpoint; browser test passes 1/1 after elevated launch. `PartiesService.list` still has indiscriminate party-line aggregation; do not wire those balances into portal summaries.",
+    "party_master_task_ids":  [
+                                  "PM01",
+                                  "PM02",
+                                  "PM03",
+                                  "PM04",
+                                  "PM05",
+                                  "PM06",
+                                  "PM07",
+                                  "PM08",
+                                  "PM09",
+                                  "PM10",
+                                  "PM11",
+                                  "PM12",
+                                  "PM13",
+                                  "PM14",
+                                  "PM15",
+                                  "PM16",
+                                  "PM17",
+                                  "PM18"
+                              ]
 }

@@ -19,7 +19,7 @@
 - Remaining: execute official Prisma migration deployment verification in an environment where Prisma child processes are permitted before production release.
 - This limitation does not prevent further code work or isolated feature verification.
 
-## Web/desktop browser E2E environment
+## Settlement/refund browser journeys
 
-- No Playwright/Cypress configuration or web/desktop E2E test files are present in the workspace, and no browser E2E package scripts are defined.
-- Settlement/refund paths are covered by service, API, PostgreSQL and typecheck verification; interactive browser-level completion remains unverified until a harness is available.
+- Playwright is now installed in the web workspace; Chromium is installed and `apps/web/e2e/auth-smoke.spec.ts` passed in a real browser. The earlier missing-harness limitation is resolved.
+- Remaining: extend browser journeys to settlement/refund flows and desktop UI behavior. This is outstanding implementation/verification work, not an external blocker.
