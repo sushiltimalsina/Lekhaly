@@ -84,6 +84,14 @@ function datePart(value?: string | Date | null) {
     return typeof value === "string" ? value.split("T")[0] : value?.toISOString().slice(0, 10) ?? "";
 }
 
+function assertImportedGoodsHs(lines: Array<{ itemId?: string }>, items: ItemRecord[]) {
+    const missingIndex = lines.findIndex((line) => {
+        const item = items.find((candidate) => candidate.id === line.itemId);
+        return item?.type === "goods" && item.origin === "imported" && (item.hsCode?.replace(/\D/g, "").length ?? 0) < 4;
+    });
+    if (missingIndex >= 0) throw new Error(`Line ${missingIndex + 1}: Imported goods require an HS code with at least four digits before posting.`);
+}
+
 type Line = {
   taxCodeId?: string;
   taxRate?: number;
@@ -1310,16 +1318,18 @@ function PurchaseDocumentContent({ mode }: { mode: PurchaseDocumentMode }) {
         setSending(true);
         try {
             const editId = searchParams.get("id");
+            const payload = buildPayload();
+            assertImportedGoodsHs(payload.lines, items);
             let id = editId;
 
             if (editId) {
-                const res = await updateVoucherDraft(editId, buildPayload());
+                const res = await updateVoucherDraft(editId, payload);
                 if (isOfflineQueuedResponse(res)) {
                     setError("Offline mode: draft saved to local storage. Go online to sync it with the server before posting.");
                     return;
                 }
             } else {
-                const res = await createVoucherDraft(buildPayload());
+                const res = await createVoucherDraft(payload);
                 if (isOfflineQueuedResponse(res)) {
                     setError("Offline mode: draft saved to local storage. Go online to sync it with the server before posting.");
                     return;

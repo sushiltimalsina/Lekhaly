@@ -494,6 +494,14 @@ function datePart(value?: string | Date | null) {
   return typeof value === "string" ? value.split("T")[0] : value?.toISOString().slice(0, 10) ?? "";
 }
 
+function assertImportedGoodsHs(lines: Array<{ itemId?: string }>, items: ItemRecord[]) {
+  const missingIndex = lines.findIndex((line) => {
+    const item = items.find((candidate) => candidate.id === line.itemId);
+    return item?.type === "goods" && item.origin === "imported" && (item.hsCode?.replace(/\D/g, "").length ?? 0) < 4;
+  });
+  if (missingIndex >= 0) throw new Error(`Line ${missingIndex + 1}: Imported goods require an HS code with at least four digits before posting.`);
+}
+
 export default function SalesDocumentEditor({ mode }: { mode: DocumentMode }) {
   return (
     <React.Suspense fallback={null}>
@@ -1346,11 +1354,13 @@ function SalesDocumentContent({ mode }: { mode: DocumentMode }) {
     setSending(true);
     try {
       const editId = searchParams.get("id");
+      const payload = buildPayload() as any;
+      assertImportedGoodsHs(payload.items ?? [], items);
       let res: any;
       if (editId) {
-        res = await updateInvoiceDraft(editId, buildPayload() as any);
+        res = await updateInvoiceDraft(editId, payload);
       } else {
-        res = await createInvoiceDraft(buildPayload() as any);
+        res = await createInvoiceDraft(payload);
       }
       if (isOfflineQueuedResponse(res)) {
         setError("Offline mode: draft saved to local storage. Go online to sync it with the server before posting.");

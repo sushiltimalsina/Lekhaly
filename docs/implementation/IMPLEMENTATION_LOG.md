@@ -312,3 +312,9 @@ Append entries chronologically. Do not rewrite earlier results.
 
 - Added imported item HS code to sales and purchase invoice item-selector detail text on web and desktop. HS code remains optional for unclassified/domestic items; existing backend validation continues to enforce declared imported-item codes.
 - Verification: Chromium sales/purchase invoice selectors find and display HS `8471.30`; combined invoice/return identity-and-HS suite passed 4/4. Web and desktop TypeScript checks passed. Six-form conditional validation remains open.
+
+## F11 imported HS posting preflight continuation
+
+- Added matching web and desktop sales/purchase invoice preflight checks. Posting is blocked with the offending line number when a catalog item is classified as imported goods and has fewer than four numeric HS digits; draft save and backend validation remain intact.
+- Verification: web and desktop `tsc --noEmit` passed; Chromium invoice/return identity and HS selector suite passed 4/4. Existing isolated PostgreSQL transaction coverage verifies backend missing-HS rejection. The preflight's dedicated browser assertion and six-form conditional field matrix remain unfinished.
+- Exact next task: complete F10/F11 conditional field and draft/post matrix across six transaction forms, including missing-HS preflight browser assertion. Then complete joint browser-to-live-API settlement, F12/F13 reconciliation, and F01/F15 safe migration verification. F14 is VERIFIED; preserve F01 and all 35 parent task IDs; never access configured accounting database.
