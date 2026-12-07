@@ -21,7 +21,7 @@ async function stubEditorApis(page: import("@playwright/test").Page, type: "cust
   await page.route("**/v1/bill-sundries?**", (route) => route.fulfill({ json: [] }));
   await page.route("**/v1/taxes?**", (route) => route.fulfill({ json: [] }));
   await page.route("**/v1/payment-methods?**", (route) => route.fulfill({ json: [{ id: "payment-method-1", name: "Credit", isActive: true }] }));
-  await page.route("**/v1/sale-types?**", (route) => route.fulfill({ json: [] }));
+  await page.route("**/v1/sale-types?**", (route) => route.fulfill({ json: [{ id: "sale-type-1", name: "Standard", isActive: true }] }));
   await page.route("**/v1/purchase-types?**", (route) => route.fulfill({ json: [] }));
 }
 
@@ -84,4 +84,31 @@ test("purchase invoice header shows both PAN and VAT for the selected supplier",
   await expect(page.getByText("VAT 222222222")).toBeVisible();
   await expect(page.getByText("42 Test Road")).toBeVisible();
   await expectImportedHsVisible(page);
+});
+
+test("sales invoice blocks posting imported goods with an incomplete HS code before saving a draft", async ({ page }) => {
+  let draftRequests = 0;
+  await page.route("**/v1/items?**", (route) => route.fulfill({ json: [{
+    id: "imported-item", name: "Portable Computer", type: "goods", origin: "imported", unit: "each", sku: "PC-1",
+    hsCode: "847", trackInventory: false, isActive: true, salesPrice: "100", purchasePrice: "80",
+  }] }));
+  await page.route("**/v1/invoices/draft", async (route) => {
+    draftRequests += 1;
+    await route.fulfill({ json: { id: "unexpected-draft" } });
+  });
+
+  await page.goto("/sales/create");
+  await selectParty(page);
+  await page.getByRole("button").filter({ hasText: "Select payment method" }).click();
+  await page.getByText("Credit", { exact: true }).click();
+  await page.getByRole("button").filter({ hasText: "Select sales type" }).click();
+  await page.getByText("Standard", { exact: true }).click();
+  await page.getByRole("button").filter({ hasText: "Search item" }).first().click();
+  await page.getByPlaceholder(/Type to search/).fill("Portable Computer");
+  await page.getByText("Portable Computer [PC-1]", { exact: true }).click();
+  await page.getByRole("spinbutton").first().fill("1");
+  await page.getByRole("button", { name: "Post & Finalize" }).click();
+
+  await expect(page.getByText(/Imported goods require an HS code with at least four digits before posting/)).toBeVisible();
+  expect(draftRequests).toBe(0);
 });
