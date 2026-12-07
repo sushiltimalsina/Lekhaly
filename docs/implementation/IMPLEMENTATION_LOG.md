@@ -243,3 +243,10 @@ Append entries chronologically. Do not rewrite earlier results.
 - Removed opening-balance amount/type inputs from web and desktop party forms and quick-create dialogs because the party API did not persist them or create balanced opening vouchers. The create-party client types no longer imply those values are accepted.
 - PM04 remains NOT_STARTED: implement dated, balanced, idempotent AR/AP and advance opening vouchers before restoring an opening-balance UI.
 - Verification: web and desktop typechecks passed; `git diff --check` is clean.
+
+## 2026-12-07 — F05 mixed-tender editor verification
+
+- Added a Chromium receipt-editor journey that selects cash and bank tenders, splits a 100.00 receipt into 40.00 + 60.00, and confirms a balanced 100.00 party credit.
+- Fixed the shared searchable ledger picker in web and desktop to open above its anchor when the remaining viewport space is too small.
+- Verification: mixed-tender browser journey 1/1; API/web/desktop typechecks passed. Actual posting remains covered by the guarded PostgreSQL mixed-tender integration case.
+- Remaining: real API draft/post E2E and desktop browser workflow.

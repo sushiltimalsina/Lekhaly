@@ -117,11 +117,18 @@ export default function SearchableSelect<T extends any>(props: SearchableSelectP
         const update = () => {
             const rect = buttonRef.current?.getBoundingClientRect();
             if (!rect) return;
+            const menuHeight = Math.min(360, window.innerHeight - 16);
+            const spaceBelow = window.innerHeight - rect.bottom;
+            const openAbove = spaceBelow < menuHeight + 8 && rect.top > spaceBelow;
+            const top = openAbove
+                ? Math.max(8, rect.top - menuHeight - 8)
+                : Math.min(rect.bottom + 8, window.innerHeight - menuHeight - 8);
             setMenuStyle({
                 position: "fixed",
-                top: rect.bottom + 8,
+                top,
                 left: rect.left,
                 width: Math.max(rect.width, 250),
+                maxHeight: menuHeight,
                 zIndex: menuZIndex,
                 opacity: 1,
                 pointerEvents: "auto",
