@@ -1,4 +1,4 @@
-﻿{
+{
     "phase":  "P0 invoice settlement and balance allocation",
     "current_task_id":  "F04",
     "current_task_status":  "IN_PROGRESS",
@@ -175,7 +175,7 @@
                                      },
     "latest_commit_reference":  "ae66704f",
     "latest_migration_status":  "The complete migration SQL chain and new order-due-date migration were applied in order to isolated local PostgreSQL database lekhaly_tx_settlement_alloc_20261207; feature integration passed. Prisma migrate deploy itself remains blocked by schema-engine spawn EPERM.",
-    "resumption_instructions":  "F04/F05: verify real API receipt/payment draft creation, edit/retrieve, post and allocate using the local isolated test setup. Then desktop transaction flow, six-form validation/print matrix, F12-F15 closeout and PM04/PM05 follow-up. Browser return/refund suite passed 4/4 including customer and supplier credit allocation with mocked API. F01 is explicitly unfinished; never use configured production DB. Keep all 35 F task groups tracked; continue P1-P3 executable backlog after P0.",
+    "resumption_instructions":  "F04/F05: verify real API receipt/payment draft creation, edit/retrieve, post and allocate using the local isolated test setup. Then desktop transaction flow, six-form validation/print matrix, F12-F15 closeout and PM04/PM05 follow-up. Browser return/refund suite passed 4/4 including customer and supplier credit allocation with mocked API. Full API unit regression passed 23 suites/108 passed/14 skipped; no database connection was used. F01 is explicitly unfinished; never use configured production DB. Keep all 35 F task groups tracked; continue P1-P3 executable backlog after P0.",
     "party_master_task_ids":  [
                                   "PM01",
                                   "PM02",

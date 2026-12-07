@@ -256,3 +256,5 @@ Append entries chronologically. Do not rewrite earlier results.
 - Expanded return settlement journeys to apply customer credit notes against open sales invoices and supplier credit notes against open purchases. Assertions cover selected source/target, amount, API request and saved state.
 - Verification: Chromium settlement-return suite 4/4 passed; API responses are mocked, while allocation balances and accounting posting remain covered by guarded PostgreSQL integration.
 - F08 remains IMPLEMENTED_UNVERIFIED pending real-API browser allocation and balance/reporting acceptance. Next: real API receipt/payment draft→edit/retrieve→post→allocate journey (F04/F05). F01 remains explicitly unfinished.
+
+- Regression after the F08 browser addition: full API suite passed 23 suites / 108 tests, with 14 skipped. No DB was used.
