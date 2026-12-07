@@ -258,3 +258,4 @@ Append entries chronologically. Do not rewrite earlier results.
 - F08 remains IMPLEMENTED_UNVERIFIED pending real-API browser allocation and balance/reporting acceptance. Next: real API receipt/payment draft→edit/retrieve→post→allocate journey (F04/F05). F01 remains explicitly unfinished.
 
 - Regression after the F08 browser addition: full API suite passed 23 suites / 108 tests, with 14 skipped. No DB was used.
+- Web and desktop TypeScript checks both passed after the settlement E2E addition.
