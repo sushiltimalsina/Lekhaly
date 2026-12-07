@@ -971,4 +971,131 @@ run("Transaction posting on PostgreSQL", () => {
     expect(overdue.overdueReceivables.toFixed(2)).toBe("150.00");
     expect(overdue.overdueCustomers).toEqual([{ partyId: customer.id, name: customer.name, amount: 150 }]);
   });
+
+  it("posts and reconciles separate opening AR, AP and advance balances exactly once", async () => {
+    const [customerAdvanceAccount, supplierAdvanceAccount, counterpart] = await Promise.all([
+      db.chartOfAccount.create({
+        data: {
+          companyId: user.companyId, code: "3120", name: "Customer Advances",
+          type: "liability", isPostable: true, controlPurpose: "customer_advance"
+        }
+      }),
+      db.chartOfAccount.create({
+        data: {
+          companyId: user.companyId, code: "1210", name: "Supplier Advances",
+          type: "asset", isPostable: true, controlPurpose: "supplier_advance"
+        }
+      }),
+      db.chartOfAccount.create({
+        data: {
+          companyId: user.companyId, code: "3900", name: "Opening Equity",
+          type: "equity", isPostable: true, controlPurpose: "general"
+        }
+      })
+    ]);
+    const openingParty = await db.party.create({
+      data: {
+        companyId: user.companyId,
+        type: "both",
+        name: "Opening balance both-role party",
+        receivableAccountId: receivableId,
+        payableAccountId: payableId
+      }
+    });
+    const openingInput = {
+      openingDate: date,
+      referenceNo: `OPEN-${openingParty.id}`,
+      currency: "USD",
+      exchangeRate: 133,
+      counterpartAccountId: counterpart.id,
+      receivableAmount: 120,
+      payableAmount: 80,
+      customerAdvanceAmount: 30,
+      supplierAdvanceAmount: 10
+    };
+
+    const parties = new PartiesService(db);
+    const testingModule = await Test.createTestingModule({ imports: [AppModule] }).compile();
+    const app: INestApplication = testingModule.createNestApplication();
+    app.setGlobalPrefix("v1");
+    await app.init();
+    try {
+      const token = app.get(JwtService).sign({
+        sub: user.sub,
+        companyId: user.companyId,
+        perms: ["masters.write"],
+        step: "none",
+        ver: 0
+      });
+      const openingResponse = await request(app.getHttpServer())
+        .post(`/v1/parties/${openingParty.id}/opening-balance`)
+        .set("Authorization", `Bearer ${token}`)
+        .send({ ...openingInput, openingDate: openingInput.openingDate.toISOString() })
+        .expect(201);
+      const openingVoucherId = openingResponse.body.id as string;
+      expect(openingResponse.body.status).toBe("posted");
+      const voucherCurrency = await db.voucher.findUniqueOrThrow({
+        where: { id: openingVoucherId },
+        select: { documentCurrency: true, documentExchangeRate: true }
+      });
+      expect(voucherCurrency.documentCurrency).toBe("USD");
+      expect(voucherCurrency.documentExchangeRate.equals(133)).toBe(true);
+      const lines = await db.voucherLine.findMany({
+        where: { voucherId: openingVoucherId },
+        orderBy: { lineNo: "asc" }
+      });
+      const debitTotal = lines.reduce((total, line) => total.add(line.debit), new Prisma.Decimal(0));
+      const creditTotal = lines.reduce((total, line) => total.add(line.credit), new Prisma.Decimal(0));
+      const lineFor = (accountId: string) => lines.find((line) => line.accountId === accountId);
+
+      expect(lines).toHaveLength(5);
+      expect(debitTotal.toFixed(2)).toBe("17290.00");
+      expect(creditTotal.toFixed(2)).toBe("17290.00");
+      expect(lineFor(receivableId)?.debit.toFixed(2)).toBe("15960.00");
+      expect(lineFor(receivableId)?.partyId).toBe(openingParty.id);
+      expect(lineFor(payableId)?.credit.toFixed(2)).toBe("10640.00");
+      expect(lineFor(payableId)?.partyId).toBe(openingParty.id);
+      expect(lineFor(customerAdvanceAccount.id)?.credit.toFixed(2)).toBe("3990.00");
+      expect(lineFor(customerAdvanceAccount.id)?.partyId).toBe(openingParty.id);
+      expect(lineFor(supplierAdvanceAccount.id)?.debit.toFixed(2)).toBe("1330.00");
+      expect(lineFor(supplierAdvanceAccount.id)?.partyId).toBe(openingParty.id);
+      expect(lineFor(counterpart.id)?.credit.toFixed(2)).toBe("2660.00");
+      expect(lineFor(counterpart.id)?.partyId).toBeNull();
+
+      const savedParty = await db.party.findUniqueOrThrow({ where: { id: openingParty.id } });
+      expect(savedParty).toMatchObject({ type: "both", openingVoucherId });
+      const directory = await parties.list(user, { includeBalance: true, asOf: date });
+      const balance = directory.find((candidate) => candidate.id === openingParty.id);
+      expect(balance).toMatchObject({
+        type: "both",
+        financialPosition: "net_debit"
+      });
+      expect(balance?.tradeReceivableBalance.toFixed(2)).toBe("15960.00");
+      expect(balance?.tradePayableBalance.toFixed(2)).toBe("10640.00");
+      expect(balance?.customerAdvanceBalance.toFixed(2)).toBe("3990.00");
+      expect(balance?.supplierAdvanceBalance.toFixed(2)).toBe("1330.00");
+      expect(balance?.netFinancialExposure.toFixed(2)).toBe("5320.00");
+
+      const reports = new ReportsService(db, {} as any);
+      const receivableLedger = await reports.partyLedger(user.companyId, {
+        partyId: openingParty.id, accountId: receivableId, from: date, to: date
+      });
+      const payableLedger = await reports.partyLedger(user.companyId, {
+        partyId: openingParty.id, accountId: payableId, from: date, to: date
+      });
+      expect(receivableLedger.balance.toFixed(2)).toBe("15960.00");
+      expect(payableLedger.balance.toFixed(2)).toBe("-10640.00");
+
+      await request(app.getHttpServer())
+        .post(`/v1/parties/${openingParty.id}/opening-balance`)
+        .set("Authorization", `Bearer ${token}`)
+        .send({ ...openingInput, openingDate: openingInput.openingDate.toISOString() })
+        .expect(409);
+      expect(await db.voucher.count({
+        where: { companyId: user.companyId, referenceNo: openingInput.referenceNo }
+      })).toBe(1);
+    } finally {
+      await app.close();
+    }
+  });
 });
