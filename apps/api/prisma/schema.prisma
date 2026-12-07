@@ -40,6 +40,12 @@ enum CoaType {
   expense
 }
 
+enum CoaControlPurpose {
+  general
+  trade_receivable
+  trade_payable
+}
+
 enum VoucherType {
   sales_invoice
   sales_return
@@ -420,6 +426,7 @@ model ChartOfAccount {
   code     String
   name     String
   type     CoaType
+  controlPurpose CoaControlPurpose @default(general)
   level    Int              @default(0)
   isGroup  Boolean          @default(false)
   parentId String?

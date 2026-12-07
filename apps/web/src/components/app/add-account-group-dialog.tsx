@@ -16,6 +16,7 @@ type AccountGroupInput = {
     parentId?: string | null;
     isPostable: boolean;
     isContra: boolean;
+    controlPurpose: "general" | "trade_receivable" | "trade_payable";
 };
 
 type ParentGroupOption = { id: string; name: string; code: string; type: AccountType; parentId?: string | null };
@@ -56,6 +57,7 @@ export default function AddAccountGroupDialog({ open, mode, onClose, onSuccess, 
         parentId: isGroup ? findRootParent(initialType) : initialParentId ?? null,
         isPostable: false, // Groups are generally not postable
         isContra: false,
+        controlPurpose: "general",
     });
     const [subgroupPath, setSubgroupPath] = React.useState<string[]>([]);
     const [ledgerGroupPath, setLedgerGroupPath] = React.useState<string[]>([]);
@@ -119,6 +121,7 @@ export default function AddAccountGroupDialog({ open, mode, onClose, onSuccess, 
             parentId: editingAccount.parentId ?? null,
             isPostable: Boolean(editingAccount.isPostable),
             isContra: Boolean(editingAccount.isContra),
+            controlPurpose: editingAccount.controlPurpose ?? "general",
         } : {
             code: "",
             name: "",
@@ -126,6 +129,7 @@ export default function AddAccountGroupDialog({ open, mode, onClose, onSuccess, 
             parentId: isGroup ? findRootParent(initialType) : initialParentId ?? null,
             isPostable: mode === "account",
             isContra: false,
+            controlPurpose: "general",
         });
         setSubgroupPath(isGroup && editingAccount ? getGroupPath(parentOptions, editingAccount.type, editingAccount.parentId) : []);
         setLedgerGroupPath(!isGroup ? getGroupPath(parentOptions, editingAccount?.type ?? initialType, editingAccount?.parentId ?? initialParentId) : []);
@@ -184,6 +188,7 @@ export default function AddAccountGroupDialog({ open, mode, onClose, onSuccess, 
                 parentId: null,
                 isPostable: false,
                 isContra: false,
+                controlPurpose: "general",
             });
         } catch (err: any) {
             setError(err?.message ?? `Failed to create ${mode}`);
@@ -287,7 +292,8 @@ export default function AddAccountGroupDialog({ open, mode, onClose, onSuccess, 
                                     value={form.type}
                                     onChange={e => {
                                         const type = e.target.value as AccountGroupInput["type"];
-                                        setForm({ ...form, type, parentId: null, isContra: type === "income" || type === "expense" ? form.isContra : false });
+                                        setForm({ ...form, type, parentId: null, isContra: type === "income" || type === "expense" ? form.isContra : false,
+                                            controlPurpose: "general" });
                                         setLedgerGroupPath([]);
                                     }}
                                     disabled={Boolean(initialParentId)}
@@ -299,6 +305,20 @@ export default function AddAccountGroupDialog({ open, mode, onClose, onSuccess, 
                                 </select>
                                 <ChevronDown className="absolute right-4 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400 pointer-events-none" />
                             </div>
+                        </label>
+                    )}
+
+                    {!isGroup && (form.type === "asset" || form.type === "liability") && (
+                        <label className="space-y-1.5 block">
+                            <span className="text-[10px] font-black text-slate-500 ml-1 uppercase tracking-widest">Accounting Purpose</span>
+                            <select value={form.controlPurpose} onChange={event => setForm(current => ({
+                                ...current, controlPurpose: event.target.value as AccountGroupInput["controlPurpose"]
+                            }))} className="h-12 w-full rounded-2xl bg-slate-50 border-none dark:bg-slate-900 px-4 text-sm">
+                                <option value="general">General {form.type === "asset" ? "asset" : "liability"}</option>
+                                {form.type === "asset" && <option value="trade_receivable">Trade receivable control</option>}
+                                {form.type === "liability" && <option value="trade_payable">Trade payable control</option>}
+                            </select>
+                            <span className="block px-1 text-xs text-muted-foreground">Control purpose cannot change after this account has accounting history.</span>
                         </label>
                     )}
 

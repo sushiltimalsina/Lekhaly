@@ -567,13 +567,14 @@ export class InvoicesService {
     const defaultReceivable = party.receivableAccountId
       ? null
       : await db.chartOfAccount.findFirst({
-        where: { companyId: user.companyId, type: "asset", code: "1121", isActive: true, isPostable: true },
+        where: { companyId: user.companyId, type: "asset", controlPurpose: "trade_receivable", isActive: true, isPostable: true },
+        orderBy: [{ code: "asc" }],
         select: { id: true }
       });
     const receivableAccountId = original?.source.receivableAccountId ?? party.receivableAccountId ?? defaultReceivable?.id;
     if (!receivableAccountId) throw new BadRequestException("Customer is not linked to an Accounts Receivable account");
     const receivable = await db.chartOfAccount.findFirst({
-      where: { id: receivableAccountId, companyId: user.companyId, type: "asset", isActive: true, isPostable: true }
+      where: { id: receivableAccountId, companyId: user.companyId, type: "asset", controlPurpose: "trade_receivable", isActive: true, isPostable: true }
     });
     if (!receivable) throw new BadRequestException("Receivable account not found");
     if (receivable.type !== "asset") {

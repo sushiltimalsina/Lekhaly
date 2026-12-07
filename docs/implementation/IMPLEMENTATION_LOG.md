@@ -215,3 +215,10 @@ Append entries chronologically. Do not rewrite earlier results.
 - Added an additive Prisma migration and applied the exact SQL through the guarded isolated PostgreSQL test setup. Regression verifies all four document kinds retain the original descriptors and HS code after catalog edits.
 - Verification: Prisma client generation and API typecheck passed; item create/edit service persistence and four document print snapshots passed in PostgreSQL + print tests 13/13; web and desktop typechecks passed.
 - Remaining: verify imported item descriptors are populated from import declaration evidence; the current catalog does not yet store the declaration number or source document.
+
+## 2026-12-07 — PM03/PM05 configurable trade controls and party balances
+
+- Added COA control-purpose classification (`general`, trade receivable, trade payable), additive migration/backfill, account-editor purpose selection and service validation. Invoice/voucher mappings now resolve by purpose rather than fixed 1121/3111 codes.
+- Party directory balances now sum only posted lines on purpose-classified trade control accounts, keeping AR and AP separate and excluding unrelated party-tagged journal lines. Web and desktop customer/vendor lists now use live server-filtered pages and show distinct trade balances with loading/error/empty states; fabricated sample data and fixed KPI totals were removed.
+- Verification: Prisma generate and API/web/desktop TypeScript checks passed; focused party/account tests 12/12; full API unit suite 108 passed/14 skipped; guarded local PostgreSQL transaction suite 14/14, including custom AR mapping, invoice posting, party balance and unrelated journal exclusion.
+- Remaining: PM01 profile/edit/statement actions, PM03 party-form mapping selectors and audit of every posting path, and PM05 advances/unapplied credits/as-of overdue summary. F01 and all unfinished F groups remain tracked.

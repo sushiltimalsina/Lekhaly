@@ -12,14 +12,15 @@ export class PartiesService {
     const accountCode = type === "receivable" ? "1121" : "3111";
     const accountType = type === "receivable" ? "asset" : "liability";
     const account = await this.prisma.chartOfAccount.findFirst({
-      where: { companyId, type: accountType, code: accountCode, isActive: true, isPostable: true }
+      where: { companyId, type: accountType, controlPurpose: type === "receivable" ? "trade_receivable" : "trade_payable", isActive: true, isPostable: true },
+      orderBy: [{ code: "asc" }]
     });
 
     if (!account) {
       throw new BadRequestException(
         type === "receivable"
-          ? "Accounts Receivable account (1121) is missing. Please configure the COA first."
-          : "Accounts Payable account (3111) is missing. Please configure the COA first."
+          ? "A trade receivable control account is missing. Configure an active postable asset ledger with trade receivable purpose."
+          : "A trade payable control account is missing. Configure an active postable liability ledger with trade payable purpose."
       );
     }
 
@@ -29,7 +30,6 @@ export class PartiesService {
   private async validateControlAccount(companyId: string, type: "receivable" | "payable", accountId?: string | null) {
     if (!accountId) return null;
 
-    const accountCode = type === "receivable" ? "1121" : "3111";
     const accountType = type === "receivable" ? "asset" : "liability";
 
     const account = await this.prisma.chartOfAccount.findFirst({
@@ -37,7 +37,7 @@ export class PartiesService {
         companyId,
         id: accountId,
         type: accountType,
-        code: accountCode,
+        controlPurpose: type === "receivable" ? "trade_receivable" : "trade_payable",
         isActive: true,
         isPostable: true
       }
@@ -46,8 +46,8 @@ export class PartiesService {
     if (!account) {
       throw new BadRequestException(
         type === "receivable"
-          ? "Receivable account must be a valid, active, postable Accounts Receivable control account (1121)."
-          : "Payable account must be a valid, active, postable Accounts Payable control account (3111)."
+          ? "Receivable account must be a company-owned, active, postable trade receivable asset account."
+          : "Payable account must be a company-owned, active, postable trade payable liability account."
       );
     }
 
@@ -143,11 +143,19 @@ export class PartiesService {
   async list(
     user: AuthUser,
     filters: { type?: string; isActive?: boolean; q?: string; skip?: number; take?: number; includeBalance?: boolean }
-  ) {
+  ): Promise<any[]> {
     const where: Prisma.PartyWhereInput = { companyId: user.companyId };
-    if (filters.type) where.type = filters.type as any;
+    if (filters.type === "customer") where.type = { in: ["customer", "both"] };
+    else if (filters.type === "supplier") where.type = { in: ["supplier", "both"] };
+    else if (filters.type) where.type = filters.type as any;
     if (filters.isActive !== undefined) where.isActive = filters.isActive;
-    if (filters.q) where.name = { contains: filters.q, mode: "insensitive" };
+    if (filters.q) where.OR = [
+      { name: { contains: filters.q, mode: "insensitive" } },
+      { email: { contains: filters.q, mode: "insensitive" } },
+      { phone: { contains: filters.q, mode: "insensitive" } },
+      { panNumber: { contains: filters.q, mode: "insensitive" } },
+      { vatNumber: { contains: filters.q, mode: "insensitive" } }
+    ];
 
     const parties = await this.prisma.party.findMany({
       where,
@@ -158,31 +166,50 @@ export class PartiesService {
 
     if (filters.includeBalance || String(filters.includeBalance) === 'true') {
       const partyIds = parties.map(p => p.id);
+      if (!partyIds.length) return [];
+      const [controlAccounts, balances] = await Promise.all([
+        this.prisma.chartOfAccount.findMany({
+          where: { companyId: user.companyId, controlPurpose: { in: ["trade_receivable", "trade_payable"] } },
+          select: { id: true, controlPurpose: true }
+        }),
+        this.prisma.voucherLine.groupBy({
+          by: ["partyId", "accountId"],
+          where: {
+            companyId: user.companyId,
+            partyId: { in: partyIds, not: null },
+            voucher: { status: "posted" }
+          },
+          _sum: { debit: true, credit: true }
+        })
+      ]);
+      const purposeByAccount = new Map(controlAccounts.map(account => [account.id, account.controlPurpose]));
+      const balanceByParty = new Map<string, { receivable: Prisma.Decimal; payable: Prisma.Decimal }>();
+      for (const balance of balances) {
+        if (!balance.partyId) continue;
+        const purpose = purposeByAccount.get(balance.accountId);
+        if (purpose !== "trade_receivable" && purpose !== "trade_payable") continue;
+        const total = balanceByParty.get(balance.partyId) ?? {
+          receivable: new Prisma.Decimal(0), payable: new Prisma.Decimal(0)
+        };
+        const debit = balance._sum.debit ?? new Prisma.Decimal(0);
+        const credit = balance._sum.credit ?? new Prisma.Decimal(0);
+        if (purpose === "trade_receivable") total.receivable = total.receivable.add(debit).sub(credit);
+        else total.payable = total.payable.add(credit).sub(debit);
+        balanceByParty.set(balance.partyId, total);
+      }
 
-      const balances = await this.prisma.voucherLine.groupBy({
-        by: ['partyId'],
-        where: {
-          companyId: user.companyId,
-          partyId: { in: partyIds, not: null },
-          voucher: { status: "posted" }
-        },
-        _sum: {
-          debit: true,
-          credit: true
-        }
+      return parties.map(p => {
+        const balances = balanceByParty.get(p.id) ?? {
+          receivable: new Prisma.Decimal(0), payable: new Prisma.Decimal(0)
+        };
+        return {
+          ...p,
+          tradeReceivableBalance: balances.receivable,
+          tradePayableBalance: balances.payable,
+          netFinancialExposure: balances.receivable.sub(balances.payable),
+          closingBalance: balances.receivable.sub(balances.payable)
+        };
       });
-
-      const balanceMap = new Map(
-        balances.map(b => [
-          b.partyId,
-          (Number(b._sum.debit) || 0) - (Number(b._sum.credit) || 0)
-        ])
-      );
-
-      return parties.map(p => ({
-        ...p,
-        closingBalance: balanceMap.get(p.id) || 0
-      }));
     }
 
     return parties;

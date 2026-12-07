@@ -4,6 +4,7 @@ const AccountFields = z.object({
   code: z.string().trim().min(2).max(16).optional(),
   name: z.string().trim().min(2).max(120),
   type: z.enum(["asset", "liability", "equity", "income", "expense"]),
+  controlPurpose: z.enum(["general", "trade_receivable", "trade_payable"]).optional(),
   parentId: z.string().uuid().nullish(),
   isGroup: z.boolean().optional(),
   isPostable: z.boolean().optional(),

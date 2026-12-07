@@ -44,11 +44,11 @@ Statuses reflect verified evidence, not presence of a UI or schema field.
 
 | ID | Priority | Feature | Dependencies | Acceptance gate | Current evidence / status |
 |---|---|---|---|---|---|
-| PM01 | P0 | Live customer/vendor portals | Party API | Remove examples; live search/pagination, calculated balances, loading/empty/error and working view/edit/statement actions on web/desktop | NOT_STARTED; hardcoded examples found in web and desktop customer/vendor pages |
+| PM01 | P0 | Live customer/vendor portals | Party API | Remove examples; live search/pagination, calculated balances, loading/empty/error and working view/edit/statement actions on web/desktop | IN_PROGRESS; sample rows removed and live server-filtered lists with pagination, separate balances, loading/empty/error added on web/desktop; profile/edit/statement actions remain |
 | PM02 | P0 | Unified customer/supplier/both roles | Party model/API | Role defaults, both-role visibility, one unique party, no balance-driven role changes | IN_PROGRESS; model supports roles, portal behavior unverified |
-| PM03 | P0 | Configurable COA control mapping | PM02 | Company-owned active postable receivable asset/payable liability mapping; audit all posting paths and preserve historical postings | NOT_STARTED; service currently restricts exact codes 1121/3111 |
+| PM03 | P0 | Configurable COA control mapping | PM02 | Company-owned active postable receivable asset/payable liability mapping; audit all posting paths and preserve historical postings | IN_PROGRESS; purpose enum/migration, validation, account editor selector and invoice/voucher resolution implemented; create-form selectors and full path audit remain |
 | PM04 | P0 | Actual opening balance accounting | PM03 | Balanced opening vouchers for AR/AP and customer/supplier advances; dates/currency/rates/counterpart, idempotency, migration/aging support | NOT_STARTED; openingBalance fields and behavior need audit |
-| PM05 | P0 | Authoritative separate party balances | PM03, F02-F03 | AR/AP, advances, unapplied credits, overdue, reporting date and informational net exposure; reconcile GL and allocations without duplicate posting | IN_PROGRESS; current includeBalance groups all party-tagged voucher lines and is not authoritative |
+| PM05 | P0 | Authoritative separate party balances | PM03, F02-F03 | AR/AP, advances, unapplied credits, overdue, reporting date and informational net exposure; reconcile GL and allocations without duplicate posting | IN_PROGRESS; trade-purpose GL balances now separate AR/AP and ignore unrelated party-tagged lines; PostgreSQL reconciliation verified; advances/credits/overdue/as-of summary remain |
 | PM06 | P0 | Dynamic financial-position classification | PM05 | Debit/credit/net-zero filters while preserving gross AR/AP and separate commercial roles; no balance-driven role conversion or inappropriate offsets | NOT_STARTED |
 | PM07 | P1 | Shared party create/edit | PM02-PM04 | Web/desktop reusable form, defaults, registration validation, metadata and conditional details; verify panNumber mapping on each path | IN_PROGRESS; separate create forms exist |
 | PM08 | P1 | Party financial profile | PM05, F02-F03 | Actual role, balance, advances, exposure, overdue, statement, transactions, allocations, aging and accounting settings | NOT_STARTED |
@@ -65,7 +65,7 @@ Statuses reflect verified evidence, not presence of a UI or schema field.
 
 ## Current execution checkpoint
 
-- Current task: F10 six-document mandatory/conditional field enforcement.
-- Current task status: IN_PROGRESS. Settlement workflows now link from document detail to prefilled receipt/payment drafts; voucher posting and allocation remain auditable separate steps.
-- Exact next action: close the executable six-form conditional PAN/VAT/address/print parity and F12-F15 reconciliation checks; settlement/refund browser E2E remains blocked because no harness exists. Draft CRUD, identity validation, returns, overdue allocation, statements and VAT/GL reconciliation have isolated PostgreSQL coverage. Then verify F20 multi-receipt purchase-order allocation and continue F21 onward. This matches `EXECUTION_STATE.json`.
+- Current task: P0 closeout across F01/F04-F15 and PM01-PM06/PM18.
+- Current task status: IN_PROGRESS. Playwright login harness is available. PM03/PM05 authoritative control-purpose balances and web/desktop live directory integration are partially complete.
+- Exact next action: add working party profile/edit/statement routes and control-account selectors to party create forms; extend Playwright to settlement/refund journeys; complete six-form identity/print parity and F12-F15 reconciliation, then F20 multi-receipt and late-cost handling. Keep F01 in pending tasks and all 35 F groups tracked.
 - Remaining P0 path: settlement/refund UI E2E (F04-F08), finish F10-F12 field/print parity, complete F13 purchase/period reconciliation, then close F14-F15 safe integration and migration checks.

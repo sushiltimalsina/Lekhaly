@@ -11,6 +11,7 @@ import { ReportsService } from "../../modules/reports/reports.service";
 import { TaxesService } from "../../modules/taxes/taxes.service";
 import { DashboardService } from "../../modules/reports/dashboard.service";
 import { ItemsService } from "../../modules/items/items.service";
+import { PartiesService } from "../../modules/parties/parties.service";
 
 const enabled = process.env.LEKHALY_TX_TEST_DB === "1";
 const run = enabled ? describe : describe.skip;
@@ -55,6 +56,9 @@ run("Transaction posting on PostgreSQL", () => {
     const customsMigration = fs.readFileSync(path.resolve(process.cwd(), "prisma/migrations/20261208090000_purchase_customs_declaration/migration.sql"), "utf8")
       .replace(/--.*$/gm, "").trim().replace(/;$/, "");
     await db.$executeRawUnsafe(customsMigration);
+    const partyControlPurposeMigration = fs.readFileSync(path.resolve(process.cwd(), "prisma/migrations/20261208100000_party_control_account_purpose/migration.sql"), "utf8")
+      .replace(/--.*$/gm, "").trim().replace(/;$/, "");
+    await db.$executeRawUnsafe(partyControlPurposeMigration);
     inventory = new InventoryService(db);
     invoices = new InvoicesService(db, inventory);
     vouchers = new VouchersService(db, inventory);
@@ -70,7 +74,10 @@ run("Transaction posting on PostgreSQL", () => {
     await db.company.update({ where: { id: company.id }, data: { activeFiscalSessionId: fiscal.id } });
     await db.inventorySettings.create({ data: { companyId: company.id } });
     const account = (code: string, name: string, type: "asset" | "expense" | "income" | "liability") =>
-      db.chartOfAccount.create({ data: { companyId: company.id, code, name, type, isPostable: true } });
+      db.chartOfAccount.create({ data: {
+        companyId: company.id, code, name, type, isPostable: true,
+        controlPurpose: code === "1121" ? "trade_receivable" : code === "3111" ? "trade_payable" : "general"
+      } });
     const [ar, ap, expense, income, inputTax, outputTax, cash, bank] = await Promise.all([
       account("1121", "Receivable", "asset"), account("3111", "Payable", "liability"),
       account("5110", "Cost of Goods Sold", "expense"), account("4000", "Revenue", "income"),
@@ -128,6 +135,39 @@ run("Transaction posting on PostgreSQL", () => {
     expect(created).toMatchObject({ productType: "Office equipment", size: "Medium", model: "M-1", brand: "Lekhaly" });
     const updated = await service.update(user, created.id, { productType: "Updated equipment", size: "Large", model: "M-2", brand: "Lekhaly Pro" });
     expect(updated).toMatchObject({ productType: "Updated equipment", size: "Large", model: "M-2", brand: "Lekhaly Pro" });
+  });
+
+  it("posts invoices to configured trade AR and excludes unrelated party-tagged journal lines from directory balances", async () => {
+    const customReceivable = await db.chartOfAccount.create({ data: {
+      companyId: user.companyId, code: "1125", name: "Custom Trade Receivables", type: "asset",
+      controlPurpose: "trade_receivable", isPostable: true
+    } });
+    const parties = new PartiesService(db);
+    const party = await parties.create(user, {
+      name: "Dual role custom mapping", type: "both", address: "Customer address",
+      receivableAccountId: customReceivable.id, payableAccountId: payableId
+    } as any);
+    const draft = await invoices.createDraft(user, {
+      type: "sales", date, partyId: party.id, receivableAccountId: customReceivable.id, paymentMethodId,
+      items: [{ itemId, qty: 2, rate: 65 }]
+    });
+    await invoices.post(user, draft.id);
+    const invoice = await db.invoice.findUniqueOrThrow({ where: { id: draft.id }, select: { voucherId: true } });
+    if (!invoice.voucherId) throw new Error("Posted invoice is missing its voucher");
+    expect(await db.voucherLine.findFirst({ where: { voucherId: invoice.voucherId, accountId: customReceivable.id, partyId: party.id } })).toBeTruthy();
+
+    const unrelatedJournal = await vouchers.createDraft(user, {
+      voucherType: "journal", voucherDate: date,
+      lines: [{ accountId: expenseId, partyId: party.id, debit: 25 }, { accountId: cashId, credit: 25 }]
+    }) as { id: string };
+    await vouchers.post(user, unrelatedJournal.id);
+
+    const listed = await parties.list(user, { type: "customer", includeBalance: true, q: "Dual role custom mapping" });
+    expect(listed).toHaveLength(1);
+    expect(listed[0].type).toBe("both");
+    expect(listed[0].tradeReceivableBalance.toFixed(2)).toBe("130.00");
+    expect(listed[0].tradePayableBalance.toFixed(2)).toBe("0.00");
+    expect(listed[0].netFinancialExposure.toFixed(2)).toBe("130.00");
   });
 
   it("capitalizes a landed cost once and reconciles the inventory layer to balanced GL", async () => {

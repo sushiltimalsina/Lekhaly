@@ -1,5 +1,5 @@
 import { Injectable } from "@nestjs/common";
-import { CoaType, Prisma } from "@prisma/client";
+import { CoaControlPurpose, CoaType, Prisma } from "@prisma/client";
 
 type DefaultAccount = {
   code: string;
@@ -9,6 +9,7 @@ type DefaultAccount = {
   isGroup: boolean;
   level: number;
   isContra?: boolean;
+  controlPurpose?: CoaControlPurpose;
 };
 
 export const DEFAULT_ACCOUNTS: DefaultAccount[] = [
@@ -18,7 +19,7 @@ export const DEFAULT_ACCOUNTS: DefaultAccount[] = [
   { code: "1111", name: "Cash in Hand", type: CoaType.asset, parentCode: "1110", isGroup: false, level: 3 },
   { code: "1112", name: "Bank Accounts", type: CoaType.asset, parentCode: "1110", isGroup: false, level: 3 },
   { code: "1120", name: "Trade and Other Receivables", type: CoaType.asset, parentCode: "1100", isGroup: true, level: 2 },
-  { code: "1121", name: "Accounts Receivable", type: CoaType.asset, parentCode: "1120", isGroup: false, level: 3 },
+  { code: "1121", name: "Accounts Receivable", type: CoaType.asset, parentCode: "1120", isGroup: false, level: 3, controlPurpose: "trade_receivable" },
   { code: "1122", name: "VAT Receivable", type: CoaType.asset, parentCode: "1120", isGroup: false, level: 3 },
   { code: "1130", name: "Inventory", type: CoaType.asset, parentCode: "1100", isGroup: false, level: 2 },
   { code: "1200", name: "Non-Current Assets", type: CoaType.asset, parentCode: "1000", isGroup: true, level: 1 },
@@ -29,7 +30,7 @@ export const DEFAULT_ACCOUNTS: DefaultAccount[] = [
   { code: "3000", name: "Liabilities", type: CoaType.liability, isGroup: true, level: 0 },
   { code: "3100", name: "Current Liabilities", type: CoaType.liability, parentCode: "3000", isGroup: true, level: 1 },
   { code: "3110", name: "Trade and Other Payables", type: CoaType.liability, parentCode: "3100", isGroup: true, level: 2 },
-  { code: "3111", name: "Accounts Payable", type: CoaType.liability, parentCode: "3110", isGroup: false, level: 3 },
+  { code: "3111", name: "Accounts Payable", type: CoaType.liability, parentCode: "3110", isGroup: false, level: 3, controlPurpose: "trade_payable" },
   { code: "3112", name: "VAT Payable", type: CoaType.liability, parentCode: "3110", isGroup: false, level: 3 },
   { code: "3200", name: "Long-Term Liabilities", type: CoaType.liability, parentCode: "3000", isGroup: true, level: 1 },
   { code: "3210", name: "Loans Payable", type: CoaType.liability, parentCode: "3200", isGroup: false, level: 2 },
@@ -63,6 +64,7 @@ export class CoaSeederService {
         code: definition.code,
         name: definition.name,
         type: definition.type,
+        controlPurpose: definition.controlPurpose ?? CoaControlPurpose.general,
         parentId,
         isGroup: definition.isGroup,
         isPostable: !definition.isGroup,

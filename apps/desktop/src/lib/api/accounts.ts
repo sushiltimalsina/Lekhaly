@@ -18,6 +18,7 @@ export type AccountRecord = {
   code: string;
   name: string;
   type: AccountType;
+  controlPurpose?: "general" | "trade_receivable" | "trade_payable";
   isActive?: boolean;
   isPostable?: boolean;
   isGroup?: boolean;

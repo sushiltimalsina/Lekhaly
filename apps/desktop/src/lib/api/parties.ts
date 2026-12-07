@@ -18,6 +18,8 @@ export type PartyRecord = {
   receivableAccountId?: string | null;
   payableAccountId?: string | null;
   isActive?: boolean;
+  tradeReceivableBalance?: number | string;
+  tradePayableBalance?: number | string;
 };
 
 export async function listParties(params?: { type?: string; q?: string; skip?: number; take?: number; includeBalance?: boolean }) {

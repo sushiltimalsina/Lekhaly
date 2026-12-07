@@ -352,7 +352,8 @@ export class VouchersService {
       let accountId = party.payableAccountId;
       if (!accountId) {
         const defaultAccount = await db.chartOfAccount.findFirst({
-          where: { companyId, type: "liability", code: "3111", isActive: true, isPostable: true },
+          where: { companyId, type: "liability", controlPurpose: "trade_payable", isActive: true, isPostable: true },
+          orderBy: [{ code: "asc" }],
           select: { id: true }
         });
         accountId = defaultAccount?.id;
@@ -362,7 +363,7 @@ export class VouchersService {
       }
 
       const account = await db.chartOfAccount.findFirst({
-        where: { id: accountId, companyId, type: "liability", isActive: true, isPostable: true },
+        where: { id: accountId, companyId, type: "liability", controlPurpose: "trade_payable", isActive: true, isPostable: true },
         select: { id: true }
       });
       if (!account) throw new BadRequestException("Vendor Accounts Payable account is invalid or inactive");
@@ -391,10 +392,11 @@ export class VouchersService {
       const isPayable = party.type === "supplier" ||
         (party.type === "both" && voucherType === VoucherType.payment);
       const controlType = isPayable ? "liability" : "asset";
-      const controlCode = isPayable ? "3111" : "1121";
+      const controlPurpose = isPayable ? "trade_payable" : "trade_receivable";
       const accountId = isPayable ? party.payableAccountId : party.receivableAccountId;
       const resolvedAccountId = accountId ?? (await db.chartOfAccount.findFirst({
-        where: { companyId, type: controlType, code: controlCode, isActive: true, isPostable: true },
+        where: { companyId, type: controlType, controlPurpose, isActive: true, isPostable: true },
+        orderBy: [{ code: "asc" }],
         select: { id: true }
       }))?.id;
 
@@ -403,7 +405,7 @@ export class VouchersService {
       }
 
       const account = await db.chartOfAccount.findFirst({
-        where: { id: resolvedAccountId, companyId, type: controlType, isActive: true, isPostable: true },
+        where: { id: resolvedAccountId, companyId, type: controlType, controlPurpose, isActive: true, isPostable: true },
         select: { id: true }
       });
       if (!account) {

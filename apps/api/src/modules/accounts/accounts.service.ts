@@ -115,6 +115,11 @@ export class AccountsService {
     const type = input.type as CoaType;
     const isGroup = input.isGroup ?? false;
     const isContra = (input as any).isContra ?? false;
+    const controlPurpose = (input as any).controlPurpose ?? "general";
+    if ((controlPurpose === "trade_receivable" && (type !== CoaType.asset || isGroup)) ||
+        (controlPurpose === "trade_payable" && (type !== CoaType.liability || isGroup))) {
+      throw new BadRequestException("Trade receivable/payable purpose must match an active postable asset/liability ledger");
+    }
     if (isContra && (isGroup || (type !== CoaType.income && type !== CoaType.expense))) {
       throw new BadRequestException("Contra accounts must be income or expense ledgers");
     }
@@ -144,6 +149,7 @@ export class AccountsService {
             isGroup,
             isPostable: !isGroup,
             isContra,
+            controlPurpose,
             isActive: input.isActive ?? true
           }
         });
@@ -166,6 +172,11 @@ export class AccountsService {
     const parent = await this.validateParent(user.companyId, parentId, type, id);
     const isGroup = (input as any).isGroup ?? account.isGroup;
     const isContra = (input as any).isContra ?? account.isContra;
+    const controlPurpose = (input as any).controlPurpose ?? account.controlPurpose;
+    if ((controlPurpose === "trade_receivable" && (type !== CoaType.asset || isGroup)) ||
+        (controlPurpose === "trade_payable" && (type !== CoaType.liability || isGroup))) {
+      throw new BadRequestException("Trade receivable/payable purpose must match an active postable asset/liability ledger");
+    }
     if (isContra && (isGroup || (type !== CoaType.income && type !== CoaType.expense))) {
       throw new BadRequestException("Contra accounts must be income or expense ledgers");
     }
@@ -173,11 +184,11 @@ export class AccountsService {
       const childCount = await this.prisma.chartOfAccount.count({ where: { companyId: user.companyId, parentId: id } });
       if (childCount > 0) throw new BadRequestException("A group with child accounts cannot change financial type");
     }
-    if (type !== account.type || isContra !== account.isContra) {
+    if (type !== account.type || isContra !== account.isContra || controlPurpose !== account.controlPurpose) {
       const references = await this.getReferenceCounts(user.companyId, id);
       const referenceCount = Object.values(references ?? {}).reduce((total, count) => total + count, 0);
       if (referenceCount > 0) {
-        throw new BadRequestException("Financial type or contra status cannot change while the account is referenced");
+        throw new BadRequestException("Financial type, control purpose or contra status cannot change while the account is referenced");
       }
     }
     if (!isGroup && account.isGroup) {
@@ -196,6 +207,7 @@ export class AccountsService {
         isGroup,
         isPostable: !isGroup,
         isContra,
+        controlPurpose,
         isActive: (input as any).isActive
       }
     });
@@ -271,6 +283,8 @@ export class AccountsService {
             inputTaxCodes: true,
             outputTaxCodes: true,
             bankAccounts: true,
+            partyReceivables: true,
+            partyPayables: true,
             invoices: true,
             billSundries: true,
             invoiceSundries: true,
@@ -305,6 +319,8 @@ export class AccountsService {
             inputTaxCodes: true,
             outputTaxCodes: true,
             bankAccounts: true,
+            partyReceivables: true,
+            partyPayables: true,
             invoices: true,
             billSundries: true,
             invoiceSundries: true,
