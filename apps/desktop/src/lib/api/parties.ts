@@ -51,3 +51,15 @@ export async function createParty(input: {
     body: input,
   });
 }
+
+export async function getParty(id: string) {
+  return apiRequest<PartyRecord>({ method: "GET", path: `/parties/${id}` });
+}
+
+export async function updateParty(id: string, input: Partial<Parameters<typeof createParty>[0]>) {
+  return apiRequest<PartyRecord>({ method: "PUT", path: `/parties/${id}`, body: input });
+}
+
+export async function getPartyStatement(id: string, params?: { from?: string; to?: string; type?: "receivable" | "payable" }) {
+  return apiRequest<any>({ method: "GET", path: `/parties/${id}/statement`, query: params });
+}

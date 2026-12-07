@@ -168,6 +168,11 @@ run("Transaction posting on PostgreSQL", () => {
     expect(listed[0].tradeReceivableBalance.toFixed(2)).toBe("130.00");
     expect(listed[0].tradePayableBalance.toFixed(2)).toBe("0.00");
     expect(listed[0].netFinancialExposure.toFixed(2)).toBe("130.00");
+    const statement = await parties.statement(user, party.id, { from: new Date("2026-12-01T00:00:00.000Z"), to: date });
+    expect(statement.receivable?.openingBalance.toFixed(2)).toBe("0.00");
+    expect(statement.receivable?.closingBalance.toFixed(2)).toBe("130.00");
+    expect(statement.payable?.closingBalance.toFixed(2)).toBe("0.00");
+    expect(statement.movements).toHaveLength(1);
   });
 
   it("capitalizes a landed cost once and reconciles the inventory layer to balanced GL", async () => {

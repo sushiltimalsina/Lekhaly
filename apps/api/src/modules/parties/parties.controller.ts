@@ -2,7 +2,7 @@ import { Body, Controller, Delete, Get, Param, Post, Put, Query } from "@nestjs/
 import { CurrentUser, RequirePerm } from "../../common/auth/auth.decorator";
 import { ZodValidationPipe } from "../../common/zod/zod.pipe";
 import type { AuthUser } from "../../common/auth/auth.types";
-import { CreatePartySchema, ListPartyQuerySchema, UpdatePartySchema } from "./dto/party.schemas";
+import { CreatePartySchema, ListPartyQuerySchema, PartyStatementQuerySchema, UpdatePartySchema } from "./dto/party.schemas";
 import { PartiesService } from "./parties.service";
 
 @Controller("parties")
@@ -29,6 +29,16 @@ export class PartiesController {
   @RequirePerm("masters.read")
   get(@CurrentUser() user: AuthUser, @Param("id") id: string) {
     return this.parties.get(user, id);
+  }
+
+  @Get(":id/statement")
+  @RequirePerm("reports.view")
+  statement(
+    @CurrentUser() user: AuthUser,
+    @Param("id") id: string,
+    @Query(new ZodValidationPipe(PartyStatementQuerySchema)) query: any
+  ) {
+    return this.parties.statement(user, id, query);
   }
 
   @Get()

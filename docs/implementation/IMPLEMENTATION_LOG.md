@@ -223,3 +223,10 @@ Append entries chronologically. Do not rewrite earlier results.
 - Verification: Prisma generate and API/web/desktop TypeScript checks passed; focused party/account tests 12/12; full API unit suite 108 passed/14 skipped; guarded local PostgreSQL transaction suite 14/14, including custom AR mapping, invoice posting, party balance and unrelated journal exclusion.
 - Added Customer/Supplier/Both role choice and purpose-filtered control-account selectors to customer/vendor create forms on web and desktop; mapping IDs flow to the validated party API.
 - Remaining: PM01 profile/edit/statement actions, PM03 complete posting-path audit, PM04 proper opening-balance accounting (existing opening-balance inputs are not persisted by the API), and PM05 advances/unapplied credits/as-of overdue summary. F01 and all unfinished F groups remain tracked.
+
+## 2026-12-07 — PM01/PM13 party profile and trade statement
+
+- Added a tenant-scoped party statement endpoint over posted trade-control voucher lines. It supports date ranges, separate receivable/payable opening and closing balances, and chronological movements; unrelated party-tagged accounts are excluded.
+- Added profile editing and statement views to web and desktop; the web directory-to-profile-to-statement Chromium journey passes.
+- Verification: API/web/desktop TypeScript checks passed; guarded PostgreSQL transaction suite 14/14 verifies custom AR invoice statement closing balance and unrelated journal exclusion; Playwright party-directory browser journey 1/1 passed.
+- Remaining: statement export/confirmation and full settlement/refund browser journeys; F04-F08 UI E2E remains the next P0 path.

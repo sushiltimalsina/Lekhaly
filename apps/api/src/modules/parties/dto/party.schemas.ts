@@ -26,3 +26,11 @@ export const ListPartyQuerySchema = z.object({
   take: z.coerce.number().int().min(1).max(1000).optional(),
   includeBalance: z.coerce.boolean().optional()
 });
+
+export const PartyStatementQuerySchema = z.object({
+  from: z.coerce.date().optional(),
+  to: z.coerce.date().optional(),
+  type: z.enum(["receivable", "payable"]).optional()
+}).refine((value) => !value.from || !value.to || value.from <= value.to, {
+  message: "Statement start date must be on or before end date."
+});

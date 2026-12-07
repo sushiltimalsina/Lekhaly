@@ -140,6 +140,75 @@ export class PartiesService {
     return party;
   }
 
+  async statement(user: AuthUser, id: string, filters: { from?: Date; to?: Date; type?: "receivable" | "payable" }) {
+    const party = await this.get(user, id);
+    const accounts = await this.prisma.chartOfAccount.findMany({
+      where: {
+        companyId: user.companyId,
+        controlPurpose: filters.type === "receivable" ? "trade_receivable" : filters.type === "payable" ? "trade_payable" : { in: ["trade_receivable", "trade_payable"] }
+      },
+      select: { id: true, code: true, name: true, controlPurpose: true }
+    });
+    const purposeByAccount = new Map(accounts.map((account) => [account.id, account.controlPurpose]));
+    if (!accounts.length) return { partyId: party.id, partyName: party.name, from: filters.from ?? null, to: filters.to ?? new Date(), receivable: null, payable: null };
+    const purposes = ["trade_receivable", "trade_payable"] as const;
+    const openingBalances = Object.fromEntries(purposes.map((purpose) => [purpose, new Prisma.Decimal(0)])) as Record<typeof purposes[number], Prisma.Decimal>;
+    if (filters.from) {
+      const openingLines = await this.prisma.voucherLine.findMany({
+        where: { companyId: user.companyId, partyId: id, accountId: { in: accounts.map((a) => a.id) }, voucher: { status: "posted", voucherDate: { lt: filters.from } } },
+        select: { accountId: true, debit: true, credit: true }
+      });
+      for (const line of openingLines) {
+        const purpose = purposeByAccount.get(line.accountId);
+        if (purpose === "trade_receivable") openingBalances[purpose] = openingBalances[purpose].add(line.debit).sub(line.credit);
+        else if (purpose === "trade_payable") openingBalances[purpose] = openingBalances[purpose].add(line.credit).sub(line.debit);
+      }
+    }
+    const to = filters.to ?? new Date();
+    const lines = await this.prisma.voucherLine.findMany({
+      where: {
+        companyId: user.companyId,
+        partyId: id,
+        accountId: { in: accounts.map((a) => a.id) },
+        voucher: { status: "posted", voucherDate: { ...(filters.from ? { gte: filters.from } : {}), lte: to } }
+      },
+      include: { voucher: true, account: { select: { code: true, name: true, controlPurpose: true } } },
+      orderBy: [{ voucher: { voucherDate: "asc" } }, { voucher: { voucherNumber: "asc" } }, { lineNo: "asc" }]
+    });
+    const running = { ...openingBalances };
+    const movements = lines.map((line) => {
+      const purpose = purposeByAccount.get(line.accountId);
+      const receivable = purpose === "trade_receivable";
+      const debit = receivable ? line.debit : line.credit;
+      const credit = receivable ? line.credit : line.debit;
+      const key = purpose as typeof purposes[number];
+      running[key] = running[key].add(debit).sub(credit);
+      return {
+        date: line.voucher.voucherDate,
+        voucherId: line.voucherId,
+        voucherNumber: line.voucher.voucherNumber,
+        voucherType: line.voucher.voucherType,
+        referenceNo: line.voucher.referenceNo,
+        description: line.description ?? line.voucher.memo ?? line.voucher.voucherType,
+        accountCode: line.account.code,
+        accountName: line.account.name,
+        type: receivable ? "receivable" : "payable",
+        debit,
+        credit,
+        balance: running[key]
+      };
+    });
+    return {
+      partyId: party.id,
+      partyName: party.name,
+      from: filters.from ?? null,
+      to,
+      receivable: filters.type === "payable" ? null : { openingBalance: openingBalances.trade_receivable, closingBalance: running.trade_receivable },
+      payable: filters.type === "receivable" ? null : { openingBalance: openingBalances.trade_payable, closingBalance: running.trade_payable },
+      movements: movements.filter((movement) => filters.type === "receivable" ? movement.type === "receivable" : filters.type === "payable" ? movement.type === "payable" : true)
+    };
+  }
+
   async list(
     user: AuthUser,
     filters: { type?: string; isActive?: boolean; q?: string; skip?: number; take?: number; includeBalance?: boolean }
