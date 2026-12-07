@@ -319,7 +319,8 @@ export default function ReturnDocumentEditor({
           {source && <div className="text-sm md:col-span-3">
             <strong>{source.party?.name}</strong>
             {source.party?.address && <span className="ml-3">{source.party.address}</span>}
-            {(source.party?.vatNumber || source.party?.panNumber) && <span className="ml-3">PAN/VAT {source.party.vatNumber || source.party.panNumber}</span>}
+            {source.party?.panNumber && <span className="ml-3">PAN {source.party.panNumber}</span>}
+            {source.party?.vatNumber && <span className="ml-3">VAT {source.party.vatNumber}</span>}
             <span className="ml-3 text-muted-foreground">Invoice date {dateValue(source.vendorInvoiceDate || source.date || source.voucherDate).ad}</span>
           </div>}
           <label className={`${fieldClass} md:col-span-3`}>

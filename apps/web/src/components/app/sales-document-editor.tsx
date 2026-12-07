@@ -1658,7 +1658,9 @@ function SalesDocumentContent({ mode }: { mode: DocumentMode }) {
               const party = parties.find((entry) => entry.id === form.partyId)!;
               return <div className="mt-2 text-xs text-muted-foreground">
                 {party.address || "Address not recorded"} · {party.taxRegistrationStatus?.replaceAll("_", " ") || "registration not classified"}
-                {party.vatNumber ? ` · VAT ${party.vatNumber}` : party.panNumber ? ` · PAN ${party.panNumber}` : " · no tax number recorded"}
+                {party.panNumber ? ` · PAN ${party.panNumber}` : ""}
+                {party.vatNumber ? ` · VAT ${party.vatNumber}` : ""}
+                {!party.panNumber && !party.vatNumber ? " · no tax number recorded" : ""}
                 {party.creditDays ? ` · ${party.creditDays} credit days` : ""}
               </div>;
             })()}

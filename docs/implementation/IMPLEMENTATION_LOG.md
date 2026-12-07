@@ -297,3 +297,8 @@ Append entries chronologically. Do not rewrite earlier results.
 
 - Strengthened sales and purchase order Chromium coverage to emulate print media and assert persisted company/party identities, addresses, PANs, due date, line description, HS code, total and the print action.
 - Verification: focused Chromium order-print suite passed 2/2 serially. Together with the guarded PostgreSQL snapshots for sales/purchase invoices and returns, F14 now has evidence for all six document outputs and is marked VERIFIED. The F10 six-form header and F11 broader frontend identity audit remain open.
+
+## 2026-12-07 — F11 distinct PAN/VAT presentation on returns
+
+- Updated web and desktop sales/purchase invoice selectors and shared return editors to show PAN and VAT as separate values when both are present, retaining the existing missing-ID fallback.
+- Verification: Chromium sales-return and purchase-return identity checks passed 2/2 for both IDs and address. Web and desktop typechecks passed. Invoice editor browser parity and the broader six-form audit remain open.
