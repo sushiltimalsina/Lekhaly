@@ -52,6 +52,9 @@ run("Transaction posting on PostgreSQL", () => {
     const descriptorMigration = fs.readFileSync(path.resolve(process.cwd(), "prisma/migrations/20261207210000_item_invoice_descriptors/migration.sql"), "utf8")
       .replace(/--.*$/gm, "").trim().replace(/;$/, "");
     await db.$executeRawUnsafe(descriptorMigration);
+    const customsMigration = fs.readFileSync(path.resolve(process.cwd(), "prisma/migrations/20261208090000_purchase_customs_declaration/migration.sql"), "utf8")
+      .replace(/--.*$/gm, "").trim().replace(/;$/, "");
+    await db.$executeRawUnsafe(customsMigration);
     inventory = new InventoryService(db);
     invoices = new InvoicesService(db, inventory);
     vouchers = new VouchersService(db, inventory);
@@ -143,12 +146,22 @@ run("Transaction posting on PostgreSQL", () => {
     const purchase = await vouchers.createDraft(user, {
       voucherType: "purchase", voucherDate: date, partyId: landedSupplier.id, goodsReceiptId: receipt.receiptId,
       paymentMethodId, purchaseDocumentKind: "alternative", referenceNo: "LANDED-COST-PURCHASE-01",
+      customsDeclarationNo: "CUSTOMS-DECL-2026-01", customsDeclarationDate: date,
       lines: [
         { itemId: landedItem.id, accountId: expenseId, qty: 2, debit: 40 },
         { accountId: payableId, partyId: landedSupplier.id, credit: 40 }
       ]
     }) as { id: string };
+    await vouchers.updateDraft(user, purchase.id, {
+      customsDeclarationNo: "CUSTOMS-DECL-2026-EDITED", customsDeclarationDate: new Date("2026-12-05T00:00:00.000Z")
+    });
+    const declarationDraft = await vouchers.getById(user, purchase.id);
+    expect(declarationDraft.customsDeclarationNo).toBe("CUSTOMS-DECL-2026-EDITED");
+    expect(declarationDraft.customsDeclarationDate?.toISOString().slice(0, 10)).toBe("2026-12-05");
     await vouchers.post(user, purchase.id);
+    const purchasePrint = (await new PdfService(db).printPurchase(user, purchase.id)).html;
+    expect(purchasePrint).toContain("CUSTOMS-DECL-2026-EDITED");
+    expect(purchasePrint).toContain("2026-12-05");
     const purchaseLine = await db.voucherLine.findFirstOrThrow({ where: { voucherId: purchase.id, itemId: landedItem.id } });
     const expense = await vouchers.createDraft(user, {
       voucherType: "journal", voucherDate: date,

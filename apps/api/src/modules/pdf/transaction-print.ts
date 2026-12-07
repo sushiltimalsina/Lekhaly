@@ -29,6 +29,8 @@ export type PrintTransaction = {
   invoiceDate?: Date | null;
   supplierNoteNo?: string | null;
   supplierNoteDate?: Date | null;
+  customsDeclarationNo?: string | null;
+  customsDeclarationDate?: Date | null;
   reason?: string | null;
   payment?: string | null;
   seller: PrintIdentity;
@@ -92,6 +94,7 @@ export function renderTransactionPrint(document: PrintTransaction) {
       ${field("Due date (AD)", day(document.dueDate))}${field("Due date (BS)", document.dueDateBs)}
       ${field("Original invoice", document.invoiceReference)}${field("Original invoice date (AD)", day(document.invoiceDate))}
       ${field("Supplier credit note", document.supplierNoteNo)}${field("Supplier credit note date (AD)", day(document.supplierNoteDate))}
+      ${field("Customs declaration", document.customsDeclarationNo)}${field("Customs declaration date (AD)", day(document.customsDeclarationDate))}
       ${field("Reason", document.reason)}${field("Payment classification", document.payment)}${field("Currency", document.currency)}</dl>
     <div class="parties">${identity(document.sellerLabel ?? "Supplier", document.seller)}${identity(document.buyerLabel ?? "Buyer", document.buyer)}</div>
     <table><thead><tr><th>No.</th><th>Description</th>${showHsCode ? "<th>HS code</th>" : ""}<th>Unit</th>

@@ -362,6 +362,15 @@ export default function PurchaseDetailPage() {
                                     </div>
                                 </div>
 
+                                {(voucher?.customsDeclarationNo || voucher?.customsDeclarationDate) && <div className="flex items-start gap-4">
+                                    <div className="h-10 w-10 flex items-center justify-center rounded-xl bg-amber-50 text-amber-600 dark:bg-amber-900/20 dark:text-amber-400 shrink-0"><FileText className="h-5 w-5" /></div>
+                                    <div>
+                                        <div className="text-[10px] font-bold text-slate-400 uppercase tracking-tight">Customs Declaration</div>
+                                        <div className="text-sm font-bold text-foreground mt-0.5 break-all">{voucher.customsDeclarationNo || "Reference not provided"}</div>
+                                        {voucher.customsDeclarationDate && <div className="text-xs text-muted-foreground">{new Date(voucher.customsDeclarationDate).toLocaleDateString()}</div>}
+                                    </div>
+                                </div>}
+
                                 <div className="flex items-start gap-4">
                                     <div className="h-10 w-10 flex items-center justify-center rounded-xl bg-emerald-50 text-emerald-600 dark:bg-emerald-900/20 dark:text-emerald-400 shrink-0">
                                         <Receipt className="h-5 w-5" />

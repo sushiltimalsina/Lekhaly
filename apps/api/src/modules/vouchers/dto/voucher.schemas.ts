@@ -43,6 +43,8 @@ const VoucherDraftBaseSchema = z.object({
   vendorInvoiceNo: z.string().trim().max(100).optional(),
   vendorInvoiceDate: z.coerce.date().optional(),
   purchaseDocumentKind: z.enum(["supplier_invoice", "alternative"]).optional(),
+  customsDeclarationNo: z.string().trim().max(100).optional().nullable(),
+  customsDeclarationDate: z.coerce.date().optional().nullable(),
   goodsReceiptId: z.string().uuid().nullable().optional(),
   originalPurchaseId: z.string().uuid().optional(),
   returnReason: z.string().trim().max(500).optional(),

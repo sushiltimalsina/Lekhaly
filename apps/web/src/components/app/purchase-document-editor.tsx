@@ -499,6 +499,8 @@ function PurchaseDocumentContent({ mode }: { mode: PurchaseDocumentMode }) {
         vendorInvoiceDate: { bs: "", ad: "" },
         referenceNo: "",
         vendorInvoiceNo: "",
+        customsDeclarationNo: "",
+        customsDeclarationDate: "",
         purchaseDocumentKind: "supplier_invoice" as "supplier_invoice" | "alternative",
         purchaseEvidenceRef: "",
         inputVatRecoveryPercent: "0",
@@ -821,6 +823,8 @@ function PurchaseDocumentContent({ mode }: { mode: PurchaseDocumentMode }) {
                             purchaseDate: { ad: parseDate(v.voucherDate), bs: v.voucherDateBs || "" },
                             dueDate: { ad: parseDate(v.dueDate), bs: v.dueDateBs || "" },
                             vendorInvoiceNo: v.vendorInvoiceNo || "",
+                            customsDeclarationNo: v.customsDeclarationNo || "",
+                            customsDeclarationDate: parseDate(v.customsDeclarationDate),
                             purchaseDocumentKind: v.purchaseDocumentKind === "alternative" ? "alternative" : "supplier_invoice",
                             inputVatRecoveryPercent: String((v.lines ?? []).find((line: any) => line.inputVatRecoveryPercent != null)?.inputVatRecoveryPercent ?? 0),
                             purchaseEvidenceRef: v.purchaseDocumentKind === "alternative" ? v.referenceNo || "" : "",
@@ -1155,6 +1159,8 @@ function PurchaseDocumentContent({ mode }: { mode: PurchaseDocumentMode }) {
             goodsReceiptId: form.goodsReceiptId || null,
             vendorInvoiceNo: alternative ? undefined : form.vendorInvoiceNo.trim(),
             vendorInvoiceDate: alternative ? undefined : form.vendorInvoiceDate.ad || undefined,
+            customsDeclarationNo: form.customsDeclarationNo.trim() || undefined,
+            customsDeclarationDate: form.customsDeclarationDate || undefined,
             purchaseType: form.purchaseType,
             purchaseTypeId: form.purchaseTypeId || undefined,
             paymentMethodId: form.paymentMethodId || undefined,
@@ -1487,6 +1493,18 @@ function PurchaseDocumentContent({ mode }: { mode: PurchaseDocumentMode }) {
                                 <Input value={form.purchaseEvidenceRef} disabled={!isEditMode} onChange={(event) =>
                                     setForm((current) => ({ ...current, purchaseEvidenceRef: event.target.value }))} />
                             </label>}
+                            {!orderMode && <>
+                                <label className="block space-y-1 text-sm">
+                                    <span className="text-xs text-muted-foreground">Customs declaration reference (optional)</span>
+                                    <Input maxLength={100} value={form.customsDeclarationNo} disabled={!isEditMode}
+                                        onChange={(event) => setForm((current) => ({ ...current, customsDeclarationNo: event.target.value }))} />
+                                </label>
+                                <label className="block space-y-1 text-sm">
+                                    <span className="text-xs text-muted-foreground">Customs declaration date (optional)</span>
+                                    <Input type="date" value={form.customsDeclarationDate} disabled={!isEditMode}
+                                        onChange={(event) => setForm((current) => ({ ...current, customsDeclarationDate: event.target.value }))} />
+                                </label>
+                            </>}
                             {(orderMode || form.purchaseDocumentKind === "supplier_invoice") && <label className="space-y-1 text-sm">
                                 <span className="text-xs text-muted-foreground">{orderMode ? "Vendor Quote Reference" : <>Vendor Invoice No. <span className="text-red-500">*</span></>}</span>
                                 <Input

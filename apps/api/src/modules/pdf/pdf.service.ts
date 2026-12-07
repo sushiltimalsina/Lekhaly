@@ -93,7 +93,10 @@ export class PdfService {
       include: {
         company: true, party: true,
         lines: { include: { item: true }, orderBy: { lineNo: "asc" } },
-        originalPurchase: { select: { vendorInvoiceNo: true, vendorInvoiceDate: true, voucherNumber: true, voucherDate: true } }
+        originalPurchase: { select: {
+          vendorInvoiceNo: true, vendorInvoiceDate: true, voucherNumber: true, voucherDate: true,
+          customsDeclarationNo: true, customsDeclarationDate: true
+        } }
       }
     });
     if (!voucher?.party) throw new NotFoundException("Purchase document not found");
@@ -131,6 +134,8 @@ export class PdfService {
       invoiceDate: voucher.vendorInvoiceDate ?? voucher.originalPurchase?.voucherDate,
       supplierNoteNo: voucher.supplierCreditNoteNo,
       supplierNoteDate: voucher.supplierCreditNoteDate,
+      customsDeclarationNo: voucher.customsDeclarationNo ?? voucher.originalPurchase?.customsDeclarationNo,
+      customsDeclarationDate: voucher.customsDeclarationDate ?? voucher.originalPurchase?.customsDeclarationDate,
       reason: voucher.returnReason,
       payment: voucher.paymentMethod,
       seller: printedIdentity(voucher.partySnapshot, voucher.party),

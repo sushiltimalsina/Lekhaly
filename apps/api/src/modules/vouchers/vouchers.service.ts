@@ -24,6 +24,8 @@ type DraftInput = PurchaseReturnDetails & {
   vendorInvoiceNo?: string;
   vendorInvoiceDate?: Date;
   purchaseDocumentKind?: "supplier_invoice" | "alternative";
+  customsDeclarationNo?: string | null;
+  customsDeclarationDate?: Date | null;
   goodsReceiptId?: string | null;
   paymentMethod?: string;
   paymentMethodId?: string;
@@ -735,6 +737,9 @@ export class VouchersService {
     const voucherType = input.voucherType;
     const requestedLines = input.lines;
     this.enforceVoucherRules(voucherType, input.partyId);
+    if (voucherType !== VoucherType.purchase && (input.customsDeclarationNo || input.customsDeclarationDate)) {
+      throw new BadRequestException("Customs declaration details only apply to purchase vouchers");
+    }
 
     const guard = await this.idempotencyGuard(user, "voucher.createDraft", idempotencyKey, input);
     if (guard?.kind === "existing") {
@@ -777,6 +782,8 @@ export class VouchersService {
           purchaseOrderId: orderSource?.purchaseOrderId,
           goodsReceiptId: input.goodsReceiptId,
           purchaseDocumentKind: input.purchaseDocumentKind,
+          customsDeclarationNo: voucherType === VoucherType.purchase ? input.customsDeclarationNo?.trim() || null : null,
+          customsDeclarationDate: voucherType === VoucherType.purchase ? input.customsDeclarationDate ?? null : null,
           status: VoucherStatus.draft,
           voucherDate: resolved.date,
           voucherDateBs: resolved.bs || null,
@@ -834,6 +841,9 @@ export class VouchersService {
         throw new BadRequestException("Reversal vouchers can only be created by void");
       }
       const nextType = input.voucherType ?? voucher.voucherType;
+      if (nextType !== VoucherType.purchase && (input.customsDeclarationNo || input.customsDeclarationDate)) {
+        throw new BadRequestException("Customs declaration details only apply to purchase vouchers");
+      }
       if (voucher.purchaseOrderId && nextType !== VoucherType.purchase) {
         throw new BadRequestException("A purchase invoice linked to an order must keep its voucher type");
       }
@@ -870,6 +880,8 @@ export class VouchersService {
       if (input.vendorInvoiceNo !== undefined) data.vendorInvoiceNo = input.vendorInvoiceNo;
       if (input.vendorInvoiceDate !== undefined) data.vendorInvoiceDate = input.vendorInvoiceDate;
       if (input.purchaseDocumentKind !== undefined) data.purchaseDocumentKind = input.purchaseDocumentKind;
+      if (input.customsDeclarationNo !== undefined) data.customsDeclarationNo = input.customsDeclarationNo?.trim() || null;
+      if (input.customsDeclarationDate !== undefined) data.customsDeclarationDate = input.customsDeclarationDate;
       if (input.goodsReceiptId !== undefined) data.goodsReceiptId = input.goodsReceiptId;
       await this.validateGoodsReceipt(tx, user.companyId, nextParty, nextType,
         input.goodsReceiptId === undefined ? voucher.goodsReceiptId : input.goodsReceiptId, voucher.purchaseOrderId);

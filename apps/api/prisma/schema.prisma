@@ -823,6 +823,8 @@ model Voucher {
   vendorInvoiceNo      String?
   vendorInvoiceDate    DateTime?
   purchaseDocumentKind String?
+  customsDeclarationNo String?
+  customsDeclarationDate DateTime?
   goodsReceiptId       String?       @unique
   goodsReceipt         GoodsReceipt? @relation(fields: [goodsReceiptId], references: [id], onDelete: Restrict)
   paymentMethod        String?

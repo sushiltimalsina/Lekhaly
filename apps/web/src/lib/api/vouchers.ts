@@ -67,6 +67,8 @@ export type VoucherDraftInput = {
   supplierCreditNoteNo?: string;
   supplierCreditNoteDate?: string;
   purchaseDocumentKind?: "supplier_invoice" | "alternative";
+  customsDeclarationNo?: string | null;
+  customsDeclarationDate?: string | null;
   goodsReceiptId?: string | null;
   vendorInvoiceNo?: string;
   vendorInvoiceDate?: string; // ISO
