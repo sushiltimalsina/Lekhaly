@@ -11,7 +11,7 @@ import { lockCompanyPosting } from "../../common/transactions/posting-lock";
 import { requireMatchingFulfillment } from "../../common/transactions/fulfilled-quantity";
 import { identitySnapshot, itemSnapshot } from "../../common/transactions/document-snapshot";
 import { purchaseVat } from "../../common/transactions/purchase-vat";
-import { deriveDueDate, isVatRegistered, requireImportedGoodsHsCode, requireSupplierVatEvidence } from "../../common/transactions/transaction-validation";
+import { deriveDueDate, isVatRegistered, requireImportedGoodsHsCode, requireSupplierVatEvidence, validateRegistrationIdentifiers } from "../../common/transactions/transaction-validation";
 
 type DraftInput = PurchaseReturnDetails & {
   voucherType?: VoucherType;
@@ -1174,14 +1174,20 @@ export class VouchersService {
         const itemTaxLines = postingLines.filter((line) => line.itemId && line.taxCodeId);
         if (itemTaxLines.length) {
           const [company, supplier, taxes] = await Promise.all([
-            tx.company.findUnique({ where: { id: user.companyId }, select: { vatNumber: true, taxRegistrationStatus: true } }),
-            tx.party.findFirst({ where: { id: voucher.partyId!, companyId: user.companyId }, select: { vatNumber: true, taxRegistrationStatus: true } }),
+            tx.company.findUnique({ where: { id: user.companyId }, select: { panNumber: true, vatNumber: true, taxRegistrationStatus: true } }),
+            tx.party.findFirst({ where: { id: voucher.partyId!, companyId: user.companyId }, select: { panNumber: true, vatNumber: true, taxRegistrationStatus: true } }),
             tx.taxCode.findMany({ where: { companyId: user.companyId, isActive: true, id: { in: itemTaxLines.map((line) => line.taxCodeId!) } } })
           ]);
           for (const line of itemTaxLines) {
             const tax = taxes.find((entry) => entry.id === line.taxCodeId);
             if (!tax) throw new BadRequestException("Select an active purchase tax code");
             if (!company || !supplier) throw new BadRequestException("Purchaser or supplier is unavailable");
+            validateRegistrationIdentifiers({
+              status: company.taxRegistrationStatus, panNumber: company.panNumber, vatNumber: company.vatNumber, label: "Purchasing company"
+            });
+            validateRegistrationIdentifiers({
+              status: supplier.taxRegistrationStatus, panNumber: supplier.panNumber, vatNumber: supplier.vatNumber, label: "Supplier"
+            });
             const recoveryPercent = new Prisma.Decimal(line.inputVatRecoveryPercent ?? 0);
             const hasSupplierVatInvoice = Boolean(supplier.vatNumber?.trim() && voucher.vendorInvoiceNo && voucher.vendorInvoiceDate && voucher.purchaseDocumentKind !== "alternative");
             requireSupplierVatEvidence({

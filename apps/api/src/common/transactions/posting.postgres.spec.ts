@@ -167,6 +167,17 @@ run("Transaction posting on PostgreSQL", () => {
     expect(vatSummary.totalSalesVat.toFixed(2)).toBe("1.30");
     expect((outputSums.credit ?? new Prisma.Decimal(0)).sub(outputSums.debit ?? new Prisma.Decimal(0)).toFixed(2)).toBe("1.30");
     await expect(invoices.void(user, first.id)).rejects.toThrow("linked sales returns");
+
+    const identityCheckDraft = await invoices.createDraft(user, {
+      type: "sales", date, partyId: customerId, receivableAccountId: receivableId, paymentMethodId,
+      items: [{ itemId, qty: 1, rate: 10, taxCodeId: vatId }]
+    });
+    await db.company.update({ where: { id: user.companyId }, data: { taxRegistrationStatus: "vat_registered", vatNumber: null } });
+    await expect(invoices.post(user, identityCheckDraft.id)).rejects.toThrow("Issuing company is classified VAT registered but has no VAT number");
+    await db.company.update({ where: { id: user.companyId }, data: { taxRegistrationStatus: "unknown", vatNumber: "123456789" } });
+    await db.party.update({ where: { id: customerId }, data: { taxRegistrationStatus: "vat_registered", vatNumber: null } });
+    await expect(invoices.post(user, identityCheckDraft.id)).rejects.toThrow("Customer is classified VAT registered but has no VAT number");
+    await db.party.update({ where: { id: customerId }, data: { taxRegistrationStatus: "unknown", vatNumber: "998877665" } });
   });
 
   it("rolls back posting and sequence assignment when the fiscal session is locked", async () => {
@@ -197,6 +208,9 @@ run("Transaction posting on PostgreSQL", () => {
     const editedPurchase = await vouchers.getById(user, draft.id);
     expect(editedPurchase.memo).toBe("Edited purchase draft");
     expect(editedPurchase.lines.find((line: any) => line.itemId)?.qty.toNumber()).toBe(2);
+    await db.party.update({ where: { id: vendorId }, data: { taxRegistrationStatus: "vat_registered", vatNumber: null } });
+    await expect(vouchers.post(user, draft.id)).rejects.toThrow("Supplier is classified VAT registered but has no VAT number");
+    await db.party.update({ where: { id: vendorId }, data: { taxRegistrationStatus: "unknown", vatNumber: "987654321" } });
     await vouchers.post(user, draft.id);
     const source = await db.voucherLine.findFirstOrThrow({ where: { voucherId: draft.id, itemId } });
     expect(source.nonRecoverableVat?.toFixed(2)).toBe("6.50");

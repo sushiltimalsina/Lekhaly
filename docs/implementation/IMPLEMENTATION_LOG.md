@@ -161,3 +161,9 @@ Append entries chronologically. Do not rewrite earlier results.
 - Basis: IRD VAT Rules Rule 17, consolidated Rules page and Schedule 5 requirements (official sources: https://ird.gov.np/category/valueaddedtaxrules/ and https://ird.gov.np/public/pdf/1365577538.pdf).
 - Verification: conditional validation tests 23/23, isolated PostgreSQL integration 10/10, and API/web/desktop typechecks passed.
 - Exact next task: complete remaining PAN/VAT/address conditional cases and historic return identity matrix, then continue frontend settlement/refund verification and remaining P0 checks.
+
+## 2026-12-07 — F11 transaction-time identity enforcement
+
+- Taxable sales posting now validates issuer and customer identifiers against explicit registration statuses after the full-tax-invoice address check. Taxed purchase posting validates purchaser and supplier identifiers; return postings continue using source identity snapshots.
+- Verification: isolated PostgreSQL and conditional-rule suites passed 33/33; full API regression passed 23 suites, 102 tests (10 skipped); API typecheck passed.
+- Remaining: audit historical source identity for supplier returns and conditional party/address exceptions across all six pages; settlement UI E2E remains without a browser harness.

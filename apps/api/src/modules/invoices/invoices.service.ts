@@ -10,7 +10,7 @@ import {
   validateReturnSerials, type ReturnStockMode
 } from "../../common/transactions/return-allocation";
 import { lockCompanyPosting } from "../../common/transactions/posting-lock";
-import { deriveDueDate, isVatRegistered, requireImportedGoodsHsCode } from "../../common/transactions/transaction-validation";
+import { deriveDueDate, isVatRegistered, requireImportedGoodsHsCode, validateRegistrationIdentifiers } from "../../common/transactions/transaction-validation";
 import { requireMatchingFulfillment } from "../../common/transactions/fulfilled-quantity";
 import { identitySnapshot, itemSnapshot } from "../../common/transactions/document-snapshot";
 
@@ -1033,6 +1033,18 @@ export class InvoicesService {
             !(preview.partySnapshot as { address?: string }).address?.trim()) {
           throw new BadRequestException("Enter the company and customer billing addresses before issuing a full tax invoice");
         }
+        validateRegistrationIdentifiers({
+          status: numberingCompany.taxRegistrationStatus, panNumber: numberingCompany.panNumber,
+          vatNumber: numberingCompany.vatNumber, label: "Issuing company"
+        });
+        const buyer = await tx.party.findFirst({
+          where: { id: invoice.partyId, companyId: user.companyId },
+          select: { taxRegistrationStatus: true, panNumber: true, vatNumber: true }
+        });
+        if (!buyer) throw new BadRequestException("Invoice customer is unavailable");
+        validateRegistrationIdentifiers({
+          status: buyer.taxRegistrationStatus, panNumber: buyer.panNumber, vatNumber: buyer.vatNumber, label: "Customer"
+        });
       }
 
       const sessionSequence = isSalesReturn
