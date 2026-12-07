@@ -1,0 +1,18 @@
+import { defineConfig, devices } from "@playwright/test";
+
+export default defineConfig({
+  testDir: "./e2e-desktop",
+  fullyParallel: true,
+  reporter: "list",
+  use: {
+    baseURL: "http://127.0.0.1:3110",
+    trace: "retain-on-failure",
+    ...devices["Desktop Chrome"]
+  },
+  webServer: {
+    command: "pnpm --dir ../desktop exec vite --host 127.0.0.1 --port 3110",
+    url: "http://127.0.0.1:3110",
+    reuseExistingServer: !process.env.CI,
+    timeout: 120_000
+  }
+});

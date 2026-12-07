@@ -266,3 +266,10 @@ Append entries chronologically. Do not rewrite earlier results.
 - Verification: isolated `lekhaly_tx_settlement_alloc_20261207` PostgreSQL transaction suite passed 15/15; API `tsc --noEmit` passed. The first run exposed a mistaken test expectation about the allocation-list response shape; corrected it to assert the endpoint’s actual array response and reran green.
 - F04/F05 remain IMPLEMENTED_UNVERIFIED pending browser-to-real-API and desktop UI flows. F01 remains unfinished; production database was not accessed.
 - Follow-up regression: the same guarded PostgreSQL suite passed 15/15; the full API unit suite passed 23 suites / 108 passed / 15 skipped.
+
+## 2026-12-07 — F04/F05 desktop settlement draft UI
+
+- Added a Playwright configuration and npm script for the desktop Vite app; Chromium verifies that the receipt and payment editors each save a balanced two-line draft with the expected customer AR/supplier AP control line and navigate to the saved draft ID.
+- Guarded the Tauri close-window hook against browser preview environments where `getCurrentWindow()` throws synchronously because the native bridge is absent.
+- Verification: desktop browser journeys 2/2; web and desktop TypeScript checks passed. Browser API endpoints are mocked; live accounting behavior remains verified by authenticated HTTP integration on isolated PostgreSQL (15/15).
+- Remaining: browser-to-live-API end-to-end and desktop detail posting/allocation journey; then F10/F11 six-form field/print closeout and the remaining P0 gates. F01 remains unfinished.

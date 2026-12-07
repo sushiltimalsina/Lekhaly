@@ -170,6 +170,10 @@ function AppShell({ children }: { children: React.ReactNode }) {
   useEffect(() => installPrintStudioPrintBridge(), []);
 
   useEffect(() => {
+    // Vite browser previews and Playwright do not expose Tauri's window bridge.
+    // The call can throw synchronously before its promise exists, so guard it here.
+    if (!(window as any).__TAURI_INTERNALS__) return;
+
     let disposed = false;
     let unlisten: (() => void) | undefined;
 
