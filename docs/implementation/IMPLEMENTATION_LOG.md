@@ -4,9 +4,9 @@ Append entries chronologically. Do not rewrite earlier results.
 
 ## 2026-12-07 — F20 landed-cost allocation safety
 
-- Added duplicate/out-of-scope purchase-line rejection, remaining expense caps checked inside serializable PostgreSQL transaction, and decimal-only GL allocation totals.
-- Verification: inventory service suite 6/6 and API `tsc --noEmit` passed. PostgreSQL landed-cost accounting integration remains pending.
-- Commit: `4264965a`.
+- Added duplicate/out-of-scope purchase-line rejection, remaining expense caps checked inside a serializable PostgreSQL transaction, decimal-only GL totals, and stock-layer lookup through goods-receipt lines. Allocations after any source-layer consumption are rejected to avoid misstating inventory/COGS.
+- Verification: isolated PostgreSQL test reconciled receipt-backed source ledger and layer costs to the balanced adjustment voucher and rejected allocation after consumption; transaction suite 13/13. Inventory service suite 6/6 and API `tsc --noEmit` passed.
+- Commits: `4264965a`, `c2e77645`.
 
 ## 2026-12-07 — Checkpoint reconciliation
 
