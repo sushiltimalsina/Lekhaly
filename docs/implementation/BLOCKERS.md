@@ -15,14 +15,15 @@
 ## F34 — Prisma migration-engine deployment verification
 
 - Issue: Prisma migration diff/deploy cannot start the schema-engine child process in this environment (`spawn EPERM`).
-- Verified alternative: migration SQL chain was applied to isolated local database `lekhaly_tx_settlement_alloc_20261207`; PostgreSQL settlement and concurrency integration suite passed. The configured `lekhaly_accounting` database was not used.
+- Verified alternative: all 63 migrations are applied to the isolated local database `lekhaly_tx_verify`; Prisma reports the schema up to date, and the guarded PostgreSQL suite passed 17/17. The configured `lekhaly_accounting` database was not used.
 - Remaining: execute official Prisma migration deployment verification in an environment where Prisma child processes are permitted before production release.
 - This limitation does not prevent further code work or isolated feature verification.
 
 ## Settlement/refund browser journeys
 
 - Playwright is now installed in the web workspace; Chromium is installed and `apps/web/e2e/auth-smoke.spec.ts` passed in a real browser. The earlier missing-harness limitation is resolved.
-- Web settlement/refund Chromium suites pass 6/6 and desktop identity plus settlement regression passes 12/12 with mocked browser APIs; guarded PostgreSQL suite independently passes 15/15 for accounting on the pinned localhost test database. Remaining: a joint browser-to-live-API journey. This is active verification work, not an external blocker.
+- The authenticated browser-to-live-API party flow now passes 1/1 against the isolated database, covering the real routed directory/profile, opening-detail reconciliation, automatic FIFO settlement and direct unaged allocation. The mocked party-directory/profile journey passes 1/1 from a cold web-server start. Guarded PostgreSQL accounting integration passes 17/17.
+- Existing mocked settlement/refund browser suites remain useful UI coverage, but complete live-API receipt/payment and return/refund browser journeys plus a clean serial desktop regression remain open. This is active verification work, not an external blocker.
 
 ## Order print output parity — resolved 2026-12-07
 

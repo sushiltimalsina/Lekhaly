@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
 
 const party = {
@@ -12,6 +13,7 @@ const party = {
   vatNumber: "987654321",
   tradeReceivableBalance: "1250.00",
   tradePayableBalance: "450.00",
+  creditLimit: "1000.00",
   netFinancialExposure: "800.00",
   financialPosition: "net_debit",
   customerAdvanceBalance: "0.00",
@@ -29,7 +31,8 @@ async function authenticate(page: import("@playwright/test").Page) {
   }));
 }
 
-test("desktop party directory opens a profile, edits it and loads a filtered statement", async ({ page }) => {
+test("desktop party directory opens a profile, edits it and loads a filtered statement", async ({ page }, testInfo) => {
+  test.setTimeout(90_000);
   await authenticate(page);
   await page.route("**/v1/parties?**", (route) => route.fulfill({ json: [party] }));
 
@@ -44,6 +47,10 @@ test("desktop party directory opens a profile, edits it and loads a filtered sta
     }
     await route.fulfill({ json: { ...party, openingVoucherId: openingPosted ? "opening-voucher-1" : null } });
   });
+  await page.route("**/v1/parties/party-1/duplicates", (route) => route.fulfill({ json: {
+    partyId: "party-1",
+    warnings: [{ id: "duplicate-1", name: "Existing Live Party", type: "customer", panNumber: "123456789", vatNumber: null, isActive: true, reasons: ["PAN"] }],
+  } }));
   await page.route("**/v1/parties/party-1/opening-balance", async (route) => {
     openingPayload = route.request().postDataJSON();
     openingPosted = true;
@@ -94,11 +101,14 @@ test("desktop party directory opens a profile, edits it and loads a filtered sta
     return route.fulfill({ json: {
       partyId: party.id,
       partyName: party.name,
-      from: null,
+      from: "2026-01-01",
       to: "2026-12-07",
-      receivable: { openingBalance: "0.00", closingBalance: "1250.00" },
-      payable: { openingBalance: "0.00", closingBalance: "450.00" },
-      movements: [],
+      receivable: { openingBalance: "0.00", unagedOpeningBalance: "125.00", closingBalance: "1250.00" },
+      payable: { openingBalance: "0.00", unagedOpeningBalance: "75.00", closingBalance: "450.00" },
+      movements: [{
+        date: "2026-03-04T00:00:00.000Z", voucherNumber: "+1234", voucherType: "sales_invoice",
+        description: "=SUM(1,2)", type: "receivable", debit: "250.00", credit: "0.00", balance: "-250.00",
+      }],
     } });
   });
   await page.route("**/v1/parties/party-1/aging?**", (route) => route.fulfill({ json: {
@@ -112,6 +122,9 @@ test("desktop party directory opens a profile, edits it and loads a filtered sta
   await expect(page.getByText("Live Dual Party")).toBeVisible();
   await page.getByRole("button", { name: "View Live Dual Party" }).click();
   await expect(page.getByRole("heading", { name: "Live Dual Party" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Possible duplicate records" })).toBeVisible();
+  await expect(page.getByText("Existing Live Party (customer) — matches PAN")).toBeVisible();
+  await expect(page.getByText(/Trade receivable credit limit exceeded by/)).toBeVisible();
   await expect(page.getByText("Unaged opening receivable")).toBeVisible();
   await page.getByRole("button", { name: "Aging" }).click();
   await expect(page.getByText("As-of aging")).toBeVisible();
@@ -128,6 +141,18 @@ test("desktop party directory opens a profile, edits it and loads a filtered sta
   await page.getByLabel("From").fill("2026-01-01");
   await page.getByRole("button", { name: "Refresh", exact: true }).click();
   await expect.poll(() => statementFrom[statementFrom.length - 1]).toBe("2026-01-01");
+  const statementDownload = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Export CSV" }).click();
+  const download = await statementDownload;
+  expect(download.suggestedFilename()).toBe("live_dual_party_statement.csv");
+  const exportPath = testInfo.outputPath(download.suggestedFilename());
+  await download.saveAs(exportPath);
+  const csv = await readFile(exportPath, "utf8");
+  expect(csv).toContain("Trade receivable,0.00,125.00,1250.00");
+  expect(csv).toContain("Trade payable,0.00,75.00,450.00");
+  expect(csv).toContain("From,2026-01-01");
+  expect(csv).toContain("To,2026-12-07");
+  expect(csv).toContain(`2026-03-04,'+1234,"'=SUM(1,2)",receivable,250.00,0.00,-250.00`);
 
   await page.getByRole("button", { name: "Opening balance" }).click();
   await page.getByLabel("Opening date").fill("2026-12-06");

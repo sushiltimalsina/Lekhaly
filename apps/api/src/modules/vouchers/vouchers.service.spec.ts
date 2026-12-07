@@ -272,11 +272,13 @@ describe("VouchersService", () => {
       user, source.id, { targetVoucherId: opening.id, amount: 75 }, "opening-fifo-1"
     );
 
-    expect(result.allocations.map((allocation: any) => [allocation.openingDetailId, allocation.amount])).toEqual([
-      ["detail-old", new Prisma.Decimal(60)],
-      ["detail-new", new Prisma.Decimal(15)]
-    ]);
-    expect(result.unagedOpeningBalanceAfter).toEqual(new Prisma.Decimal(10));
+    expect(result).toMatchObject({
+      allocations: [
+        { openingDetailId: "detail-old", amount: new Prisma.Decimal(60) },
+        { openingDetailId: "detail-new", amount: new Prisma.Decimal(15) }
+      ],
+      unagedOpeningBalanceAfter: new Prisma.Decimal(10)
+    });
   });
 
   it("honors explicit opening invoice selection and sends the remainder to unaged balance", async () => {
@@ -310,11 +312,13 @@ describe("VouchersService", () => {
       detailAllocations: [{ detailId: detail.id, amount: 20 }]
     }, "opening-explicit-1");
 
-    expect(result.allocations.map((allocation: any) => [allocation.openingDetailId, allocation.amount])).toEqual([
-      ["detail-picked", new Prisma.Decimal(20)],
-      [null, new Prisma.Decimal(5)]
-    ]);
-    expect(result.unagedOpeningBalanceAfter).toEqual(new Prisma.Decimal(65));
+    expect(result).toMatchObject({
+      allocations: [
+        { openingDetailId: "detail-picked", amount: new Prisma.Decimal(20) },
+        { openingDetailId: null, amount: new Prisma.Decimal(5) }
+      ],
+      unagedOpeningBalanceAfter: new Prisma.Decimal(65)
+    });
   });
 
   it("reverses settlement allocations with audit details and idempotent persistence", async () => {

@@ -2,6 +2,62 @@
 
 Append entries chronologically. Do not rewrite earlier results.
 
+## 2026-12-08 — PM04 opening-detail settlement and live acceptance
+
+- Implemented the approved policy for imported opening details: explicit invoice allocation takes priority, automatic allocation follows oldest due date, residual settlement reduces the unaged pool, authorized users can allocate directly to that pool, and excess remains classified as unapplied credit/advance. Detail imports remain subledger-only and do not create duplicate GL, revenue, expense or VAT entries.
+- Verified the flow with the isolated PostgreSQL suite (17/17), focused party/voucher API unit tests (45/45), and authenticated routed web-to-live-API acceptance (1/1). The browser test reconciles a dated opening invoice, applies FIFO and direct-unaged settlement, and confirms remaining detail, unaged and source balances. All 63 isolated database migrations are applied and Prisma reports the schema up to date.
+- The mocked routed party-directory/profile journey passed from a cold Next.js start; its test now allows up to 120 seconds for first compile and 30 seconds for route navigation. Web TypeScript check passed.
+- Remaining: full live desktop/transaction browser coverage, PDF export and broader PM01-PM13/PM18 acceptance; F18/F19 advance application still needs balanced reclassification and audited reversal.
+
+## 2026-12-08 — PM01/PM13 party statement CSV export
+
+- Added date-scoped statement CSV export to routed web and desktop party profiles. Exports include separate AR/AP opening, unaged and closing balances plus movement rows; loaded API date bounds are used so an unrefreshed filter cannot misstate the exported period.
+- CSV fields are quoted/escaped and formula-like text is neutralized. Desktop uses the existing Tauri save-file command with a browser-download fallback.
+- Verification: web Chromium export test passed 1/1 and desktop party portal suite passed 3/3, both reading downloaded files to assert balances, dates and formula neutralization. Web and desktop TypeScript checks passed.
+- Remaining: PDF statement export, full live desktop transaction journeys, broader portal and accounting acceptance.
+
+## 2026-12-08 — PM11/PM12 party profile acceptance
+
+- Wired the existing company-scoped duplicate-candidate endpoint into web and desktop party profiles. Candidate matches show the matched record and reason; no merge or role changes occur. API client response types are explicit, and lookup failures are surfaced.
+- Added profile warnings when current gross trade receivables exceed the configured party credit limit; the displayed exposure includes opening receivables and is informational alongside the existing posting guard.
+- Verification: mocked web party journey 1/1 and desktop party suite 3/3 assert duplicate warnings and credit-limit overage; web and desktop TypeScript checks passed.
+- Remaining: create-time duplicate checks, broader live tenant/permission acceptance, and the zero-credit-limit posting edge require focused verification.
+
+## 2026-12-08 — PM04 unaged opening-balance reconciliation
+
+- Implemented the approved policy for aggregate opening AR/AP: show remaining amounts separately from dated aging buckets; include them in profile exposure, directory balances, statements and open-balance lookup; exclude them from dated buckets and overdue totals; reduce them when customer receipts or supplier payments are allocated to the linked opening voucher.
+- Made explicit as-of day filters inclusive through the full UTC calendar day and limited historical allocations by their creation date. Opening settlements use base-currency control-line amounts and exclude advance accounts.
+- Added web/desktop routed profile aging panels and explicit unaged AR/AP presentation. No new GL postings or fabricated invoice/due dates are introduced.
+- Verification: API build passed; party/voucher unit suites passed 31/31; guarded isolated PostgreSQL suite passed 17/17, including authenticated opening posting, customer/supplier opening settlement, aging/statement/open-balance and GL reconciliation; web profile journey passed 1/1 and desktop party portal 3/3 with mocked APIs; API/web/desktop typechecks passed.
+- Remaining at that checkpoint: invoice-level opening-detail reconciliation was not yet implemented; see the later PM04 verification entry above.
+
+## 2026-12-08 — PM09–PM15, PM12 and F16 continuation
+
+- Added party invoice-level aging with configurable as-of date and current/1–30/31–60/61–90/over-90 buckets for AR/AP.
+- Added party profile gross exposure, advance balances, open documents, overdue amounts and allocation-adjusted exposure on web and desktop.
+- Added credit days and credit limits, with sales posting enforcement against actual trade-receivable exposure.
+- Added warning-only normalized duplicate candidate lookup without merging records or changing roles.
+- Added effective-date related-party metadata and profile fields for NAS 24 reporting preparation.
+- Added document currency and exchange-rate fields to voucher drafts and base-currency conversion on posting. Focused party/voucher suites pass 26/26; API/web/desktop typechecks pass.
+
+## 2026-12-08 — PM05/PM06 party balance classification
+
+- Extended the authoritative party directory API with `asOf` reporting, separate customer/supplier advance balances, receivable/payable unapplied-credit balances, and gross/net fields. Added net-debit/net-credit/net-zero classification and server-side directory filtering.
+- Added financial-position and balance fields to web/desktop party directory types and controls. Commercial role values remain unchanged; gross receivables and payables remain separate from advances and credits.
+- Verification: focused party/account suites passed 15/15; API, web and desktop TypeScript checks passed. PostgreSQL migration/live acceptance for the PM04 opening slice remains pending on the isolated database.
+
+## 2026-12-08 — PM07 party create/edit metadata
+
+- Completed web/desktop party profile editing for tax registration status, credit days, and role-compatible receivable/payable control accounts. Existing create forms already support roles, PAN/VAT, registration status, credit days, and configured control accounts.
+- Verification: party service suite passed 10/10 and web/desktop TypeScript checks passed.
+
+## 2026-12-08 — PM04 party opening balance accounting
+
+- Implemented a party opening-balance API and web/desktop profile action. Posting creates one balanced, posted opening journal in the active fiscal session, with separate trade receivable, trade payable, customer-advance and supplier-advance lines, an approved balance-sheet counterpart, opening date/reference/currency/exchange-rate snapshots, and a unique party opening-voucher link preventing duplicate posting.
+- Added `customer_advance` and `supplier_advance` COA control purposes plus account-dialog choices and validation. The party opening form is available on web and desktop party profiles; it disables itself after a party opening voucher is linked.
+- Focused verification: party/account unit suites passed 13/13; API, web and desktop TypeScript checks passed; Prisma Client regenerated successfully.
+- Database verification remains pending: the configured `lekhaly_accounting` database was not modified. The isolated PostgreSQL migration was not applied because `psql` is unavailable and Prisma migration deployment remains blocked by the existing schema-engine environment issue.
+
 ## 2026-12-08 — F21 customs declaration references
 
 - Added optional customs declaration number/date to purchase voucher drafts, with an additive SQL migration; connected web/desktop editors and purchase detail/print views. The integration test creates, edits, retrieves, posts and prints declaration data.
@@ -343,3 +399,23 @@ Append entries chronologically. Do not rewrite earlier results.
 - Web Chromium allocation and credit/refund suites passed 6/6, including customer receipt, supplier payment, return refund directions, and customer/supplier credit allocation. Desktop identity plus settlement regression passed 12/12. Guarded transaction PostgreSQL suite passed 15/15 on explicitly pinned localhost database lekhaly_tx_settlement_alloc_20261207; no configured accounting database was contacted.
 - PostgreSQL coverage includes authenticated create/edit/retrieve/post/allocation for six draft forms, balanced mixed cash/bank receipt, VAT claim reversal, due-date enforcement, overdue open-balance calculation, imported HS snapshots/prints and inventory/GL reconciliation.
 - Exact next task remains the F10 six-form mandatory/conditional and draft matrix for returns and receipts/payments, followed by joint browser-to-live-API settlement and remaining F12/F13/F01/F15/P0 Party Master work.
+
+## 2026-12-08 — PM04 opening-voucher and PM05/PM06 reconciliation
+
+- Applied the nine pending migrations only to the explicitly isolated `lekhaly_tx_verify` database; migration status reported up to date. No production or configured accounting database was accessed.
+- Added authenticated HTTP integration coverage for the party opening-balance endpoint. At USD 133, AR 15,960, AP 10,640, customer advance 3,990, and supplier advance 1,330 reconcile to balanced GL totals with a 2,660 equity counterpart; duplicate posting returns HTTP 409. The party remains `both`, gross AR/AP and advances remain distinct, and the balances reconcile to party-ledger reports.
+- Verification: guarded PostgreSQL transaction suite 17/17; party/voucher unit suites 26/26; API/web/desktop typechecks passed. Focused browser runs: web party journey 1/1, web settlement validation 2/2, desktop party portal 3/3, and desktop settlement/identity 14/14.
+- PM04 remains `IMPLEMENTED_UNVERIFIED` because aggregate opening balances have no invoice-level due dates and their aging treatment remains unresolved. PM05/PM06 and PM18 remain in progress pending full credit, tenant-boundary, portal and reconciliation acceptance.
+- The isolated PostgreSQL integration test was committed as `359d3917`; existing portal, generated, and dependency-file changes remain untouched.
+- Added opening-form assertions to the actual routed web and desktop party-profile journeys; web passed 1/1 and desktop party portal passed 3/3 with mocked APIs. The forms submit all role-specific amounts and mark the opening action disabled after the mocked successful response.
+- Added a second isolated PostgreSQL assertion that an authenticated user from another company receives 404 for the same party; the follow-up test was committed as `8d58a4b3`.
+- Added PM18 integration coverage that settles 30 of a 100 sales invoice and verifies the party profile, open-document allocation/outstanding amounts, party-ledger report and actual AR GL all reconcile at 70; the guarded suite now passes 17/17.
+- The reconciliation test was committed as `b843540d`; only this test file was included in the focused test commits.
+- Added explicit active-fiscal-session/date/type and advance-account type assertions; committed as `e3cc2f15`.
+
+## 2026-12-07 — automatic account purpose (partial)
+
+- Extended the existing COA purpose enum, added an explicit override flag, implemented parent-group resolution, compatibility and permission checks, and blocked purpose/parent changes with referenced descendants. Existing company seed rows are no longer overwritten on reseed.
+- Moved web and desktop purpose selection under collapsed Advanced Settings. Ordinary account creation now lets the backend resolve purpose.
+- Local PostgreSQL at `localhost:5432` is offline; PDF and outbox worker warnings are connection failures. No configured accounting database was accessed. Isolated migration and GL reconciliation remain pending.
+- Focused AccountsService tests pass 7/7; web and desktop typechecks passed. API typecheck remains blocked by existing missing party opening-detail and voucher reversal methods in controllers. Account-purpose migration was not applied.

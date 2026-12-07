@@ -58,6 +58,16 @@ export type PartyOpeningBalanceDetail = {
   account: { id: string; code: string; name: string; controlPurpose: string | null };
 };
 
+export type PartyDuplicateWarning = {
+  id: string;
+  name: string;
+  type: "customer" | "supplier" | "both";
+  panNumber: string | null;
+  vatNumber: string | null;
+  isActive: boolean;
+  reasons: string[];
+};
+
 export async function listParties(params?: { type?: string; q?: string; skip?: number; take?: number; includeBalance?: boolean; financialPosition?: "net_debit" | "net_credit" | "net_zero"; asOf?: string }) {
   const safeParams = params?.take && params.take > 100 ? { ...params, take: 100 } : params;
   return apiRequest<PartyRecord[]>({
@@ -144,5 +154,8 @@ export async function reconcilePartyOpeningBalanceDetails(
 }
 
 export async function getPartyDuplicates(id: string) {
-  return apiRequest<any>({ method: "GET", path: `/parties/${id}/duplicates` });
+  return apiRequest<{ partyId: string; warnings: PartyDuplicateWarning[] }>({
+    method: "GET",
+    path: `/parties/${id}/duplicates`
+  });
 }

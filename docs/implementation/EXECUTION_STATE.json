@@ -1,6 +1,6 @@
 {
   "phase": "P0 customer and vendor portals",
-  "current_task_id": "PM04",
+  "current_task_id": "PM18",
   "current_task_status": "IN_PROGRESS",
   "parent_task_ids": [
     "F01",
@@ -55,10 +55,10 @@
     "F13": "IN_PROGRESS",
     "F14": "VERIFIED",
     "F15": "IN_PROGRESS",
-    "F16": "NOT_STARTED",
+    "F16": "IMPLEMENTED_UNVERIFIED",
     "F17": "NOT_STARTED",
-    "F18": "NOT_STARTED",
-    "F19": "NOT_STARTED",
+    "F18": "IN_PROGRESS",
+    "F19": "IN_PROGRESS",
     "F20": "IMPLEMENTED_UNVERIFIED",
     "F21": "IMPLEMENTED_UNVERIFIED",
     "F22": "IMPLEMENTED_UNVERIFIED",
@@ -80,22 +80,22 @@
     "PM03": "IN_PROGRESS",
     "PM04": "IN_PROGRESS",
     "PM05": "IN_PROGRESS",
-    "PM06": "NOT_STARTED",
-    "PM07": "IN_PROGRESS",
-    "PM08": "NOT_STARTED",
-    "PM09": "NOT_STARTED",
-    "PM10": "NOT_STARTED",
-    "PM11": "NOT_STARTED",
-    "PM12": "NOT_STARTED",
+    "PM06": "IMPLEMENTED_UNVERIFIED",
+    "PM07": "IMPLEMENTED_UNVERIFIED",
+    "PM08": "IN_PROGRESS",
+    "PM09": "IN_PROGRESS",
+    "PM10": "IN_PROGRESS",
+    "PM11": "IMPLEMENTED_UNVERIFIED",
+    "PM12": "IMPLEMENTED_UNVERIFIED",
     "PM13": "IN_PROGRESS",
     "PM14": "BLOCKED_POLICY_DECISION",
-    "PM15": "NOT_STARTED",
+    "PM15": "IMPLEMENTED_UNVERIFIED",
     "PM16": "NOT_STARTED",
     "PM17": "NOT_STARTED",
-    "PM18": "NOT_STARTED"
+    "PM18": "IN_PROGRESS"
   },
-  "last_completed_task": "F10 six-form draft create/edit/persist/retrieve and return source-link fix; F11 imported HS validation and return print snapshots; F09 allocation-based overdue amounts; F13 sales party-statement and output VAT-register/GL reconciliation; F14 six-document print-field verification; F20 receipt-backed landed-cost adjustment and consumed-stock safety",
-  "next_executable_task": "Integrate party opening balances with fiscal opening vouchers and test separate AR/AP balances. Continue PM05, PM06, PM18 and portal acceptance before outstanding transaction work.",
+  "last_completed_task": "PM04 opening-detail settlement and live API acceptance; PM01/PM13 statement CSV export; PM11 gross-receivable credit-limit warning and PM12 duplicate-candidate warnings on web/desktop profiles",
+  "next_executable_task": "Implement F18/F19 advance application with balanced reclassification, idempotency, audited reversal and GL/subledger reconciliation; continue PDF statements, live desktop transactions and remaining PM acceptance.",
   "completed_task_ids": [
     "F02",
     "F03",
@@ -161,13 +161,18 @@
   ],
   "current_test_failures": [],
   "last_successful_verification": {
-    "isolated_postgresql": "15/15 at 4f3c7e39",
-    "web_settlement": "6/6 mocked",
-    "desktop_settlement_and_identity": "12/12 mocked"
+    "isolated_postgresql": "17/17 on isolated lekhaly_tx_verify; opening-detail reconciliation and settlements, base-currency conservation, duplicate rejection, cross-tenant protection, aging, statement and GL reconciliation",
+    "party_voucher_unit": "45/45 focused API unit tests",
+    "web_party_portal": "1/1 mocked routed directory/profile/edit/statement/opening, CSV download, duplicate warning and credit-limit warning journey; separate authenticated live-API journey 1/1",
+    "web_cold_start": "Party directory browser test passed 1/1 from a cold Next.js start; timeout allows 120 seconds for first compilation (initial measured run: 54.9 seconds)",
+    "web_settlement_validation": "2/2",
+    "desktop_party_portal": "3/3 mocked portal tests passed, including CSV content/date range, duplicate warning and credit-limit warning",
+    "desktop_settlement_and_identity": "Earlier 14/14 pass; later concurrent run failed with navigation timeouts and shared-artifact collisions, so clean full-suite result is unverified",
+    "api_web_and_desktop_typechecks": "passed"
   },
-  "latest_commit_reference": "4f3c7e39",
-  "latest_migration_status": "The complete migration SQL chain and new order-due-date migration were applied in order to isolated local PostgreSQL database lekhaly_tx_settlement_alloc_20261207; feature integration passed. Prisma migrate deploy itself remains blocked by schema-engine spawn EPERM.",
-  "resumption_instructions": "Preserve pending voucher-validator edits. Recheck dependency restoration, routed desktop coverage and generated files. Use isolated test databases only.",
+  "latest_commit_reference": "b05a58cd",
+  "latest_migration_status": "All 63 migrations are applied to isolated local PostgreSQL database lekhaly_tx_verify; Prisma migrate status reports the schema up to date. No production or configured accounting database was accessed.",
+  "resumption_instructions": "Current branch codex/transaction-standardization at b05a58cd; preserve the 3,199-path dirty worktree, mostly generated API output. Stage only reviewed task files; use isolated test databases only and never access production.",
   "party_master_task_ids": [
     "PM01",
     "PM02",
@@ -188,5 +193,10 @@
     "PM17",
     "PM18"
   ],
-  "historical_evidence": "history/execution-state-86985fb5.json.gz"
+  "historical_evidence": "history/execution-state-86985fb5.json.gz",
+  "work_in_progress": [
+    "Approved settlement policy is implemented: explicit invoice allocations, due-date FIFO, remainder to unaged opening balance, authorized direct-unaged allocation, and excess retained as unapplied credit/advance. Opening details remain subledger-only; PostgreSQL and live browser tests verify the flow.",
+    "PM04 opening and settlement flows reconcile to GL in isolated PostgreSQL; authenticated web acceptance verifies directory/profile, opening detail, FIFO and direct-unaged allocation. CSV export and profile duplicate/credit-limit warnings are verified on web/desktop; PDF, live desktop transactions, create-time duplicate checks and broader tenant/permission checks remain.",
+    "F18/F19 advance balances are classified, but advance application/reclassification workflow is not implemented. Design and verify balanced customer-liability/supplier-asset reclassification, audited reversal and GL/subledger reconciliation before marking complete."
+  ]
 }

@@ -2,18 +2,46 @@ import * as React from "react";
 import { useParams } from "react-router-dom";
 import PageHeader from "@/components/app/page-header";
 import { Button, Input } from "@lekhaly/ui";
-import { getParty, getPartyAging, getPartyOpeningBalanceDetails, getPartyStatement, PartyOpeningBalanceDetail, PartyRecord, postPartyOpeningBalance, reconcilePartyOpeningBalanceDetails, updateParty } from "@/lib/api/parties";
+import { getParty, getPartyAging, getPartyDuplicates, getPartyOpeningBalanceDetails, getPartyStatement, PartyDuplicateWarning, PartyOpeningBalanceDetail, PartyRecord, postPartyOpeningBalance, reconcilePartyOpeningBalanceDetails, updateParty } from "@/lib/api/parties";
 import { AccountRecord, listAccounts } from "@/lib/api/accounts";
 import { MoneyText } from "@/components/app/money";
 import { OpeningBalanceSettlementPanel } from "@/components/app/settlement-allocation-panel";
 
-type Statement = { receivable: { openingBalance: number | string; closingBalance: number | string; unagedOpeningBalance: number | string } | null; payable: { openingBalance: number | string; closingBalance: number | string; unagedOpeningBalance: number | string } | null; movements: Array<{ date: string; voucherNumber: string | null; voucherType: string; description: string; type: string; debit: number | string; credit: number | string; balance: number | string }> };
+type Statement = { from: string | null; to: string; receivable: { openingBalance: number | string; closingBalance: number | string; unagedOpeningBalance: number | string } | null; payable: { openingBalance: number | string; closingBalance: number | string; unagedOpeningBalance: number | string } | null; movements: Array<{ date: string; voucherNumber: string | null; voucherType: string; description: string; type: string; debit: number | string; credit: number | string; balance: number | string }> };
 type Aging = { asOf: string; receivable: { totals: Record<string, number | string>; unagedOpeningBalance: number | string }; payable: { totals: Record<string, number | string>; unagedOpeningBalance: number | string } };
 const moneyValue = (value: number | string | null | undefined) => Number(value ?? 0);
+
+function partyStatementCsv(statement: Statement, partyName: string) {
+  const escape = (value: unknown, numeric = false) => {
+    let text = String(value ?? "");
+    if (!numeric && /^[\u0000-\u0020]*[=+\-@]/.test(text)) text = `'${text}`;
+    return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+  };
+  const row = (values: unknown[], numericColumns: number[] = []) =>
+    values.map((value, index) => escape(value, numericColumns.includes(index))).join(",");
+  const rows = [
+    row(["Party statement", partyName]),
+    row(["From", statement.from || ""]),
+    row(["To", statement.to]),
+    "",
+    row(["Role", "Opening balance", "Unaged opening balance", "Closing balance"]),
+    row(["Trade receivable", statement.receivable?.openingBalance, statement.receivable?.unagedOpeningBalance, statement.receivable?.closingBalance], [1, 2, 3]),
+    row(["Trade payable", statement.payable?.openingBalance, statement.payable?.unagedOpeningBalance, statement.payable?.closingBalance], [1, 2, 3]),
+    "",
+    row(["Date", "Reference", "Description", "Role", "Debit", "Credit", "Balance"]),
+    ...statement.movements.map((movement) => row([
+      movement.date.slice(0, 10), movement.voucherNumber || movement.voucherType,
+      movement.description, movement.type, movement.debit, movement.credit, movement.balance
+    ], [4, 5, 6]))
+  ];
+  return rows.join("\r\n");
+}
 
 export default function PartyProfilePage() {
   const { id = "" } = useParams();
   const [party, setParty] = React.useState<PartyRecord | null>(null);
+  const [duplicateWarnings, setDuplicateWarnings] = React.useState<PartyDuplicateWarning[]>([]);
+  const [duplicateError, setDuplicateError] = React.useState("");
   const [statement, setStatement] = React.useState<Statement | null>(null);
   const [aging, setAging] = React.useState<Aging | null>(null);
   const [agingAsOf, setAgingAsOf] = React.useState(new Date().toISOString().slice(0, 10));
@@ -37,6 +65,16 @@ export default function PartyProfilePage() {
     getParty(id).then((record) => { if (active) setParty(record); }).catch((e: unknown) => { if (active) setError(e instanceof Error ? e.message : "Could not load party."); }).finally(() => { if (active) setBusy(false); });
     return () => { active = false; };
   }, [id]);
+  React.useEffect(() => {
+    if (!party?.id) return;
+    let active = true;
+    setDuplicateWarnings([]);
+    setDuplicateError("");
+    getPartyDuplicates(party.id)
+      .then((result) => { if (active) setDuplicateWarnings(result.warnings); })
+      .catch((e: unknown) => { if (active) setDuplicateError(e instanceof Error ? e.message : "Could not check for possible duplicate parties."); });
+    return () => { active = false; };
+  }, [party?.id]);
   React.useEffect(() => {
     if (!opening) return;
     void listAccounts({ isActive: true, take: 1000 })
@@ -66,6 +104,26 @@ export default function PartyProfilePage() {
     setError("");
     try { setStatement(await getPartyStatement(id, { from: from || undefined, to: to || undefined })); }
     catch (e) { setError(e instanceof Error ? e.message : "Could not load statement."); }
+  };
+  const exportStatement = async () => {
+    if (!statement || !party) return;
+    const csv = partyStatementCsv(statement, party.name);
+    const fileName = `${party.name.replace(/[^a-z0-9]+/gi, "_").replace(/^_+|_+$/g, "").toLowerCase() || "party"}_statement.csv`;
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+    if (typeof window !== "undefined" && "__TAURI_INTERNALS__" in window) {
+      const { invoke } = await import("@tauri-apps/api/core");
+      const bytes = Array.from(new Uint8Array(await blob.arrayBuffer()));
+      const savedPath = await invoke<string | null>("save_export_file", { fileName, bytes });
+      if (savedPath) return;
+    }
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = fileName;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 0);
   };
   const loadAging = async () => {
     setError("");
@@ -123,6 +181,9 @@ export default function PartyProfilePage() {
   if (!party) return <div role="alert" className="p-8 text-destructive">{error || "Party not found."}</div>;
   return <div className="space-y-5"><PageHeader title={party.name} description={`${party.type ?? "Party"} · ${party.isActive === false ? "Inactive" : "Active"}`} actions={<div className="flex gap-2"><Button variant="outline" onClick={() => { setEditing((value) => !value); setStatement(null); setOpening(false); }}>{editing ? "Cancel" : "Edit"}</Button><Button variant="outline" disabled={Boolean(party.openingVoucherId)} onClick={() => { setEditing(false); setStatement(null); setOpening((value) => !value); }}>{party.openingVoucherId ? "Opening posted" : "Opening balance"}</Button>{party.openingVoucherId && <Button variant="outline" onClick={() => { const next = !openingDetailsOpen; setOpeningDetailsOpen(next); if (next) void loadOpeningDetails(); }}>Opening invoices</Button>}<Button variant="outline" onClick={() => { setEditing(false); setOpening(false); void loadAging(); }}>Aging</Button><Button onClick={() => { setEditing(false); setOpening(false); void loadStatement(); }}>Statement</Button></div>} />
     {error && <div role="alert" className="text-destructive">{error}</div>}{notice && <div role="status" className="text-green-700">{notice}</div>}
+    {duplicateError && <div role="alert" className="text-destructive">Could not check for possible duplicate parties: {duplicateError}</div>}
+    {duplicateWarnings.length > 0 && <section role="status" className="rounded-xl border border-amber-500/40 bg-amber-500/5 p-4"><h2 className="font-medium">Possible duplicate records</h2><p className="mt-1 text-sm text-muted-foreground">Review these matches before creating related records. No records are merged automatically.</p><ul className="mt-2 list-inside list-disc text-sm">{duplicateWarnings.map((warning) => <li key={warning.id}>{warning.name} ({warning.type}) — matches {warning.reasons.join(", ")}</li>)}</ul></section>}
+    {party.creditLimit != null && moneyValue(party.tradeReceivableBalance) > moneyValue(party.creditLimit) && <div role="alert" className="rounded-xl border border-amber-500/40 bg-amber-500/5 p-4 text-sm">Trade receivable credit limit exceeded by <MoneyText value={moneyValue(party.tradeReceivableBalance) - moneyValue(party.creditLimit)} />. Opening receivables are included in exposure.</div>}
     {editing ? <form onSubmit={save} className="grid gap-4 rounded-xl border bg-card p-5 md:grid-cols-2"><label>Name<Input name="name" required minLength={2} defaultValue={party.name} /></label><label>Role<select name="type" defaultValue={party.type ?? "customer"} className="h-10 w-full rounded-md border bg-background px-3"><option value="customer">Customer</option><option value="supplier">Supplier</option><option value="both">Customer and supplier</option></select></label><label>Email<Input name="email" type="email" defaultValue={party.email ?? ""} /></label><label>Phone<Input name="phone" defaultValue={party.phone ?? ""} /></label><label className="md:col-span-2">Address<Input name="address" defaultValue={party.address ?? ""} /></label><label>PAN<Input name="panNumber" defaultValue={party.panNumber ?? party.pan ?? ""} /></label><label>VAT number<Input name="vatNumber" defaultValue={party.vatNumber ?? ""} /></label><label>Tax registration<select name="taxRegistrationStatus" defaultValue={party.taxRegistrationStatus ?? "unknown"} className="h-10 w-full rounded-md border bg-background px-3"><option value="unknown">Unknown</option><option value="vat_registered">VAT registered</option><option value="pan_registered">PAN registered</option><option value="unregistered_business">Unregistered business</option><option value="unregistered_individual">Unregistered individual</option><option value="foreign">Foreign</option></select></label><label>Credit days<Input name="creditDays" type="number" min="0" max="3650" defaultValue={party.creditDays ?? ""} /></label><label>Credit limit<Input name="creditLimit" type="number" min="0" step="0.01" defaultValue={party.creditLimit ?? ""} /></label><label>Related-party type<select name="relatedPartyType" defaultValue={party.relatedPartyType ?? "none"} className="h-10 w-full rounded-md border bg-background px-3"><option value="none">None / not disclosed</option><option value="subsidiary">Subsidiary</option><option value="associate">Associate</option><option value="joint_venture">Joint venture</option><option value="key_management">Key management</option><option value="close_family">Close family</option><option value="other">Other</option></select></label><label>Relationship from<Input name="relatedPartyFrom" type="date" defaultValue={party.relatedPartyFrom?.slice(0, 10) ?? ""} /></label><label>Relationship to<Input name="relatedPartyTo" type="date" defaultValue={party.relatedPartyTo?.slice(0, 10) ?? ""} /></label>{["customer", "both"].includes(party.type ?? "customer") && <label>Trade receivable account<select name="receivableAccountId" defaultValue={party.receivableAccountId ?? ""} className="h-10 w-full rounded-md border bg-background px-3"><option value="">Use company default</option>{controlAccounts.filter((account) => account.controlPurpose === "trade_receivable").map((account) => <option key={account.id} value={account.id}>{account.code} — {account.name}</option>)}</select></label>} {["supplier", "both"].includes(party.type ?? "supplier") && <label>Trade payable account<select name="payableAccountId" defaultValue={party.payableAccountId ?? ""} className="h-10 w-full rounded-md border bg-background px-3"><option value="">Use company default</option>{controlAccounts.filter((account) => account.controlPurpose === "trade_payable").map((account) => <option key={account.id} value={account.id}>{account.code} — {account.name}</option>)}</select></label>}<div className="md:col-span-2"><Button type="submit">Save changes</Button></div></form> : <><div className="grid gap-3 rounded-xl border bg-card p-5 sm:grid-cols-2"><div>Email: {party.email || "—"}</div><div>Phone: {party.phone || "—"}</div><div>Address: {party.address || "—"}</div><div>PAN: {party.panNumber ?? party.pan ?? "—"}</div><div>VAT: {party.vatNumber || "—"}</div><div>Tax status: {party.taxRegistrationStatus || "Unknown"}</div><div>Credit days: {party.creditDays ?? "—"}</div><div>Credit limit: {party.creditLimit ?? "—"}</div><div>Related party: {party.relatedPartyType ?? "none"}{party.relatedPartyFrom ? ` from ${party.relatedPartyFrom.slice(0,10)}` : ""}{party.relatedPartyTo ? ` to ${party.relatedPartyTo.slice(0,10)}` : ""}</div></div><div className="grid gap-3 rounded-xl border bg-card p-5 sm:grid-cols-2 lg:grid-cols-4"><div>Trade receivable<MoneyText value={moneyValue(party.tradeReceivableBalance)} /></div><div>Trade payable<MoneyText value={moneyValue(party.tradePayableBalance)} /></div><div>Net exposure<MoneyText value={moneyValue(party.netFinancialExposure)} /></div><div>Position: {party.financialPosition?.replace(/_/g, " ") ?? "net zero"}</div><div>Customer advance<MoneyText value={moneyValue(party.customerAdvanceBalance)} /></div><div>Supplier advance<MoneyText value={moneyValue(party.supplierAdvanceBalance)} /></div><div><span className="text-xs">Unaged opening receivable</span><MoneyText value={moneyValue(party.unagedOpeningReceivableBalance)} /></div><div><span className="text-xs">Unaged opening payable</span><MoneyText value={moneyValue(party.unagedOpeningPayableBalance)} /></div><div>Overdue receivable<MoneyText value={moneyValue(party.overdueReceivable)} /></div><div>Overdue payable<MoneyText value={moneyValue(party.overduePayable)} /></div></div>{party.openDocuments && party.openDocuments.length > 0 && <div className="rounded-xl border bg-card p-5"><div className="mb-3 font-medium">Open documents</div>{party.openDocuments.map((document) => <div className="flex justify-between border-b py-2 text-sm" key={document.id}><span>{document.invoiceNo || document.type}{document.overdue ? " (Overdue)" : ""}</span><MoneyText value={moneyValue(document.outstanding)} /></div>)}</div>}</>}
     {aging && <section className="space-y-4 rounded-xl border bg-card p-5"><div className="flex flex-wrap items-end gap-3"><div className="font-medium">As-of aging</div><label>As of<Input type="date" value={agingAsOf} onChange={(event) => setAgingAsOf(event.target.value)} /></label><Button variant="outline" onClick={() => void loadAging()}>Refresh aging</Button></div><div className="grid gap-3 md:grid-cols-2">{(["receivable", "payable"] as const).map((kind) => <div className="rounded-lg border p-3" key={kind}><div className="mb-2 font-medium capitalize">{kind}</div><div className="grid grid-cols-2 gap-2 text-sm">{[["Current", "current"], ["1–30 days", "1_30"], ["31–60 days", "31_60"], ["61–90 days", "61_90"], ["Over 90 days", "over_90"]].map(([label, key]) => <div key={key}>{label}: <MoneyText value={moneyValue(aging[kind].totals[key])} /></div>)}</div><div className="mt-3 border-t pt-2 text-sm font-medium">Unaged opening balance: <MoneyText value={moneyValue(aging[kind].unagedOpeningBalance)} /></div></div>)}</div></section>}
     {opening && <form onSubmit={saveOpeningBalance} className="grid gap-4 rounded-xl border bg-card p-5 md:grid-cols-2">
@@ -149,6 +210,6 @@ export default function PartyProfilePage() {
       {openingDetails.data.length === 0 ? <p className="text-sm text-muted-foreground">No dated opening invoices have been reconciled.</p> : <div className="overflow-x-auto"><table className="w-full text-sm"><thead><tr className="border-b text-left"><th className="p-2">Account</th><th className="p-2">Reference</th><th className="p-2">Document date</th><th className="p-2">Due date</th><th className="p-2 text-right">Original</th><th className="p-2 text-right">Remaining</th></tr></thead><tbody>{openingDetails.data.map((detail) => <tr key={detail.id} className="border-b"><td className="p-2">{detail.account.code} — {detail.account.name}</td><td className="p-2">{detail.referenceNo}</td><td className="p-2">{new Date(detail.documentDate).toLocaleDateString()}</td><td className="p-2">{new Date(detail.dueDate).toLocaleDateString()}</td><td className="p-2 text-right"><MoneyText value={moneyValue(detail.amount)} /></td><td className="p-2 text-right"><MoneyText value={moneyValue(detail.remainingAmount)} /></td></tr>)}</tbody></table></div>}
     </section>}
     {party.openingVoucherId && <OpeningBalanceSettlementPanel partyId={id} openingVoucherId={party.openingVoucherId} />}
-    {statement && <section className="space-y-4 rounded-xl border bg-card p-5"><div className="flex flex-wrap items-end gap-3"><label>From<Input type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></label><label>To<Input type="date" value={to} onChange={(e) => setTo(e.target.value)} /></label><Button variant="outline" onClick={() => void loadStatement()}>Refresh</Button></div><div className="grid gap-3 sm:grid-cols-2"><div className="rounded-lg border p-3">Receivable: opening <MoneyText value={moneyValue(statement.receivable?.openingBalance)} /> · closing <MoneyText value={moneyValue(statement.receivable?.closingBalance)} /><div className="mt-1 text-xs text-muted-foreground">Unaged opening balance: <MoneyText value={moneyValue(statement.receivable?.unagedOpeningBalance)} /></div></div><div className="rounded-lg border p-3">Payable: opening <MoneyText value={moneyValue(statement.payable?.openingBalance)} /> · closing <MoneyText value={moneyValue(statement.payable?.closingBalance)} /><div className="mt-1 text-xs text-muted-foreground">Unaged opening balance: <MoneyText value={moneyValue(statement.payable?.unagedOpeningBalance)} /></div></div></div>{statement.movements.length === 0 ? <p className="py-6 text-center text-muted-foreground">No posted trade movements in this period.</p> : <div className="overflow-x-auto"><table className="w-full text-sm"><thead><tr className="border-b text-left"><th className="p-2">Date</th><th className="p-2">Reference</th><th className="p-2">Description</th><th className="p-2">Role</th><th className="p-2 text-right">Debit</th><th className="p-2 text-right">Credit</th><th className="p-2 text-right">Balance</th></tr></thead><tbody>{statement.movements.map((m, index) => <tr className="border-b" key={`${m.voucherNumber}-${index}`}><td className="p-2">{new Date(m.date).toLocaleDateString()}</td><td className="p-2">{m.voucherNumber || m.voucherType}</td><td className="p-2">{m.description}</td><td className="p-2 capitalize">{m.type}</td><td className="p-2 text-right"><MoneyText value={moneyValue(m.debit)} /></td><td className="p-2 text-right"><MoneyText value={moneyValue(m.credit)} /></td><td className="p-2 text-right"><MoneyText value={moneyValue(m.balance)} /></td></tr>)}</tbody></table></div>}</section>}
+    {statement && <section className="space-y-4 rounded-xl border bg-card p-5"><div className="flex flex-wrap items-end gap-3"><label>From<Input type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></label><label>To<Input type="date" value={to} onChange={(e) => setTo(e.target.value)} /></label><Button variant="outline" onClick={() => void loadStatement()}>Refresh</Button><Button variant="outline" onClick={() => void exportStatement().catch((e: unknown) => setError(e instanceof Error ? e.message : "Could not export statement."))}>Export CSV</Button></div><div className="grid gap-3 sm:grid-cols-2"><div className="rounded-lg border p-3">Receivable: opening <MoneyText value={moneyValue(statement.receivable?.openingBalance)} /> · closing <MoneyText value={moneyValue(statement.receivable?.closingBalance)} /><div className="mt-1 text-xs text-muted-foreground">Unaged opening balance: <MoneyText value={moneyValue(statement.receivable?.unagedOpeningBalance)} /></div></div><div className="rounded-lg border p-3">Payable: opening <MoneyText value={moneyValue(statement.payable?.openingBalance)} /> · closing <MoneyText value={moneyValue(statement.payable?.closingBalance)} /><div className="mt-1 text-xs text-muted-foreground">Unaged opening balance: <MoneyText value={moneyValue(statement.payable?.unagedOpeningBalance)} /></div></div></div>{statement.movements.length === 0 ? <p className="py-6 text-center text-muted-foreground">No posted trade movements in this period.</p> : <div className="overflow-x-auto"><table className="w-full text-sm"><thead><tr className="border-b text-left"><th className="p-2">Date</th><th className="p-2">Reference</th><th className="p-2">Description</th><th className="p-2">Role</th><th className="p-2 text-right">Debit</th><th className="p-2 text-right">Credit</th><th className="p-2 text-right">Balance</th></tr></thead><tbody>{statement.movements.map((m, index) => <tr className="border-b" key={`${m.voucherNumber}-${index}`}><td className="p-2">{new Date(m.date).toLocaleDateString()}</td><td className="p-2">{m.voucherNumber || m.voucherType}</td><td className="p-2">{m.description}</td><td className="p-2 capitalize">{m.type}</td><td className="p-2 text-right"><MoneyText value={moneyValue(m.debit)} /></td><td className="p-2 text-right"><MoneyText value={moneyValue(m.credit)} /></td><td className="p-2 text-right"><MoneyText value={moneyValue(m.balance)} /></td></tr>)}</tbody></table></div>}</section>}
   </div>;
 }

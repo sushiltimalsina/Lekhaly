@@ -1157,9 +1157,12 @@ run("Transaction posting on PostgreSQL", () => {
         },
         `reassign-opening-${openingParty.id}`
       );
-      expect(reassignedOpeningAllocation.allocations.map((allocation: any) => allocation.amount.toFixed(2)))
-        .toEqual(["1000.00", "330.00"]);
-      expect(reassignedOpeningAllocation.allocations[0].reassignmentOfAllocationId).toBe(originalOpeningAllocation.id);
+      expect(reassignedOpeningAllocation).toMatchObject({
+        allocations: [
+          { amount: new Prisma.Decimal(1000), reassignmentOfAllocationId: originalOpeningAllocation.id },
+          { amount: new Prisma.Decimal(330) }
+        ]
+      });
       const openingDetailAfterAllocation = await db.partyOpeningBalanceDetail.findUniqueOrThrow({
         where: { id: openingDetailId }
       });
@@ -1191,6 +1194,14 @@ run("Transaction posting on PostgreSQL", () => {
       expect(openingAging.payable.unagedOpeningBalance.toFixed(2)).toBe("7980.00");
       expect(openingAging.receivable.totals.current.toFixed(2)).toBe("4000.00");
       expect(openingAging.payable.totals.over_90.toFixed(2)).toBe("0.00");
+      const receivableBuckets = Object.values(openingAging.receivable.totals)
+        .reduce((total, amount) => total + Number(amount), 0);
+      const payableBuckets = Object.values(openingAging.payable.totals)
+        .reduce((total, amount) => total + Number(amount), 0);
+      expect((receivableBuckets + Number(openingAging.receivable.unagedOpeningBalance)).toFixed(2))
+        .toBe((openingInput.receivableAmount * openingInput.exchangeRate - 1330).toFixed(2));
+      expect((payableBuckets + Number(openingAging.payable.unagedOpeningBalance)).toFixed(2))
+        .toBe((openingInput.payableAmount * openingInput.exchangeRate - 2660).toFixed(2));
       const openingStatement = await parties.statement(user, openingParty.id, { from: date, to: new Date() });
       expect(openingStatement.receivable?.closingBalance.toFixed(2)).toBe("14630.00");
       expect(openingStatement.receivable?.unagedOpeningBalance.toFixed(2)).toBe("10630.00");

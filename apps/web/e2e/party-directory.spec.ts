@@ -1,6 +1,8 @@
+import { readFile } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
 
-test("customer directory shows live party data and opens a filtered statement", async ({ page }) => {
+test("customer directory shows live party data and opens a filtered statement", async ({ page }, testInfo) => {
+  test.setTimeout(120_000);
   await page.addInitScript(() => localStorage.setItem("lekhaly_token", "playwright-placeholder"));
   await page.route("**/v1/auth/company", (route) => route.fulfill({ json: { id: "company-1", name: "E2E Company", onboardingCompleted: true } }));
   await page.route("**/v1/parties?**", (route) => route.fulfill({ json: [{
@@ -11,6 +13,7 @@ test("customer directory shows live party data and opens a filtered statement", 
   const profile = {
     id: "party-1", companyId: "company-1", name: "Live Dual Party", type: "both", isActive: true,
     phone: "9800000000", email: "party@example.test", address: "Test address",
+    tradeReceivableBalance: "1250.00", creditLimit: "1000.00",
     unagedOpeningReceivableBalance: "125.00", unagedOpeningPayableBalance: "75.00"
   };
   let openingPosted = false;
@@ -24,6 +27,10 @@ test("customer directory shows live party data and opens a filtered statement", 
     }
     await route.fulfill({ json: { ...profile, openingVoucherId: openingPosted ? "opening-voucher-1" : null } });
   });
+  await page.route("**/v1/parties/party-1/duplicates", (route) => route.fulfill({ json: {
+    partyId: "party-1",
+    warnings: [{ id: "duplicate-1", name: "Existing Live Party", type: "customer", panNumber: "123456789", vatNumber: null, isActive: true, reasons: ["PAN"] }]
+  } }));
   await page.route("**/v1/parties/party-1/opening-balance", async (route) => {
     openingPayload = route.request().postDataJSON();
     openingPosted = true;
@@ -76,9 +83,13 @@ test("customer directory shows live party data and opens a filtered statement", 
   await page.route("**/v1/parties/party-1/statement?**", (route) => {
     statementFrom.push(new URL(route.request().url()).searchParams.get("from") ?? "");
     return route.fulfill({ json: {
-    partyId: "party-1", partyName: "Live Dual Party", from: null, to: "2026-12-07T00:00:00.000Z",
-    receivable: { openingBalance: "0.00", closingBalance: "1250.00" },
-    payable: { openingBalance: "0.00", closingBalance: "450.00" }, movements: []
+    partyId: "party-1", partyName: "Live Dual Party", from: "2026-01-01", to: "2026-12-07T00:00:00.000Z",
+    receivable: { openingBalance: "0.00", unagedOpeningBalance: "125.00", closingBalance: "1250.00" },
+    payable: { openingBalance: "0.00", unagedOpeningBalance: "75.00", closingBalance: "450.00" },
+    movements: [{
+      date: "2026-03-04T00:00:00.000Z", voucherNumber: "+1234", voucherType: "sales_invoice",
+      description: "=SUM(1,2)", type: "receivable", debit: "250.00", credit: "0.00", balance: "-250.00"
+    }]
     } });
   });
   await page.route("**/v1/parties/party-1/aging?**", (route) => route.fulfill({ json: {
@@ -92,8 +103,11 @@ test("customer directory shows live party data and opens a filtered statement", 
   await expect(page.getByText(/1,250\.00/)).toBeVisible();
   await expect(page.getByText(/450\.00/)).toBeVisible();
   await page.getByRole("link", { name: "View Live Dual Party" }).click();
-  await expect(page).toHaveURL(/\/parties\/party-1$/);
+  await expect(page).toHaveURL(/\/parties\/party-1$/, { timeout: 30_000 });
   await expect(page.getByText("Test address")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Possible duplicate records" })).toBeVisible();
+  await expect(page.getByText("Existing Live Party (customer) — matches PAN")).toBeVisible();
+  await expect(page.getByText(/Trade receivable credit limit exceeded by/)).toBeVisible();
   await expect(page.getByText("Unaged opening receivable")).toBeVisible();
   await page.getByRole("button", { name: "Aging" }).click();
   await expect(page.getByText("As-of aging")).toBeVisible();
@@ -110,6 +124,18 @@ test("customer directory shows live party data and opens a filtered statement", 
   await page.getByLabel("From").fill("2026-01-01");
   await page.getByRole("button", { name: "Refresh statement" }).click();
   await expect.poll(() => statementFrom[statementFrom.length - 1]).toBe("2026-01-01");
+  const statementDownload = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Export CSV" }).click();
+  const download = await statementDownload;
+  expect(download.suggestedFilename()).toBe("live_dual_party_statement.csv");
+  const exportPath = testInfo.outputPath(download.suggestedFilename());
+  await download.saveAs(exportPath);
+  const csv = await readFile(exportPath, "utf8");
+  expect(csv).toContain("Trade receivable,0.00,125.00,1250.00");
+  expect(csv).toContain("Trade payable,0.00,75.00,450.00");
+  expect(csv).toContain("From,2026-01-01");
+  expect(csv).toContain("To,2026-12-07T00:00:00.000Z");
+  expect(csv).toContain(`2026-03-04,'+1234,"'=SUM(1,2)",receivable,250.00,0.00,-250.00`);
 
   await page.getByRole("button", { name: "Opening balance" }).click();
   await page.getByLabel("Opening date").fill("2026-12-06");
