@@ -222,11 +222,20 @@ function SearchableSelect<T extends { id: string; name?: string }>(props: {
         const update = () => {
             const rect = buttonRef.current?.getBoundingClientRect();
             if (!rect) return;
+            const menuHeight = Math.max(120, Math.min(360, window.innerHeight - 16));
+            const menuWidth = Math.max(250, Math.min(rect.width, window.innerWidth - 16));
+            const spaceBelow = window.innerHeight - rect.bottom;
+            const spaceAbove = rect.top;
+            const openAbove = spaceBelow < menuHeight + 8 && spaceAbove > spaceBelow;
+            const top = openAbove
+                ? Math.max(8, rect.top - menuHeight - 8)
+                : Math.min(rect.bottom + 8, window.innerHeight - menuHeight - 8);
             setMenuStyle({
                 position: "fixed",
-                top: rect.bottom + 8,
-                left: rect.left,
-                width: rect.width,
+                top,
+                left: Math.max(8, Math.min(rect.left, window.innerWidth - menuWidth - 8)),
+                width: menuWidth,
+                maxHeight: menuHeight,
                 zIndex: 1000,
                 opacity: 1,
                 pointerEvents: "auto",

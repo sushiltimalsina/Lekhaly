@@ -1,0 +1,113 @@
+import { expect, test } from "@playwright/test";
+
+const party = {
+  id: "identity-party", name: "Dual Tax Party", address: "42 Test Road",
+  panNumber: "111111111", vatNumber: "222222222",
+};
+
+async function stubEditorApis(page: import("@playwright/test").Page, type: "customer" | "supplier") {
+  await page.addInitScript(() => localStorage.setItem("lekhaly_token", "playwright-placeholder"));
+  await page.route("**/v1/auth/company", (route) => route.fulfill({ json: { id: "company-1", name: "E2E Company", onboardingCompleted: true } }));
+  await page.route("**/v1/fiscal-sessions/active", (route) => route.fulfill({ status: 404, json: { message: "No active session" } }));
+  await page.route("**/v1/inventory/settings", (route) => route.fulfill({ json: { inventoryTrackingEnabled: false } }));
+  await page.route("**/v1/warehouses?**", (route) => route.fulfill({ json: [] }));
+  await page.route("**/v1/inventory/report?**", (route) => route.fulfill({ json: [] }));
+  await page.route("**/v1/inventory/goods-receipts?**", (route) => route.fulfill({ json: { data: [], meta: { total: 0, page: 1, lastPage: 1 } } }));
+  await page.route("**/v1/parties?**", (route) => route.fulfill({ json: [{
+    ...party, type, isActive: true, receivableAccountId: "ar-1", payableAccountId: "ap-1"
+  }] }));
+  await page.route("**/v1/accounts?**", (route) => route.fulfill({ json: [
+    { id: "ar-1", code: "1121", name: "Trade Receivable", type: "asset", isActive: true, isPostable: true },
+    { id: "ap-1", code: "3111", name: "Trade Payable", type: "liability", isActive: true, isPostable: true },
+  ] }));
+  await page.route("**/v1/items?**", (route) => route.fulfill({ json: [{
+    id: "imported-item", name: "Portable Computer", type: "goods", origin: "imported", unit: "each", sku: "PC-1",
+    hsCode: "8471.30", trackInventory: false, isActive: true, salesPrice: "100", purchasePrice: "80"
+  }] }));
+  await page.route("**/v1/bill-sundries?**", (route) => route.fulfill({ json: [] }));
+  await page.route("**/v1/taxes?**", (route) => route.fulfill({ json: [] }));
+  await page.route("**/v1/payment-methods?**", (route) => route.fulfill({ json: [{ id: "payment-method-1", name: "Credit", isActive: true }] }));
+  await page.route("**/v1/sale-types?**", (route) => route.fulfill({ json: [] }));
+  await page.route("**/v1/purchase-types?**", (route) => route.fulfill({ json: [] }));
+}
+
+async function expectPartyIdentity(page: import("@playwright/test").Page) {
+  await expect(page.getByText("PAN 111111111")).toBeVisible();
+  await expect(page.getByText("VAT 222222222")).toBeVisible();
+  await expect(page.getByText("42 Test Road")).toBeVisible();
+}
+
+async function selectSearchResult(page: import("@playwright/test").Page, name: string) {
+  const search = page.getByPlaceholder(/Type to search/);
+  await search.fill(name);
+  await page.getByText(name, { exact: true }).last().click();
+}
+
+test("desktop sales invoice shows customer PAN, VAT and address", async ({ page }) => {
+  await stubEditorApis(page, "customer");
+  await page.goto("/sales/create", { waitUntil: "domcontentloaded" });
+  await page.getByRole("button").filter({ hasText: "Search customer" }).click();
+  await selectSearchResult(page, "Dual Tax Party");
+  await expectPartyIdentity(page);
+});
+
+test("desktop purchase invoice shows supplier PAN, VAT and address", async ({ page }) => {
+  await stubEditorApis(page, "supplier");
+  await page.goto("/purchase/create", { waitUntil: "domcontentloaded" });
+  await page.getByRole("button").filter({ hasText: "Search vendor" }).click();
+  await selectSearchResult(page, "Dual Tax Party");
+  await expectPartyIdentity(page);
+});
+
+test("desktop purchase invoice blocks posting imported goods with an incomplete HS code before saving a draft", async ({ page }) => {
+  await stubEditorApis(page, "supplier");
+  await page.route("**/v1/items?**", (route) => route.fulfill({ json: [{
+    id: "imported-item", name: "Portable Computer", type: "goods", origin: "imported", unit: "each", sku: "PC-1",
+    hsCode: "847", trackInventory: false, isActive: true, salesPrice: "100", purchasePrice: "80"
+  }] }));
+  await page.route("**/v1/purchase-types?**", (route) => route.fulfill({ json: [{ id: "purchase-type-1", name: "Standard", isActive: true }] }));
+  let draftRequests = 0;
+  await page.route("**/v1/vouchers/draft", async (route) => {
+    draftRequests += 1;
+    await route.fulfill({ json: { id: "unexpected-draft" } });
+  });
+
+  await page.goto("/purchase/create", { waitUntil: "domcontentloaded" });
+  await page.getByRole("button").filter({ hasText: "Search vendor" }).click();
+  await selectSearchResult(page, "Dual Tax Party");
+  await page.getByLabel(/Vendor Invoice No/).fill("SUP-INV-1");
+  await page.getByRole("button").filter({ hasText: "Select payment method" }).click();
+  await page.getByText("Credit", { exact: true }).click();
+  await page.getByRole("button").filter({ hasText: "Select purchase type" }).click();
+  await page.getByText("Standard", { exact: true }).click();
+  await page.getByRole("button").filter({ hasText: "Search item" }).first().click();
+  const itemSearch = page.getByPlaceholder(/Type to search/);
+  await itemSearch.fill("Portable Computer");
+  await expect(page.getByText("HS code: 847 | Imported goods")).toBeVisible();
+  await page.getByText("Portable Computer [PC-1]", { exact: true }).last().click();
+  await page.getByRole("spinbutton").first().fill("1");
+  await page.getByRole("button", { name: "Post & Finalize" }).click();
+
+  await expect(page.getByText(/Imported goods require an HS code with at least four digits before posting/)).toBeVisible();
+  expect(draftRequests).toBe(0);
+});
+
+test("desktop sales return shows source customer PAN, VAT and address", async ({ page }) => {
+  await stubEditorApis(page, "customer");
+  const source = { id: "sales-source", type: "sales", status: "posted", invoiceNo: "INV-1", party, items: [] };
+  await page.route("**/v1/invoices?**", (route) => route.fulfill({ json: [source] }));
+  await page.route("**/v1/invoices/sales-source", (route) => route.fulfill({ json: source }));
+  await page.goto("/sales-return/create", { waitUntil: "domcontentloaded" });
+  await page.getByLabel("Original sales invoice").selectOption("sales-source");
+  await expectPartyIdentity(page);
+});
+
+test("desktop purchase return shows source supplier PAN, VAT and address", async ({ page }) => {
+  await stubEditorApis(page, "supplier");
+  const source = { id: "purchase-source", voucherType: "purchase", status: "posted", voucherNumber: "PUR-1", party, lines: [] };
+  await page.route("**/v1/vouchers?**", (route) => route.fulfill({ json: [source] }));
+  await page.route("**/v1/vouchers/purchase-source", (route) => route.fulfill({ json: source }));
+  await page.goto("/purchase-return/create", { waitUntil: "domcontentloaded" });
+  await page.getByLabel("Original purchase invoice").selectOption("purchase-source");
+  await expectPartyIdentity(page);
+});

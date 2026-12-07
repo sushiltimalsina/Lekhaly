@@ -175,11 +175,19 @@ function SearchableSelect<T extends { id: string; name?: string }>(props: {
         const update = () => {
             const rect = buttonRef.current?.getBoundingClientRect();
             if (!rect) return;
+            const menuHeight = Math.max(120, Math.min(360, window.innerHeight - 16));
+            const menuWidth = Math.max(250, Math.min(rect.width, window.innerWidth - 16));
+            const spaceBelow = window.innerHeight - rect.bottom;
+            const openAbove = spaceBelow < menuHeight + 8 && rect.top > spaceBelow;
+            const top = openAbove
+                ? Math.max(8, rect.top - menuHeight - 8)
+                : Math.min(rect.bottom + 8, window.innerHeight - menuHeight - 8);
             setMenuStyle({
                 position: "fixed",
-                top: rect.bottom + 8,
-                left: rect.left,
-                width: rect.width,
+                top,
+                left: Math.max(8, Math.min(rect.left, window.innerWidth - menuWidth - 8)),
+                width: menuWidth,
+                maxHeight: menuHeight,
                 zIndex: 1000,
                 opacity: 1,
                 pointerEvents: "auto",
@@ -358,6 +366,14 @@ const isoAddDays = (iso: string, days: number) => {
     d.setDate(d.getDate() + days);
     return d.toISOString().slice(0, 10);
 };
+
+function assertImportedGoodsHs(lines: Array<{ itemId?: string }>, items: ItemRecord[]) {
+    const missingIndex = lines.findIndex((line) => {
+        const item = items.find((candidate) => candidate.id === line.itemId);
+        return item?.type === "goods" && item.origin === "imported" && (item.hsCode?.replace(/\D/g, "").length ?? 0) < 4;
+    });
+    if (missingIndex >= 0) throw new Error(`Line ${missingIndex + 1}: Imported goods require an HS code with at least four digits before posting.`);
+}
 
 export default function PurchaseCreatePage() {
     const [mounted, setMounted] = React.useState(false);
@@ -998,16 +1014,18 @@ export default function PurchaseCreatePage() {
         setSending(true);
         try {
             const editId = searchParams.get("id");
+            const payload = buildPayload();
+            assertImportedGoodsHs(payload.lines, items);
             let id = editId;
 
             if (editId) {
-                const res = await updateVoucherDraft(editId, buildPayload());
+                const res = await updateVoucherDraft(editId, payload);
                 if (isOfflineQueuedResponse(res)) {
                     setError("Offline mode: draft saved to local storage. Go online to sync it with the server before posting.");
                     return;
                 }
             } else {
-                const res = await createVoucherDraft(buildPayload());
+                const res = await createVoucherDraft(payload);
                 if (isOfflineQueuedResponse(res)) {
                     setError("Offline mode: draft saved to local storage. Go online to sync it with the server before posting.");
                     return;
@@ -1278,6 +1296,16 @@ export default function PurchaseCreatePage() {
                                 New Vendor
                             </Button>
                         )}
+                        {parties.find((party) => party.id === form.partyId) && (() => {
+                            const party = parties.find((entry) => entry.id === form.partyId)!;
+                            return <div className="mt-2 text-xs text-muted-foreground">
+                                {party.address || "Address not recorded"} · {party.taxRegistrationStatus?.replace(/_/g, " ") || "registration not classified"}
+                                {party.panNumber ? ` · PAN ${party.panNumber}` : ""}
+                                {party.vatNumber ? ` · VAT ${party.vatNumber}` : ""}
+                                {!party.panNumber && !party.vatNumber ? " · no tax number recorded" : ""}
+                                {party.creditDays ? ` · ${party.creditDays} credit days` : ""}
+                            </div>;
+                        })()}
                     </div>
                 </section>
 
@@ -1369,8 +1397,10 @@ export default function PurchaseCreatePage() {
                                                                 return `${it.name}${sku}`;
                                                             }}
                                                             getDetail={(it) => {
+                                                                const hs = it.hsCode ? `HS code: ${it.hsCode} | ` : "";
+                                                                if (it.type === "goods" && it.origin === "imported") return `${hs}Imported goods`;
                                                                 if (it.type === "services") return "Service";
-                                                                return `Stock: ${it.stock ?? 0} ${it.unit ?? ""}`;
+                                                                return `${hs}Stock: ${it.stock ?? 0} ${it.unit ?? ""}`;
                                                             }}
                                                             onEnterNext={() => safeFocus(rowRefs.current.qty[idx])}
                                                             onKeyDownCustom={(e) => {
