@@ -127,6 +127,93 @@ run("Transaction posting on PostgreSQL", () => {
     expect(updated).toMatchObject({ productType: "Updated equipment", size: "Large", model: "M-2", brand: "Lekhaly Pro" });
   });
 
+  it("capitalizes a landed cost once and reconciles the inventory layer to balanced GL", async () => {
+    await db.chartOfAccount.create({
+      data: { companyId: user.companyId, code: "1200", name: "Inventory Asset", type: "asset", isPostable: true }
+    });
+    const landedSupplier = await db.party.create({
+      data: { companyId: user.companyId, type: "supplier", name: "Landed cost supplier", address: "Supplier address", payableAccountId: payableId }
+    });
+    const landedItem = await db.item.create({
+      data: { companyId: user.companyId, name: "Landed cost test item", type: "goods", unit: "each", expenseAccountId: expenseId }
+    });
+    const receipt = await inventory.postGoodsReceipt(user, {
+      supplierId: landedSupplier.id, date, lines: [{ itemId: landedItem.id, qty: 2, rate: 20 }]
+    });
+    const purchase = await vouchers.createDraft(user, {
+      voucherType: "purchase", voucherDate: date, partyId: landedSupplier.id, goodsReceiptId: receipt.receiptId,
+      paymentMethodId, purchaseDocumentKind: "alternative", referenceNo: "LANDED-COST-PURCHASE-01",
+      lines: [
+        { itemId: landedItem.id, accountId: expenseId, qty: 2, debit: 40 },
+        { accountId: payableId, partyId: landedSupplier.id, credit: 40 }
+      ]
+    }) as { id: string };
+    await vouchers.post(user, purchase.id);
+    const purchaseLine = await db.voucherLine.findFirstOrThrow({ where: { voucherId: purchase.id, itemId: landedItem.id } });
+    const expense = await vouchers.createDraft(user, {
+      voucherType: "journal", voucherDate: date,
+      lines: [
+        { accountId: expenseId, debit: 10 },
+        { accountId: cashId, credit: 10 }
+      ]
+    }) as { id: string };
+    await vouchers.post(user, expense.id);
+    const receiptLine = await db.goodsReceiptLine.findFirstOrThrow({ where: { goodsReceiptId: receipt.receiptId, itemId: landedItem.id } });
+    const sourceLedgerId = receiptLine.stockLedgerId;
+    if (!sourceLedgerId) throw new Error("Goods receipt line is missing its stock-ledger link");
+    const sourceLedger = await db.stockLedger.findUniqueOrThrow({ where: { id: sourceLedgerId } });
+
+    const adjustment = await inventory.allocateLandedCost(user, {
+      expenseVoucherId: expense.id,
+      purchaseVoucherId: purchase.id,
+      allocationMethod: "value",
+      allocationLines: [{ purchaseVoucherLineId: purchaseLine.id, amount: 10 }]
+    });
+    expect(adjustment.allocatedAmount).toBe(10);
+    await assertBalanced(adjustment.adjustmentVoucherId);
+    expect((await db.stockLedger.findUniqueOrThrow({ where: { id: sourceLedger.id } })).amount.toFixed(2)).toBe("50.00");
+    const layer = await db.inventoryLayer.findFirstOrThrow({ where: { sourceLedgerId: sourceLedger.id } });
+    expect(layer.totalCost.toFixed(2)).toBe("50.00");
+    expect(layer.unitCost.toFixed(2)).toBe("25.00");
+    await expect(inventory.allocateLandedCost(user, {
+      expenseVoucherId: expense.id,
+      purchaseVoucherId: purchase.id,
+      allocationMethod: "value",
+      allocationLines: [{ purchaseVoucherLineId: purchaseLine.id, amount: 1 }]
+    })).rejects.toThrow("cannot exceed the expense voucher balance");
+
+    const consumedItem = await db.item.create({
+      data: { companyId: user.companyId, name: "Consumed landed cost item", type: "goods", unit: "each", expenseAccountId: expenseId }
+    });
+    const consumedReceipt = await inventory.postGoodsReceipt(user, {
+      supplierId: landedSupplier.id, date, lines: [{ itemId: consumedItem.id, qty: 2, rate: 20 }]
+    });
+    const consumedPurchase = await vouchers.createDraft(user, {
+      voucherType: "purchase", voucherDate: date, partyId: landedSupplier.id, goodsReceiptId: consumedReceipt.receiptId,
+      paymentMethodId, purchaseDocumentKind: "alternative", referenceNo: "LANDED-COST-PURCHASE-02",
+      lines: [
+        { itemId: consumedItem.id, accountId: expenseId, qty: 2, debit: 40 },
+        { accountId: payableId, partyId: landedSupplier.id, credit: 40 }
+      ]
+    }) as { id: string };
+    await vouchers.post(user, consumedPurchase.id);
+    const consumedLine = await db.voucherLine.findFirstOrThrow({ where: { voucherId: consumedPurchase.id, itemId: consumedItem.id } });
+    const lateExpense = await vouchers.createDraft(user, {
+      voucherType: "journal", voucherDate: date,
+      lines: [{ accountId: expenseId, debit: 5 }, { accountId: cashId, credit: 5 }]
+    }) as { id: string };
+    await vouchers.post(user, lateExpense.id);
+    await db.$transaction((tx) => inventory.consumeInventoryCost(tx, {
+      companyId: user.companyId, itemId: consumedItem.id, qty: new Prisma.Decimal(1), costingMethod: "fifo"
+    }));
+    await expect(inventory.allocateLandedCost(user, {
+      expenseVoucherId: lateExpense.id,
+      purchaseVoucherId: consumedPurchase.id,
+      allocationMethod: "value",
+      allocationLines: [{ purchaseVoucherLineId: consumedLine.id, amount: 5 }]
+    })).rejects.toThrow("before any of the received stock is consumed");
+  });
+
   it("posts a taxable service invoice once and serializes two competing sales returns", async () => {
     const created = await invoices.createDraft(user, {
       type: "sales", date, partyId: customerId, receivableAccountId: receivableId, paymentMethodId,

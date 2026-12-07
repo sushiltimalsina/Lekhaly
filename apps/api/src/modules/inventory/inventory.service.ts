@@ -3854,7 +3854,7 @@ export class InventoryService {
         const originalLine = purchaseVoucher.lines.find(pl => pl.id === line.purchaseVoucherLineId);
         if (!originalLine) throw new BadRequestException("Original purchase voucher line not found");
 
-        const stockLedgers = await tx.stockLedger.findMany({
+        let stockLedgers = await tx.stockLedger.findMany({
           where: {
             voucherId: purchaseVoucher.id,
             itemId: line.itemId ?? undefined,
@@ -3866,38 +3866,66 @@ export class InventoryService {
           }
         });
 
+        // Goods-receipt-backed purchases use the receipt ledger as the stock
+        // source; the posted purchase voucher intentionally creates no second
+        // stock movement. Follow the receipt-line link in that case.
+        if (stockLedgers.length === 0 && (purchaseVoucher.goodsReceiptId || purchaseVoucher.purchaseOrderId)) {
+          const receiptScope = purchaseVoucher.goodsReceiptId
+            ? { id: purchaseVoucher.goodsReceiptId }
+            : { purchaseOrderId: purchaseVoucher.purchaseOrderId };
+          const receiptLines = await (tx as any).goodsReceiptLine.findMany({
+            where: {
+              itemId: line.itemId,
+              goodsReceipt: { ...receiptScope, companyId: user.companyId, status: "posted" },
+              warehouseId: originalLine.warehouseId,
+              binId: originalLine.binId,
+              batchNo: originalLine.batchNo,
+              lotNo: originalLine.lotNo
+            }
+          });
+          const receiptQty = receiptLines.reduce((sum: Prisma.Decimal, receiptLine: any) => sum.add(receiptLine.qty), new Prisma.Decimal(0));
+          if (!receiptQty.equals(line.qty)) {
+            throw new BadRequestException(`Goods receipt quantity does not match purchase line for ${line.itemName}`);
+          }
+          const ledgerIds = receiptLines.map((receiptLine: any) => receiptLine.stockLedgerId).filter(Boolean);
+          stockLedgers = ledgerIds.length
+            ? await tx.stockLedger.findMany({ where: { id: { in: ledgerIds }, companyId: user.companyId } })
+            : [];
+        }
+
         if (stockLedgers.length === 0) {
           throw new BadRequestException(`No stock ledger entry found for item ${line.itemName} in purchase voucher`);
         }
-        const stockLedger = stockLedgers[0];
-
-        // Update StockLedger
-        const newLedgerAmount = stockLedger.amount.add(allocatedAmount);
-        const newLedgerRate = stockLedger.qtyIn.gt(0) ? newLedgerAmount.div(stockLedger.qtyIn) : new Prisma.Decimal(0);
-
-        await tx.stockLedger.update({
-          where: { id: stockLedger.id },
-          data: {
-            amount: newLedgerAmount,
-            rate: newLedgerRate
+        const ledgerQty = stockLedgers.reduce((sum, ledger) => sum.add(ledger.qtyIn), new Prisma.Decimal(0));
+        if (!ledgerQty.equals(line.qty)) {
+          throw new BadRequestException(`Stock ledger quantity does not match purchase line for ${line.itemName}`);
+        }
+        let ledgerCostRemaining = allocatedAmount;
+        for (const [index, stockLedger] of stockLedgers.entries()) {
+          const ledgerCost = index === stockLedgers.length - 1
+            ? ledgerCostRemaining
+            : new Prisma.Decimal(allocatedAmount.mul(stockLedger.qtyIn).div(line.qty).toFixed(2));
+          ledgerCostRemaining = ledgerCostRemaining.sub(ledgerCost);
+          const invLayer = await tx.inventoryLayer.findFirst({ where: { sourceLedgerId: stockLedger.id } });
+          if (invLayer && invLayer.remainingQty.lt(invLayer.qtyIn)) {
+            throw new BadRequestException("Allocate landed costs before any of the received stock is consumed");
           }
-        });
+          const newLedgerAmount = stockLedger.amount.add(ledgerCost);
+          const newLedgerRate = stockLedger.qtyIn.gt(0) ? newLedgerAmount.div(stockLedger.qtyIn) : new Prisma.Decimal(0);
 
-        // Update InventoryLayer
-        const invLayer = await tx.inventoryLayer.findFirst({
-          where: { sourceLedgerId: stockLedger.id }
-        });
-        if (invLayer) {
-          const newLayerCost = invLayer.totalCost.add(allocatedAmount);
-          const newLayerUnitCost = invLayer.qtyIn.gt(0) ? newLayerCost.div(invLayer.qtyIn) : new Prisma.Decimal(0);
-
-          await tx.inventoryLayer.update({
-            where: { id: invLayer.id },
-            data: {
-              totalCost: newLayerCost,
-              unitCost: newLayerUnitCost
-            }
+          await tx.stockLedger.update({
+            where: { id: stockLedger.id },
+            data: { amount: newLedgerAmount, rate: newLedgerRate }
           });
+
+          if (invLayer) {
+            const newLayerCost = invLayer.totalCost.add(ledgerCost);
+            const newLayerUnitCost = invLayer.qtyIn.gt(0) ? newLayerCost.div(invLayer.qtyIn) : new Prisma.Decimal(0);
+            await tx.inventoryLayer.update({
+              where: { id: invLayer.id },
+              data: { totalCost: newLayerCost, unitCost: newLayerUnitCost }
+            });
+          }
         }
 
         // Prepare adjusting GL VoucherLine (Debit Inventory Asset)
