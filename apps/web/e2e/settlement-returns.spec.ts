@@ -52,3 +52,37 @@ test("purchase return debit allocates to a customer refund receipt", async ({ pa
   await expect(page.getByText(/Allocation saved/)).toBeVisible();
   expect(allocated()).toBeTruthy();
 });
+
+test("customer sales credit allocates against an open sales invoice", async ({ page }) => {
+  await stubSession(page);
+  await page.route("**/v1/invoices/customer-credit-invoice", (route) => route.fulfill({ json: {
+    id: "customer-credit-invoice", type: "sales", status: "posted", invoiceNumber: "INV-2", voucherId: "customer-credit-invoice",
+    partyId: "party-1", partyName: "Acme Customer", documentCurrency: "NPR", createdAt: "2026-12-01T00:00:00.000Z",
+    subtotal: "125", vatAmount: "0", total: "125", items: [], party: { name: "Acme Customer" }
+  } }));
+  const allocated = await stubAllocation(page, "customer-credit-invoice", "sales_invoice", "customer-credit-note", "sales_return");
+  await page.goto("/sales/customer-credit-invoice");
+  await expect(page.getByText("Settlement allocation")).toBeVisible();
+  await page.getByLabel("Settlement or credit document").selectOption("customer-credit-note");
+  await page.getByLabel("Allocation amount").fill("75");
+  await page.getByRole("button", { name: "Allocate" }).click();
+  await expect(page.getByText(/Allocation saved/)).toBeVisible();
+  expect(allocated()).toBeTruthy();
+});
+
+test("supplier purchase credit allocates against an open purchase", async ({ page }) => {
+  await stubSession(page);
+  await page.route("**/v1/vouchers/supplier-credit-purchase", (route) => route.fulfill({ json: {
+    id: "supplier-credit-purchase", voucherType: "purchase", status: "posted", voucherNumber: "PUR-2",
+    partyId: "party-1", partyName: "Acme Supplier", documentCurrency: "NPR", voucherDate: "2026-12-01T00:00:00.000Z",
+    total: "125", lines: [], party: { name: "Acme Supplier" }
+  } }));
+  const allocated = await stubAllocation(page, "supplier-credit-purchase", "purchase", "supplier-credit-note", "purchase_return");
+  await page.goto("/purchase/supplier-credit-purchase");
+  await expect(page.getByText("Settlement allocation")).toBeVisible();
+  await page.getByLabel("Settlement or credit document").selectOption("supplier-credit-note");
+  await page.getByLabel("Allocation amount").fill("75");
+  await page.getByRole("button", { name: "Allocate" }).click();
+  await expect(page.getByText(/Allocation saved/)).toBeVisible();
+  expect(allocated()).toBeTruthy();
+});

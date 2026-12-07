@@ -250,3 +250,9 @@ Append entries chronologically. Do not rewrite earlier results.
 - Fixed the shared searchable ledger picker in web and desktop to open above its anchor when the remaining viewport space is too small.
 - Verification: mixed-tender browser journey 1/1; API/web/desktop typechecks passed. Actual posting remains covered by the guarded PostgreSQL mixed-tender integration case.
 - Remaining: real API draft/post E2E and desktop browser workflow.
+
+## 2026-12-07 — F08 customer and supplier credit allocation browser coverage
+
+- Expanded return settlement journeys to apply customer credit notes against open sales invoices and supplier credit notes against open purchases. Assertions cover selected source/target, amount, API request and saved state.
+- Verification: Chromium settlement-return suite 4/4 passed; API responses are mocked, while allocation balances and accounting posting remain covered by guarded PostgreSQL integration.
+- F08 remains IMPLEMENTED_UNVERIFIED pending real-API browser allocation and balance/reporting acceptance. Next: real API receipt/payment draft→edit/retrieve→post→allocate journey (F04/F05). F01 remains explicitly unfinished.

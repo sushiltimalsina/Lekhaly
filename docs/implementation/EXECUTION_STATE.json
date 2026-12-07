@@ -1,6 +1,6 @@
 ﻿{
     "phase":  "P0 invoice settlement and balance allocation",
-    "current_task_id":  "F08",
+    "current_task_id":  "F04",
     "current_task_status":  "IN_PROGRESS",
     "parent_task_ids":  [
                             "F01",
@@ -95,7 +95,7 @@
                               "PM18":  "NOT_STARTED"
                           },
     "last_completed_task":  "F10 six-form draft create/edit/persist/retrieve and return source-link fix; F11 imported HS validation and return print snapshots; F09 allocation-based overdue amounts; F13 sales party-statement and output VAT-register/GL reconciliation; F20 receipt-backed landed-cost adjustment and consumed-stock safety",
-    "next_executable_task":  "F08: verify unapplied customer/supplier credit balances, source/target capacity and allocation UI for both role directions; add focused web/desktop coverage. Then complete real API save/post/allocate E2E from prefilled receipt/payment, desktop browser flows, F10 six-form identity/print matrix and F12-F15 reconciliation/P0 integration. PM04 balanced opening vouchers and PM05 advances/overdue remain open. Then continue F20 multi-receipt and late-arriving costs. F01 remains pending; all 35 parent IDs tracked.",
+    "next_executable_task":  "F04/F05: build a browser path against the real API for receipt/payment draft creation, edit/retrieve, posting, then allocate; retain mock UI journeys as presentation tests. Next run the desktop transaction flow and complete the F10/F11 six-form field/print matrix, F12 integration, F13 reconciliation, F14 print outputs, F15 PostgreSQL/P0 regression. F01 remains explicitly unfinished pending safe migration preflight/deploy evidence; do not use configured production DB. After P0, continue executable P1-P3 and PM tasks; no merge.",
     "completed_task_ids":  [
                                "PH3-MOBILE-RETURNS",
                                "F02",
@@ -175,7 +175,7 @@
                                      },
     "latest_commit_reference":  "e1fb70c8",
     "latest_migration_status":  "The complete migration SQL chain and new order-due-date migration were applied in order to isolated local PostgreSQL database lekhaly_tx_settlement_alloc_20261207; feature integration passed. Prisma migrate deploy itself remains blocked by schema-engine spawn EPERM.",
-    "resumption_instructions":  "Current commit 0c891f77. F21 customs reference/date persist through purchase voucher draft create/edit/retrieve/post/print; isolated PostgreSQL+print 14/14, API/web/desktop types passed. Playwright @playwright/test and Chromium now work; login E2E passes 1/1, so expand browser tests to settlement/refund (no longer a harness blocker). PM01-PM18 are tracked separately, all 35 F parent IDs remain tracked, F01 is pending. Local PM inspection confirmed hardcoded samples/static metrics on customer/vendor pages. Fix `PartiesService.list(includeBalance)` (all party-tagged lines are improperly grouped), support role-type=both, audit exact 1121/3111 mapping and transaction paths, then connect live portals. Continue outstanding P0 tasks, no production DB access, and never stage unrelated generated dist/tsbuildinfo. Playwright harness package and login smoke are now committed/pending checkpoint; browser test passes 1/1 after elevated launch. `PartiesService.list` still has indiscriminate party-line aggregation; do not wire those balances into portal summaries.",
+    "resumption_instructions":  "F04/F05: verify real API receipt/payment draft creation, edit/retrieve, post and allocate using the local isolated test setup. Then desktop transaction flow, six-form validation/print matrix, F12-F15 closeout and PM04/PM05 follow-up. Browser return/refund suite passed 4/4 including customer and supplier credit allocation with mocked API. F01 is explicitly unfinished; never use configured production DB. Keep all 35 F task groups tracked; continue P1-P3 executable backlog after P0.",
     "party_master_task_ids":  [
                                   "PM01",
                                   "PM02",
