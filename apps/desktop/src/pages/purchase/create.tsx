@@ -447,6 +447,8 @@ export default function PurchaseCreatePage() {
         vendorInvoiceDate: { bs: "", ad: "" },
         referenceNo: "",
         vendorInvoiceNo: "",
+        purchaseDocumentKind: "supplier_invoice" as "supplier_invoice" | "alternative",
+        purchaseEvidenceRef: "",
         paymentMethod: "" as any,
         paymentMethodId: "",
         purchaseType: "vat_13" as any,
@@ -601,6 +603,8 @@ export default function PurchaseCreatePage() {
                                     partyId: draft.partyId || "",
                                     referenceNo: draft.referenceNo || draft.sourceNo || f.referenceNo,
                                     vendorInvoiceNo: draft.vendorInvoiceNo || "",
+                                    purchaseDocumentKind: draft.purchaseDocumentKind === "alternative" ? "alternative" : "supplier_invoice",
+                                    purchaseEvidenceRef: draft.purchaseEvidenceRef || "",
                                     purchaseType: draft.purchaseType || f.purchaseType || "vat_13",
                                     memo: draft.memo || f.memo,
                                     notes: draft.notes || f.notes,
@@ -663,6 +667,8 @@ export default function PurchaseCreatePage() {
                             referenceNo: v.referenceNo || "",
                             purchaseDate: { ad: parseDate(v.voucherDate), bs: v.voucherDateBs || "" },
                             vendorInvoiceNo: v.vendorInvoiceNo || "",
+                            purchaseDocumentKind: v.purchaseDocumentKind === "alternative" ? "alternative" : "supplier_invoice",
+                            purchaseEvidenceRef: v.purchaseDocumentKind === "alternative" ? v.referenceNo || "" : "",
                             vendorInvoiceDate: {
                                 ad: parseDate(v.vendorInvoiceDate),
                                 bs: v.vendorInvoiceDate ? toBs(parseDate(v.vendorInvoiceDate)) : ""
@@ -736,7 +742,7 @@ export default function PurchaseCreatePage() {
 
     const billSundryComputed = React.useMemo(() => {
         const filteredRows = billSundries.filter(r => {
-            if (r.id === "vat" && form.purchaseType !== "vat_13") return false;
+            if (r.id === "vat" && (form.purchaseType !== "vat_13" || form.purchaseDocumentKind === "alternative")) return false;
             return true;
         });
 
@@ -837,19 +843,13 @@ export default function PurchaseCreatePage() {
     const removeSundry = (id: string) => setBillSundries((prev) => prev.filter((r) => r.id !== id));
 
     const buildPayload = (): VoucherDraftInput => {
-        if (!form.vendorInvoiceNo) {
-            throw new Error("Vendor Invoice No. is required.");
-        }
+        const alternative = form.purchaseDocumentKind === "alternative";
         if (!form.partyId) {
             throw new Error("Vendor is required.");
         }
         if (!form.payableAccountId) {
             throw new Error("Payable account is required. Please ensure liability accounts are set up.");
         }
-        if (!form.paymentMethodId) {
-            throw new Error("Please select a payment method.");
-        }
-
         // Validate Items lines
         lines.forEach((l, idx) => {
             if (!l.itemId) {
@@ -963,9 +963,10 @@ export default function PurchaseCreatePage() {
             memo: form.memo || "Purchase from vendor",
             additionalNote: form.notes || undefined,
             termsText: form.termsText,
-            referenceNo: form.referenceNo || undefined,
-            vendorInvoiceNo: form.vendorInvoiceNo || undefined,
-            vendorInvoiceDate: form.vendorInvoiceDate.ad || undefined,
+            referenceNo: alternative ? form.purchaseEvidenceRef.trim() : form.referenceNo || undefined,
+            vendorInvoiceNo: alternative ? undefined : form.vendorInvoiceNo.trim() || undefined,
+            vendorInvoiceDate: alternative ? undefined : form.vendorInvoiceDate.ad || undefined,
+            purchaseDocumentKind: form.purchaseDocumentKind,
             purchaseType: form.purchaseType,
             purchaseTypeId: form.purchaseTypeId || undefined,
             paymentMethodId: form.paymentMethodId || undefined,
@@ -1013,6 +1014,12 @@ export default function PurchaseCreatePage() {
         setSuccess(null);
         setSending(true);
         try {
+            const alternative = form.purchaseDocumentKind === "alternative";
+            if (!form.paymentMethodId) throw new Error("Please select a payment method before posting.");
+            if (alternative && !form.purchaseEvidenceRef.trim()) throw new Error("Enter the purchase evidence reference.");
+            if (!alternative && (!form.vendorInvoiceNo.trim() || !form.vendorInvoiceDate.ad)) {
+                throw new Error("Enter the supplier invoice number and date.");
+            }
             const editId = searchParams.get("id");
             const payload = buildPayload();
             assertImportedGoodsHs(payload.lines, items);
@@ -1105,7 +1112,7 @@ export default function PurchaseCreatePage() {
                             onEnterNext={() => safeFocus(vendorInvoiceDateRef.current)}
                             disabled={true} // Purchase date is entry date, non-editable
                         />
-                        <DualDateInput
+                        {form.purchaseDocumentKind === "supplier_invoice" && <DualDateInput
                             ref={vendorInvoiceDateRef}
                             label="Vendor Invoice Date"
                             value={form.vendorInvoiceDate}
@@ -1113,7 +1120,7 @@ export default function PurchaseCreatePage() {
                             onChange={(next) => setForm((f) => ({ ...f, vendorInvoiceDate: next }))}
                             onEnterNext={() => safeFocus(vendorInvoiceNoRef.current)}
                             disabled={!isEditMode}
-                        />
+                        />}
                     </div>
 
                     <div className="grid gap-6 lg:grid-cols-12 lg:pr-[300px]">
@@ -1137,10 +1144,21 @@ export default function PurchaseCreatePage() {
                             </label>
 
                             <label className="space-y-1 text-sm">
+                                <span className="text-xs text-muted-foreground">Purchase documentation</span>
+                                <select aria-label="Purchase documentation" className="block h-10 w-full rounded-md border bg-background px-2"
+                                    value={form.purchaseDocumentKind} disabled={!isEditMode}
+                                    onChange={(event) => setForm((current) => ({
+                                        ...current,
+                                        purchaseDocumentKind: event.target.value === "alternative" ? "alternative" : "supplier_invoice"
+                                    }))}>
+                                    <option value="supplier_invoice">Supplier invoice</option>
+                                    <option value="alternative">Alternative purchase evidence</option>
+                                </select>
+                            </label>
+
+                            {form.purchaseDocumentKind === "supplier_invoice" ? <label className="space-y-1 text-sm">
                                 <span className="text-xs text-muted-foreground">Vendor Invoice No. <span className="text-red-500">*</span></span>
-                                <Input
-                                    ref={vendorInvoiceNoRef}
-                                    value={form.vendorInvoiceNo}
+                                <Input ref={vendorInvoiceNoRef} value={form.vendorInvoiceNo}
                                     onChange={(e) => setForm((f) => ({ ...f, vendorInvoiceNo: e.target.value }))}
                                     onKeyDown={(e) => {
                                         if (e.key === "Enter") {
@@ -1148,12 +1166,15 @@ export default function PurchaseCreatePage() {
                                             e.preventDefault();
                                             safeFocus(memoRef.current);
                                         }
-                                    }}
-                                    placeholder="Enter physical invoice number"
-                                    className="h-11 rounded-2xl bg-slate-50/60 dark:bg-slate-900/60"
-                                    disabled={!isEditMode}
-                                />
-                            </label>
+                                    }} placeholder="Enter physical invoice number"
+                                    className="h-11 rounded-2xl bg-slate-50/60 dark:bg-slate-900/60" disabled={!isEditMode} />
+                            </label> : <label className="space-y-1 text-sm">
+                                <span className="text-xs text-muted-foreground">Evidence reference <span className="text-red-500">*</span></span>
+                                <Input aria-label="Evidence reference" value={form.purchaseEvidenceRef}
+                                    onChange={(e) => setForm((f) => ({ ...f, purchaseEvidenceRef: e.target.value }))}
+                                    placeholder="Enter supporting document reference"
+                                    className="h-11 rounded-2xl bg-slate-50/60 dark:bg-slate-900/60" disabled={!isEditMode} />
+                            </label>}
 
 
                         </div>
@@ -1249,14 +1270,14 @@ export default function PurchaseCreatePage() {
                                 onEnterNext={() => safeFocus(vendorInvoiceDateRef.current)}
                                 disabled={true}
                             />
-                            <DualDateInput
+                            {form.purchaseDocumentKind === "supplier_invoice" && <DualDateInput
                                 label="Vendor Invoice Date"
                                 value={form.vendorInvoiceDate}
                                 accentColor="bg-orange-600"
                                 onChange={(next) => setForm((f) => ({ ...f, vendorInvoiceDate: next }))}
                                 onEnterNext={() => safeFocus(vendorInvoiceNoRef.current)}
                                 disabled={!isEditMode}
-                            />
+                            />}
                         </div>
                     </div>
                 </section>

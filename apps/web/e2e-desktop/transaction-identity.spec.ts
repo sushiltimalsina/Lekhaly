@@ -51,12 +51,55 @@ test("desktop sales invoice shows customer PAN, VAT and address", async ({ page 
   await expectPartyIdentity(page);
 });
 
+test("desktop sales invoice saves a draft without a payment method but requires one before posting", async ({ page }) => {
+  await stubEditorApis(page, "customer");
+  await page.route("**/v1/sale-types?**", (route) => route.fulfill({ json: [{ id: "sale-type-1", name: "Standard" }] }));
+  let draftRequests = 0;
+  let savedPayload: Record<string, any> | undefined;
+  await page.route("**/v1/invoices/draft", async (route) => {
+    draftRequests += 1;
+    savedPayload = route.request().postDataJSON();
+    await route.fulfill({ status: 201, json: { id: "incomplete-sales-draft", status: "draft" } });
+  });
+
+  await page.goto("/sales/create", { waitUntil: "domcontentloaded" });
+  await page.getByRole("button").filter({ hasText: "Search customer" }).click();
+  await selectSearchResult(page, "Dual Tax Party");
+  await page.getByRole("button").filter({ hasText: "Select sales type" }).click();
+  await page.getByText("Standard", { exact: true }).click();
+  await page.getByRole("button").filter({ hasText: "Search item" }).first().click();
+  await page.getByPlaceholder(/Type to search/).fill("Portable Computer");
+  await page.getByText("Portable Computer [PC-1]", { exact: true }).last().click();
+  await page.getByRole("spinbutton").first().fill("1");
+  await page.getByRole("button", { name: "Save Draft" }).click();
+
+  await expect(page.getByText(/Saved draft/i)).toBeVisible();
+  expect(draftRequests).toBe(1);
+  expect(savedPayload?.paymentMethodId).toBeUndefined();
+  await page.getByRole("button", { name: "Post & Finalize" }).click();
+  await expect(page.getByText("Please select a payment method before posting.")).toBeVisible();
+  expect(draftRequests).toBe(1);
+});
+
 test("desktop purchase invoice shows supplier PAN, VAT and address", async ({ page }) => {
   await stubEditorApis(page, "supplier");
   await page.goto("/purchase/create", { waitUntil: "domcontentloaded" });
   await page.getByRole("button").filter({ hasText: "Search vendor" }).click();
   await selectSearchResult(page, "Dual Tax Party");
   await expectPartyIdentity(page);
+});
+
+test("desktop purchase documentation type switches supplier invoice fields to alternative evidence", async ({ page }) => {
+  await stubEditorApis(page, "supplier");
+  await page.goto("/purchase/create", { waitUntil: "domcontentloaded" });
+  await expect(page.getByLabel(/Vendor Invoice No/)).toBeVisible();
+  await expect(page.getByText("Vendor Invoice Date").first()).toBeVisible();
+
+  await page.getByLabel("Purchase documentation").selectOption("alternative");
+
+  await expect(page.getByLabel("Evidence reference")).toBeVisible();
+  await expect(page.getByLabel(/Vendor Invoice No/)).toHaveCount(0);
+  await expect(page.getByText("Vendor Invoice Date")).toHaveCount(0);
 });
 
 test("desktop purchase invoice blocks posting imported goods with an incomplete HS code before saving a draft", async ({ page }) => {
@@ -90,6 +133,45 @@ test("desktop purchase invoice blocks posting imported goods with an incomplete 
 
   await expect(page.getByText(/Imported goods require an HS code with at least four digits before posting/)).toBeVisible();
   expect(draftRequests).toBe(0);
+});
+
+test("desktop purchase invoice saves a draft without posting-only payment and supplier evidence", async ({ page }) => {
+  await stubEditorApis(page, "supplier");
+  await page.route("**/v1/purchase-types?**", (route) => route.fulfill({ json: [{ id: "purchase-type-1", name: "Standard" }] }));
+  let draftRequests = 0;
+  let savedPayload: Record<string, any> | undefined;
+  await page.route("**/v1/vouchers/draft", async (route) => {
+    draftRequests += 1;
+    savedPayload = route.request().postDataJSON();
+    await route.fulfill({ status: 201, json: { id: "incomplete-purchase-draft", status: "draft" } });
+  });
+
+  await page.goto("/purchase/create", { waitUntil: "domcontentloaded" });
+  await page.getByRole("button").filter({ hasText: "Search vendor" }).click();
+  await selectSearchResult(page, "Dual Tax Party");
+  await page.getByLabel("Purchase documentation").selectOption("alternative");
+  await page.getByRole("button").filter({ hasText: "Select purchase type" }).click();
+  await page.getByText("Standard", { exact: true }).click();
+  await page.getByRole("button").filter({ hasText: "Search item" }).first().click();
+  await page.getByPlaceholder(/Type to search/).fill("Portable Computer");
+  await page.getByText("Portable Computer [PC-1]", { exact: true }).last().click();
+  await page.getByRole("spinbutton").first().fill("1");
+  await page.getByRole("button", { name: "Save Draft" }).click();
+
+  await expect(page.getByText(/Saved draft/i)).toBeVisible();
+  expect(draftRequests).toBe(1);
+  expect(savedPayload?.paymentMethodId).toBeUndefined();
+  expect(savedPayload?.vendorInvoiceNo).toBeUndefined();
+  expect(savedPayload?.vendorInvoiceDate).toBeUndefined();
+  expect(savedPayload?.purchaseDocumentKind).toBe("alternative");
+
+  await page.getByRole("button", { name: "Post & Finalize" }).click();
+  await expect(page.getByText("Please select a payment method before posting.")).toBeVisible();
+  await page.getByRole("button").filter({ hasText: "Select payment method" }).click();
+  await page.getByText("Credit", { exact: true }).click();
+  await page.getByRole("button", { name: "Post & Finalize" }).click();
+  await expect(page.getByText("Enter the purchase evidence reference.")).toBeVisible();
+  expect(draftRequests).toBe(1);
 });
 
 test("desktop sales return shows source customer PAN, VAT and address", async ({ page }) => {

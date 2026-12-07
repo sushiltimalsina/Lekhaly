@@ -1034,20 +1034,12 @@ function PurchaseDocumentContent({ mode }: { mode: PurchaseDocumentMode }) {
 
     const buildPayload = (): VoucherDraftInput => {
         const alternative = form.purchaseDocumentKind === "alternative";
-        if (alternative && !form.purchaseEvidenceRef.trim()) throw new Error("Enter the purchase evidence reference.");
-        if (!alternative && (!form.vendorInvoiceNo.trim() || !form.vendorInvoiceDate.ad)) {
-            throw new Error("Enter the supplier invoice number and date.");
-        }
         if (!form.partyId) {
             throw new Error("Vendor is required.");
         }
         if (!form.payableAccountId) {
             throw new Error("Payable account is required. Please ensure liability accounts are set up.");
         }
-        if (!form.paymentMethodId) {
-            throw new Error("Please select a payment method.");
-        }
-
         // Validate Items lines
         lines.forEach((l, idx) => {
             if (!l.itemId) {
@@ -1318,6 +1310,12 @@ function PurchaseDocumentContent({ mode }: { mode: PurchaseDocumentMode }) {
         setSuccess(null);
         setSending(true);
         try {
+            const alternative = form.purchaseDocumentKind === "alternative";
+            if (!form.paymentMethodId) throw new Error("Please select a payment method before posting.");
+            if (alternative && !form.purchaseEvidenceRef.trim()) throw new Error("Enter the purchase evidence reference.");
+            if (!alternative && (!form.vendorInvoiceNo.trim() || !form.vendorInvoiceDate.ad)) {
+                throw new Error("Enter the supplier invoice number and date.");
+            }
             const editId = searchParams.get("id");
             const payload = buildPayload();
             assertImportedGoodsHs(payload.lines, items);

@@ -95,7 +95,7 @@
                               "PM18":  "NOT_STARTED"
                           },
     "last_completed_task":  "F10 six-form draft create/edit/persist/retrieve and return source-link fix; F11 imported HS validation and return print snapshots; F09 allocation-based overdue amounts; F13 sales party-statement and output VAT-register/GL reconciliation; F14 six-document print-field verification; F20 receipt-backed landed-cost adjustment and consumed-stock safety",
-    "next_executable_task":  "F10/F11: complete the conditional header and draft/post matrix across sales/purchase invoices, sales/purchase returns, receipts and payments. Verify mandatory fields, conditional PAN/VAT registration and address evidence, HS applicability/source snapshots, and due-date behavior in web and desktop. Then complete live-API settlement, F12/F13 reconciliation, and F01/F15 migration safety. F14 is VERIFIED. F01 remains unfinished; preserve all 35 parent IDs and PM groups; do not access configured accounting DB or merge.",
+    "next_executable_task":  "F10/F11: web sales invoice draft without payment method verified by Chromium 6/6; desktop purchase draft without payment method and conditional supplier evidence verified 1/1, plus desktop identity/HS suite 8/8; combined desktop identity and settlement regression 12/12. Web and desktop TypeScript checks pass. Continue remaining six-form field/draft matrix, then live-API settlement, F12/F13 reconciliation, F01/F15 migration safety, and PM01-PM06/PM18. F14 is VERIFIED. F01 remains unfinished; preserve all 35 parent IDs and PM groups; do not access configured accounting DB or merge.",
     "completed_task_ids":  [
                                "PH3-MOBILE-RETURNS",
                                "F02",

@@ -30,3 +30,5 @@ This report is maintained during execution. It is not a declaration of project c
 - F11 HS UI progress: web and desktop sales/purchase item selectors now display imported HS codes; Chromium invoice selector checks confirm search and display of `8471.30`. Combined four-page identity/HS suite passed 4/4; web and desktop typechecks passed. Backend imported-code validation is covered by existing transaction rule and PostgreSQL tests; remaining six-form conditional audit continues.
 
 The exact checkpoint and resumption action are in `EXECUTION_STATE.json`.
+
+- Continuation checkpoint 2026-12-07: web sales and desktop purchase draft/post split implemented and focused browser/typechecks passed; F10 remains open pending all six forms and live-API settlement. Desktop identity/HS/draft suite 8/8 and combined desktop settlement regression 12/12; web suite 6/6. Party Master backlog PM01-PM18 remains tracked separately, with PM01-PM06 and PM18 still part of P0 closeout.

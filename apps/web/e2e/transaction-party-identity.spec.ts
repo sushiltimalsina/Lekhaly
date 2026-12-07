@@ -112,3 +112,28 @@ test("sales invoice blocks posting imported goods with an incomplete HS code bef
   await expect(page.getByText(/Imported goods require an HS code with at least four digits before posting/)).toBeVisible();
   expect(draftRequests).toBe(0);
 });
+
+test("sales invoice saves a draft without a payment method but requires one before posting", async ({ page }) => {
+  let draftRequests = 0;
+  let savedPayload: Record<string, any> | undefined;
+  await page.route("**/v1/invoices/draft", async (route) => {
+    draftRequests += 1;
+    savedPayload = route.request().postDataJSON();
+    await route.fulfill({ status: 201, json: { id: "incomplete-sales-draft", status: "draft" } });
+  });
+
+  await page.goto("/sales/create");
+  await selectParty(page);
+  await page.getByRole("button").filter({ hasText: "Search item" }).first().click();
+  await page.getByPlaceholder(/Type to search/).fill("Portable Computer");
+  await page.getByText("Portable Computer [PC-1]", { exact: true }).click();
+  await page.getByRole("spinbutton").first().fill("1");
+  await page.getByRole("button", { name: "Save Draft" }).click();
+
+  await expect(page.getByText(/Saved draft/i)).toBeVisible();
+  expect(draftRequests).toBe(1);
+  expect(savedPayload?.paymentMethodId).toBeUndefined();
+  await page.getByRole("button", { name: "Post & Finalize" }).click();
+  await expect(page.getByText("Please select a payment method before posting.")).toBeVisible();
+  expect(draftRequests).toBe(1);
+});

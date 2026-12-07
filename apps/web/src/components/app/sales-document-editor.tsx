@@ -1114,10 +1114,6 @@ function SalesDocumentContent({ mode }: { mode: DocumentMode }) {
     if (!form.partyId || !form.receivableAccountId) {
       throw new Error("Customer and receivable account are required.");
     }
-    if (!form.paymentMethodId) {
-      throw new Error("Please select a payment method.");
-    }
-
     const payloadItems = lines
       .filter((l) => l.itemId)
       .map((l, idx) => {
@@ -1353,6 +1349,7 @@ function SalesDocumentContent({ mode }: { mode: DocumentMode }) {
     setSuccess(null);
     setSending(true);
     try {
+      if (!form.paymentMethodId) throw new Error("Please select a payment method before posting.");
       const editId = searchParams.get("id");
       const payload = buildPayload() as any;
       assertImportedGoodsHs(payload.items ?? [], items);
