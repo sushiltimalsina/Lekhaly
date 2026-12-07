@@ -6,10 +6,10 @@ This report is maintained during execution. It is not a declaration of project c
 
 - Total parent tasks: 35.
 - Additional Party Master task groups: 18 (PM01-PM18), tracked separately from the 35 F parent tasks.
-- Verified task statuses are maintained individually in `EXECUTION_STATE.json`; latest PM03/PM05 verification is recorded below.
+- Fully verified parent tasks: 3 (F02, F03, F14); F09 core rules are verified, with edge-policy audit still open. Task statuses are maintained individually in `EXECUTION_STATE.json`; Party Master task groups are counted separately.
 - Implemented but unverified: 11.
 - In progress: 6.
-- Not started: 12.
+- Not started: 11.
 - Blocked by policy/external dependencies: 3 (F29-F31).
 
 - Branch: `codex/transaction-standardization`.
@@ -24,7 +24,7 @@ This report is maintained during execution. It is not a declaration of project c
 - Overall executable work remains: complete P0 F and PM gates, six-form field/print matrix and validation, FX, advances, remaining landed cost cases, import documentation acceptance, inventory dispositions, mobile parity, reporting, security, builds and regression.
 - Genuine blockers: F29 policy decision; F30/F31 official external specs and credentials; F34 official Prisma migrator deployment verification. See `BLOCKERS.md`.
 - Current test errors: none known in latest green runs. Latest isolated PostgreSQL transaction suite: 15/15, including authenticated receipt/payment create/edit/retrieve/post/allocation and balanced GL plus F10 unit/description/due-date order checks. Latest full API suite: 23 suites, 108 passed/15 skipped. API and web TypeScript checks passed; desktop Chromium settlement E2E passed 3/3 serially. Joint browser-to-live-API integration remains outstanding.
-- Latest continuation checkpoint: Chromium sales and purchase order print actions passed 2/2 serially. Combined with guarded PostgreSQL assertions for sales/purchase invoice and return outputs, six document print paths are now exercised; detailed order print markup/field parity and F10 header visibility remain open. Guarded PostgreSQL transaction suite passed 15/15 with authenticated six-form draft persistence. An accidental parallel full-web E2E invocation (eight workers) timed out all 11 tests under resource contention; it is not a valid regression result, and the focused order suite passed after correction.
+- Latest continuation checkpoint: Chromium print-media assertions for sales and purchase orders passed 2/2, covering identities, addresses, PANs, dates, descriptions, HS codes and totals. Guarded PostgreSQL assertions cover sales/purchase invoice and return outputs; F14 six-document print verification is now VERIFIED. Guarded PostgreSQL transaction suite passed 15/15 with authenticated six-form draft persistence. An accidental parallel full-web E2E invocation (eight workers) timed out all 11 tests under resource contention; the corrected focused order suite passed.
 - F10 audit found and fixed a web/desktop sales editor mismatch: validation now requires the selected payment-method ID that the API receives. Web and desktop typechecks passed. This does not close the broader six-form conditional-field audit.
 
 The exact checkpoint and resumption action are in `EXECUTION_STATE.json`.

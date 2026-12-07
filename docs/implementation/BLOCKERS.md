@@ -24,7 +24,7 @@
 - Playwright is now installed in the web workspace; Chromium is installed and `apps/web/e2e/auth-smoke.spec.ts` passed in a real browser. The earlier missing-harness limitation is resolved.
 - Web settlement/refund journeys and desktop receipt/payment post/allocation flows now pass with mocked browser APIs; guarded PostgreSQL independently verifies accounting. Remaining: a joint browser-to-live-API journey. This is active verification work, not an external blocker.
 
-## Order print output parity
+## Order print output parity — resolved 2026-12-07
 
-- Chromium now verifies both sales and purchase order detail print actions (2/2); the four invoice/return PDF snapshot outputs are covered by guarded PostgreSQL integration.
-- Remaining: assert rendered sales/purchase order print markup and statutory field parity. This is active implementation work, not an external blocker.
+- Chromium verifies both sales and purchase order detail output in print media (2/2), including identity, addresses, PAN, due date, item description, HS code and total. Guarded PostgreSQL integration covers four invoice/return PDF snapshots.
+- No remaining print-specific blocker is known; F10 header-field parity remains active separately.

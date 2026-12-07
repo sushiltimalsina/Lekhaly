@@ -292,3 +292,8 @@ Append entries chronologically. Do not rewrite earlier results.
 
 - Corrected the web and desktop sales editors to validate the selected payment-method ID, which is the value submitted to the API, instead of checking only the display name. Purchase editors already validated the ID.
 - Verification: web and desktop `tsc --noEmit` passed. This closes one header-validation inconsistency; full six-form UI field visibility and conditional identity audit remains open.
+
+## 2026-12-07 — F14 order print field verification
+
+- Strengthened sales and purchase order Chromium coverage to emulate print media and assert persisted company/party identities, addresses, PANs, due date, line description, HS code, total and the print action.
+- Verification: focused Chromium order-print suite passed 2/2 serially. Together with the guarded PostgreSQL snapshots for sales/purchase invoices and returns, F14 now has evidence for all six document outputs and is marked VERIFIED. The F10 six-form header and F11 broader frontend identity audit remain open.
