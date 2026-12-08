@@ -147,3 +147,4 @@
 - The existing party live browser spec remains gated by `RUN_LIVE_PARTY_E2E=1` and targets the local isolated API on port 4000; it is not run until backend integration gates pass.
 - Added desktop browser contract coverage for quotation, sales-order and purchase-order create keys, including missing-key 400, uncertain-outcome stable-key retry, changed-payload 409 and new-operation key rotation.
 - Live accounting acceptance, actual mobile runtime and emulator journeys remain separate and unreported until executed.
+- Desktop idempotency acceptance commit: `c1845c44`.
