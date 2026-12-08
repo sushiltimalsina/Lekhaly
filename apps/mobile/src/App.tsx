@@ -77,9 +77,12 @@ type MobileOpeningDetail = {
   id: string;
   accountId: string;
   referenceNo: string;
+  documentDate?: string;
+  amount?: number | string;
+  allocatedAmount?: number | string;
   dueDate: string;
   remainingAmount: number | string;
-  account: { controlPurpose: string | null };
+  account: { id?: string; code?: string; name?: string; controlPurpose: string | null };
 };
 type MobileAdvanceAccount = {
   id: string;
@@ -243,6 +246,7 @@ export default function App() {
   const [selectedRecord, setSelectedRecord] = useState<RecordRow | null>(null);
   const [selectedCustomer, setSelectedCustomer] = useState<RecordRow | null>(null);
   const [advanceParty, setAdvanceParty] = useState<RecordRow | null>(null);
+  const [openingBalanceParty, setOpeningBalanceParty] = useState<RecordRow | null>(null);
   const [partyDirectoryOpen, setPartyDirectoryOpen] = useState(false);
   const [reportInitialPartyId, setReportInitialPartyId] = useState("");
   const [reportInitialKind, setReportInitialKind] = useState<ReportKind | null>(null);
@@ -1483,8 +1487,26 @@ export default function App() {
     setAdvanceParty(party);
   };
 
+  const openPartyOpeningBalance = (party: RecordRow) => {
+    if (!hasPermission("masters.write")) {
+      Alert.alert("Permission required", "Your role does not allow creating or managing party opening balances.");
+      return;
+    }
+    if (!token || !isOnline) {
+      Alert.alert("Connection required", "Connect to the internet to manage party opening balances.");
+      return;
+    }
+    setSelectedCustomer(null);
+    setOpeningBalanceParty(party);
+  };
+
   const refreshAdvanceParty = useCallback((updated: RecordRow) => {
     setAdvanceParty(updated);
+    setPartyList((current) => current.map((party) => party.id === updated.id ? { ...party, ...updated } : party));
+  }, []);
+
+  const refreshOpeningBalanceParty = useCallback((updated: RecordRow) => {
+    setOpeningBalanceParty(updated);
     setPartyList((current) => current.map((party) => party.id === updated.id ? { ...party, ...updated } : party));
   }, []);
 
@@ -1824,12 +1846,20 @@ export default function App() {
         vouchers={partyVouchers}
         onClose={() => setSelectedCustomer(null)} onOpenInvoice={openInvoice}
         onLedger={() => { const party = selectedCustomer; setSelectedCustomer(null); void openPartyLedger(party); }}
-        onAdvanceApplications={() => openPartyAdvanceApplications(selectedCustomer)} />}
+        onAdvanceApplications={() => openPartyAdvanceApplications(selectedCustomer)}
+        onOpeningBalance={() => openPartyOpeningBalance(selectedCustomer)}
+        canManageOpeningBalance={hasPermission("masters.write")} />}
       {advanceParty && token && <AdvanceApplicationsSheet party={advanceParty} token={token}
         online={isOnline} canPost={hasPermission("voucher.post")} canPreview={hasPermission("voucher.preview")}
         baseCurrency={String(company?.baseCurrency || company?.currency || "").toUpperCase()}
         onClose={() => setAdvanceParty(null)}
         onPartyRefresh={refreshAdvanceParty} />}
+      {openingBalanceParty && token && <PartyOpeningBalanceSheet party={openingBalanceParty} token={token}
+        baseCurrency={String(company?.baseCurrency || company?.currency || "").toUpperCase()}
+        online={isOnline} canWrite={hasPermission("masters.write")} canPreview={hasPermission("voucher.preview")}
+        accounts={saleCatalog?.accounts || []} calendar={preferences.calendar} language={preferences.language}
+        devanagariDigits={preferences.devanagariDigits} onClose={() => setOpeningBalanceParty(null)}
+        onPartyRefresh={refreshOpeningBalanceParty} />}
       {ledgerOpen && ledgerParty && <PartyLedgerSheet party={ledgerParty} data={ledgerData} onClose={() => setLedgerOpen(false)} onExport={() => { setLedgerOpen(false); setReportInitialPartyId(ledgerParty.id); setReportsOpen(true); setReportsError(""); }} />}
       {partyDirectoryOpen && <PartyDirectorySheet parties={partyList} accounts={saleCatalog?.accounts || []} online={isOnline} canCreate={hasPermission("masters.write")} onCreate={createParty} onClose={() => setPartyDirectoryOpen(false)}
         onSelect={(party) => { setPartyDirectoryOpen(false); void openCustomer(party); }} onLedger={(party) => { setPartyDirectoryOpen(false); void openPartyLedger(party); }} />}
@@ -4038,9 +4068,331 @@ function AdvanceApplicationsSheet({ party, token, online, canPost, canPreview, b
   </Modal>;
 }
 
-function CustomerActivitySheet({ customer, invoices, vouchers, onClose, onOpenInvoice, onLedger, onAdvanceApplications }: {
+function PartyOpeningBalanceSheet({ party, token, baseCurrency, online, canWrite, canPreview, accounts: initialAccounts, calendar, language, devanagariDigits, onClose, onPartyRefresh }: {
+  party: RecordRow; token: string; baseCurrency: string; online: boolean; canWrite: boolean; canPreview: boolean;
+  accounts: RecordRow[]; calendar: AppPreferences["calendar"]; language: AppPreferences["language"];
+  devanagariDigits: boolean; onClose: () => void; onPartyRefresh: (party: RecordRow) => void;
+}) {
+  const [freshParty, setFreshParty] = useState(party);
+  const [accounts, setAccounts] = useState(initialAccounts);
+  const [balances, setBalances] = useState<MobileOpenBalance[]>([]);
+  const [openingDetails, setOpeningDetails] = useState<MobileOpeningDetail[]>([]);
+  const [unagedOpening, setUnagedOpening] = useState<{ receivable?: number | string; payable?: number | string } | null>(null);
+  const [openingDate, setOpeningDate] = useState(localIsoDate());
+  const [referenceNo, setReferenceNo] = useState("");
+  const [counterpartAccountId, setCounterpartAccountId] = useState("");
+  const [openingAmounts, setOpeningAmounts] = useState<Record<string, string>>({});
+  const [detailAccountId, setDetailAccountId] = useState("");
+  const [detailReference, setDetailReference] = useState("");
+  const [detailDocumentDate, setDetailDocumentDate] = useState("");
+  const [detailDueDate, setDetailDueDate] = useState("");
+  const [detailAmount, setDetailAmount] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [ready, setReady] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [savingDetail, setSavingDetail] = useState(false);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const openingInFlight = useRef(false);
+  const detailInFlight = useRef(false);
+  const detailAttempt = useRef<{ fingerprint: string; key: string } | null>(null);
+  const detailDatesInitialized = useRef(false);
+
+  const refresh = useCallback(async () => {
+    const updatedParty = await api<RecordRow>(`/parties/${encodeURIComponent(party.id)}`, {}, token);
+    const [accountResult, balanceResult, detailResult] = await Promise.all([
+      api<any>("/accounts?take=1000", {}, token),
+      canPreview
+        ? api<{ data: MobileOpenBalance[] }>(`/vouchers/open-balances?partyId=${encodeURIComponent(party.id)}`, {}, token)
+        : Promise.resolve({ data: [] as MobileOpenBalance[] }),
+      updatedParty.openingVoucherId
+        ? api<{ data: MobileOpeningDetail[]; unagedOpeningBalance?: { receivable?: number | string; payable?: number | string } }>(
+          `/parties/${encodeURIComponent(party.id)}/opening-details`, {}, token
+        )
+        : Promise.resolve({ data: [] as MobileOpeningDetail[], unagedOpeningBalance: null })
+    ]);
+    const accountRows: RecordRow[] = Array.isArray(accountResult)
+      ? accountResult
+      : accountResult?.items || accountResult?.data || [];
+    setFreshParty(updatedParty);
+    setAccounts(accountRows);
+    setBalances(balanceResult.data);
+    setOpeningDetails(detailResult.data);
+    setUnagedOpening(detailResult.unagedOpeningBalance || null);
+    if (!detailDatesInitialized.current) {
+      const voucherDate = balanceResult.data.find((row) => row.voucherType === "opening")?.voucherDate?.slice(0, 10);
+      if (voucherDate) {
+        setDetailDocumentDate(voucherDate);
+        setDetailDueDate(voucherDate);
+        detailDatesInitialized.current = true;
+      }
+    }
+    onPartyRefresh(updatedParty);
+    setReady(true);
+    setError("");
+    return updatedParty;
+  }, [canPreview, onPartyRefresh, party.id, token]);
+
+  useEffect(() => {
+    let active = true;
+    setLoading(true);
+    refresh().catch((loadError) => {
+      if (active) setError(apiMessage(loadError));
+    }).finally(() => {
+      if (active) setLoading(false);
+    });
+    return () => { active = false; };
+  }, [refresh]);
+
+  const counterpartAccounts = accounts.filter((account) =>
+    ["asset", "liability", "equity"].includes(account.type) &&
+    account.controlPurpose === "general" && account.isActive !== false && account.isPostable !== false
+  );
+  const openingRows = balances.filter((balance) => balance.voucherType === "opening");
+  const detailsRemainingByAccount = new Map<string, number>();
+  for (const detail of openingDetails) {
+    detailsRemainingByAccount.set(
+      detail.accountId,
+      (detailsRemainingByAccount.get(detail.accountId) || 0) + Number(detail.remainingAmount || 0)
+    );
+  }
+  const unagedRows = openingRows.map((balance) => ({
+    ...balance,
+    unagedRemaining: Math.max(0, Number(balance.remainingAmount) - (detailsRemainingByAccount.get(balance.accountId) || 0))
+  }));
+  const accountById = new Map(accounts.map((account) => [account.id, account]));
+  const detailOptions = unagedRows.filter((balance) =>
+    balance.documentCurrency.toUpperCase() === baseCurrency &&
+    balance.unagedRemaining > 0 &&
+    ["trade_receivable", "trade_payable"].includes(accountById.get(balance.accountId)?.controlPurpose || "")
+  );
+  const selectedDetailOption = detailOptions.find((balance) => balance.accountId === detailAccountId);
+  const unsupportedCurrencies = Array.from(new Set(openingRows
+    .filter((balance) => balance.documentCurrency.toUpperCase() !== baseCurrency)
+    .map((balance) => balance.documentCurrency.toUpperCase())));
+  const isCustomer = freshParty.type === "customer" || freshParty.type === "both";
+  const isSupplier = freshParty.type === "supplier" || freshParty.type === "both";
+
+  useEffect(() => {
+    if (detailOptions.length === 1) setDetailAccountId(detailOptions[0].accountId);
+    else if (!detailOptions.some((balance) => balance.accountId === detailAccountId)) {
+      setDetailAccountId(detailOptions[0]?.accountId || "");
+    }
+  }, [detailAccountId, detailOptions]);
+
+  function amountValue(value: string) {
+    const cleaned = value.trim();
+    if (!cleaned) return 0;
+    if (!/^\d+(?:\.\d{1,2})?$/.test(cleaned)) return Number.NaN;
+    const amount = Number(cleaned);
+    return Number.isFinite(amount) && amount <= 999999999999.99 ? amount : Number.NaN;
+  }
+
+  function submitOpeningBalance() {
+    setError("");
+    const receivableAmount = isCustomer ? amountValue(openingAmounts.receivable || "") : 0;
+    const payableAmount = isSupplier ? amountValue(openingAmounts.payable || "") : 0;
+    const customerAdvanceAmount = isCustomer ? amountValue(openingAmounts.customerAdvance || "") : 0;
+    const supplierAdvanceAmount = isSupplier ? amountValue(openingAmounts.supplierAdvance || "") : 0;
+    const amounts = [receivableAmount, payableAmount, customerAdvanceAmount, supplierAdvanceAmount];
+    if (!ready || !online || !canWrite) { setError("Refresh online with party-opening write permission before saving."); return; }
+    if (!baseCurrency) { setError("Company base currency is unavailable."); return; }
+    if (!counterpartAccountId || !counterpartAccounts.some((account) => account.id === counterpartAccountId)) {
+      setError("Select an active, postable general-purpose balance-sheet counterpart account.");
+      return;
+    }
+    if (!referenceNo.trim()) { setError("Enter the opening balance reference."); return; }
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(openingDate)) { setError("Enter a valid opening balance date."); return; }
+    if (amounts.some((amount) => !Number.isFinite(amount)) || amounts.every((amount) => amount === 0)) {
+      setError("Enter at least one valid opening amount, using no more than two decimal places.");
+      return;
+    }
+    const payload = {
+      openingDate: new Date(`${openingDate}T12:00:00.000Z`).toISOString(),
+      openingDateBs: bsDateForAd(openingDate),
+      referenceNo: referenceNo.trim(),
+      currency: baseCurrency,
+      exchangeRate: 1,
+      counterpartAccountId,
+      receivableAmount,
+      payableAmount,
+      customerAdvanceAmount,
+      supplierAdvanceAmount
+    };
+    const total = amounts.reduce((sum, amount) => sum + amount, 0);
+    Alert.alert(
+      "Post opening balance",
+      `Record ${money(total)} ${baseCurrency} against ${freshParty.name}. This posts an opening voucher and is subject to fiscal-period locks.`,
+      [
+        { text: "Cancel", style: "cancel" },
+        { text: "Post opening balance", onPress: () => { void createOpeningBalance(payload); } }
+      ]
+    );
+  }
+
+  const createOpeningBalance = async (payload: RecordRow) => {
+    if (openingInFlight.current) return;
+    openingInFlight.current = true;
+    setSaving(true);
+    setError("");
+    try {
+      const created = await api<RecordRow>(`/parties/${encodeURIComponent(party.id)}/opening-balance`, {
+        method: "POST",
+        body: JSON.stringify(payload)
+      }, token);
+      if (!created?.id) throw new Error("The server did not confirm the opening voucher ID.");
+      setNotice(`Opening balance posted${created.voucherNumber ? ` as ${created.voucherNumber}` : ""}.`);
+      setOpeningAmounts({});
+      setReferenceNo("");
+      await refresh();
+    } catch (saveError) {
+      const message = apiMessage(saveError);
+      try {
+        const updatedParty = await refresh();
+        if (updatedParty.openingVoucherId) {
+          setNotice("The server confirms an opening balance is posted. Review the unaged balance and invoice details below.");
+          return;
+        }
+      } catch (refreshError) {
+        setError(`${message} The posting status could not be refreshed: ${apiMessage(refreshError)}`);
+        return;
+      }
+      setError(message);
+    } finally {
+      openingInFlight.current = false;
+      setSaving(false);
+    }
+  };
+
+  const saveOpeningDetail = async () => {
+    if (detailInFlight.current) return;
+    setError("");
+    if (!ready || !online || !canWrite || !canPreview) {
+      setError("Opening invoice details require an online session with masters.write and voucher.preview permissions.");
+      return;
+    }
+    const amount = amountValue(detailAmount);
+    if (!detailAccountId || !selectedDetailOption) { setError("Select a trade control account with an unaged opening balance."); return; }
+    if (!detailReference.trim()) { setError("Enter the opening invoice reference."); return; }
+    if (!Number.isFinite(amount) || amount <= 0 || amount > selectedDetailOption.unagedRemaining) {
+      setError(`Enter a positive amount no greater than the server-reported unaged balance of ${money(selectedDetailOption.unagedRemaining)} ${baseCurrency}.`);
+      return;
+    }
+    if (!detailDocumentDate || !detailDueDate || detailDocumentDate > selectedDetailOption.voucherDate.slice(0, 10) || detailDueDate < detailDocumentDate) {
+      setError("The opening invoice date must not be after the opening voucher date, and its due date must be on or after the invoice date.");
+      return;
+    }
+    const payload = {
+      details: [{
+        accountId: detailAccountId,
+        referenceNo: detailReference.trim(),
+        documentDate: new Date(`${detailDocumentDate}T12:00:00.000Z`).toISOString(),
+        dueDate: new Date(`${detailDueDate}T12:00:00.000Z`).toISOString(),
+        amount
+      }]
+    };
+    const fingerprint = JSON.stringify(payload);
+    if (detailAttempt.current?.fingerprint !== fingerprint) {
+      detailAttempt.current = { fingerprint, key: Crypto.randomUUID() };
+    }
+    detailInFlight.current = true;
+    setSavingDetail(true);
+    try {
+      await api(`/parties/${encodeURIComponent(party.id)}/opening-details`, {
+        method: "POST",
+        headers: { "Idempotency-Key": detailAttempt.current.key },
+        body: JSON.stringify(payload)
+      }, token);
+      detailAttempt.current = null;
+      setDetailReference("");
+      setDetailAmount("");
+      setNotice("Opening invoice detail added to the remaining unaged balance.");
+      await refresh();
+    } catch (saveError) {
+      setError(apiMessage(saveError));
+    } finally {
+      detailInFlight.current = false;
+      setSavingDetail(false);
+    }
+  };
+
+  const closeDisabled = saving || savingDetail;
+  return <Modal transparent visible animationType="slide" onRequestClose={() => { if (!closeDisabled) onClose(); }}>
+    <View style={s.formModal}><View style={s.detailsSheet}><View style={s.sheetHandle} />
+      <View style={s.sheetHeading}><View><Text style={s.sheetTitle}>Opening balance</Text><Text style={s.sheetSubtitle}>{freshParty.name} · company base currency {baseCurrency || "unavailable"}</Text></View><Pressable disabled={closeDisabled} accessibilityLabel="Close opening balance" onPress={onClose} style={s.closeButton}><Ionicons name="close" size={19} color={C.muted} /></Pressable></View>
+      {!!error && <Text accessibilityRole="alert" style={[s.activitySubtitle, { color: C.red }]}>{error}</Text>}
+      {!!notice && <Text accessibilityRole="status" style={[s.activitySubtitle, { color: C.green }]}>{notice}</Text>}
+      {loading ? <LoadingBlock label="Loading server opening balances…" /> : <ScrollView style={{ maxHeight: 590 }} contentContainerStyle={{ paddingBottom: 16 }} keyboardShouldPersistTaps="handled">
+        {!online && <Text style={[s.activitySubtitle, { color: C.amber }]}>Connect to manage opening balances. These accounting entries cannot be queued offline.</Text>}
+        {!canWrite && <Text style={[s.activitySubtitle, { color: C.red }]}>Managing opening balances requires masters.write permission.</Text>}
+        {!baseCurrency && <Text style={[s.activitySubtitle, { color: C.red }]}>Company base currency could not be loaded.</Text>}
+        {!freshParty.openingVoucherId ? <>
+          <Text style={s.draftHint}>Opening balances can be posted once per party. Both-role parties may enter customer and supplier balances separately. Foreign currency is not supported in this mobile form.</Text>
+          <CalendarDatePicker value={openingDate} calendar={calendar} language={language} devanagariDigits={devanagariDigits} palette={C} onChange={setOpeningDate} label="Opening balance date" />
+          <Field label="Reference number *" value={referenceNo} onChangeText={setReferenceNo} placeholder="Opening reference" />
+          <Text style={s.formSection}>COUNTERPART ACCOUNT *</Text>
+          {counterpartAccounts.length ? <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.choiceRail}>{counterpartAccounts.map((account) =>
+            <Pressable key={account.id} onPress={() => setCounterpartAccountId(account.id)} style={[s.choiceChip, counterpartAccountId === account.id && s.choiceChipActive]}>
+              <Text style={[s.choiceText, counterpartAccountId === account.id && s.choiceTextActive]}>{account.code ? `${account.code} ` : ""}{account.name}</Text>
+            </Pressable>
+          )}</ScrollView> : <Text style={s.emptyFieldHint}>No active postable general-purpose balance-sheet accounts are available.</Text>}
+          {isCustomer && <>
+            <Text style={s.formSection}>CUSTOMER OPENING BALANCES · {baseCurrency}</Text>
+            <Field label="Trade receivable" value={openingAmounts.receivable || ""} onChangeText={(value) => setOpeningAmounts((current) => ({ ...current, receivable: value }))} placeholder="0.00" keyboardType="decimal-pad" />
+            <Field label="Customer advance" value={openingAmounts.customerAdvance || ""} onChangeText={(value) => setOpeningAmounts((current) => ({ ...current, customerAdvance: value }))} placeholder="0.00" keyboardType="decimal-pad" />
+          </>}
+          {isSupplier && <>
+            <Text style={s.formSection}>SUPPLIER OPENING BALANCES · {baseCurrency}</Text>
+            <Field label="Trade payable" value={openingAmounts.payable || ""} onChangeText={(value) => setOpeningAmounts((current) => ({ ...current, payable: value }))} placeholder="0.00" keyboardType="decimal-pad" />
+            <Field label="Supplier advance" value={openingAmounts.supplierAdvance || ""} onChangeText={(value) => setOpeningAmounts((current) => ({ ...current, supplierAdvance: value }))} placeholder="0.00" keyboardType="decimal-pad" />
+          </>}
+          <Pressable onPress={submitOpeningBalance} disabled={!ready || !online || !canWrite || saving || savingDetail || freshParty.isActive === false} style={[s.primaryWide, { marginTop: 10 }, (!ready || !online || !canWrite || saving || freshParty.isActive === false) && s.syncButtonDisabled]}>
+            <Text style={s.primaryWideText}>{saving ? "Posting…" : "Review and post opening balance"}</Text>
+          </Pressable>
+        </> : <>
+          <View style={s.customerBalance}>
+            <Text style={s.totalLabel}>OPENING BALANCE ALREADY POSTED</Text>
+            <Text style={s.activitySubtitle}>Opening voucher {freshParty.openingVoucherId}. Add invoice details only against the remaining unaged amount.</Text>
+            <Text style={[s.activitySubtitle, { marginTop: 8 }]}>Unaged AR {money(unagedOpening?.receivable)} · AP {money(unagedOpening?.payable)} {baseCurrency}</Text>
+          </View>
+          {unsupportedCurrencies.length > 0 && <Text style={[s.activitySubtitle, { color: C.amber, marginTop: 8 }]}>Opening balances in {unsupportedCurrencies.join(", ")} are not eligible for this base-currency invoice-detail interface.</Text>}
+          <Text style={s.formSection}>EXISTING OPENING INVOICE DETAILS · {openingDetails.length}</Text>
+          {openingDetails.length ? openingDetails.map((detail) => <View key={detail.id} style={s.documentLine}>
+            <View style={s.documentLineCopy}><Text style={s.itemChoiceName}>{detail.referenceNo}</Text><Text style={s.activitySubtitle}>{detail.account.name || detail.account.controlPurpose} · due {detail.dueDate.slice(0, 10)}</Text></View>
+            <Text style={s.activityValue}>{money(detail.remainingAmount)} remaining</Text>
+          </View>) : <Text style={s.emptyFieldHint}>No dated opening invoices are recorded; the remaining opening balance is unaged.</Text>}
+          {!canPreview
+            ? <Text style={[s.activitySubtitle, { color: C.amber, marginTop: 12 }]}>Creating invoice details requires voucher.preview permission to verify server-reported remaining unaged balances.</Text>
+            : <>
+              <Text style={[s.formSection, { marginTop: 16 }]}>ADD OPENING INVOICE DETAIL</Text>
+              {detailOptions.length ? <>
+                <Text style={s.fieldLabel}>TRADE CONTROL ACCOUNT</Text>
+                <View style={s.choiceRail}>{detailOptions.map((balance) => {
+                  const account = accountById.get(balance.accountId);
+                  return <Pressable key={balance.accountId} onPress={() => setDetailAccountId(balance.accountId)} style={[s.choiceChip, detailAccountId === balance.accountId && s.choiceChipActive]}>
+                    <Text style={[s.choiceText, detailAccountId === balance.accountId && s.choiceTextActive]}>{account?.code ? `${account.code} ` : ""}{account?.name || "Trade control account"}</Text>
+                  </Pressable>;
+                })}</View>
+                <Text style={s.activitySubtitle}>Unaged amount available: {money(selectedDetailOption?.unagedRemaining || 0)} {baseCurrency}</Text>
+                <Field label="Opening invoice reference *" value={detailReference} onChangeText={setDetailReference} placeholder="Original invoice number" />
+                <CalendarDatePicker value={detailDocumentDate} calendar={calendar} language={language} devanagariDigits={devanagariDigits} palette={C} onChange={setDetailDocumentDate} label="Invoice date" />
+                <CalendarDatePicker value={detailDueDate} calendar={calendar} language={language} devanagariDigits={devanagariDigits} palette={C} onChange={setDetailDueDate} label="Due date" />
+                <Field label="Invoice amount *" value={detailAmount} onChangeText={setDetailAmount} placeholder="0.00" keyboardType="decimal-pad" />
+                <Pressable onPress={() => void saveOpeningDetail()} disabled={!ready || !online || !canWrite || savingDetail || saving || !detailOptions.length} style={[s.secondaryAction, { marginTop: 4, minHeight: 44, flex: 0 }, (!online || savingDetail || !detailOptions.length) && s.syncButtonDisabled]}>
+                  <Text style={s.secondaryActionText}>{savingDetail ? "Saving invoice detail…" : "Add invoice detail"}</Text>
+                </Pressable>
+              </> : <Text style={s.emptyFieldHint}>No server-reported unaged base-currency amount is available for dated opening invoices.</Text>}
+            </>}
+        </>}
+      </ScrollView>}
+    </View></View>
+  </Modal>;
+}
+
+function CustomerActivitySheet({ customer, invoices, vouchers, onClose, onOpenInvoice, onLedger, onAdvanceApplications, onOpeningBalance, canManageOpeningBalance }: {
   customer: RecordRow; invoices: RecordRow[]; vouchers: RecordRow[]; onClose: () => void;
   onOpenInvoice: (invoice: RecordRow) => void; onLedger: () => void; onAdvanceApplications: () => void;
+  onOpeningBalance: () => void; canManageOpeningBalance: boolean;
 }) {
   const isSupplier = customer.type === "supplier";
   const isBoth = customer.type === "both";
@@ -4066,6 +4418,9 @@ function CustomerActivitySheet({ customer, invoices, vouchers, onClose, onOpenIn
     <Pressable onPress={onAdvanceApplications} style={[s.secondaryAction, { marginTop: 12, minHeight: 44, flex: 0 }]}>
       <Ionicons name="swap-horizontal-outline" size={17} color={C.blue} /><Text style={s.secondaryActionText}>Apply or review advances</Text>
     </Pressable>
+    {canManageOpeningBalance && <Pressable onPress={onOpeningBalance} style={[s.secondaryAction, { marginTop: 10, minHeight: 44, flex: 0 }]}>
+      <Ionicons name="document-text-outline" size={17} color={C.blue} /><Text style={s.secondaryActionText}>{customer.openingVoucherId ? "Manage opening invoice details" : "Set opening balance"}</Text>
+    </Pressable>}
     <Pressable onPress={onLedger} style={[s.secondaryAction, { marginTop: 12, minHeight: 44, flex: 0 }]}><Ionicons name="book-outline" size={17} color={C.blue} /><Text style={s.secondaryActionText}>View and export general ledger</Text></Pressable>
     {!isSupplier || isBoth ? <><Text style={[s.formSection, { marginTop: 18 }]}>RECENT INVOICES</Text>
     {invoices.length ? invoices.slice(0, 8).map((invoice, index) => <Pressable key={invoice.id || index} onPress={() => onOpenInvoice(invoice)} style={s.documentLine}>
