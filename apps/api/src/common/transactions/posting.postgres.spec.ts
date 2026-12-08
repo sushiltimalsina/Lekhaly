@@ -13,6 +13,7 @@ import { DashboardService } from "../../modules/reports/dashboard.service";
 import { ItemsService } from "../../modules/items/items.service";
 import { PartiesService } from "../../modules/parties/parties.service";
 import { QuotationsService } from "../../modules/quotations/quotations.service";
+import { AccountsService } from "../../modules/accounts/accounts.service";
 import { Test } from "@nestjs/testing";
 import { INestApplication } from "@nestjs/common";
 import { JwtService } from "@nestjs/jwt";
@@ -1380,7 +1381,12 @@ run("Transaction posting on PostgreSQL", () => {
         { targetVoucherId: openingVoucherId, amount: 2660 },
         `opening-payment-${openingParty.id}`
       );
-      const openingAging = await parties.aging(user, openingParty.id, { asOf: new Date() });
+      const activePaymentAllocations = await db.voucherSettlementAllocation.findMany({
+        where: { sourceVoucherId: openingPayment.id, reversedAt: null },
+        select: { openingDetailId: true, amount: true }
+      });
+      expect(activePaymentAllocations.reduce((sum, allocation) => sum.add(allocation.amount), new Prisma.Decimal(0)).toFixed(2)).toBe("2660.00");
+      const openingAging = await parties.aging(user, openingParty.id, { asOf: new Date("2026-12-10T00:00:00.000Z") });
       expect(openingAging.receivable.unagedOpeningBalance.toFixed(2)).toBe("10630.00");
       expect(openingAging.payable.unagedOpeningBalance.toFixed(2)).toBe("7980.00");
       expect(openingAging.receivable.totals.current.toFixed(2)).toBe("4000.00");
@@ -1500,11 +1506,16 @@ run("Transaction posting on PostgreSQL", () => {
     });
     const glBalance = (receivableGl._sum.debit ?? new Prisma.Decimal(0))
       .sub(receivableGl._sum.credit ?? new Prisma.Decimal(0));
+    await expect(new AccountsService(db).update(
+      { ...user, perms: ["masters.write"] }, receivableId, { controlPurpose: "general" } as any
+    )).rejects.toThrow("cannot change while the account is referenced");
+    const historicalAccount = await db.chartOfAccount.findUniqueOrThrow({ where: { id: receivableId } });
     const receivableLedger = await new ReportsService(db, {} as any, {} as any).partyLedger(user.companyId, {
       partyId: party.id, accountId: receivableId, from: date, to: date
     });
 
     expect(profile.tradeReceivableBalance.toFixed(2)).toBe("70.00");
+    expect(historicalAccount.controlPurpose).toBe("trade_receivable");
     expect(profile.tradePayableBalance.toFixed(2)).toBe("0.00");
     expect(profile.openDocuments).toHaveLength(1);
     expect(profile.openDocuments[0].allocated.toFixed(2)).toBe("30.00");

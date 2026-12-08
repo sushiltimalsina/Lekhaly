@@ -989,6 +989,19 @@ export class AuthService {
         mobileNumber: true,
         email: true,
         ownerName: true,
+        legalStructure: true,
+        businessActivity: true,
+        businessRegistrationDate: true,
+        registrationAuthority: true,
+        foreignCountryOfIncorp: true,
+        foreignRegistrationNumber: true,
+        foreignTaxIdentifier: true,
+        panRegistrationDate: true,
+        vatEffectiveDate: true,
+        taxApplicationReference: true,
+        taxOfficeCode: true,
+        taxOfficeCategory: true,
+        taxOfficeName: true,
         panNumber: true,
         vatNumber: true,
         panVatNumber: true,
@@ -1008,7 +1021,7 @@ export class AuthService {
   async updateCompany(userId: string, dto: {
     name?: string;
     baseCurrency?: string;
-    taxRegistrationStatus?: "unknown" | "vat_registered" | "pan_registered" | "unregistered_business" | "foreign";
+    taxRegistrationStatus?: "unknown" | "vat_registered" | "pan_registered" | "pending" | "unregistered_business" | "unregistered_individual" | "foreign";
     timezone?: string;
     fiscalYearStartMonth?: number;
     invoicePrefix?: string;
@@ -1049,6 +1062,19 @@ export class AuthService {
     mobileNumber?: string | null;
     email?: string | null;
     ownerName?: string | null;
+    legalStructure?: string | null;
+    businessActivity?: string | null;
+    businessRegistrationDate?: string | null;
+    registrationAuthority?: string | null;
+    foreignCountryOfIncorp?: string | null;
+    foreignRegistrationNumber?: string | null;
+    foreignTaxIdentifier?: string | null;
+    panRegistrationDate?: string | null;
+    vatEffectiveDate?: string | null;
+    taxApplicationReference?: string | null;
+    taxOfficeCode?: string | null;
+    taxOfficeCategory?: string | null;
+    taxOfficeName?: string | null;
     panNumber?: string;
     vatNumber?: string;
     panVatNumber?: string | null;
@@ -1122,6 +1148,19 @@ export class AuthService {
         mobileNumber: dto.mobileNumber !== undefined ? dto.mobileNumber : undefined,
         email: dto.email !== undefined ? dto.email : undefined,
         ownerName: dto.ownerName !== undefined ? dto.ownerName : undefined,
+        legalStructure: dto.legalStructure !== undefined ? dto.legalStructure : undefined,
+        businessActivity: dto.businessActivity !== undefined ? dto.businessActivity : undefined,
+        businessRegistrationDate: dto.businessRegistrationDate !== undefined ? (dto.businessRegistrationDate ? new Date(dto.businessRegistrationDate) : null) : undefined,
+        registrationAuthority: dto.registrationAuthority !== undefined ? dto.registrationAuthority : undefined,
+        foreignCountryOfIncorp: dto.foreignCountryOfIncorp !== undefined ? dto.foreignCountryOfIncorp : undefined,
+        foreignRegistrationNumber: dto.foreignRegistrationNumber !== undefined ? dto.foreignRegistrationNumber : undefined,
+        foreignTaxIdentifier: dto.foreignTaxIdentifier !== undefined ? dto.foreignTaxIdentifier : undefined,
+        panRegistrationDate: dto.panRegistrationDate !== undefined ? (dto.panRegistrationDate ? new Date(dto.panRegistrationDate) : null) : undefined,
+        vatEffectiveDate: dto.vatEffectiveDate !== undefined ? (dto.vatEffectiveDate ? new Date(dto.vatEffectiveDate) : null) : undefined,
+        taxApplicationReference: dto.taxApplicationReference !== undefined ? dto.taxApplicationReference : undefined,
+        taxOfficeCode: dto.taxOfficeCode !== undefined ? dto.taxOfficeCode : undefined,
+        taxOfficeCategory: dto.taxOfficeCategory !== undefined ? dto.taxOfficeCategory : undefined,
+        taxOfficeName: dto.taxOfficeName !== undefined ? dto.taxOfficeName : undefined,
         panNumber: dto.panNumber ?? undefined,
         vatNumber: dto.vatNumber ?? undefined,
         panVatNumber: dto.panVatNumber !== undefined ? dto.panVatNumber : undefined,
@@ -1179,6 +1218,19 @@ export class AuthService {
         mobileNumber: true,
         email: true,
         ownerName: true,
+        legalStructure: true,
+        businessActivity: true,
+        businessRegistrationDate: true,
+        registrationAuthority: true,
+        foreignCountryOfIncorp: true,
+        foreignRegistrationNumber: true,
+        foreignTaxIdentifier: true,
+        panRegistrationDate: true,
+        vatEffectiveDate: true,
+        taxApplicationReference: true,
+        taxOfficeCode: true,
+        taxOfficeCategory: true,
+        taxOfficeName: true,
         panNumber: true,
         vatNumber: true,
         panVatNumber: true,

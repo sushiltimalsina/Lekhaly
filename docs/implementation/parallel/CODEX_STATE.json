@@ -3,12 +3,12 @@
     "branch":  "parallel/codex-backend",
     "base_branch":  "codex/transaction-standardization",
     "base_head":  "05aab8c0b83753a122bb8ee63fcfa13f862eb4bb",
-    "latest_commit":  "601211d1",
-    "current_task":  "Resolve guarded PostgreSQL failures, then continue PM18 and remaining executable backend acceptance",
+    "latest_commit":  "2072b56e",
+    "current_task":  "Fresh PostgreSQL verification complete; continue PM18 and executable backend closeout",
     "status":  "BACKEND_IN_PROGRESS",
     "implementation":  "BACKEND_IMPLEMENTED",
-    "verification":  "Disposable Docker PostgreSQL: all 64 migrations applied. Initial 7 guarded failures fixed. Full guarded posting suite: 23/23 passed. Full API Jest: 174/174 passed. API TypeScript and production build passed. No production database accessed.",
-    "api_handoff":  "CODEX_LOG.md documents strict Idempotency-Key requirements and the client survey: web, desktop and mobile create callers need operation keys. It also documents invoice aging, advance balance and return contracts. Non-Saleable Return custody/disposition remains unimplemented pending approved recoverable-value/write-down policy.",
+    "verification":  "Fresh disposable DB lekhaly_tx_codex_verify: complete 65-migration chain applied from empty. Guarded PostgreSQL: 23/23 passed; full API Jest: 174/174 passed, zero skips. Prisma validate/generate, API TypeScript and production build passed. PM18 mapping rejection and party/GL reconciliation passed. lekhaly_accounting was never accessed.",
+    "api_handoff":  "Existing order idempotency, account-specific advances, invoice aging and export contracts are preserved. Company profile API now accepts additive legal structure, business activity, registration/tax dates and manual tax office metadata; normalized registration table backfills local and DFTQC records. Registration collection CRUD and frontend integration remain incomplete.",
     "changed_files":  [
                           "apps/api/src/common/idempotency/idempotency.ts and idempotency.spec.ts",
                           "apps/api/src/common/transactions/posting.postgres.spec.ts",
@@ -22,9 +22,9 @@
                           "docs/implementation/parallel/CODEX_LOG.md and CODEX_STATE.json"
                       ],
     "blockers":  [
-                     "Do not access lekhaly_accounting. Policy-dependent supplier return variances and non-saleable valuation/disposition remain blocked pending approved accounting treatment.",
-                     "PM18 full PostgreSQL reconciliation, F20-F23 database verification, remaining P0, F32/F33 and other executable requirements remain.",
+                     "Do not access lekhaly_accounting. Supplier return variance and non-saleable valuation/disposition need approved accounting treatment; FX settlement/revaluation needs approved methodology.",
+                     "PM18 full reconciliation and remaining executable P0/F20-F23/F32/F33/F34/F35 requirements remain.",
                      "FX realized/unrealized treatment remains blocked pending approved source/date, settlement, revaluation timing, and gain/loss accounts."
                  ],
-    "next_executable_task":  "Continue PM18 full historical COA and AR/AP/advance reconciliation on disposable PostgreSQL, then remaining executable P0 and F20-F23/F32/F33/F34/F35 acceptance."
+    "next_executable_task":  "Continue PM18 historical AR/AP/advance and account-mapping audit; then remaining executable P0, F20-F23, F32-F35. CompanyRegistration collection CRUD is still incomplete."
 }
