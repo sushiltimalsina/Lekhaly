@@ -34,3 +34,15 @@
   - Mobile TypeScript check passed.
 - Live API browser journeys remain unrun because no isolated API server/database was started; mocked browser results verify frontend behavior only.
 - Implementation commit: `1dd79cb2`.
+
+## 2026-12-08 — F18-F19 advance applications and party duplicate responses
+
+- Implemented routed web and desktop advance application panels from the reviewed backend DTO: role selection for Both parties, application date and confirmation, multiple invoice allocations, opening invoice-detail and unaged opening-balance allocations, server-reported available balances, remaining amounts, application history, and reversal with mandatory reason.
+- Added `Idempotency-Key` handling and in-flight guards for application and reversal submissions. Server permission, fiscal lock, and validation messages are surfaced. Foreign-currency target invoices are excluded with an explicit company-base-currency-only explanation. The UI does not create cash or bank transactions.
+- The party profile advance balance is aggregate. If multiple eligible advance accounts exist, the UI requires account selection and clearly states that the server validates selected-account availability; the reviewed API does not expose per-account advance balances.
+- Web, desktop, and mobile party creation now use POST `/parties` `duplicateWarnings` as the authoritative post-submit warning set, replacing pre-submit paginated/local advisory candidates. Warning-only behavior is preserved and no merge or creation block is introduced.
+- Focused mocked browser verification: web advance/duplicate suites passed 9/9; desktop Both-role duplicate response journey passed 1/1. Covered customer and supplier role selection, invoice and opening-detail allocations, reversal, duplicate-submit guard, unsupported currency, permission denial, over-allocation, fiscal-lock errors, and customer/supplier/both duplicate warnings. Mocked tests are not live accounting acceptance.
+- Web, desktop, and mobile TypeScript checks passed. Web and desktop production builds passed. The web build logged non-blocking external Google Fonts network retries; the build completed successfully.
+- Backend-owned files were not changed. Advance endpoints and authoritative POST duplicate warnings remain dependent on reviewed backend commits `7151e419` and `ed329edd` being integrated into the backend release. No live API journey or database test was run; `lekhaly_accounting` was not used.
+- Implementation commit: `471fab71`.
+- Remaining: disposable test database setup, authenticated live API/browser acceptance after backend integration, mobile runtime verification, and assigned F10-F12/F24-F28 work.

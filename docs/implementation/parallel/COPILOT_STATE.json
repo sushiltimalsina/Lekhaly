@@ -1,7 +1,7 @@
 {
-  "current_task_id": "F04-F08 settlement browser verification",
-  "current_task_status": "FRONTEND_VERIFIED",
-  "latest_commit": "1dd79cb2",
+  "current_task_id": "F18-F19 advance applications and party duplicate response integration",
+  "current_task_status": "FRONTEND_IMPLEMENTED_MOCK_VERIFIED",
+  "latest_commit": "471fab71",
   "changed_files": [
     "apps/web/src/lib/api/parties.ts",
     "apps/desktop/src/lib/api/parties.ts",
@@ -13,23 +13,38 @@
     "apps/desktop/src/pages/parties/view.tsx",
     "apps/web/e2e/party-directory.spec.ts",
     "apps/web/e2e-desktop/party-directory.spec.ts",
-    "apps/mobile/src/App.tsx"
+    "apps/mobile/src/App.tsx",
+    "apps/web/src/lib/api/vouchers.ts",
+    "apps/desktop/src/lib/api/vouchers.ts",
+    "apps/web/src/components/app/party-advance-applications-panel.tsx",
+    "apps/desktop/src/components/app/party-advance-applications-panel.tsx",
+    "apps/web/e2e/party-advance-applications.spec.ts",
+    "apps/web/e2e/party-create-duplicate-authoritative.spec.ts"
   ],
   "acceptance": {
-    "create_time_duplicate_warning": "Implemented for routed web and desktop customer/vendor forms using existing party-list data.",
+    "create_time_duplicate_warning": "Server POST duplicateWarnings now replace advisory list candidates on web, desktop, and mobile. Customer, Supplier, and Both warning-only flows are covered by mocked web browser tests; desktop Both-role response is covered.",
+    "advance_application": "Routed web and desktop panels use server-authoritative party/open-balance/opening-detail data; support customer/supplier role selection, multiple allocations, partial/full amount entry, unaged opening balance, base-currency restriction, application date, confirmation, history, reversal reason, permissions, idempotency, and visible API/fiscal-lock errors.",
     "party_statement_pdf": "Implemented for routed web and desktop profiles using actual loaded statement data, party identity, company identity, period and configured currency.",
     "browser_pdf_verification": "Passed one web party journey and one desktop party journey.",
-    "duplicate_verification": "Passed one desktop vendor creation browser journey."
+    "duplicate_verification": "Passed 3 web role-specific tests and 1 desktop Both-role test; server warnings replace advisory candidates without blocking or merging.",
+    "advance_application_verification": "Passed mocked tests for customer and supplier role selection, partial invoice and opening-detail allocations, reversal, duplicate-submit guard, unsupported foreign currency, permission denial, over-allocation, and fiscal-lock error display. Mocked tests are not full accounting acceptance."
   },
   "api_dependencies": [
     "GET /v1/parties",
     "GET /v1/parties/{id}/statement",
-    "GET /v1/auth/company"
+    "GET /v1/auth/company",
+    "POST /v1/vouchers/advance-applications",
+    "GET /v1/vouchers/advance-applications?partyId=&asOf=",
+    "POST /v1/vouchers/advance-applications/{applicationVoucherId}/reverse",
+    "GET /v1/vouchers/open-balances?partyId=",
+    "GET /v1/parties/{id}/opening-details",
+    "POST /v1/parties (duplicateWarnings response)"
   ],
   "browser_commands": [
     "pnpm --dir apps/web exec playwright test e2e/party-directory.spec.ts --workers=1",
     "pnpm --dir apps/web exec playwright test e2e-desktop/party-directory.spec.ts --config=playwright.desktop.config.ts --grep \"desktop party directory opens\" --workers=1",
-    "pnpm --dir apps/web exec playwright test e2e-desktop/party-directory.spec.ts --config=playwright.desktop.config.ts --grep \"desktop vendor creation\" --workers=1"
+    "pnpm --dir apps/web exec playwright test e2e-desktop/party-directory.spec.ts --config=playwright.desktop.config.ts --grep \"desktop vendor creation\" --workers=1",
+    "pnpm --filter lekhaly-web exec playwright test e2e/party-advance-applications.spec.ts e2e/party-create-duplicate-authoritative.spec.ts --workers=1"
   ],
   "verification": {
     "web_typecheck": "PASS",
@@ -39,14 +54,22 @@
     "desktop_create_duplicate_browser": "PASS 1/1",
     "mobile_party_management": "Implemented; mobile TypeScript check passed",
     "web_settlement_browser": "PASS 7/7",
-    "desktop_settlement_browser": "PASS 6/6"
+    "desktop_settlement_browser": "PASS 6/6",
+    "web_advance_duplicate_browser": "PASS 9/9 mocked scenarios",
+    "desktop_authoritative_duplicate_browser": "PASS 1/1 mocked scenario",
+    "web_production_build": "PASS",
+    "desktop_production_build": "PASS",
+    "mobile_typecheck": "PASS"
   },
   "remaining": [
-    "Close remaining live desktop and live API transaction acceptance.",
-    "Continue F18/F19 advance application after approved backend contract.",
-    "Continue remaining P0 and P1 frontend integration work."
+    "Integrate backend commits 7151e419 (advance applications) and ed329edd (party duplicateWarnings) into the backend release before authenticated live API journeys.",
+    "Configure and verify a dedicated disposable database accepted by backend test guards; never use lekhaly_accounting.",
+    "Run authenticated browser-to-live-API advance, duplicate, reversal, permission, and fiscal-lock journeys after backend integration.",
+    "Continue executable F10-F12 and F24-F28 transaction, reporting, and mobile requirements; perform mobile runtime verification.",
+    "Close remaining live desktop and live API transaction acceptance."
   ],
   "blockers": [
+    "Advance and duplicate API implementations are reviewed on parallel/codex-backend but are not integrated in this frontend checkout; live API acceptance is blocked until backend release integration.",
     "F29 policy dependency",
     "F30/F31 official external specifications",
     "F34 production Prisma migrator environment"
