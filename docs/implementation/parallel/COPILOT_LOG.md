@@ -111,7 +111,7 @@
 - Added a party-profile opening balance interface. It supports customer receivable/advance and supplier payable/advance amounts (including Both-role parties), requires an active general-purpose balance-sheet counterpart, posts in company base currency only, and clearly surfaces server fiscal-lock and validation errors.
 - Added dated opening invoice detail entry against the server-reported remaining unaged amount. It uses the approved `/parties/:id/opening-details` contract and stable idempotency keys; financial opening-balance creation uses the existing one-opening-voucher-per-party server guard.
 - Verification: `pnpm --filter lekhaly-mobile run typecheck` passed; Android Expo export completed and its temporary output was removed. No emulator/runtime or live API journey was run.
-- Contract dependency found while checking order retries: current `POST /quotations`, `POST /sales-orders`, and `POST /purchase-orders` controllers accept no `Idempotency-Key`. No mobile order retry contract was invented; safe recovery after uncertain create outcomes remains a Codex backend dependency.
+- Mandatory order-create `Idempotency-Key` support was reviewed and integrated in the frontend for `POST /quotations`, `POST /sales-orders`, and `POST /purchase-orders`. Identical retries reuse the operation key, changed payloads rotate or conflict by contract, and missing keys are surfaced.
 - Implementation commit: `a4773edc`.
 
 ## 2026-12-08 - Mobile party aging accuracy
@@ -140,3 +140,10 @@
 - Added web and desktop authoritative party-aging coverage for separate receivable/payable server totals, undated balances and CSV/XLSX export.
 - Verification: web idempotency 3/3 passed; web aging 2/2 passed; desktop aging 1/1 passed; web/desktop/mobile TypeScript passed; web and desktop production builds passed; mobile Android Expo bundle passed. These are mocked/browser/build checks, not live accounting or mobile runtime acceptance.
 - Acceptance commit: `9b4b1d12`.
+
+## 2026-12-08 - Live integration preparation and database status
+
+- Codex reports all 64 migrations applied to an isolated PostgreSQL database; seven database integration failures are still being resolved. This frontend work does not start API servers, alter the database, or run destructive fixtures.
+- The existing party live browser spec remains gated by `RUN_LIVE_PARTY_E2E=1` and targets the local isolated API on port 4000; it is not run until backend integration gates pass.
+- Added desktop browser contract coverage for quotation, sales-order and purchase-order create keys, including missing-key 400, uncertain-outcome stable-key retry, changed-payload 409 and new-operation key rotation.
+- Live accounting acceptance, actual mobile runtime and emulator journeys remain separate and unreported until executed.

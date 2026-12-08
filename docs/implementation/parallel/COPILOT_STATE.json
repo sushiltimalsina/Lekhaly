@@ -1,7 +1,7 @@
 {
   "current_task_id": "F18-F19 advance applications and party duplicate response integration",
   "current_task_status": "FRONTEND_IMPLEMENTED_MOCK_VERIFIED",
-  "latest_commit": "9b4b1d12",
+  "latest_commit": "944bca9a",
   "changed_files": [
     "apps/web/src/lib/api/parties.ts",
     "apps/desktop/src/lib/api/parties.ts",
@@ -88,6 +88,7 @@
     "web_order_idempotency_browser": "PASS 3/3 mocked create-contract scenarios",
     "web_party_aging_authoritative_browser": "PASS 2/2 mocked server AR/AP/export scenarios",
     "desktop_party_aging_authoritative_browser": "PASS 1/1 mocked server AR/AP scenario",
+    "desktop_order_idempotency_browser": "PASS 3/3 mocked desktop create-contract scenarios for quotation, sales order and purchase order; missing-key 400, uncertain retry key reuse, changed-payload 409 and new-operation key rotation",
     "mobile_typecheck": "PASS",
     "mobile_advance_typecheck": "PASS",
     "mobile_android_bundle_export": "PASS; latest report-preview bundle exported successfully and temporary output was removed",
@@ -104,7 +105,6 @@
   },
   "remaining": [
     "Integrate backend commits 7151e419 (advance applications) and ed329edd (party duplicateWarnings) into the backend release before authenticated live API journeys.",
-    "Configure and verify a dedicated disposable database accepted by backend test guards; never use lekhaly_accounting.",
     "Run authenticated browser-to-live-API advance, duplicate, reversal, permission, and fiscal-lock journeys after backend integration.",
     "Continue executable F10-F12 and F24-F28 transaction, reporting, and mobile requirements; perform mobile runtime verification.",
     "Continue mobile acceptance for invoice/order/return/receipt/payment/settlement/history workflows; emulator/live verification remains outstanding.",
@@ -112,7 +112,7 @@
     "Close remaining live desktop and live API transaction acceptance."
   ],
   "blockers": [
-    "Reviewed backend must be integrated before authenticated live API journeys; this frontend checkout does not provide a disposable live database.",
+    "An isolated PostgreSQL database is available to Codex and all 64 migrations are applied. Codex is resolving database integration failures; authenticated live frontend journeys remain gated until backend acceptance is clean.",
     "F29 policy dependency",
     "F30/F31 official external specifications",
     "F34 production Prisma migrator environment",
