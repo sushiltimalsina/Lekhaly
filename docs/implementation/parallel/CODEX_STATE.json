@@ -7,7 +7,7 @@
     "current_task":  "Order create client handoff and return accounting acceptance; continue PM18 and remaining executable backend acceptance",
     "status":  "BACKEND_IN_PROGRESS",
     "implementation":  "BACKEND_IMPLEMENTED",
-    "verification":  "Fresh full API Jest: 151 passed; 23 guarded PostgreSQL tests skipped (not passed). Focused return/idempotency run: 12 passed. TypeScript passed. API production build passed after clean retry. Guarded posting suite: 23 skipped, not passed. PostgreSQL unavailable; no DB accessed.",
+    "verification":  "Disposable Docker PostgreSQL is running at 127.0.0.1:55432 with tmpfs storage and database lekhaly_tx_verify. All 64 migrations applied after removing UTF-8 BOMs from two migration SQL files. Guarded posting suite executed: 16 passed, 7 failed, 23 total. No production database accessed. Earlier focused tests/TS/build passed; this DB run requires fixes and rerun.",
     "api_handoff":  "CODEX_LOG.md documents strict Idempotency-Key requirements and the client survey: web, desktop and mobile create callers need operation keys. It also documents invoice aging, advance balance and return contracts. Non-Saleable Return custody/disposition remains unimplemented pending approved recoverable-value/write-down policy.",
     "changed_files":  [
                           "apps/api/src/common/idempotency/idempotency.ts and idempotency.spec.ts",
@@ -22,10 +22,10 @@
                           "docs/implementation/parallel/CODEX_LOG.md and CODEX_STATE.json"
                       ],
     "blockers":  [
-                     "Docker and local PostgreSQL are unavailable. 23 guarded PostgreSQL tests are skipped, not passed. Do not access lekhaly_accounting.",
+                     "PostgreSQL suite currently has 7 failures: landed-cost fixture missing payment method; physical sales-return stock movement missing; HS descriptor test has encoding mismatch; opening advance GL expectation missing; three advance-application tests reject counterpart account fixtures. Fix and rerun. Do not access lekhaly_accounting.",
                      "Frontend web, desktop, and mobile order create callers must add Idempotency-Key before release. Non-Saleable Return disposition needs approved valuation policy.",
                      "PM18 full PostgreSQL reconciliation, F20-F23 database verification, remaining P0, F32/F33 and other executable requirements remain.",
                      "FX realized/unrealized treatment remains blocked pending approved source/date, settlement, revaluation timing, and gain/loss accounts."
                  ],
-    "next_executable_task":  "Continue PM18 historical COA and full AR/AP reconciliation, then remaining P0, F20-F23, F32/F33 and executable FX requirements. Run PostgreSQL guards only on a dedicated disposable database."
+    "next_executable_task":  "Triage and fix the 7 guarded PostgreSQL failures, rerun the suite, then continue PM18 and executable P0/F20-F23/F32/F33 acceptance. PostgreSQL disposable test service is available; FX accounting remains policy-blocked."
 }

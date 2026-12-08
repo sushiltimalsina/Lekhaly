@@ -30,7 +30,7 @@ Keys are scoped by company and endpoint action using the existing `ApiIdempotenc
 
 - Sales Return `physical` restores inventory at the source invoice's cost and reverses the matching COGS; `financial_only` and `no_restock` create no stock movement. Purchase Return `financial_only` creates no stock movement; physical returns consume current inventory cost.
 - Physical Purchase Return now fails closed when supplier credit differs from current carrying value, because no approved return variance account/treatment is documented. It does not post an unbalanced or silently forced inventory adjustment.
-- Regression coverage asserts physical sales/purchase return movements at cost and quantity-neutral financial-only value adjustment. The guarded PostgreSQL scenario is authored but all 23 guarded scenarios were skipped in this environment.
+- Regression coverage asserts physical sales/purchase return movements at cost and quantity-neutral financial-only value adjustment. The guarded test was subsequently executed against disposable PostgreSQL; it failed at the physical sales-return movement assertion (see latest PostgreSQL run).
 - The UI label `Non-Saleable Return` currently maps to financial-only behavior; it does not model physical custody, quarantine, or inventory disposition. Complete F23 disposition after an approved recoverable-value/write-down policy is available. No zero-value assumption was added.
 
 ## Party aging contract
@@ -62,10 +62,18 @@ Keys are scoped by company and endpoint action using the existing `ApiIdempotenc
 - Earlier advance checkpoint: Prisma validate/generate passed; account-specific advance, effective-date history, and PM18 unit review are recorded in commits `6487cfc5` and `f787809c`.
 - Fresh continuation verification: full API Jest 151 passed, 23 guarded PostgreSQL tests skipped; 27 suites passed and 1 suite skipped. Focused order idempotency suites: 12 passed, including quotation replay/missing-key coverage and separate action namespaces. TypeScript passed. API production build passed on a clean retry after a transient EPERM removing `dist/src/common/idempotency`.
 - This continuation's fresh focused run: 3 suites / 12 tests passed (purchase-return value guard, quotation idempotency replay and idempotency action namespace); API TypeScript passed; production build passed on retry. Guarded posting suite reported 23 skipped, not passed.
-- PostgreSQL migrations and guarded tests were not run. No database was created or accessed; `lekhaly_accounting` was untouched.
+- PostgreSQL migrations and guarded tests were subsequently run on isolated test DB `lekhaly_tx_verify`; details follow. `lekhaly_accounting` was never accessed.
+
+## Disposable PostgreSQL verification — 2026-12-08
+
+- Added `infra/docker/docker-compose.tx-test.yml`: PostgreSQL 16, loopback-only port `55432`, test-only credentials, `lekhaly_tx_verify`, and tmpfs storage. Container `lekhaly_tx_test_postgres` started healthy.
+- First migration attempt found UTF-8 BOMs at the start of `20261208090000_purchase_customs_declaration/migration.sql` and `20261208100000_party_control_account_purpose/migration.sql`; PostgreSQL rejected the leading BOM as SQL. Removed both BOMs and recreated only the disposable test database.
+- `prisma migrate deploy`: all 64 migrations applied successfully, including `20261208200000_party_advance_application`.
+- Guarded Jest: 16 passed, 7 failed. Failures: (1) landed-cost test purchase invoice lacks required payment method; (2) physical sales return produced no stock-ledger movement; (3) HS descriptor print assertion expects replacement-character glyphs instead of actual middle dots; (4) opening-balance test expects a customer advance GL line that is absent; (5–7) customer, supplier, and concurrent advance-application tests reject their configured counterpart account as not a general-purpose balance-sheet account. These are unresolved; do not count as passing.
+- No application migrations or tests touched `lekhaly_accounting`; only the test container/database was used. The disposable DB and container remain available for debugging and reruns.
 
 ## Remaining work
 
-- Run the guarded scenarios only against a dedicated disposable database.
+- Fix and rerun the seven failures listed in the disposable PostgreSQL verification section.
 - PM18 historical COA and full AR/AP/advance reconciliation, F20-F23 database valuation/customs verification, remaining P0 acceptance, F32/F33 and other executable requirements remain in progress.
 - Foreign currency settlement/revaluation remains blocked pending an approved FX rate source and date, realized settlement treatment, revaluation timing, and gain/loss accounts. No policy is inferred.

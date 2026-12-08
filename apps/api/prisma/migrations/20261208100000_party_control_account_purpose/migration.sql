@@ -1,4 +1,4 @@
-﻿DO $$
+DO $$
 BEGIN
   CREATE TYPE "CoaControlPurpose" AS ENUM ('general', 'trade_receivable', 'trade_payable');
 EXCEPTION
