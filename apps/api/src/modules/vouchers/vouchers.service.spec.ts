@@ -138,6 +138,27 @@ describe("VouchersService", () => {
     ).rejects.toThrow(BadRequestException);
   });
 
+  it("requires an explicit exchange rate when creating a foreign-currency voucher", async () => {
+    prisma.company.findUnique.mockResolvedValue({ id: user.companyId, baseCurrency: "NPR", lockDate: null });
+
+    await expect(service.createDraft(user, {
+      voucherType: VoucherType.journal,
+      voucherDate: new Date("2026-09-29T00:00:00.000Z"),
+      documentCurrency: "USD",
+      lines: [{ accountId: "cash-1", debit: 100 }]
+    })).rejects.toThrow("A document exchange rate is required for foreign-currency vouchers");
+
+    await expect(service.createDraft(user, {
+      voucherType: VoucherType.journal,
+      voucherDate: new Date("2026-09-29T00:00:00.000Z"),
+      documentCurrency: "NPR",
+      documentExchangeRate: 133,
+      lines: [{ accountId: "cash-1", debit: 100 }]
+    })).rejects.toThrow("Base-currency vouchers must use an exchange rate of 1");
+
+    expect(prisma.voucher.create).not.toHaveBeenCalled();
+  });
+
   it("allocates a posted receipt to a same-party invoice within both open balances", async () => {
     const source = {
       id: "receipt-1", companyId: user.companyId, partyId: "party-1", voucherType: VoucherType.receipt,
@@ -389,7 +410,7 @@ describe("VouchersService", () => {
   });
 
   it("routes a purchase vendor line to the vendor's payable account", async () => {
-    prisma.company.findUnique.mockResolvedValue({ id: user.companyId, lockDate: null });
+    prisma.company.findUnique.mockResolvedValue({ id: user.companyId, lockDate: null, baseCurrency: "NPR" });
     prisma.party.findFirst.mockResolvedValue({
       id: "vendor-1",
       type: "supplier",

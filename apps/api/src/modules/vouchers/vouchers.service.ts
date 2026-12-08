@@ -758,6 +758,13 @@ export class VouchersService {
         if (repeated?.kind === "existing") return repeated.response;
       }
       const company = await this.getCompanyOrThrow(user.companyId, db);
+      const draftCurrency = (input.documentCurrency ?? company.baseCurrency).toUpperCase();
+      if (draftCurrency !== company.baseCurrency.toUpperCase() && input.documentExchangeRate === undefined) {
+        throw new BadRequestException("A document exchange rate is required for foreign-currency vouchers");
+      }
+      if (draftCurrency === company.baseCurrency.toUpperCase() && input.documentExchangeRate !== undefined && input.documentExchangeRate !== 1) {
+        throw new BadRequestException("Base-currency vouchers must use an exchange rate of 1");
+      }
       if (input.paymentMethodId) {
         const method = await db.paymentMethod.findFirst({ where: { id: input.paymentMethodId, companyId: user.companyId, isActive: true }, select: { id: true } });
         if (!method) throw new BadRequestException("Select an active payment method for this company");
@@ -916,6 +923,23 @@ export class VouchersService {
       }
 
       const company = await this.getCompanyOrThrow(user.companyId, tx);
+      const nextDocumentCurrency = (data.documentCurrency ?? voucher.documentCurrency ?? company.baseCurrency).toUpperCase();
+      const currencyChangedToForeign = input.documentCurrency !== undefined &&
+        nextDocumentCurrency !== (voucher.documentCurrency ?? company.baseCurrency).toUpperCase() &&
+        nextDocumentCurrency !== company.baseCurrency.toUpperCase();
+      if (currencyChangedToForeign && input.documentExchangeRate === undefined) {
+        throw new BadRequestException("A document exchange rate is required when changing to foreign currency");
+      }
+      if (nextDocumentCurrency === company.baseCurrency.toUpperCase()) {
+        if (input.documentExchangeRate !== undefined && input.documentExchangeRate !== 1) {
+          throw new BadRequestException("Base-currency vouchers must use an exchange rate of 1");
+        }
+        if (input.documentCurrency !== undefined &&
+          nextDocumentCurrency !== (voucher.documentCurrency ?? company.baseCurrency).toUpperCase() &&
+          input.documentExchangeRate === undefined) {
+          data.documentExchangeRate = new Prisma.Decimal(1);
+        }
+      }
       if (input.paymentMethodId) {
         const method = await tx.paymentMethod.findFirst({ where: { id: input.paymentMethodId, companyId: user.companyId, isActive: true }, select: { id: true } });
         if (!method) throw new BadRequestException("Select an active payment method for this company");
