@@ -12,6 +12,7 @@ import { TaxesService } from "../../modules/taxes/taxes.service";
 import { DashboardService } from "../../modules/reports/dashboard.service";
 import { ItemsService } from "../../modules/items/items.service";
 import { PartiesService } from "../../modules/parties/parties.service";
+import { QuotationsService } from "../../modules/quotations/quotations.service";
 import { Test } from "@nestjs/testing";
 import { INestApplication } from "@nestjs/common";
 import { JwtService } from "@nestjs/jwt";
@@ -29,6 +30,7 @@ run("Transaction posting on PostgreSQL", () => {
   let vouchers: VouchersService;
   let salesOrders: SalesOrdersService;
   let purchaseOrders: PurchaseOrdersService;
+  let quotations: QuotationsService;
   let inventory: InventoryService;
   let user: AuthUser;
   let customerId: string;
@@ -88,6 +90,7 @@ run("Transaction posting on PostgreSQL", () => {
     vouchers = new VouchersService(db, inventory);
     salesOrders = new SalesOrdersService(db, invoices);
     purchaseOrders = new PurchaseOrdersService(db, vouchers);
+    quotations = new QuotationsService(db);
     const company = await db.company.create({ data: { name: "Posting test company", address: "Test billing address", vatNumber: "123456789" } });
     const author = await db.user.create({ data: { companyId: company.id, email: "posting-test@example.invalid", passwordHash: "fixture" } });
     user = { sub: author.id, companyId: company.id } as AuthUser;
@@ -313,7 +316,7 @@ run("Transaction posting on PostgreSQL", () => {
       partyId: supplier.id,
       orderDate: date,
       items: [{ itemId: item.id, qty: 4, rate: 20 }]
-    });
+    }, `landed-cost-order-${supplier.id}`);
     const receiptA = await inventory.postGoodsReceipt(user, {
       purchaseOrderId: order.id, supplierId: supplier.id, date,
       lines: [{ itemId: item.id, qty: 2, rate: 20 }]
@@ -414,7 +417,7 @@ run("Transaction posting on PostgreSQL", () => {
     expect(html).toContain("Customer &lt;print&gt;");
     expect(html).toMatch(/Customer service credit|Edited customer service credit/);
     expect(html).not.toContain("Changed customer");
-    const partyStatement = await new ReportsService(db, {} as any).partyLedger(user.companyId, {
+    const partyStatement = await new ReportsService(db, {} as any, {} as any).partyLedger(user.companyId, {
       partyId: customerId, accountId: receivableId, from: date, to: new Date("2026-12-07T00:00:00.000Z")
     });
     expect(partyStatement.balance.toFixed(2)).toBe("11.30");
@@ -532,7 +535,7 @@ run("Transaction posting on PostgreSQL", () => {
       await db.company.update({ where: { id: user.companyId }, data: { name: originalCompany.name, address: originalCompany.address, panNumber: originalCompany.panNumber } });
     }
 
-    const supplierStatement = await new ReportsService(db, {} as any).partyLedger(user.companyId, {
+    const supplierStatement = await new ReportsService(db, {} as any, {} as any).partyLedger(user.companyId, {
       partyId: vendorId, accountId: payableId, from: date, to: new Date("2026-12-07T00:00:00.000Z")
     });
     expect(supplierStatement.balance.toFixed(2)).toBe("-56.50");
@@ -922,6 +925,43 @@ run("Transaction posting on PostgreSQL", () => {
     await db.party.update({ where: { id: vendorId }, data: { creditDays: null } });
   });
 
+  it("deduplicates concurrent quotation and order creation retries by tenant, action, key and payload", async () => {
+    const quotationInput = {
+      partyId: customerId,
+      quotationDate: date,
+      memo: "idempotent quotation",
+      items: [{ description: "Consulting", qty: 1, rate: 125 }]
+    };
+    const quotationKey = `idem-quotation-${customerId}`;
+    const [quotationA, quotationB] = await Promise.all([
+      quotations.create(user, quotationInput, quotationKey),
+      quotations.create(user, quotationInput, quotationKey)
+    ]) as any[];
+    expect(quotationA.id).toBe(quotationB.id);
+    await expect(quotations.create(user, { ...quotationInput, memo: "changed payload" }, quotationKey))
+      .rejects.toThrow("Idempotency key reused with different payload");
+
+    const salesInput = { partyId: customerId, status: "draft" as const, orderDate: date, items: [{ itemId, qty: 1, rate: 125 }] };
+    const salesKey = `idem-sales-order-${customerId}`;
+    const [salesA, salesB] = await Promise.all([
+      salesOrders.create(user, salesInput, salesKey),
+      salesOrders.create(user, salesInput, salesKey)
+    ]) as any[];
+    expect(salesA.id).toBe(salesB.id);
+    await expect(salesOrders.create(user, { ...salesInput, memo: "changed payload" }, salesKey))
+      .rejects.toThrow("Idempotency key reused with different payload");
+
+    const purchaseInput = { partyId: vendorId, status: "draft" as const, orderDate: date, items: [{ itemId: goodsId, qty: 1, rate: 125 }] };
+    const purchaseKey = `idem-purchase-order-${vendorId}`;
+    const [purchaseA, purchaseB] = await Promise.all([
+      purchaseOrders.create(user, purchaseInput, purchaseKey),
+      purchaseOrders.create(user, purchaseInput, purchaseKey)
+    ]) as any[];
+    expect(purchaseA.id).toBe(purchaseB.id);
+    await expect(purchaseOrders.create(user, { ...purchaseInput, memo: "changed payload" }, purchaseKey))
+      .rejects.toThrow("Idempotency key reused with different payload");
+  });
+
   it("persists and retrieves optional due dates on sales and purchase orders without posting GL", async () => {
     const voucherCountBefore = await db.voucher.count({ where: { companyId: user.companyId } });
     const missingUnitItem = await db.item.create({ data: {
@@ -933,10 +973,10 @@ run("Transaction posting on PostgreSQL", () => {
     const purchaseOrderCountBefore = await db.purchaseOrder.count({ where: { companyId: user.companyId } });
     await expect(salesOrders.create(user, {
       partyId: customerId, orderDate: date, items: [{ itemId: missingUnitItem.id, qty: 1, rate: 10 }]
-    })).rejects.toThrow("Unitless order item requires a unit before it can be ordered");
+    }, `unitless-sales-${missingUnitItem.id}`)).rejects.toThrow("Unitless order item requires a unit before it can be ordered");
     await expect(purchaseOrders.create(user, {
       partyId: vendorId, orderDate: date, items: [{ itemId: missingUnitItem.id, qty: 1, rate: 10 }]
-    })).rejects.toThrow("Unitless order item requires a unit before it can be ordered");
+    }, `unitless-purchase-${missingUnitItem.id}`)).rejects.toThrow("Unitless order item requires a unit before it can be ordered");
     expect(await db.salesOrder.count({ where: { companyId: user.companyId } })).toBe(salesOrderCountBefore);
     expect(await db.purchaseOrder.count({ where: { companyId: user.companyId } })).toBe(purchaseOrderCountBefore);
 
@@ -945,8 +985,8 @@ run("Transaction posting on PostgreSQL", () => {
       dueDate: new Date("2026-12-05T00:00:00.000Z"),
       items: [{ itemId, qty: 1, rate: 12 }]
     };
-    await expect(salesOrders.create(user, salesInput)).rejects.toThrow("Sales order due date cannot be before the order date");
-    const validSales = await salesOrders.create(user, { ...salesInput, dueDate: new Date("2026-12-20T00:00:00.000Z") });
+    await expect(salesOrders.create(user, salesInput, `invalid-sales-${customerId}`)).rejects.toThrow("Sales order due date cannot be before the order date");
+    const validSales = await salesOrders.create(user, { ...salesInput, dueDate: new Date("2026-12-20T00:00:00.000Z") }, `valid-sales-${customerId}`);
     expect(validSales.dueDate?.toISOString()).toBe("2026-12-20T00:00:00.000Z");
     expect(validSales.items[0].description).toBe("Service");
     await salesOrders.update(user, validSales.id, { ...salesInput, dueDate: new Date("2026-12-22T00:00:00.000Z") });
@@ -959,8 +999,8 @@ run("Transaction posting on PostgreSQL", () => {
       dueDate: new Date("2026-12-05T00:00:00.000Z"),
       items: [{ itemId: goodsId, qty: 1, rate: 15 }]
     };
-    await expect(purchaseOrders.create(user, purchaseInput)).rejects.toThrow("Purchase order due date cannot be before the order date");
-    const validPurchase = await purchaseOrders.create(user, { ...purchaseInput, dueDate: new Date("2026-12-25T00:00:00.000Z") });
+    await expect(purchaseOrders.create(user, purchaseInput, `invalid-purchase-${vendorId}`)).rejects.toThrow("Purchase order due date cannot be before the order date");
+    const validPurchase = await purchaseOrders.create(user, { ...purchaseInput, dueDate: new Date("2026-12-25T00:00:00.000Z") }, `valid-purchase-${vendorId}`);
     expect(validPurchase.dueDate?.toISOString()).toBe("2026-12-25T00:00:00.000Z");
     expect(validPurchase.items[0].description).toBe("Goods");
     await purchaseOrders.update(user, validPurchase.id, { ...purchaseInput, dueDate: new Date("2026-12-27T00:00:00.000Z") });
@@ -1293,7 +1333,7 @@ run("Transaction posting on PostgreSQL", () => {
       expect(reconciledProfile.openDocuments.find((document) => document.invoiceNo === "OPEN-INV-01")?.outstanding.toFixed(2))
         .toBe("4000.00");
 
-      const reports = new ReportsService(db, {} as any);
+      const reports = new ReportsService(db, {} as any, parties);
       const receivableLedger = await reports.partyLedger(user.companyId, {
         partyId: openingParty.id, accountId: receivableId, from: date, to: date
       });
@@ -1388,7 +1428,7 @@ run("Transaction posting on PostgreSQL", () => {
     });
     const glBalance = (receivableGl._sum.debit ?? new Prisma.Decimal(0))
       .sub(receivableGl._sum.credit ?? new Prisma.Decimal(0));
-    const receivableLedger = await new ReportsService(db, {} as any).partyLedger(user.companyId, {
+    const receivableLedger = await new ReportsService(db, {} as any, {} as any).partyLedger(user.companyId, {
       partyId: party.id, accountId: receivableId, from: date, to: date
     });
 

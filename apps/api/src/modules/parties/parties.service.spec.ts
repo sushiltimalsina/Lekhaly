@@ -20,7 +20,7 @@ describe("PartiesService", () => {
         findMany: jest.fn()
       },
       voucherLine: {
-        groupBy: jest.fn(),
+        groupBy: jest.fn().mockResolvedValue([]),
         findMany: jest.fn()
       },
       invoice: { findMany: jest.fn() },
@@ -366,6 +366,33 @@ describe("PartiesService", () => {
           { reversalVoucherId: null },
           { reversalVoucher: { is: { voucherDate: { gte: new Date("2026-12-08T00:00:00.000Z") } } } }
         ]
+      })
+    }));
+  });
+
+  it("keeps invoices without due dates explicitly undated and honors the company-local as-of cutoff", async () => {
+    prisma.party.findFirst.mockResolvedValue({ id: "party-1", openingVoucherId: null });
+    prisma.company.findUnique.mockResolvedValue({ timezone: "Asia/Kathmandu" });
+    prisma.invoice.findMany.mockResolvedValue([
+      { id: "sale-undated", invoiceNo: "SI-U", date: new Date("2026-11-01T00:00:00Z"), dueDate: null, total: new Prisma.Decimal(75), voucherId: "sale-voucher-u" }
+    ]);
+    prisma.voucher.findMany.mockResolvedValue([]);
+    prisma.chartOfAccount.findMany.mockResolvedValue([{ id: "ar-1", controlPurpose: "trade_receivable" }]);
+    prisma.voucherSettlementAllocation.findMany.mockResolvedValue([]);
+    prisma.partyAdvanceApplication.findMany.mockResolvedValue([]);
+    prisma.voucherLine.groupBy.mockResolvedValue([
+      { accountId: "ar-1", _sum: { debit: new Prisma.Decimal(75), credit: new Prisma.Decimal(0) } }
+    ]);
+
+    const result = await service.aging({ companyId: "company-1" } as any, "party-1", { asOf: new Date("2026-12-07T00:00:00Z") });
+
+    expect(result.asOf.toISOString()).toBe("2026-12-07T18:14:59.999Z");
+    expect(result.receivable.documents[0]).toMatchObject({ dueDate: null, dueDateMissing: true, bucket: "undated" });
+    expect(result.receivable.totals.undated.toString()).toBe("75");
+    expect(result.receivable.controlBalance.toString()).toBe("75");
+    expect(prisma.invoice.findMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({
+        voucher: { is: { companyId: "company-1", status: "posted", voucherDate: { lt: new Date("2026-12-07T18:15:00.000Z") } } }
       })
     }));
   });

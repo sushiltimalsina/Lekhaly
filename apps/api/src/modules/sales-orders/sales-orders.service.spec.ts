@@ -1,6 +1,7 @@
 import { BadRequestException } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
 import { SalesOrdersService } from "./sales-orders.service";
+import { idempotencyRequestHash } from "../../common/idempotency/idempotency";
 
 describe("Sales order invoice conversion", () => {
   const user = { sub: "user-1", companyId: "company-1" } as any;
@@ -85,5 +86,20 @@ describe("Sales order invoice conversion", () => {
 
     await expect(service.convertToInvoice(user, order.id)).resolves.toBe(invoice);
     expect(tx.salesOrder.update).toHaveBeenCalledWith({ where: { id: order.id }, data: { status: "open" } });
+  });
+});
+
+describe("Sales order creation idempotency", () => {
+  it("replays an identical request before revalidating mutable catalog data", async () => {
+    const user = { sub: "user-1", companyId: "company-1" } as any;
+    const input = { partyId: "customer-1", orderDate: new Date("2026-12-08T00:00:00Z"), items: [{ itemId: "item-1", qty: 1, rate: 5 }] };
+    const response = { id: "order-1", orderNo: "SO-1" };
+    const prisma = { apiIdempotency: { findUnique: jest.fn().mockResolvedValue({ requestHash: idempotencyRequestHash(input), responseJson: response }) } };
+    const service = new SalesOrdersService(prisma as any, {} as any);
+
+    await expect(service.create(user, input as any, "retry-1")).resolves.toEqual(response);
+    expect(prisma.apiIdempotency.findUnique).toHaveBeenCalledWith({
+      where: { companyId_key_action: { companyId: user.companyId, key: "retry-1", action: "sales-order.create" } }
+    });
   });
 });

@@ -3,6 +3,7 @@ import { Prisma } from "@prisma/client";
 import { PrismaService } from "../../common/prisma/prisma.service";
 import { bsFiscalYearRange, getCurrentBsDate, resolveAdDate } from "../../common/date/nepali-date";
 import { OutboxService } from "../outbox/outbox.service";
+import { PartiesService } from "../parties/parties.service";
 import * as XLSX from "xlsx";
 
 type ReportFilters = { from?: Date; fromBs?: string; to?: Date; toBs?: string };
@@ -11,7 +12,7 @@ type LedgerFilters = { accountId?: string; partyId?: string; from?: Date; fromBs
 
 @Injectable()
 export class ReportsService {
-  constructor(private prisma: PrismaService, private outbox: OutboxService) {}
+  constructor(private prisma: PrismaService, private outbox: OutboxService, private parties: PartiesService) {}
 
   private async getCompany(companyId: string) {
     const company = await this.prisma.company.findUnique({ where: { id: companyId } });
@@ -408,71 +409,46 @@ export class ReportsService {
       || filters.to
       || (filters.toBs ? resolveAdDate(undefined, filters.toBs).date : undefined)
       || new Date();
-    const range = await this.resolveReportRange(companyId, { from: filters.from, fromBs: filters.fromBs, to: asOf });
-    const voucherDate = this.applyDateFilter(range);
-
-    const lines = await this.prisma.voucherLine.findMany({
-      where: {
-        companyId,
-        partyId: { not: null },
-        voucher: {
-          status: "posted",
-          ...(voucherDate ? { voucherDate } : {})
-        }
-      },
-      include: { party: true, voucher: true }
+    const parties = await this.prisma.party.findMany({
+      where: { companyId },
+      select: { id: true, name: true },
+      orderBy: [{ name: "asc" }, { id: "asc" }]
     });
-
-    const buckets = [
-      { label: "0-30", min: 0, max: 30 },
-      { label: "31-60", min: 31, max: 60 },
-      { label: "61-90", min: 61, max: 90 },
-      { label: "91+", min: 91, max: Number.POSITIVE_INFINITY }
-    ];
-
-    const byParty = new Map<
-      string,
-      {
-        partyId: string;
-        partyName: string;
-        buckets: Record<string, Prisma.Decimal>;
-        total: Prisma.Decimal;
-      }
-    >();
-
-    for (const line of lines) {
-      if (!line.partyId || !line.party) continue;
-      const ageDays = Math.floor((asOf.getTime() - line.voucher.voucherDate.getTime()) / 86400000);
-      const bucket = buckets.find((b) => ageDays >= b.min && ageDays <= b.max) || buckets[buckets.length - 1];
-
-      const amount = line.debit.sub(line.credit);
-      if (!byParty.has(line.partyId)) {
-        const bucketMap: Record<string, Prisma.Decimal> = {};
-        for (const b of buckets) bucketMap[b.label] = new Prisma.Decimal(0);
-        byParty.set(line.partyId, {
-          partyId: line.partyId,
-          partyName: line.party.name,
-          buckets: bucketMap,
-          total: new Prisma.Decimal(0)
-        });
-      }
-
-      const entry = byParty.get(line.partyId)!;
-      entry.buckets[bucket.label] = entry.buckets[bucket.label].add(amount);
-      entry.total = entry.total.add(amount);
-    }
-
-    const rows = Array.from(byParty.values()).map((entry) => ({
-      partyId: entry.partyId,
-      partyName: entry.partyName,
-      buckets: entry.buckets,
-      total: entry.total
-    }));
-
-    return {
-      asOf,
-      rows
-    };
+    const results = await Promise.all(parties.map(async (party) => ({
+      party,
+      aging: await this.parties.aging({ companyId } as any, party.id, { asOf })
+    })));
+    const zero = () => new Prisma.Decimal(0);
+    const sumSide = (side: "receivable" | "payable") => ({
+      totals: {
+        current: results.reduce((total, row) => total.add(row.aging[side].totals.current), zero()),
+        "1_30": results.reduce((total, row) => total.add(row.aging[side].totals["1_30"]), zero()),
+        "31_60": results.reduce((total, row) => total.add(row.aging[side].totals["31_60"]), zero()),
+        "61_90": results.reduce((total, row) => total.add(row.aging[side].totals["61_90"]), zero()),
+        over_90: results.reduce((total, row) => total.add(row.aging[side].totals.over_90), zero()),
+        undated: results.reduce((total, row) => total.add(row.aging[side].totals.undated), zero())
+      },
+      unagedOpeningBalance: results.reduce((total, row) => total.add(row.aging[side].unagedOpeningBalance), zero()),
+      controlBalance: results.reduce((total, row) => total.add(row.aging[side].controlBalance), zero())
+    });
+    const rows = results.map(({ party, aging }) => {
+      const legacyBuckets = {
+        "0-30": aging.receivable.totals.current.add(aging.receivable.totals["1_30"])
+          .sub(aging.payable.totals.current).sub(aging.payable.totals["1_30"]),
+        "31-60": aging.receivable.totals["31_60"].sub(aging.payable.totals["31_60"]),
+        "61-90": aging.receivable.totals["61_90"].sub(aging.payable.totals["61_90"]),
+        "91+": aging.receivable.totals.over_90.sub(aging.payable.totals.over_90)
+      };
+      return {
+        partyId: party.id,
+        partyName: party.name,
+        buckets: legacyBuckets,
+        total: aging.receivable.controlBalance.sub(aging.payable.controlBalance),
+        receivable: aging.receivable,
+        payable: aging.payable
+      };
+    });
+    return { asOf: results[0]?.aging.asOf ?? asOf, rows, receivable: sumSide("receivable"), payable: sumSide("payable") };
   }
 
   async partyLedger(companyId: string, filters: LedgerFilters) {

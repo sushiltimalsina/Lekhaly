@@ -1077,19 +1077,27 @@ export class PartiesService {
     const allocationCutoff = filters.asOf
       ? await this.accountingDateCutoff(user.companyId, filters.asOf)
       : new Date();
-    const asOf = filters.asOf
-      ? new Date(Date.UTC(filters.asOf.getUTCFullYear(), filters.asOf.getUTCMonth(), filters.asOf.getUTCDate(), 23, 59, 59, 999))
-      : new Date();
-    const [salesInvoices, purchaseVouchers, allocations, advanceApplications, controlAccounts, openingDetails] = await Promise.all([
+    const asOf = filters.asOf ? new Date(allocationCutoff.getTime() - 1) : new Date();
+    const [salesInvoices, salesReturnVouchers, purchaseVouchers, allocations, advanceApplications, controlAccounts, openingDetails] = await Promise.all([
       this.prisma.invoice.findMany({
         where: {
           companyId: user.companyId,
           partyId: id,
           type: "sales",
           status: "posted",
-          date: { lt: allocationCutoff }
+          voucher: { is: { companyId: user.companyId, status: "posted", voucherDate: { lt: allocationCutoff } } }
         },
         select: { id: true, invoiceNo: true, date: true, dueDate: true, total: true, voucherId: true }
+      }),
+      this.prisma.voucher.findMany({
+        where: {
+          companyId: user.companyId,
+          partyId: id,
+          status: "posted",
+          voucherType: VoucherType.sales_return,
+          voucherDate: { lt: allocationCutoff }
+        },
+        include: { lines: { select: { accountId: true, debit: true, credit: true } } }
       }),
       this.prisma.voucher.findMany({
         where: {
@@ -1106,6 +1114,7 @@ export class PartiesService {
           companyId: user.companyId,
           partyId: id,
           sourceVoucher: { voucherDate: { lt: allocationCutoff } },
+          targetVoucher: { status: "posted", voucherDate: { lt: allocationCutoff } },
           OR: [{ reversedAt: null }, { reversedAt: { gte: allocationCutoff } }]
         },
         select: { sourceVoucherId: true, targetVoucherId: true, openingDetailId: true, amount: true }
@@ -1115,6 +1124,7 @@ export class PartiesService {
           companyId: user.companyId,
           partyId: id,
           applicationVoucher: { voucherDate: { lt: allocationCutoff } },
+          targetVoucher: { status: "posted", voucherDate: { lt: allocationCutoff } },
           OR: [
             { reversalVoucherId: null },
             { reversalVoucher: { is: { voucherDate: { gte: allocationCutoff } } } }
@@ -1140,6 +1150,16 @@ export class PartiesService {
         orderBy: [{ dueDate: "asc" }, { documentDate: "asc" }, { id: "asc" }]
       })
     ]);
+    const controlLines = await this.prisma.voucherLine.groupBy({
+      by: ["accountId"],
+      where: {
+        companyId: user.companyId,
+        partyId: id,
+        accountId: { in: controlAccounts.map((account) => account.id) },
+        voucher: { status: "posted", voucherDate: { lt: allocationCutoff } }
+      },
+      _sum: { debit: true, credit: true }
+    });
 
     const allocatedByVoucher = new Map<string, Prisma.Decimal>();
     const allocatedByOpeningDetail = new Map<string, Prisma.Decimal>();
@@ -1170,9 +1190,12 @@ export class PartiesService {
       }
     }
     const purposeByAccount = new Map(controlAccounts.map((account) => [account.id, account.controlPurpose]));
-    const bucket = (dueDate: Date | null, documentDate: Date) => {
-      const due = dueDate ?? documentDate;
-      const days = Math.floor((asOf.getTime() - due.getTime()) / 86400000);
+    const bucket = (dueDate: Date | null) => {
+      if (!dueDate) return "undated";
+      const compareDate = filters.asOf ?? asOf;
+      const asOfDay = Date.UTC(compareDate.getUTCFullYear(), compareDate.getUTCMonth(), compareDate.getUTCDate());
+      const dueDay = Date.UTC(dueDate.getUTCFullYear(), dueDate.getUTCMonth(), dueDate.getUTCDate());
+      const days = Math.floor((asOfDay - dueDay) / 86400000);
       if (days <= 0) return "current";
       if (days <= 30) return "1_30";
       if (days <= 60) return "31_60";
@@ -1184,7 +1207,8 @@ export class PartiesService {
       "1_30": new Prisma.Decimal(0),
       "31_60": new Prisma.Decimal(0),
       "61_90": new Prisma.Decimal(0),
-      over_90: new Prisma.Decimal(0)
+      over_90: new Prisma.Decimal(0),
+      undated: new Prisma.Decimal(0)
     });
     const receivableDocuments = salesInvoices.map((invoice) => {
       const allocated = invoice.voucherId
@@ -1197,7 +1221,8 @@ export class PartiesService {
         date: invoice.date,
         dueDate: invoice.dueDate,
         outstanding,
-        bucket: bucket(invoice.dueDate, invoice.date)
+        bucket: bucket(invoice.dueDate),
+        dueDateMissing: invoice.dueDate === null
       };
     }).filter((invoice) => !invoice.outstanding.isZero());
     const openingReceivableDocuments = openingDetails
@@ -1211,7 +1236,8 @@ export class PartiesService {
           date: detail.documentDate,
           dueDate: detail.dueDate,
           outstanding,
-          bucket: bucket(detail.dueDate, detail.documentDate)
+          bucket: bucket(detail.dueDate),
+          dueDateMissing: detail.dueDate === null
         };
       })
       .filter((detail) => !detail.outstanding.isZero());
@@ -1229,9 +1255,24 @@ export class PartiesService {
         date: voucher.voucherDate,
         dueDate: voucher.dueDate,
         outstanding,
-        bucket: bucket(voucher.dueDate, voucher.voucherDate)
+        bucket: bucket(voucher.dueDate),
+        dueDateMissing: voucher.dueDate === null
       };
-    }).filter((voucher) => !voucher.outstanding.isZero());
+    }).filter((voucher) => !voucher.outstanding.isZero() && voucher.outstanding.gte(0));
+    const unappliedReceivableCredits = salesReturnVouchers.map((voucher) => {
+      const controlCredit = voucher.lines.reduce((sum, line) => purposeByAccount.get(line.accountId) === "trade_receivable"
+        ? sum.add(line.credit).sub(line.debit)
+        : sum, new Prisma.Decimal(0));
+      const remaining = Prisma.Decimal.max(controlCredit.sub(allocatedByVoucher.get(voucher.id) ?? 0), new Prisma.Decimal(0));
+      return { id: voucher.id, reference: voucher.voucherNumber ?? voucher.referenceNo ?? voucher.id, date: voucher.voucherDate, outstanding: remaining };
+    }).filter((credit) => !credit.outstanding.isZero());
+    const unappliedPayableCredits = purchaseVouchers.map((voucher) => {
+      const controlDebit = voucher.lines.reduce((sum, line) => purposeByAccount.get(line.accountId) === "trade_payable"
+        ? sum.add(line.debit).sub(line.credit)
+        : sum, new Prisma.Decimal(0));
+      const remaining = Prisma.Decimal.max(controlDebit.sub(allocatedByVoucher.get(voucher.id) ?? 0), new Prisma.Decimal(0));
+      return { id: voucher.id, reference: voucher.voucherNumber ?? voucher.referenceNo ?? voucher.id, date: voucher.voucherDate, outstanding: remaining };
+    }).filter((credit) => !credit.outstanding.isZero());
     const openingPayableDocuments = openingDetails
       .filter((detail) => detail.account.controlPurpose === "trade_payable")
       .map((detail) => {
@@ -1243,7 +1284,8 @@ export class PartiesService {
           date: detail.documentDate,
           dueDate: detail.dueDate,
           outstanding,
-          bucket: bucket(detail.dueDate, detail.documentDate)
+          bucket: bucket(detail.dueDate),
+          dueDateMissing: detail.dueDate === null
         };
       })
       .filter((detail) => !detail.outstanding.isZero());
@@ -1255,6 +1297,12 @@ export class PartiesService {
       party.openingVoucherId,
       filters.asOf
     );
+    const receivableControlBalance = controlLines.reduce((total, line) => purposeByAccount.get(line.accountId) === "trade_receivable"
+      ? total.add(line._sum.debit ?? 0).sub(line._sum.credit ?? 0)
+      : total, new Prisma.Decimal(0));
+    const payableControlBalance = controlLines.reduce((total, line) => purposeByAccount.get(line.accountId) === "trade_payable"
+      ? total.add(line._sum.credit ?? 0).sub(line._sum.debit ?? 0)
+      : total, new Prisma.Decimal(0));
     const sumBuckets = (documents: Array<{ outstanding: Prisma.Decimal; bucket: string }>) => {
       const totals = emptyBuckets();
       for (const document of documents) {
@@ -1268,12 +1316,18 @@ export class PartiesService {
       receivable: {
         documents: receivableDocuments,
         totals: sumBuckets(receivableDocuments),
-        unagedOpeningBalance: unagedOpening.receivable
+        unagedOpeningBalance: unagedOpening.receivable,
+        controlBalance: receivableControlBalance,
+        unappliedCredits: unappliedReceivableCredits,
+        unappliedCreditTotal: unappliedReceivableCredits.reduce((total, credit) => total.add(credit.outstanding), new Prisma.Decimal(0))
       },
       payable: {
         documents: payableDocuments,
         totals: sumBuckets(payableDocuments),
-        unagedOpeningBalance: unagedOpening.payable
+        unagedOpeningBalance: unagedOpening.payable,
+        controlBalance: payableControlBalance,
+        unappliedCredits: unappliedPayableCredits,
+        unappliedCreditTotal: unappliedPayableCredits.reduce((total, credit) => total.add(credit.outstanding), new Prisma.Decimal(0))
       }
     };
   }

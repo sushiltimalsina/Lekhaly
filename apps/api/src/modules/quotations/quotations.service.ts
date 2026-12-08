@@ -3,6 +3,13 @@ import { Prisma, QuotationStatus } from "@prisma/client";
 import { PrismaService } from "../../common/prisma/prisma.service";
 import type { AuthUser } from "../../common/auth/auth.types";
 import { resolveAdDate } from "../../common/date/nepali-date";
+import {
+    findIdempotentResponse,
+    idempotencyRequestHash,
+    lockIdempotencyKey,
+    requireIdempotencyKey,
+    storeIdempotentResponse
+} from "../../common/idempotency/idempotency";
 
 @Injectable()
 export class QuotationsService {
@@ -39,7 +46,13 @@ export class QuotationsService {
         return { subtotal, vatAmount, total };
     }
 
-    async create(user: AuthUser, input: any) {
+    async create(user: AuthUser, input: any, idempotencyKey?: string) {
+        const key = requireIdempotencyKey(idempotencyKey);
+        const action = "quotation.create";
+        const requestHash = idempotencyRequestHash(input);
+        const prior = await findIdempotentResponse(this.prisma, user, action, key, requestHash);
+        if (prior) return prior;
+
         await this.validateItems(user.companyId, input.items);
 
         const party = await this.prisma.party.findFirst({
@@ -87,17 +100,18 @@ export class QuotationsService {
         const activeSession = company.fiscalSessions[0];
         if (!activeSession) throw new BadRequestException("No active fiscal session found");
 
-        const sequence = activeSession.nextQuotationNumber;
-        const p = activeSession.quotationPrefix || "QT";
-        const quotationNo = `${p}-${sequence}`;
-
         return await this.prisma.$transaction(async (tx) => {
-            await tx.fiscalSession.update({
-                where: { id: activeSession.id },
-                data: { nextQuotationNumber: sequence + 1 }
-            });
+            await lockIdempotencyKey(tx, user.companyId, action, key);
+            const repeated = await findIdempotentResponse(tx, user, action, key, requestHash);
+            if (repeated) return repeated;
 
-            return await tx.quotation.create({
+            const session = await tx.fiscalSession.update({
+                where: { id: activeSession.id },
+                data: { nextQuotationNumber: { increment: 1 } }
+            });
+            const quotationNo = `${session.quotationPrefix || "QT"}-${session.nextQuotationNumber - 1}`;
+
+            const quotation = await tx.quotation.create({
                 data: {
                     companyId: user.companyId,
                     partyId: input.partyId,
@@ -137,6 +151,8 @@ export class QuotationsService {
                 },
                 include: { items: true, sundries: true }
             });
+            await storeIdempotentResponse(tx, user, action, key, requestHash, quotation);
+            return quotation;
         });
     }
 

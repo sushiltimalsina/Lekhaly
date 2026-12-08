@@ -1,5 +1,6 @@
 import { Prisma } from "@prisma/client";
 import { PurchaseOrdersService } from "./purchase-orders.service";
+import { idempotencyRequestHash } from "../../common/idempotency/idempotency";
 
 describe("Purchase order invoice conversion", () => {
   it("carries VAT and discounts into a linked purchase draft and reuses the draft", async () => {
@@ -58,5 +59,20 @@ describe("Purchase order invoice conversion", () => {
       ],
     }), undefined, { tx, purchaseOrderId: "order-1" });
     expect(vouchers.createDraft.mock.calls[0][1].vendorInvoiceNo).toBeUndefined();
+  });
+});
+
+describe("Purchase order creation idempotency", () => {
+  it("replays an identical request before revalidating mutable catalog data", async () => {
+    const user = { sub: "user-1", companyId: "company-1" } as any;
+    const input = { partyId: "supplier-1", orderDate: new Date("2026-12-08T00:00:00Z"), items: [{ itemId: "item-1", qty: 1, rate: 5 }] };
+    const response = { id: "purchase-order-1", orderNo: "PO-1" };
+    const prisma = { apiIdempotency: { findUnique: jest.fn().mockResolvedValue({ requestHash: idempotencyRequestHash(input), responseJson: response }) } };
+    const service = new PurchaseOrdersService(prisma as any, {} as any);
+
+    await expect(service.create(user, input as any, "retry-1")).resolves.toEqual(response);
+    expect(prisma.apiIdempotency.findUnique).toHaveBeenCalledWith({
+      where: { companyId_key_action: { companyId: user.companyId, key: "retry-1", action: "purchase-order.create" } }
+    });
   });
 });

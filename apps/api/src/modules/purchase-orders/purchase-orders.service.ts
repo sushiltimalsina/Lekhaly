@@ -3,6 +3,13 @@ import { Prisma, PurchaseOrderStatus, VoucherType } from "@prisma/client";
 import { PrismaService } from "../../common/prisma/prisma.service";
 import type { AuthUser } from "../../common/auth/auth.types";
 import { resolveAdDate } from "../../common/date/nepali-date";
+import {
+    findIdempotentResponse,
+    idempotencyRequestHash,
+    lockIdempotencyKey,
+    requireIdempotencyKey,
+    storeIdempotentResponse
+} from "../../common/idempotency/idempotency";
 
 import { VouchersService } from "../vouchers/vouchers.service";
 import type { PurchaseOrderInput } from "./dto/purchase-order.schemas";
@@ -156,7 +163,13 @@ export class PurchaseOrdersService {
         };
     }
 
-    async create(user: AuthUser, input: PurchaseOrderInput) {
+    async create(user: AuthUser, input: PurchaseOrderInput, idempotencyKey?: string) {
+        const key = requireIdempotencyKey(idempotencyKey);
+        const action = "purchase-order.create";
+        const requestHash = idempotencyRequestHash(input);
+        const prior = await findIdempotentResponse(this.prisma, user, action, key, requestHash);
+        if (prior) return prior;
+
         const data = await this.prepareOrder(user, input);
         const company = await this.prisma.company.findUnique({
             where: { id: user.companyId },
@@ -168,13 +181,17 @@ export class PurchaseOrdersService {
         if (!activeSession) throw new BadRequestException("No active fiscal session found");
 
         return this.prisma.$transaction(async (tx) => {
+            await lockIdempotencyKey(tx, user.companyId, action, key);
+            const repeated = await findIdempotentResponse(tx, user, action, key, requestHash);
+            if (repeated) return repeated;
+
             const session = await tx.fiscalSession.update({
                 where: { id: activeSession.id },
                 data: { nextPurchaseOrderNumber: { increment: 1 } }
             });
             const orderNo = `${session.purchaseOrderPrefix || "PO"}-${session.nextPurchaseOrderNumber - 1}`;
 
-            return tx.purchaseOrder.create({
+            const order = await tx.purchaseOrder.create({
                 data: {
                     companyId: user.companyId,
                     ...data,
@@ -183,6 +200,8 @@ export class PurchaseOrdersService {
                 },
                 include: { items: true, sundries: true }
             });
+            await storeIdempotentResponse(tx, user, action, key, requestHash, order);
+            return order;
         });
     }
 
