@@ -1,7 +1,7 @@
 {
   "current_task_id": "F18-F19 advance applications and party duplicate response integration",
   "current_task_status": "FRONTEND_IMPLEMENTED_MOCK_VERIFIED",
-  "latest_commit": "e0ed1967",
+  "latest_commit": "a4773edc",
   "changed_files": [
     "apps/web/src/lib/api/parties.ts",
     "apps/desktop/src/lib/api/parties.ts",
@@ -34,7 +34,8 @@
     "desktop_advance_application_verification": "Passed 5/5 mocked desktop browser tests for customer/supplier roles, multiple partial invoice/opening/unaged allocations, reversal, pending-submit protection, permission and fiscal-lock/API errors, unsupported currency, and stable Idempotency-Key after an uncertain outcome. A distinct successful operation used a new key. Mocked tests are not full accounting acceptance.",
     "mobile_advance_application": "Added an online-only party-profile application/history interface using server open balances, opening details, party balances, explicit Idempotency-Key requests, and server reversal. Mobile TypeScript check and Android Expo bundle export passed. No emulator/runtime journey was available; ADB was not found.",
     "mobile_reporting_previews": "Added online server-backed mobile previews for stock summary (/inventory/report), inventory valuation (/inventory/valuation), and VAT register (/taxes/reports/vat). Preview rows use backend results; unsupported VAT and inventory-valuation PDF exports are explicitly disabled. No mobile runtime journey was available.",
-    "mobile_purchase_return_retry": "Purchase return draft creation now reuses the same Idempotency-Key after an uncertain response for an identical payload, generates a new key for a changed payload or after a confirmed operation, blocks concurrent submissions, and preserves the post key for draft retry."
+    "mobile_purchase_return_retry": "Purchase return draft creation now reuses the same Idempotency-Key after an uncertain response for an identical payload, generates a new key for a changed payload or after a confirmed operation, blocks concurrent submissions, and preserves the post key for draft retry.",
+    "mobile_opening_balances": "Added an online, masters.write-gated party opening-balance interface for base-currency receivable/payable and advance amounts, server-posted once per party, plus dated opening invoice details constrained by server-reported unaged balances and protected with Idempotency-Key. Runtime and live API acceptance remain outstanding."
   },
   "api_dependencies": [
     "GET /v1/parties",
@@ -45,7 +46,9 @@
     "POST /v1/vouchers/advance-applications/{applicationVoucherId}/reverse",
     "GET /v1/vouchers/open-balances?partyId=",
     "GET /v1/parties/{id}/opening-details",
+    "POST /v1/parties/{id}/opening-balance and POST /v1/parties/{id}/opening-details",
     "POST /v1/parties (duplicateWarnings response)",
+    "Order create endpoints POST /quotations, POST /sales-orders, and POST /purchase-orders do not accept Idempotency-Key; Codex needs to provide an approved idempotency or reconciliation contract before the mobile client can safely retry uncertain creates.",
     "Oldest-due-date-first advance assistance is not currently supported: open-balances omits invoice dueDate and the advance-application endpoint accepts explicit allocations only."
   ],
   "browser_commands": [
@@ -85,6 +88,8 @@
     "mobile_reporting_android_bundle_export": "PASS; Metro bundled Android output successfully; temporary output was removed",
     "mobile_purchase_return_typecheck": "PASS",
     "mobile_purchase_return_android_bundle_export": "PASS; Metro bundled Android output successfully; temporary output was removed",
+    "mobile_opening_balance_typecheck": "PASS",
+    "mobile_opening_balance_android_bundle_export": "PASS; Metro bundled Android output successfully; temporary output was removed",
     "mobile_runtime": "NOT RUN; no ADB/emulator tooling available"
   },
   "remaining": [
@@ -94,7 +99,7 @@
     "Codex backend contract dependency: expose invoice due dates and an approved oldest-due-first advance-allocation contract; do not reuse settlement FIFO or infer due dates.",
     "Codex backend dependency: expose authoritative account-specific advance balances so the UI can accurately present balances when multiple eligible advance accounts exist.",
     "Continue executable F10-F12 and F24-F28 transaction, reporting, and mobile requirements; perform mobile runtime verification.",
-    "Continue mobile acceptance for invoice/order/return/receipt/payment/settlement/history workflows and party opening-balance management; do not treat the advance screen as full mobile acceptance.",
+    "Continue mobile acceptance for invoice/order/return/receipt/payment/settlement/history workflows; emulator/live verification remains outstanding for opening-balance and advance interfaces.",
     "Close remaining live desktop and live API transaction acceptance."
   ],
   "blockers": [
@@ -103,7 +108,8 @@
     "F29 policy dependency",
     "F30/F31 official external specifications",
     "F34 production Prisma migrator environment",
-    "Mobile runtime/emulator journey could not be run because ADB/emulator tooling is unavailable in this environment."
+    "Mobile runtime/emulator journey could not be run because ADB/emulator tooling is unavailable in this environment.",
+    "Mobile quotation and sales/purchase order creation endpoints lack server-supported idempotency; safe retry after uncertain network outcomes requires a Codex backend contract."
   ],
   "next_executable_task": "Continue F10-F12 six-document acceptance and F24-F28 mobile transaction workflows."
 }

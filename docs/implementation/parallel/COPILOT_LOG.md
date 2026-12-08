@@ -95,3 +95,11 @@
 - Added an in-flight guard, explicit connection/permission/error messages, and preserved the original post idempotency key when opening a saved draft after posting fails.
 - Verification: mobile TypeScript check passed; Android Expo export completed and its temporary output was removed. No emulator/runtime or live API journey was run; this is not full mobile acceptance.
 - Implementation commit: `e0ed1967`.
+
+## 2026-12-08 - Mobile party opening balances
+
+- Added a party-profile opening balance interface. It supports customer receivable/advance and supplier payable/advance amounts (including Both-role parties), requires an active general-purpose balance-sheet counterpart, posts in company base currency only, and clearly surfaces server fiscal-lock and validation errors.
+- Added dated opening invoice detail entry against the server-reported remaining unaged amount. It uses the approved `/parties/:id/opening-details` contract and stable idempotency keys; financial opening-balance creation uses the existing one-opening-voucher-per-party server guard.
+- Verification: `pnpm --filter lekhaly-mobile run typecheck` passed; Android Expo export completed and its temporary output was removed. No emulator/runtime or live API journey was run.
+- Contract dependency found while checking order retries: current `POST /quotations`, `POST /sales-orders`, and `POST /purchase-orders` controllers accept no `Idempotency-Key`. No mobile order retry contract was invented; safe recovery after uncertain create outcomes remains a Codex backend dependency.
+- Implementation commit: `a4773edc`.
