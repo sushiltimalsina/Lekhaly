@@ -771,8 +771,9 @@ export class PartiesService {
       })
       : [];
     const detailIds = details.map((detail) => detail.id);
-    const allocations = detailIds.length
-      ? await this.prisma.voucherSettlementAllocation.findMany({
+    const [allocations, advanceApplications] = detailIds.length
+      ? await Promise.all([
+        this.prisma.voucherSettlementAllocation.findMany({
         where: {
           companyId: user.companyId,
           partyId: id,
@@ -780,14 +781,31 @@ export class PartiesService {
           reversedAt: null
         },
         select: { openingDetailId: true, amount: true }
-      })
-      : [];
+        }),
+        this.prisma.partyAdvanceApplication.findMany({
+          where: {
+            companyId: user.companyId,
+            partyId: id,
+            openingDetailId: { in: detailIds },
+            reversedAt: null
+          },
+          select: { openingDetailId: true, amount: true }
+        })
+      ])
+      : [[], []];
     const allocatedByDetail = new Map<string, Prisma.Decimal>();
     for (const allocation of allocations) {
       if (!allocation.openingDetailId) continue;
       allocatedByDetail.set(
         allocation.openingDetailId,
         (allocatedByDetail.get(allocation.openingDetailId) ?? new Prisma.Decimal(0)).add(allocation.amount)
+      );
+    }
+    for (const application of advanceApplications) {
+      if (!application.openingDetailId) continue;
+      allocatedByDetail.set(
+        application.openingDetailId,
+        (allocatedByDetail.get(application.openingDetailId) ?? new Prisma.Decimal(0)).add(application.amount)
       );
     }
     const unagedOpeningBalance = await this.getUnagedOpeningBalances(

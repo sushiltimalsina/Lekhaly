@@ -486,6 +486,25 @@ describe("PartiesService", () => {
     }));
   });
 
+  it("subtracts advance applications from eligible opening detail balances", async () => {
+    prisma.party.findFirst.mockResolvedValue({ id: "party-1", openingVoucherId: "opening-1" });
+    prisma.partyOpeningBalanceDetail.findMany.mockResolvedValue([
+      { id: "detail-1", amount: new Prisma.Decimal(100), accountId: "ar-1" }
+    ]);
+    prisma.voucherSettlementAllocation.findMany.mockResolvedValue([
+      { openingDetailId: "detail-1", amount: new Prisma.Decimal(20) }
+    ]);
+    prisma.partyAdvanceApplication.findMany.mockResolvedValue([
+      { openingDetailId: "detail-1", amount: new Prisma.Decimal(30) }
+    ]);
+    prisma.voucher.findFirst.mockResolvedValue(null);
+
+    const result = await service.listOpeningBalanceDetails({ companyId: "company-1" } as any, "party-1");
+
+    expect(result.data[0].allocatedAmount.toString()).toBe("50");
+    expect(result.data[0].remainingAmount.toString()).toBe("50");
+  });
+
   it("posts a balanced, currency-converted party receivable opening voucher once", async () => {
     prisma.$transaction = jest.fn(async (operation: (tx: any) => unknown) => operation(prisma));
     prisma.$queryRaw = jest.fn();
