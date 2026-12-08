@@ -3,7 +3,7 @@
 import * as React from "react";
 import PageHeader from "@/components/app/page-header";
 import { Input } from "@lekhaly/ui";
-import { createParty } from "@/lib/api/parties";
+import { createParty, findPartyCreateDuplicates, PartyDuplicateWarning } from "@/lib/api/parties";
 import { AccountRecord, listAccounts } from "@/lib/api/accounts";
 import { useNavigate } from "react-router-dom";
 import { ArrowLeft, Save, UserPlus, Mail, Phone, MapPin, Hash } from "lucide-react";
@@ -14,6 +14,7 @@ export default function NewCustomerPage() {
     const [saving, setSaving] = React.useState(false);
     const [error, setError] = React.useState<string | null>(null);
     const [success, setSuccess] = React.useState<string | null>(null);
+    const [duplicateWarnings, setDuplicateWarnings] = React.useState<PartyDuplicateWarning[]>([]);
 
     const [form, setForm] = React.useState({
         name: "",
@@ -36,6 +37,15 @@ export default function NewCustomerPage() {
             .then(([assets, liabilities]) => setControlAccounts([...assets, ...liabilities].filter((a) => a.isPostable && !a.isGroup && (a.controlPurpose === "trade_receivable" || a.controlPurpose === "trade_payable"))))
             .catch(() => setControlAccounts([]));
     }, []);
+    React.useEffect(() => {
+        let active = true;
+        const timer = window.setTimeout(() => {
+            void findPartyCreateDuplicates({ name: form.name, panNumber: form.panNo, vatNumber: form.vatNo })
+                .then((warnings) => { if (active) setDuplicateWarnings(warnings); })
+                .catch(() => { if (active) setDuplicateWarnings([]); });
+        }, 400);
+        return () => { active = false; window.clearTimeout(timer); };
+    }, [form.name, form.panNo, form.vatNo]);
 
     const update = (key: keyof typeof form, value: any) => {
         setForm((prev) => ({ ...prev, [key]: value }));
@@ -102,6 +112,13 @@ export default function NewCustomerPage() {
                     </div>
 
                     <div className="grid gap-8">
+                        {duplicateWarnings.length > 0 && (
+                            <div role="status" className="rounded-2xl border border-amber-500/40 bg-amber-500/5 p-4 text-sm">
+                                <div className="font-bold text-amber-700">Possible duplicate party</div>
+                                <ul className="mt-1 list-inside list-disc text-muted-foreground">{duplicateWarnings.map((warning) => <li key={warning.id}>{warning.name} ({warning.type}) — matches {warning.reasons.join(", ")}</li>)}</ul>
+                                <div className="mt-1 text-xs">You can continue, but review the existing records to avoid duplicate registration.</div>
+                            </div>
+                        )}
                         <label className="space-y-2 text-sm"><span className="text-xs font-bold text-slate-500 uppercase tracking-wider ml-1">Party role</span><select value={form.type} onChange={(e) => update("type", e.target.value)} className="h-14 w-full rounded-2xl border bg-slate-50 px-3 dark:bg-slate-900"><option value="customer">Customer</option><option value="supplier">Supplier</option><option value="both">Customer and supplier</option></select></label>
                         {(form.type === "customer" || form.type === "both") && <label className="space-y-2 text-sm"><span className="text-xs font-bold text-slate-500 uppercase tracking-wider ml-1">Trade receivable account</span><select value={form.receivableAccountId} onChange={(e) => update("receivableAccountId", e.target.value)} className="h-14 w-full rounded-2xl border bg-slate-50 px-3 dark:bg-slate-900"><option value="">Use company default</option>{controlAccounts.filter((a) => a.controlPurpose === "trade_receivable").map((a) => <option key={a.id} value={a.id}>{a.code} â€” {a.name}</option>)}</select></label>}
                         {(form.type === "supplier" || form.type === "both") && <label className="space-y-2 text-sm"><span className="text-xs font-bold text-slate-500 uppercase tracking-wider ml-1">Trade payable account</span><select value={form.payableAccountId} onChange={(e) => update("payableAccountId", e.target.value)} className="h-14 w-full rounded-2xl border bg-slate-50 px-3 dark:bg-slate-900"><option value="">Use company default</option>{controlAccounts.filter((a) => a.controlPurpose === "trade_payable").map((a) => <option key={a.id} value={a.id}>{a.code} â€” {a.name}</option>)}</select></label>}

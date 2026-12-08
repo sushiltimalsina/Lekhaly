@@ -136,6 +136,10 @@ test("customer directory shows live party data and opens a filtered statement", 
   expect(csv).toContain("From,2026-01-01");
   expect(csv).toContain("To,2026-12-07T00:00:00.000Z");
   expect(csv).toContain(`2026-03-04,'+1234,"'=SUM(1,2)",receivable,250.00,0.00,-250.00`);
+  const pdfDownload = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Export PDF" }).click();
+  const pdf = await pdfDownload;
+  expect(pdf.suggestedFilename()).toBe("live_dual_party_statement.pdf");
 
   await page.getByRole("button", { name: "Opening balance" }).click();
   await page.getByLabel("Opening date").fill("2026-12-06");

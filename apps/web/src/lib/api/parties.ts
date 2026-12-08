@@ -159,3 +159,46 @@ export async function getPartyDuplicates(id: string) {
     path: `/parties/${id}/duplicates`
   });
 }
+
+export async function findPartyCreateDuplicates(input: {
+  name: string;
+  panNumber?: string;
+  vatNumber?: string;
+}) {
+  const name = input.name.trim();
+  if (!name && !input.panNumber?.trim() && !input.vatNumber?.trim()) return [];
+  const candidates = await listParties({
+    q: name || input.panNumber?.trim() || input.vatNumber?.trim(),
+    take: 100,
+  });
+  const normalize = (value: string) => value.toLowerCase().replace(/[^a-z0-9]/g, "");
+  const normalizedName = normalize(name);
+  const pan = normalize(input.panNumber ?? "");
+  const vat = normalize(input.vatNumber ?? "");
+  return candidates
+    .filter((party) => {
+      const partyName = normalize(party.name);
+      const partyPan = normalize(party.panNumber ?? party.pan ?? "");
+      const partyVat = normalize(party.vatNumber ?? "");
+      return Boolean(
+        (normalizedName && partyName === normalizedName) ||
+        (pan && partyPan === pan) ||
+        (vat && partyVat === vat)
+      );
+    })
+    .map((party) => {
+      const reasons: string[] = [];
+      if (normalizedName && normalize(party.name) === normalizedName) reasons.push("name");
+      if (pan && normalize(party.panNumber ?? party.pan ?? "") === pan) reasons.push("PAN");
+      if (vat && normalize(party.vatNumber ?? "") === vat) reasons.push("VAT");
+      return {
+        id: party.id,
+        name: party.name,
+        type: party.type ?? "customer",
+        panNumber: party.panNumber ?? party.pan ?? null,
+        vatNumber: party.vatNumber ?? null,
+        isActive: party.isActive !== false,
+        reasons,
+      } satisfies PartyDuplicateWarning;
+    });
+}

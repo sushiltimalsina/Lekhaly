@@ -1,0 +1,14 @@
+# Copilot frontend execution log
+
+## 2026-12-08 — PM01/PM12/PM13 frontend closeout slice
+
+- Implemented create-time warning-only duplicate candidate checks on the routed web and desktop customer/vendor creation pages using existing party listing data. Name, normalized PAN and normalized VAT matches are reported without merging or blocking creation.
+- Implemented real party statement PDF export on routed web and desktop profiles from the loaded authoritative statement response. PDFs include company identity, party identity, reporting period, currency, separate trade receivable/payable balances and movement rows.
+- Verification:
+  - Web TypeScript check passed.
+  - Desktop TypeScript check passed.
+  - Routed web party profile browser test passed 1/1, including CSV and PDF exports.
+  - Routed desktop party profile browser test passed 1/1, including CSV and PDF exports.
+  - Routed desktop vendor creation duplicate-warning test passed 1/1.
+- API dependencies remain existing party-list, party statement and company profile endpoints.
+- Mocked browser tests verify frontend behavior only; live accounting/financial acceptance remains to be run where isolated database setup is available.

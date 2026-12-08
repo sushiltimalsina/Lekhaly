@@ -153,6 +153,10 @@ test("desktop party directory opens a profile, edits it and loads a filtered sta
   expect(csv).toContain("From,2026-01-01");
   expect(csv).toContain("To,2026-12-07");
   expect(csv).toContain(`2026-03-04,'+1234,"'=SUM(1,2)",receivable,250.00,0.00,-250.00`);
+  const pdfDownload = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Export PDF" }).click();
+  const pdf = await pdfDownload;
+  expect(pdf.suggestedFilename()).toBe("live_dual_party_statement.pdf");
 
   await page.getByRole("button", { name: "Opening balance" }).click();
   await page.getByLabel("Opening date").fill("2026-12-06");
@@ -235,6 +239,14 @@ test("desktop vendor creation can assign both commercial roles and their control
   ] }));
 
   let createdParty: Record<string, unknown> | undefined;
+  await page.route("**/v1/parties?**", (route) => route.fulfill({ json: [{
+    id: "candidate-1",
+    name: "Dual Role Supplier",
+    type: "supplier",
+    panNumber: null,
+    vatNumber: null,
+    isActive: true,
+  }] }));
   await page.route("**/v1/parties", async (route) => {
     createdParty = route.request().postDataJSON();
     await route.fulfill({ status: 201, json: { id: "new-party", ...createdParty } });
@@ -245,6 +257,7 @@ test("desktop vendor creation can assign both commercial roles and their control
   await page.getByLabel("Trade receivable account").selectOption("ar-1");
   await page.getByLabel("Trade payable account").selectOption("ap-1");
   await page.getByPlaceholder("e.g. Reliable Suppliers Ltd.").fill("Dual Role Supplier");
+  await expect(page.getByText(/Dual Role Supplier \(supplier\) — matches name/)).toBeVisible();
   await page.getByRole("button", { name: "CREATE VENDOR" }).click();
 
   await expect(page.getByText("Vendor created successfully.")).toBeVisible();
