@@ -18,6 +18,7 @@ for (const kind of ["receipt", "payment"] as const) {
     await amounts.nth(0).fill("100");
     await amounts.nth(1).fill("100");
     await page.getByPlaceholder("YYYY-MM-DD").first().fill("2026-12-07");
+    await page.getByPlaceholder("YYYY-MM-DD").first().press("Enter");
     await page.getByRole("button", { name: "Save Draft" }).click();
     await expect(page.getByText(/Line 1: Select an account or party\./)).toBeVisible();
     expect(draftRequests).toBe(0);
@@ -48,6 +49,7 @@ test("desktop receipt editor sends a balanced customer settlement draft", async 
 
   await page.goto("/receipts/create", { waitUntil: "domcontentloaded" });
   await page.getByPlaceholder("YYYY-MM-DD").first().fill("2026-12-07");
+  await page.getByPlaceholder("YYYY-MM-DD").first().press("Enter");
   const accountSelectors = page.getByRole("button", { name: "Search Ledger..." });
   await accountSelectors.nth(0).click();
   await page.getByPlaceholder("Type to search…").fill("Cash in Hand");
@@ -90,6 +92,7 @@ test("desktop payment editor sends a balanced supplier settlement draft", async 
 
   await page.goto("/payments/create", { waitUntil: "domcontentloaded" });
   await page.getByPlaceholder("YYYY-MM-DD").first().fill("2026-12-07");
+  await page.getByPlaceholder("YYYY-MM-DD").first().press("Enter");
   const ledgerSelectors = page.getByRole("button", { name: "Search Ledger..." });
   await ledgerSelectors.first().click();
   await page.getByPlaceholder("Type to search…").fill("Acme Supplier");
