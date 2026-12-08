@@ -13,3 +13,10 @@
 - API dependencies remain existing party-list, party statement and company profile endpoints.
 - Mocked browser tests verify frontend behavior only; live accounting/financial acceptance remains to be run where isolated database setup is available.
 - Implementation commit: `6c05e220`.
+
+## 2026-12-08 — PM17 mobile party management
+
+- Extended the Expo party directory to create and edit customer, supplier and both-role parties.
+- Added PAN, VAT, credit days, credit limit, role-compatible receivable/payable control account selection and local duplicate candidate warnings.
+- Extended party activity profiles to display separate trade receivables/payables, customer/supplier advances, unaged opening balances, overdue balances and credit-limit warnings.
+- Verification: `pnpm --filter lekhaly-mobile run typecheck` passed.
