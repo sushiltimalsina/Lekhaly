@@ -1,5 +1,22 @@
 # Codex backend implementation log
 
+## 2026-12-08 — locked dependency restore and advance handoff check
+
+Restored dependencies with `pnpm install --offline --frozen-lockfile`; the lockfile remained unchanged. Generated Prisma Client 7.2.0 and verified the current API schema. The Docker Desktop engine is unavailable, and this machine has no PostgreSQL service, listener on 5432/5433, or `psql` executable. No isolated database was provisioned and no guarded PostgreSQL scenario was run.
+
+Added an additive `advanceAccountBalances` array to `GET /parties/:id` (`masters.read`) so clients can select among multiple eligible advance accounts. Rows contain `{ accountId, accountCode, accountName, partyRole, controlPurpose, ledgerBalance, availableBalance }`; `availableBalance` is the positive normal-side posted balance for that party/account, floored at zero. The existing aggregate customer/supplier advance fields remain unchanged. `POST /vouchers/advance-applications` accepts `advanceAccountId`; if more than one account has a positive available balance, the client must specify one. The response's `availableAdvanceAfter` is for the selected account.
+
+Advance application allocations are explicit target/amount instructions and do not auto-select invoices or FIFO targets. An `openingDetailId` explicitly targets a dated opening invoice; omitting it targets only the unaged remainder. The separate receipt/payment settlement endpoint `POST /vouchers/:id/allocations` implements automatic due-date FIFO over dated opening details and sends the residual to unaged; its explicit mode applies caller-selected detail amounts and sends any request remainder to unaged, while `unaged` directly targets that portion. The account-specific availability behavior is unit-tested; the guarded concurrent/tenant/permission and accounting cases remain pending PostgreSQL.
+
+Verification after the account-specific balance change:
+
+- `pnpm --filter lekhaly-api exec prisma validate` — passed.
+- `pnpm --filter lekhaly-api exec prisma generate` — passed; generated Prisma Client 7.2.0 without connecting to a database.
+- `pnpm --filter lekhaly-api exec tsc -p tsconfig.json --noEmit --incremental false` — passed.
+- `pnpm --filter lekhaly-api build` — passed.
+- Focused Jest across advance/date, party, and inventory unit suites plus `posting.postgres.spec.ts` — 49 passed; 21 guarded PostgreSQL tests skipped (1 suite skipped). The skip count is not reported as a pass.
+- Existing base F18/F19 request/response, permissions, idempotency, base-currency restrictions, validation/error behavior, reversal, migration, eligible document retrieval, and PM12 duplicateWarnings contracts remain documented below.
+
 ## 2026-12-08 — F18/F19/PM10 verification continuation
 
 Latest Codex implementation commit for this continuation: `8aaf5033`.
@@ -10,10 +27,11 @@ Added a guarded PostgreSQL scenario for two concurrent 70 applications against a
 
 Frontend handoff details:
 
-- `GET /parties/:id` (`masters.read`) includes `customerAdvanceBalance` and `supplierAdvanceBalance`; these are company-scoped posted-ledger balances. Use the balance matching the selected customer/supplier role to display current available advance, then refresh after posting. The POST response also returns `availableAdvanceAfter` for the selected advance account.
+- `GET /parties/:id` (`masters.read`) includes aggregate `customerAdvanceBalance` and `supplierAdvanceBalance`, plus `advanceAccountBalances: [{ accountId, accountCode, accountName, partyRole, controlPurpose, ledgerBalance, availableBalance }]`. Each row is a same-party posted-ledger balance for an active, postable, correctly typed advance control account. `availableBalance` is the positive normal-side balance for that one account, floored at zero; use its `accountId` in the apply request. This is the account-specific available balance needed when multiple advance accounts exist.
 - `GET /vouchers/open-balances?partyId=<uuid>` (`voucher.preview`) returns `{ "data": [{ "id", "voucherNumber", "voucherType", "voucherDate", "partyId", "accountId", "documentCurrency", "balanceSide", "balanceAmount", "allocatedAmount", "remainingAmount" }] }` for eligible posted open documents, including aggregate unaged opening balance.
 - `GET /parties/:id/opening-details` (`masters.read`) returns opening-detail candidates and their amount/outstanding information; pass the selected detail's `id` as `openingDetailId`. Omit it to apply to unaged opening balance.
 - All routes are mounted under the API `/v1` prefix. Amounts are base-currency amounts. Apply/reverse routes require `Idempotency-Key`; list/balance retrieval routes do not.
+- Advance application allocations are explicit: the caller chooses target invoice/opening voucher, amount, and optional opening detail. This route does not auto-select invoices or apply FIFO. With `openingDetailId` omitted, the selected amount applies only to the unaged remainder of the linked opening balance. For ordinary receipt/payment settlement, the separate `POST /vouchers/:id/allocations` supports `allocationMode: "automatic"` (due-date FIFO across dated opening details, then remainder to unaged), `"explicit"` (caller-selected detail amounts, with any request remainder to unaged), or `"unaged"` (direct unaged allocation). No cash posting is created by advance application.
 
 Verification on this continuation:
 
@@ -50,6 +68,7 @@ The service checks tenant ownership, party role, active postable advance and tra
 - Permission: `voucher.preview`.
 - Response: tenant-scoped application rows with application voucher, target invoice/opening balance, optional opening detail, amount, accounts, created/reversed timestamps, reversal reason/user and reversal voucher ID. `asOf` is inclusive through the company-local accounting day and excludes applications/reversals after that cutoff.
 - Currency: amounts are company base currency for this implementation.
+- `asOf` uses the company's local calendar date; the inclusive date ends at the next local midnight, represented as a UTC exclusive cutoff.
 - Compatibility/migration: same additive migration as apply route.
 
 **F18, F19, PM10 — reverse an application**

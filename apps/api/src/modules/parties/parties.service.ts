@@ -835,7 +835,7 @@ export class PartiesService {
             in: ["trade_receivable", "trade_payable", "customer_advance", "supplier_advance"]
           }
         },
-        select: { id: true, controlPurpose: true }
+        select: { id: true, code: true, name: true, type: true, isActive: true, isPostable: true, controlPurpose: true }
       }),
       this.prisma.voucherLine.groupBy({
         by: ["accountId"],
@@ -885,6 +885,31 @@ export class PartiesService {
       customerAdvance: new Prisma.Decimal(0),
       supplierAdvance: new Prisma.Decimal(0)
     };
+    const balanceByAccount = new Map(balanceLines.map((line) => [
+      line.accountId,
+      {
+        debit: line._sum.debit ?? new Prisma.Decimal(0),
+        credit: line._sum.credit ?? new Prisma.Decimal(0)
+      }
+    ]));
+    const advanceAccountBalances = controlAccounts.flatMap((account) => {
+      const isCustomerAdvance = account.controlPurpose === "customer_advance" && account.type === "liability";
+      const isSupplierAdvance = account.controlPurpose === "supplier_advance" && account.type === "asset";
+      if ((!isCustomerAdvance && !isSupplierAdvance) || !account.isActive || !account.isPostable) return [];
+      const balance = balanceByAccount.get(account.id) ?? { debit: new Prisma.Decimal(0), credit: new Prisma.Decimal(0) };
+      const ledgerBalance = isCustomerAdvance
+        ? balance.credit.sub(balance.debit)
+        : balance.debit.sub(balance.credit);
+      return [{
+        accountId: account.id,
+        accountCode: account.code,
+        accountName: account.name,
+        partyRole: isCustomerAdvance ? "customer" : "supplier",
+        controlPurpose: account.controlPurpose,
+        ledgerBalance,
+        availableBalance: Prisma.Decimal.max(ledgerBalance, new Prisma.Decimal(0))
+      }];
+    });
     for (const line of balanceLines) {
       const purpose = purposeByAccount.get(line.accountId);
       const debit = line._sum.debit ?? new Prisma.Decimal(0);
@@ -965,6 +990,7 @@ export class PartiesService {
       tradePayableBalance: trade.payable,
       customerAdvanceBalance: trade.customerAdvance,
       supplierAdvanceBalance: trade.supplierAdvance,
+      advanceAccountBalances,
       unagedOpeningReceivableBalance: unagedOpening.receivable,
       unagedOpeningPayableBalance: unagedOpening.payable,
       netFinancialExposure: net,

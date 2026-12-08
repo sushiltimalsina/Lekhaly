@@ -364,13 +364,15 @@ describe("PartiesService", () => {
     prisma.chartOfAccount.findMany.mockResolvedValue([
       { id: "ar-1", controlPurpose: "trade_receivable" },
       { id: "ap-1", controlPurpose: "trade_payable" },
-      { id: "cust-advance-1", controlPurpose: "customer_advance" },
-      { id: "supp-advance-1", controlPurpose: "supplier_advance" }
+      { id: "cust-advance-1", code: "2201", name: "Customer advance", type: "liability", isActive: true, isPostable: true, controlPurpose: "customer_advance" },
+      { id: "cust-advance-2", code: "2202", name: "Customer advance alternate", type: "liability", isActive: true, isPostable: true, controlPurpose: "customer_advance" },
+      { id: "supp-advance-1", code: "2101", name: "Supplier advance", type: "asset", isActive: true, isPostable: true, controlPurpose: "supplier_advance" }
     ]);
     prisma.voucherLine.groupBy.mockResolvedValue([
       { accountId: "ar-1", _sum: { debit: new Prisma.Decimal(500), credit: new Prisma.Decimal(100) } },
       { accountId: "ap-1", _sum: { debit: new Prisma.Decimal(50), credit: new Prisma.Decimal(100) } },
       { accountId: "cust-advance-1", _sum: { debit: new Prisma.Decimal(0), credit: new Prisma.Decimal(75) } },
+      { accountId: "cust-advance-2", _sum: { debit: new Prisma.Decimal(30), credit: new Prisma.Decimal(20) } },
       { accountId: "supp-advance-1", _sum: { debit: new Prisma.Decimal(25), credit: new Prisma.Decimal(0) } }
     ]);
     prisma.invoice.findMany.mockResolvedValue([
@@ -392,8 +394,13 @@ describe("PartiesService", () => {
 
     expect(profile.tradeReceivableBalance.toString()).toBe("400");
     expect(profile.tradePayableBalance.toString()).toBe("50");
-    expect(profile.customerAdvanceBalance.toString()).toBe("75");
+    expect(profile.customerAdvanceBalance.toString()).toBe("65");
     expect(profile.supplierAdvanceBalance.toString()).toBe("25");
+    expect(profile.advanceAccountBalances).toEqual([
+      expect.objectContaining({ accountId: "cust-advance-1", partyRole: "customer", availableBalance: new Prisma.Decimal(75) }),
+      expect.objectContaining({ accountId: "cust-advance-2", partyRole: "customer", ledgerBalance: new Prisma.Decimal(-10), availableBalance: new Prisma.Decimal(0) }),
+      expect.objectContaining({ accountId: "supp-advance-1", partyRole: "supplier", availableBalance: new Prisma.Decimal(25) })
+    ]);
     expect(profile.netFinancialExposure.toString()).toBe("350");
     expect(profile.financialPosition).toBe("net_debit");
     expect(profile.overdueReceivable.toString()).toBe("250");
