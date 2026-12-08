@@ -731,13 +731,30 @@ export default function App() {
     setReportsStepUpRequired(false);
   };
 
-  const createParty = async (payload: { type: "customer" | "supplier"; name: string; phone?: string; email?: string; address?: string }) => {
+  const createParty = async (payload: {
+    id?: string;
+    type: "customer" | "supplier" | "both";
+    name: string;
+    phone?: string;
+    email?: string;
+    address?: string;
+    panNumber?: string;
+    vatNumber?: string;
+    creditDays?: number;
+    creditLimit?: number;
+    receivableAccountId?: string;
+    payableAccountId?: string;
+  }) => {
     if (!token || !isOnline) throw new Error("Connect to the internet to add a customer or vendor.");
     if (!hasPermission("masters.write")) throw new Error("Your role does not allow adding customers or suppliers.");
-    const created = await api<RecordRow>("/parties", { method: "POST", body: JSON.stringify(payload) }, token);
+    const { id, ...body } = payload;
+    const created = await api<RecordRow>(id ? `/parties/${encodeURIComponent(id)}` : "/parties", {
+      method: id ? "PUT" : "POST",
+      body: JSON.stringify(body),
+    }, token);
     const refreshed = await api<any>("/parties?isActive=true&includeBalance=true&take=1000", {}, token);
     setPartyList(Array.isArray(refreshed) ? refreshed : refreshed?.items || []);
-    Alert.alert("Party added", `${created.name || payload.name} is ready to use.`);
+    Alert.alert(id ? "Party updated" : "Party added", `${created.name || payload.name} is ready to use.`);
   };
 
   const previewReport = async (report: ReportKind, from?: string, to?: string, filters?: { partyId?: string; accountId?: string }) => {
@@ -1693,7 +1710,7 @@ export default function App() {
         onClose={() => setSelectedCustomer(null)} onOpenInvoice={openInvoice}
         onLedger={() => { const party = selectedCustomer; setSelectedCustomer(null); void openPartyLedger(party); }} />}
       {ledgerOpen && ledgerParty && <PartyLedgerSheet party={ledgerParty} data={ledgerData} onClose={() => setLedgerOpen(false)} onExport={() => { setLedgerOpen(false); setReportInitialPartyId(ledgerParty.id); setReportsOpen(true); setReportsError(""); }} />}
-      {partyDirectoryOpen && <PartyDirectorySheet parties={partyList} online={isOnline} canCreate={hasPermission("masters.write")} onCreate={createParty} onClose={() => setPartyDirectoryOpen(false)}
+      {partyDirectoryOpen && <PartyDirectorySheet parties={partyList} accounts={saleCatalog?.accounts || []} online={isOnline} canCreate={hasPermission("masters.write")} onCreate={createParty} onClose={() => setPartyDirectoryOpen(false)}
         onSelect={(party) => { setPartyDirectoryOpen(false); void openCustomer(party); }} onLedger={(party) => { setPartyDirectoryOpen(false); void openPartyLedger(party); }} />}
       {alertsOpen && <AlertCenterSheet preferences={alertPreferences} lowStockItems={items.filter((item) => item.isLowStock)}
         overdueCustomers={stats?.overdueCustomers || []} approvals={pendingApprovals}
@@ -2335,28 +2352,106 @@ function DeviceLockScreen({ message, onUnlock, onSignOut }: { message: string; o
   </SafeAreaView>;
 }
 
-function PartyDirectorySheet({ parties, online, canCreate, onCreate, onLedger, onClose, onSelect }: {
-  parties: RecordRow[]; online: boolean; canCreate: boolean;
-  onCreate: (payload: { type: "customer" | "supplier"; name: string; phone?: string; email?: string; address?: string }) => Promise<void>;
+function PartyDirectorySheet({ parties, accounts, online, canCreate, onCreate, onLedger, onClose, onSelect }: {
+  parties: RecordRow[]; accounts: RecordRow[]; online: boolean; canCreate: boolean;
+  onCreate: (payload: {
+    id?: string;
+    type: "customer" | "supplier" | "both";
+    name: string;
+    phone?: string;
+    email?: string;
+    address?: string;
+    panNumber?: string;
+    vatNumber?: string;
+    creditDays?: number;
+    creditLimit?: number;
+    receivableAccountId?: string;
+    payableAccountId?: string;
+  }) => Promise<void>;
   onLedger: (party: RecordRow) => void; onClose: () => void; onSelect: (party: RecordRow) => void;
 }) {
   const [query, setQuery] = useState("");
   const [creating, setCreating] = useState(false);
-  const [kind, setKind] = useState<"customer" | "supplier">("customer");
-  const [name, setName] = useState(""); const [phone, setPhone] = useState(""); const [email, setEmail] = useState(""); const [address, setAddress] = useState(""); const [saving, setSaving] = useState(false);
+  const [editingId, setEditingId] = useState("");
+  const [kind, setKind] = useState<"customer" | "supplier" | "both">("customer");
+  const [name, setName] = useState(""); const [phone, setPhone] = useState(""); const [email, setEmail] = useState(""); const [address, setAddress] = useState("");
+  const [panNumber, setPanNumber] = useState(""); const [vatNumber, setVatNumber] = useState("");
+  const [creditDays, setCreditDays] = useState(""); const [creditLimit, setCreditLimit] = useState("");
+  const [receivableAccountId, setReceivableAccountId] = useState(""); const [payableAccountId, setPayableAccountId] = useState("");
+  const [saving, setSaving] = useState(false);
+  const normalize = (value: string) => value.toLowerCase().replace(/[^a-z0-9]/g, "");
+  const duplicateMatches = useMemo(() => {
+    const normalizedName = normalize(name.trim());
+    const normalizedPan = normalize(panNumber);
+    const normalizedVat = normalize(vatNumber);
+    if (!normalizedName && !normalizedPan && !normalizedVat) return [] as RecordRow[];
+    return parties.filter((party) => {
+      if (party.id === editingId) return false;
+      const reasons = [
+        normalizedName && normalize(party.name || "") === normalizedName,
+        normalizedPan && normalize(party.panNumber || party.pan || "") === normalizedPan,
+        normalizedVat && normalize(party.vatNumber || "") === normalizedVat,
+      ];
+      return reasons.some(Boolean);
+    }).slice(0, 5);
+  }, [name, panNumber, vatNumber, parties, editingId]);
+  const receivableAccounts = accounts.filter((account) => account.controlPurpose === "trade_receivable" && account.isPostable !== false);
+  const payableAccounts = accounts.filter((account) => account.controlPurpose === "trade_payable" && account.isPostable !== false);
+  const resetForm = () => {
+    setCreating(false); setEditingId(""); setKind("customer"); setName(""); setPhone(""); setEmail(""); setAddress("");
+    setPanNumber(""); setVatNumber(""); setCreditDays(""); setCreditLimit(""); setReceivableAccountId(""); setPayableAccountId("");
+  };
+  const editParty = (party: RecordRow) => {
+    setCreating(true); setEditingId(party.id); setKind(party.type || "customer");
+    setName(party.name || ""); setPhone(party.phone || party.mobile || ""); setEmail(party.email || "");
+    setAddress(party.address || ""); setPanNumber(party.panNumber || party.pan || "");
+    setVatNumber(party.vatNumber || ""); setCreditDays(party.creditDays != null ? String(party.creditDays) : "");
+    setCreditLimit(party.creditLimit != null ? String(party.creditLimit) : "");
+    setReceivableAccountId(party.receivableAccountId || "");
+    setPayableAccountId(party.payableAccountId || "");
+  };
   const filtered = parties.filter((party) => `${party.name} ${party.email || ""} ${party.phone || ""}`
     .toLowerCase().includes(query.trim().toLowerCase()));
   return <Modal transparent visible animationType="slide" onRequestClose={onClose}>
     <View style={s.formModal}><View style={s.detailsSheet}><View style={s.sheetHandle} />
       <View style={s.sheetHeading}><View><Text style={s.sheetTitle}>Customers & suppliers</Text><Text style={s.sheetSubtitle}>Open a party to review activity and balances.</Text></View><Pressable onPress={onClose} style={s.closeButton}><Ionicons name="close" size={19} color={C.muted} /></Pressable></View>
       {!creating && canCreate && <Pressable style={[s.secondaryAction, { marginBottom: 10, minHeight: 44, flex: 0 }]} onPress={() => setCreating(true)} disabled={!online}><Ionicons name="person-add-outline" size={17} color={C.blue} /><Text style={s.secondaryActionText}>Add customer or vendor</Text></Pressable>}
-      {creating && <View style={s.preferencesCard}><Text style={s.formSection}>NEW PARTY</Text><View style={s.choiceRail}>{(["customer", "supplier"] as const).map((value) => <Pressable key={value} onPress={() => setKind(value)} style={[s.choiceChip, kind === value && s.choiceChipActive]}><Text style={[s.choiceText, kind === value && s.choiceTextActive]}>{value === "customer" ? "Customer" : "Vendor"}</Text></Pressable>)}</View><TextInput value={name} onChangeText={setName} style={s.searchInput} placeholder="Name *" placeholderTextColor={C.muted} /><TextInput value={phone} onChangeText={setPhone} style={s.searchInput} placeholder="Phone" keyboardType="phone-pad" placeholderTextColor={C.muted} /><TextInput value={email} onChangeText={setEmail} style={s.searchInput} placeholder="Email" keyboardType="email-address" autoCapitalize="none" placeholderTextColor={C.muted} /><TextInput value={address} onChangeText={setAddress} style={s.searchInput} placeholder="Address" placeholderTextColor={C.muted} /><View style={{ flexDirection: "row", gap: 8 }}><Pressable style={[s.secondaryAction, { flex: 1, minHeight: 44 }]} onPress={() => setCreating(false)}><Text style={s.secondaryActionText}>Cancel</Text></Pressable><Pressable style={[s.primaryWide, { flex: 1, minHeight: 44, marginTop: 0 }]} disabled={saving || !name.trim() || !online} onPress={() => { setSaving(true); void onCreate({ type: kind, name: name.trim(), phone: phone.trim() || undefined, email: email.trim() || undefined, address: address.trim() || undefined }).then(() => { setCreating(false); setName(""); setPhone(""); setEmail(""); setAddress(""); }).catch((error) => Alert.alert("Could not add party", apiMessage(error))).finally(() => setSaving(false)); }}><Text style={s.primaryWideText}>{saving ? "Saving…" : "Save"}</Text></Pressable></View></View>}
+      {creating && <View style={s.preferencesCard}>
+        <Text style={s.formSection}>{editingId ? "EDIT PARTY" : "NEW PARTY"}</Text>
+        <View style={s.choiceRail}>{(["customer", "supplier", "both"] as const).map((value) => <Pressable key={value} onPress={() => setKind(value)} style={[s.choiceChip, kind === value && s.choiceChipActive]}><Text style={[s.choiceText, kind === value && s.choiceTextActive]}>{value === "customer" ? "Customer" : value === "supplier" ? "Vendor" : "Both"}</Text></Pressable>)}</View>
+        <TextInput value={name} onChangeText={setName} style={s.searchInput} placeholder="Name *" placeholderTextColor={C.muted} />
+        {duplicateMatches.length > 0 && <View style={{ borderWidth: 1, borderColor: C.amber, borderRadius: 10, padding: 10, marginBottom: 8 }}><Text style={[s.fieldLabel, { color: C.amber }]}>POSSIBLE DUPLICATE</Text>{duplicateMatches.map((party) => <Text key={party.id} style={s.activitySubtitle}>{party.name} · review before saving</Text>)}</View>}
+        <TextInput value={phone} onChangeText={setPhone} style={s.searchInput} placeholder="Phone" keyboardType="phone-pad" placeholderTextColor={C.muted} />
+        <TextInput value={email} onChangeText={setEmail} style={s.searchInput} placeholder="Email" keyboardType="email-address" autoCapitalize="none" placeholderTextColor={C.muted} />
+        <TextInput value={address} onChangeText={setAddress} style={s.searchInput} placeholder="Address" placeholderTextColor={C.muted} />
+        <TextInput value={panNumber} onChangeText={setPanNumber} style={s.searchInput} placeholder="PAN number" placeholderTextColor={C.muted} />
+        <TextInput value={vatNumber} onChangeText={setVatNumber} style={s.searchInput} placeholder="VAT number" placeholderTextColor={C.muted} />
+        <TextInput value={creditDays} onChangeText={setCreditDays} style={s.searchInput} placeholder="Credit days" keyboardType="number-pad" placeholderTextColor={C.muted} />
+        <TextInput value={creditLimit} onChangeText={setCreditLimit} style={s.searchInput} placeholder="Credit limit" keyboardType="decimal-pad" placeholderTextColor={C.muted} />
+        {(kind === "customer" || kind === "both") && <View style={{ marginBottom: 8 }}><Text style={s.fieldLabel}>TRADE RECEIVABLE ACCOUNT</Text><ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.choiceRail}>
+          <Pressable onPress={() => setReceivableAccountId("")} style={[s.choiceChip, !receivableAccountId && s.choiceChipActive]}><Text style={[s.choiceText, !receivableAccountId && s.choiceTextActive]}>Company default</Text></Pressable>
+          {receivableAccounts.map((account) => <Pressable key={account.id} onPress={() => setReceivableAccountId(account.id)} style={[s.choiceChip, receivableAccountId === account.id && s.choiceChipActive]}><Text style={[s.choiceText, receivableAccountId === account.id && s.choiceTextActive]}>{account.code ? `${account.code} ` : ""}{account.name}</Text></Pressable>)}
+        </ScrollView></View>}
+        {(kind === "supplier" || kind === "both") && <View style={{ marginBottom: 8 }}><Text style={s.fieldLabel}>TRADE PAYABLE ACCOUNT</Text><ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.choiceRail}>
+          <Pressable onPress={() => setPayableAccountId("")} style={[s.choiceChip, !payableAccountId && s.choiceChipActive]}><Text style={[s.choiceText, !payableAccountId && s.choiceTextActive]}>Company default</Text></Pressable>
+          {payableAccounts.map((account) => <Pressable key={account.id} onPress={() => setPayableAccountId(account.id)} style={[s.choiceChip, payableAccountId === account.id && s.choiceChipActive]}><Text style={[s.choiceText, payableAccountId === account.id && s.choiceTextActive]}>{account.code ? `${account.code} ` : ""}{account.name}</Text></Pressable>)}
+        </ScrollView></View>}
+        <View style={{ flexDirection: "row", gap: 8 }}><Pressable style={[s.secondaryAction, { flex: 1, minHeight: 44 }]} onPress={resetForm}><Text style={s.secondaryActionText}>Cancel</Text></Pressable><Pressable style={[s.primaryWide, { flex: 1, minHeight: 44, marginTop: 0 }]} disabled={saving || !name.trim() || !online} onPress={() => {
+          setSaving(true);
+          void onCreate({
+            id: editingId || undefined, type: kind, name: name.trim(), phone: phone.trim() || undefined, email: email.trim() || undefined, address: address.trim() || undefined,
+            panNumber: panNumber.trim() || undefined, vatNumber: vatNumber.trim() || undefined,
+            creditDays: creditDays.trim() ? Number(creditDays) : undefined, creditLimit: creditLimit.trim() ? Number(creditLimit) : undefined,
+            receivableAccountId: receivableAccountId || undefined, payableAccountId: payableAccountId || undefined,
+          }).then(resetForm).catch((error) => Alert.alert(editingId ? "Could not update party" : "Could not add party", apiMessage(error))).finally(() => setSaving(false));
+        }}><Text style={s.primaryWideText}>{saving ? "Saving…" : editingId ? "Save changes" : "Save"}</Text></Pressable></View>
+      </View>}
       <TextInput value={query} onChangeText={setQuery} style={s.searchInput} placeholder="Search parties" placeholderTextColor="#A7B0BF" />
       <ScrollView showsVerticalScrollIndicator={false}>
         {filtered.length ? filtered.map((party) => <View key={party.id} style={[s.documentLine, { gap: 8 }]}><Pressable onPress={() => onSelect(party)} style={{ flex: 1, flexDirection: "row", alignItems: "center" }}>
           <View style={s.documentLineCopy}><Text style={s.itemChoiceName}>{party.name}</Text><Text style={s.activitySubtitle}>{party.type === "supplier" ? "Supplier" : party.type === "both" ? "Customer & supplier" : "Customer"}</Text></View>
           <Text style={s.activityValue}>{money(Math.abs(Number(party.closingBalance || 0)))}</Text>
-        </Pressable><Pressable accessibilityLabel={`Open ${party.name} ledger`} onPress={() => onLedger(party)} style={s.closeButton}><Ionicons name="book-outline" size={18} color={C.blue} /></Pressable></View>) : <Text style={s.emptyFieldHint}>No matching parties. Connect to refresh cached party data.</Text>}
+        </Pressable>{canCreate && <Pressable accessibilityLabel={`Edit ${party.name}`} onPress={() => editParty(party)} style={s.closeButton}><Ionicons name="create-outline" size={18} color={C.blue} /></Pressable>}<Pressable accessibilityLabel={`Open ${party.name} ledger`} onPress={() => onLedger(party)} style={s.closeButton}><Ionicons name="book-outline" size={18} color={C.blue} /></Pressable></View>) : <Text style={s.emptyFieldHint}>No matching parties. Connect to refresh cached party data.</Text>}
       </ScrollView>
     </View></View>
   </Modal>;
@@ -3435,26 +3530,41 @@ function CustomerActivitySheet({ customer, invoices, vouchers, onClose, onOpenIn
   customer: RecordRow; invoices: RecordRow[]; vouchers: RecordRow[]; onClose: () => void; onOpenInvoice: (invoice: RecordRow) => void; onLedger: () => void;
 }) {
   const isSupplier = customer.type === "supplier";
+  const isBoth = customer.type === "both";
   const balance = customer.amount ?? customer.closingBalance;
+  const tradeReceivable = customer.tradeReceivableBalance ?? (isSupplier ? 0 : balance);
+  const tradePayable = customer.tradePayableBalance ?? (isSupplier ? balance : 0);
+  const customerAdvance = customer.customerAdvanceBalance ?? 0;
+  const supplierAdvance = customer.supplierAdvanceBalance ?? 0;
+  const unagedReceivable = customer.unagedOpeningReceivableBalance ?? 0;
+  const unagedPayable = customer.unagedOpeningPayableBalance ?? 0;
+  const overdue = customer.overdueReceivable ?? customer.amount ?? 0;
   return <Modal transparent visible animationType="slide" onRequestClose={onClose}><View style={s.formModal}><View style={s.detailsSheet}>
     <View style={s.sheetHandle} />
-    <View style={s.sheetHeading}><View><Text style={s.sheetTitle}>{customer.name || "Party"}</Text><Text style={s.sheetSubtitle}>{isSupplier ? "Supplier activity" : "Customer activity"}</Text></View><Pressable onPress={onClose} style={s.closeButton}><Ionicons name="close" size={19} color={C.muted} /></Pressable></View>
-    <View style={s.customerBalance}><Text style={s.totalLabel}>{customer.amount != null ? "OVERDUE RECEIVABLES" : isSupplier ? "CURRENT PAYABLE BALANCE" : "CURRENT RECEIVABLE BALANCE"}</Text><Text style={s.totalAmount}>{money(Math.abs(Number(balance || 0)))}</Text></View>
+    <View style={s.sheetHeading}><View><Text style={s.sheetTitle}>{customer.name || "Party"}</Text><Text style={s.sheetSubtitle}>{isBoth ? "Customer & supplier financial profile" : isSupplier ? "Supplier activity" : "Customer activity"}</Text></View><Pressable onPress={onClose} style={s.closeButton}><Ionicons name="close" size={19} color={C.muted} /></Pressable></View>
+    <View style={s.customerBalance}>
+      <Text style={s.totalLabel}>TRADE RECEIVABLES</Text><Text style={s.totalAmount}>{money(tradeReceivable)}</Text>
+      <Text style={[s.totalLabel, { marginTop: 10 }]}>TRADE PAYABLES</Text><Text style={s.totalAmount}>{money(tradePayable)}</Text>
+      <Text style={[s.activitySubtitle, { marginTop: 8 }]}>Customer advances {money(customerAdvance)} · Supplier advances {money(supplierAdvance)}</Text>
+      <Text style={s.activitySubtitle}>Unaged opening AR {money(unagedReceivable)} · AP {money(unagedPayable)}</Text>
+      <Text style={s.activitySubtitle}>Overdue receivables {money(overdue)} · Overdue payables {money(customer.overduePayable || 0)}</Text>
+      {customer.creditLimit != null && Number(tradeReceivable) > Number(customer.creditLimit) && <Text style={[s.activitySubtitle, { color: C.red, marginTop: 6 }]}>Trade receivable credit limit exceeded</Text>}
+    </View>
     <Pressable onPress={onLedger} style={[s.secondaryAction, { marginTop: 12, minHeight: 44, flex: 0 }]}><Ionicons name="book-outline" size={17} color={C.blue} /><Text style={s.secondaryActionText}>View and export general ledger</Text></Pressable>
-    {!isSupplier && <><Text style={[s.formSection, { marginTop: 18 }]}>RECENT INVOICES</Text>
+    {!isSupplier || isBoth ? <><Text style={[s.formSection, { marginTop: 18 }]}>RECENT INVOICES</Text>
     {invoices.length ? invoices.slice(0, 8).map((invoice, index) => <Pressable key={invoice.id || index} onPress={() => onOpenInvoice(invoice)} style={s.documentLine}>
       <View style={s.documentLineCopy}><Text style={s.itemChoiceName}>{invoice.localNumber || invoice.invoiceNo || invoice.invoiceNumber || "Sales invoice"}</Text><Text style={s.activitySubtitle}>{invoiceState(invoice)} · {String(invoice.date || "").slice(0, 10)}</Text></View>
       <Text style={s.activityValue}>{money(invoice.total ?? invoice.grandTotal ?? invoice.amount)}</Text>
     </Pressable>) : <Text style={s.emptyFieldHint}>No recent invoices are loaded for this customer.</Text>}
-    </>}
-    {isSupplier && <>
+    </> : null}
+    {isSupplier || isBoth ? <>
       <Text style={[s.formSection, { marginTop: 18 }]}>RECENT PURCHASE BILLS</Text>
       {vouchers.filter((voucher) => voucher.voucherType === "purchase").slice(0, 8).map((voucher, index) => <View key={`purchase-${voucher.id || index}`} style={s.documentLine}>
         <View style={s.documentLineCopy}><Text style={s.itemChoiceName}>{voucher.voucherNumber || "Purchase bill"}</Text><Text style={s.activitySubtitle}>{String(voucher.voucherDate || "").slice(0, 10)} · {voucher.status || "draft"}</Text></View>
         <Text style={s.activityValue}>{money(voucher.amount ?? voucher.lines?.reduce((sum: number, line: RecordRow) => sum + Number(line.debit || 0), 0))}</Text>
       </View>)}
       {!vouchers.some((voucher) => voucher.voucherType === "purchase") && <Text style={s.emptyFieldHint}>No recent purchase bills are available.</Text>}
-    </>}
+    </> : null}
     <Text style={[s.formSection, { marginTop: 18 }]}>RECENT RECEIPTS & PAYMENTS</Text>
     {vouchers.length ? vouchers.filter((voucher) => voucher.voucherType === "receipt" || voucher.voucherType === "payment").slice(0, 10).map((voucher, index) => <View key={voucher.id || index} style={s.documentLine}>
       <View style={s.documentLineCopy}><Text style={s.itemChoiceName}>{voucher.voucherType === "receipt" ? "Receipt" : "Payment"} · {voucher.voucherNumber || "Draft"}</Text><Text style={s.activitySubtitle}>{String(voucher.voucherDate || "").slice(0, 10)} · {voucher.status || "draft"}</Text></View>
