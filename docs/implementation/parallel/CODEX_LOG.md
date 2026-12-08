@@ -3,8 +3,7 @@
 ## Current checkpoint
 
 - Branch: `parallel/codex-backend`.
-- Latest implementation commit: `6fce587d`.
-- Previous actual HEAD: `f787809c`; latest backend checkpoint before this continuation: `6487cfc5`.
+- Latest implementation commit: `9091a71e`.
 - Advance application and account-specific balance implementation is preserved. The Codex-owned branch does not contain Copilot source changes.
 - No isolated PostgreSQL database is available. Docker is not available and no local PostgreSQL service or `psql` was found. Do not use `lekhaly_accounting`.
 
