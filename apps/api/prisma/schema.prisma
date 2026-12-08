@@ -1132,6 +1132,7 @@ model InvoiceItem {
   qty              Decimal  @db.Decimal(14, 2)
   rate             Decimal  @db.Decimal(14, 2)
   amount           Decimal  @db.Decimal(14, 2)
+  adjustmentAmount Decimal? @db.Decimal(14, 2)
   landedCostAmount Decimal? @db.Decimal(14, 2)
   itemSnapshot     Json?
 

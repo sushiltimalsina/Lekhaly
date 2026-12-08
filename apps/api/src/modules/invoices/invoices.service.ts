@@ -20,6 +20,7 @@ type InvoiceLineInput = {
   description?: string;
   qty: number;
   rate: number;
+  adjustmentAmount?: number;
   taxCodeId?: string;
   taxCodeIds?: string[];
   warehouseId?: string | null;
@@ -235,12 +236,14 @@ export class InvoicesService {
   }
 
   private computeTotals(
-    items: Array<{ qty: number; rate: number; taxCodeId?: string; taxAmount?: Prisma.Decimal }>
+    items: Array<{ qty: number; rate: number; adjustmentAmount?: number; taxCodeId?: string; taxAmount?: Prisma.Decimal }>
   ) {
     let subtotal = new Prisma.Decimal(0);
     let vatAmount = new Prisma.Decimal(0);
     for (const item of items) {
-      const lineAmount = new Prisma.Decimal(item.qty).mul(item.rate);
+      const lineAmount = item.adjustmentAmount !== undefined
+        ? new Prisma.Decimal(item.adjustmentAmount)
+        : new Prisma.Decimal(item.qty).mul(item.rate);
       subtotal = subtotal.add(lineAmount);
       if (item.taxAmount) vatAmount = vatAmount.add(item.taxAmount);
     }
@@ -339,8 +342,27 @@ export class InvoicesService {
       seen.add(original.id);
       const prior = previousItems.filter((item) => item.originalLineId === original.id);
       const previousQty = sumDecimals(prior, (item) => item.qty);
-      const qty = returnQuantity(line.qty, original.qty, previousQty);
-      const amount = allocateReturnAmount(original.amount, original.qty, previousQty, qty, sumDecimals(prior, (item) => item.amount));
+      const previousAmount = sumDecimals(prior, (item) => item.amount);
+      const isAmountAdjustment = line.adjustmentAmount !== undefined;
+      let qty: Prisma.Decimal;
+      let amount: Prisma.Decimal;
+      if (isAmountAdjustment) {
+        if (input.returnStockMode !== "financial_only" || line.qty !== 0 || line.rate !== 0) {
+          throw new BadRequestException("Amount-based adjustments require zero quantity, zero rate and financial-only treatment");
+        }
+        const requestedAmount = new Prisma.Decimal(line.adjustmentAmount!);
+        if (!requestedAmount.isFinite() || requestedAmount.lte(0) || requestedAmount.decimalPlaces() > 2) {
+          throw new BadRequestException("Adjustment amount must be positive with at most two decimal places");
+        }
+        amount = requestedAmount.toDecimalPlaces(2);
+        if (previousAmount.add(amount).gt(original.amount)) {
+          throw new BadRequestException(`Adjustment exceeds the remaining line value ${Prisma.Decimal.max(original.amount.sub(previousAmount), 0).toFixed(2)}`);
+        }
+        qty = new Prisma.Decimal(0);
+      } else {
+        qty = returnQuantity(line.qty, original.qty, previousQty);
+        amount = allocateReturnAmount(original.amount, original.qty, previousQty, qty, previousAmount);
+      }
       const originalTaxes = original.taxes.length ? original.taxes : original.taxCodeId
         ? [{ taxCodeId: original.taxCodeId, taxAmount: original.taxAmount }]
         : [];
@@ -349,8 +371,11 @@ export class InvoicesService {
       }
       const taxBreakdown = originalTaxes.map((tax) => ({
         taxCodeId: tax.taxCodeId,
-        taxAmount: allocateReturnAmount(tax.taxAmount, original.qty, previousQty, qty,
-          sumDecimals(prior.flatMap((item) => item.taxes).filter((entry) => entry.taxCodeId === tax.taxCodeId), (entry) => entry.taxAmount))
+        taxAmount: isAmountAdjustment
+          ? allocateReturnAmount(tax.taxAmount, original.amount, previousAmount, amount,
+            sumDecimals(prior.flatMap((item) => item.taxes).filter((entry) => entry.taxCodeId === tax.taxCodeId), (entry) => entry.taxAmount))
+          : allocateReturnAmount(tax.taxAmount, original.qty, previousQty, qty,
+            sumDecimals(prior.flatMap((item) => item.taxes).filter((entry) => entry.taxCodeId === tax.taxCodeId), (entry) => entry.taxAmount))
       }));
       const serialNumbers = input.returnStockMode === "physical" ? this.normalizeSerialNumbers(line.serialNumbers) : [];
       validateReturnSerials(original.serialNumbers, serialNumbers, prior.flatMap((item) => item.serialNumbers));
@@ -364,7 +389,7 @@ export class InvoicesService {
         description: original.description ?? (original.itemSnapshot && typeof original.itemSnapshot === "object" && "name" in original.itemSnapshot
           ? String((original.itemSnapshot as { name: unknown }).name) : undefined),
         qty: qty.toNumber(),
-        rate: original.rate.toNumber(),
+        rate: isAmountAdjustment ? 0 : original.rate.toNumber(),
         taxCodeId: original.taxCodeId ?? undefined,
         batchNo: original.batchNo,
         lotNo: original.lotNo,
@@ -815,6 +840,7 @@ export class InvoicesService {
                 qty: new Prisma.Decimal(item.qty),
                 rate: new Prisma.Decimal(item.rate),
                 amount: item.amount,
+                adjustmentAmount: item.adjustmentAmount === undefined ? null : new Prisma.Decimal(item.adjustmentAmount),
                 taxCodeId: item.taxCodeId,
                 taxAmount: item.taxAmount,
                 warehouseId: item.warehouseId || null,
@@ -926,6 +952,7 @@ export class InvoicesService {
           description: item.description ?? undefined,
           qty: item.qty.toNumber(),
           rate: item.rate.toNumber(),
+          adjustmentAmount: item.adjustmentAmount?.toNumber() ?? undefined,
           taxCodeId: item.taxCodeId ?? undefined,
           taxCodeIds: item.taxes.map((tax) => tax.taxCodeId)
         })),
@@ -1707,6 +1734,7 @@ export class InvoicesService {
               qty: new Prisma.Decimal(item.qty),
               rate: new Prisma.Decimal(item.rate),
               amount: item.amount,
+              adjustmentAmount: item.adjustmentAmount === undefined ? null : new Prisma.Decimal(item.adjustmentAmount),
               taxCodeId: item.taxCodeId,
               taxAmount: item.taxAmount,
               warehouseId: item.warehouseId || null,

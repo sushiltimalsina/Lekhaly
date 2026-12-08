@@ -174,6 +174,8 @@ run("Transaction posting on PostgreSQL", () => {
 
   it("creates, updates, scopes and deletes normalized company registrations", async () => {
     const auth = new AuthService(db, {} as JwtService, {} as any, {} as any, {} as any);
+    await auth.updateCompany(user.sub, { panVat: "LEGACY-PAN-VAT-200" });
+    expect((await auth.getCompany(user.sub) as any).panVatNumber).toBe("LEGACY-PAN-VAT-200");
     const otherCompany = await db.company.create({ data: { name: "Registration isolation company" } });
     const otherUser = await db.user.create({ data: {
       companyId: otherCompany.id, email: "registration-isolation@example.invalid", passwordHash: "fixture"
@@ -505,6 +507,20 @@ run("Transaction posting on PostgreSQL", () => {
     const outputSums = outputVat._sum ?? {};
     expect(vatSummary.totalSalesVat.toFixed(2)).toBe("1.30");
     expect((outputSums.credit ?? new Prisma.Decimal(0)).sub(outputSums.debit ?? new Prisma.Decimal(0)).toFixed(2)).toBe("1.30");
+    const taxableAdjustmentDraft = await invoices.createDraft(user, {
+      type: "sales_return", date, partyId: customerId, receivableAccountId: receivableId,
+      originalInvoiceId: first.id, returnReason: "Taxable monetary adjustment", returnStockMode: "financial_only",
+      items: [{ originalLineId: original.items[0].id, itemId, qty: 0, rate: 0, adjustmentAmount: 5 }]
+    });
+    const taxableAdjustment = await invoices.post(user, taxableAdjustmentDraft.id);
+    const taxableAdjustmentLine = (await invoices.getById(user, taxableAdjustment.id)).items[0];
+    const adjustmentVat = await db.vatRegisterLine.findFirstOrThrow({ where: { voucherId: taxableAdjustment.voucherId! } });
+    expect(taxableAdjustment.total.toFixed(2)).toBe("5.65");
+    expect(taxableAdjustmentLine.qty.toFixed(2)).toBe("0.00");
+    expect(taxableAdjustmentLine.taxAmount.toFixed(2)).toBe("0.65");
+    expect(adjustmentVat.taxableAmount.toFixed(2)).toBe("-5.00");
+    expect(adjustmentVat.vatAmount.toFixed(2)).toBe("-0.65");
+    await assertBalanced(taxableAdjustment.voucherId!);
     await expect(invoices.void(user, first.id)).rejects.toThrow("linked sales returns");
 
     const identityCheckDraft = await invoices.createDraft(user, {
@@ -661,9 +677,18 @@ run("Transaction posting on PostgreSQL", () => {
     const valueAdjustmentReturn = await invoices.createDraft(user, {
       type: "sales_return", date, partyId: customerId, receivableAccountId: receivableId,
       originalInvoiceId: saleDraft.id, returnReason: "Value adjustment only", returnStockMode: "financial_only",
-      items: [{ itemId: returnItem.id, originalLineId: originalSale.items[0].id, qty: 1, rate: 999 }]
+      items: [{ itemId: returnItem.id, originalLineId: originalSale.items[0].id, qty: 0, rate: 0, adjustmentAmount: 15 }]
     });
     const valueAdjustmentReturnPost = await invoices.post(user, valueAdjustmentReturn.id);
+    const valueAdjustmentLine = (await invoices.getById(user, valueAdjustmentReturn.id)).items[0];
+    expect(valueAdjustmentLine.qty.toFixed(2)).toBe("0.00");
+    expect(valueAdjustmentLine.amount.toFixed(2)).toBe("15.00");
+    expect(valueAdjustmentReturnPost.total.toFixed(2)).toBe("15.00");
+    await expect(invoices.createDraft(user, {
+      type: "sales_return", date, partyId: customerId, receivableAccountId: receivableId,
+      originalInvoiceId: saleDraft.id, returnReason: "Over limit monetary adjustment", returnStockMode: "financial_only",
+      items: [{ itemId: returnItem.id, originalLineId: originalSale.items[0].id, qty: 0, rate: 0, adjustmentAmount: 25.01 }]
+    })).rejects.toThrow("Adjustment exceeds the remaining line value 25.00");
 
     const physicalPurchaseReturn = await vouchers.createDraft(user, {
       voucherType: "purchase_return", voucherDate: date, partyId: vendorId, originalPurchaseId: purchaseDraft.id,

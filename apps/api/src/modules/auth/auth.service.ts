@@ -1155,6 +1155,7 @@ export class AuthService {
     panNumber?: string;
     vatNumber?: string;
     panVatNumber?: string | null;
+    panVat?: string;
     companyRegistrationNumber?: string | null;
     localRegistrationNumber?: string | null;
     dftqcNumber?: string | null;
@@ -1241,7 +1242,7 @@ export class AuthService {
         taxOfficeName: dto.taxOfficeName !== undefined ? dto.taxOfficeName : undefined,
         panNumber: dto.panNumber ?? undefined,
         vatNumber: dto.vatNumber ?? undefined,
-        panVatNumber: dto.panVatNumber !== undefined ? dto.panVatNumber : undefined,
+        panVatNumber: dto.panVatNumber !== undefined ? dto.panVatNumber : dto.panVat !== undefined ? dto.panVat : undefined,
         companyRegistrationNumber: dto.companyRegistrationNumber !== undefined ? dto.companyRegistrationNumber : undefined,
         localRegistrationNumber: dto.localRegistrationNumber !== undefined ? dto.localRegistrationNumber : undefined,
         dftqcNumber: dto.dftqcNumber !== undefined ? dto.dftqcNumber : undefined,

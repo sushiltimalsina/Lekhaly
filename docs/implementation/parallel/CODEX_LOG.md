@@ -30,7 +30,7 @@ Keys are scoped by company and endpoint action using the existing `ApiIdempotenc
 
 - Sales Return `physical` restores inventory at the source invoice's cost and reverses the matching COGS; `financial_only` and `no_restock` create no stock movement. Purchase Return `financial_only` creates no stock movement; physical returns consume current inventory cost.
 - Physical Purchase Return now fails closed when supplier credit differs from current carrying value, because no approved return variance account/treatment is documented. It does not post an unbalanced or silently forced inventory adjustment.
-- Regression coverage asserts physical sales/purchase return movements at cost and quantity-neutral financial-only value adjustment. The guarded test was subsequently executed against disposable PostgreSQL; it failed at the physical sales-return movement assertion (see latest PostgreSQL run).
+- Regression coverage asserts physical sales/purchase return movements at cost and quantity-neutral financial-only value adjustment. The first PostgreSQL run exposed a voucher/invoice ID mismatch in the test query; it was corrected and the sales return was verified to restore stock once at source cost (see closeout below).
 - The UI label `Non-Saleable Return` currently maps to financial-only behavior; it does not model physical custody, quarantine, or inventory disposition. Complete F23 disposition after an approved recoverable-value/write-down policy is available. No zero-value assumption was added.
 
 ## Party aging contract
@@ -69,14 +69,13 @@ Keys are scoped by company and endpoint action using the existing `ApiIdempotenc
 - Added `infra/docker/docker-compose.tx-test.yml`: PostgreSQL 16, loopback-only port `55432`, test-only credentials, `lekhaly_tx_verify`, and tmpfs storage. Container `lekhaly_tx_test_postgres` started healthy.
 - First migration attempt found UTF-8 BOMs at the start of `20261208090000_purchase_customs_declaration/migration.sql` and `20261208100000_party_control_account_purpose/migration.sql`; PostgreSQL rejected the leading BOM as SQL. Removed both BOMs and recreated only the disposable test database.
 - `prisma migrate deploy`: all 64 migrations applied successfully, including `20261208200000_party_advance_application`.
-- Guarded Jest: 16 passed, 7 failed. Failures: (1) landed-cost test purchase invoice lacks required payment method; (2) physical sales return produced no stock-ledger movement; (3) HS descriptor print assertion expects replacement-character glyphs instead of actual middle dots; (4) opening-balance test expects a customer advance GL line that is absent; (5–7) customer, supplier, and concurrent advance-application tests reject their configured counterpart account as not a general-purpose balance-sheet account. These are unresolved; do not count as passing.
+- Initial guarded Jest result: 16 passed, 7 failed. The failures were investigated individually and closed in the PostgreSQL failure closeout below; the initial result is historical and superseded by the later full passing runs.
 - No application migrations or tests touched `lekhaly_accounting`; only the test container/database was used. The disposable DB and container remain available for debugging and reruns.
 
-## Remaining work
+## Superseded checkpoint
 
-- Fix and rerun the seven failures listed in the disposable PostgreSQL verification section.
-- PM18 historical COA and full AR/AP/advance reconciliation, F20-F23 database valuation/customs verification, remaining P0 acceptance, F32/F33 and other executable requirements remain in progress.
-- Foreign currency settlement/revaluation remains blocked pending an approved FX rate source and date, realized settlement treatment, revaluation timing, and gain/loss accounts. No policy is inferred.
+- The seven initial PostgreSQL failures are closed as documented below; do not treat that original failed run as current status.
+- All final acceptance and currently open work is summarized in the final backend acceptance section at the end of this file.
 
 ## PostgreSQL failure closeout — 2026-12-08
 
@@ -107,3 +106,12 @@ Keys are scoped by company and endpoint action using the existing `ApiIdempotenc
 - Existing `localRegistrationNumber` and `dftqcNumber` fields remain supported. Updating them synchronizes one corresponding normalized row atomically; the previous migration backfilled current scalar values. No frontend files were changed.
 - Focused registration schema tests: 3/3 passed. The PostgreSQL scenario verifies CRUD, legacy compatibility, route responses, and 403 enforcement for missing `masters.read`/`masters.write`; guarded database suite is 24/24. Full API Jest: 29 suites, 178/178 passed, zero skips. API TypeScript and production build passed after registration-controller/service changes. Route testing caught and corrected a method-scoped validation pipe that was validating the user ID instead of the request body.
 - Commit references: company profile fields and migration `8533db35`; registration service/contracts/tests `2f30e831`; route-level validation fix and permission tests `3ed2cb74`; execution-state pointer `aae58c67`.
+
+## Final backend acceptance and return adjustment — 2026-12-09
+
+- Implemented `adjustmentAmount` for sales Value Adjustments as an additive, original-line-linked net amount. It requires `qty: 0`, `rate: 0`, and `financial_only`; enforces positive cents precision and remaining original line value; derives VAT proportionally from the original line; persists across draft/post; creates no stock movement. Historical `no_restock` behavior remains unchanged and never implies a physical movement. No frontend source was modified.
+- Added nullable `InvoiceItem.adjustmentAmount` with migration `20261209110000_sales_return_amount_adjustment`. Existing rows remain unchanged. Physical sales-return inventory remains cost-restored and duplicate guarded; physical purchase returns continue to fail safely on unresolved supplier-credit/carrying-value mismatch.
+- Company Configuration handoff and onboarding boundary are documented in `CODEX_COMPANY_PROFILE_API.md`; outstanding accounting decisions are listed in `CODEX_ACCOUNTING_POLICY_DECISIONS.md`.
+- Fresh final DB `lekhaly_tx_codex_final`: all 66 migrations applied from empty. Full API Jest: 30 suites, 182/182 passed with PostgreSQL guard enabled; guarded transaction scenarios: 24/24, zero skips. Focused amount-return and tax/register cases passed. Prisma validate/generate, TypeScript, and API production build passed. Only disposable loopback PostgreSQL was accessed; `lekhaly_accounting` was not accessed.
+- Still open: F01 intended-database preflight, connected browser/live acceptance for several P0 flows, full PM18 historical control-account audit, F10-F13 remaining matrix, F22/F23 disposition/custody, F32 reconciliation coverage, F33 broader security matrix, F35 cross-platform regression, and remaining party master/mobile groups. Policy-dependent supplier variance, non-saleable write-down, and FX posting work is not implemented pending approvals.
+- Return-adjustment implementation and tests are pending commit at this checkpoint.

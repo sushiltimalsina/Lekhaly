@@ -5,8 +5,9 @@ export const InvoiceItemSchema = z.object({
   originalLineId: z.string().uuid().optional(),
   itemId: z.string().uuid().optional(),
   description: z.string().trim().max(255).optional(),
-  qty: z.number().positive(),
+  qty: z.number().nonnegative(),
   rate: z.number().nonnegative(),
+  adjustmentAmount: z.number().positive().refine((amount) => Math.round(amount * 100) === amount * 100, "Adjustment amount supports at most two decimal places").optional(),
   taxCodeId: z.string().uuid().optional(),
   taxCodeIds: z.array(z.string().uuid()).optional(),
   warehouseId: z.string().uuid().optional().nullable(),
@@ -50,8 +51,24 @@ export const CreateInvoiceDraftSchema = z.object({
   }
   if (data.type === "sales") {
     data.items.forEach((item, index) => {
+      if (item.qty <= 0 || item.adjustmentAmount !== undefined) {
+        ctx.addIssue({ code: "custom", message: "Sales invoice quantities must be positive", path: ["items", index, "qty"] });
+      }
       if (!item.itemId) {
         ctx.addIssue({ code: "custom", message: "Select an item or service", path: ["items", index, "itemId"] });
+      }
+    });
+  } else {
+    data.items.forEach((item, index) => {
+      if (item.adjustmentAmount !== undefined) {
+        if (data.returnStockMode !== "financial_only") {
+          ctx.addIssue({ code: "custom", message: "Amount-based adjustments require financial-only treatment", path: ["returnStockMode"] });
+        }
+        if (item.qty !== 0 || item.rate !== 0) {
+          ctx.addIssue({ code: "custom", message: "Amount-based adjustments must not include a physical quantity or unit rate", path: ["items", index, "qty"] });
+        }
+      } else if (item.qty <= 0) {
+        ctx.addIssue({ code: "custom", message: "Return quantity must be positive unless an adjustment amount is supplied", path: ["items", index, "qty"] });
       }
     });
   }
