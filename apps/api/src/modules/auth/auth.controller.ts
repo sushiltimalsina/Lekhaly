@@ -1,9 +1,9 @@
-import { Body, Controller, Get, Patch, Post, Query, Res, UsePipes } from "@nestjs/common";
+import { Body, Controller, Delete, Get, Param, Patch, Post, Query, Res, UsePipes } from "@nestjs/common";
 import type { Response } from "express";
-import { CurrentUser, Public } from "../../common/auth/auth.decorator";
+import { CurrentUser, Public, RequirePerm } from "../../common/auth/auth.decorator";
 import type { AuthUser } from "../../common/auth/auth.types";
 import { ZodValidationPipe } from "../../common/zod/zod.pipe";
-import { CompanySchema, CompleteCompanyOnboardingSchema, ForgotPasswordSchema, GoogleAuthCallbackSchema, GoogleAuthStartSchema, LinkedInAuthCallbackSchema, LinkedInAuthStartSchema, MicrosoftAuthCallbackSchema, MicrosoftAuthStartSchema, LoginSchema, LoginTotpSchema, NotificationsSchema, RefreshSchema, RegisterSchema, ResetPasswordSchema, StepUpSchema, TotpEnableSchema, TotpDisableSchema, TotpDisablePasswordSchema, TotpRecoveryRegenerateSchema, TotpRecoveryRegeneratePasswordSchema, ProfileSchema } from "./dto/auth.schemas";
+import { CompanyRegistrationCreateSchema, CompanyRegistrationUpdateSchema, CompanySchema, CompleteCompanyOnboardingSchema, ForgotPasswordSchema, GoogleAuthCallbackSchema, GoogleAuthStartSchema, LinkedInAuthCallbackSchema, LinkedInAuthStartSchema, MicrosoftAuthCallbackSchema, MicrosoftAuthStartSchema, LoginSchema, LoginTotpSchema, NotificationsSchema, RefreshSchema, RegisterSchema, ResetPasswordSchema, StepUpSchema, TotpEnableSchema, TotpDisableSchema, TotpDisablePasswordSchema, TotpRecoveryRegenerateSchema, TotpRecoveryRegeneratePasswordSchema, ProfileSchema } from "./dto/auth.schemas";
 import { AuthService } from "./auth.service";
 
 @Controller("auth")
@@ -146,6 +146,32 @@ export class AuthController {
     @Body(new ZodValidationPipe(CompanySchema)) body: any
   ) {
     return this.auth.updateCompany(userId, body);
+  }
+
+  @Get("company/registrations")
+  @RequirePerm("masters.read")
+  companyRegistrations(@CurrentUser("sub") userId: string) {
+    return this.auth.listCompanyRegistrations(userId);
+  }
+
+  @Post("company/registrations")
+  @RequirePerm("masters.write")
+  @UsePipes(new ZodValidationPipe(CompanyRegistrationCreateSchema))
+  createCompanyRegistration(@CurrentUser("sub") userId: string, @Body() body: any) {
+    return this.auth.createCompanyRegistration(userId, body);
+  }
+
+  @Patch("company/registrations/:id")
+  @RequirePerm("masters.write")
+  @UsePipes(new ZodValidationPipe(CompanyRegistrationUpdateSchema))
+  updateCompanyRegistration(@CurrentUser("sub") userId: string, @Param("id") id: string, @Body() body: any) {
+    return this.auth.updateCompanyRegistration(userId, id, body);
+  }
+
+  @Delete("company/registrations/:id")
+  @RequirePerm("masters.write")
+  deleteCompanyRegistration(@CurrentUser("sub") userId: string, @Param("id") id: string) {
+    return this.auth.deleteCompanyRegistration(userId, id);
   }
 
   @Post("company/complete-onboarding")

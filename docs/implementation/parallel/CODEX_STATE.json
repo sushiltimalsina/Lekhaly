@@ -4,11 +4,11 @@
     "base_branch":  "codex/transaction-standardization",
     "base_head":  "05aab8c0b83753a122bb8ee63fcfa13f862eb4bb",
     "latest_commit":  "8533db35",
-    "current_task":  "Fresh PostgreSQL verification complete; continue PM18 and executable backend closeout",
+    "current_task":  "Company registration API complete and verified; continue PM18 and executable backend closeout",
     "status":  "BACKEND_IN_PROGRESS",
     "implementation":  "BACKEND_IMPLEMENTED",
-    "verification":  "Fresh disposable DB lekhaly_tx_codex_verify: complete 65-migration chain applied from empty. Guarded PostgreSQL: 23/23 passed; full API Jest: 174/174 passed, zero skips. Prisma validate/generate, API TypeScript and production build passed. PM18 mapping rejection and party/GL reconciliation passed. lekhaly_accounting was never accessed.",
-    "api_handoff":  "Existing order idempotency, account-specific advances, invoice aging and export contracts are preserved. Company profile API now accepts additive legal structure, business activity, registration/tax dates and manual tax office metadata; normalized registration table backfills local and DFTQC records. Registration collection CRUD and frontend integration remain incomplete.",
+    "verification":  "Fresh disposable DB lekhaly_tx_codex_verify: complete 65-migration chain applied from empty. Guarded PostgreSQL: 24/24 passed; full API Jest: 178/178 passed across 29 suites, zero skips. Registration schema tests 3/3. Prisma validate/generate, API TypeScript and production build passed. PM18 mapping rejection and party/GL reconciliation passed. lekhaly_accounting was never accessed.",
+    "api_handoff":  "Existing order idempotency, account-specific advances, invoice aging and export contracts are preserved. Company profile returns normalized registrations additively. GET /auth/company/registrations requires masters.read; POST/PATCH/DELETE require masters.write. Registration type is a lowercase identifier, no external office list is assumed; duplicate type+number returns 409, invalid field/date order 400, missing/cross-tenant record 404. Legacy localRegistrationNumber and dftqcNumber remain supported and synchronize one normalized row transactionally. Frontend integration remains outstanding.",
     "changed_files":  [
                           "apps/api/src/common/idempotency/idempotency.ts and idempotency.spec.ts",
                           "apps/api/src/common/transactions/posting.postgres.spec.ts",
@@ -19,6 +19,8 @@
                           "apps/api/src/modules/reports/reports.module.ts, reports.service.ts, reports.service.spec.ts",
                           "apps/api/src/modules/vouchers/purchase-return.ts and purchase-return.spec.ts",
                           "apps/api/src/modules/vouchers/vouchers.service.ts",
+                          "apps/api/src/modules/auth/auth.controller.ts, auth.service.ts, auth.schemas.ts",
+                          "apps/api/src/modules/auth/dto/company-registration.schemas.spec.ts",
                           "docs/implementation/parallel/CODEX_LOG.md and CODEX_STATE.json"
                       ],
     "blockers":  [
@@ -26,5 +28,5 @@
                      "PM18 full reconciliation and remaining executable P0/F20-F23/F32/F33/F34/F35 requirements remain.",
                      "FX realized/unrealized treatment remains blocked pending approved source/date, settlement, revaluation timing, and gain/loss accounts."
                  ],
-    "next_executable_task":  "Continue PM18 historical AR/AP/advance and account-mapping audit; then remaining executable P0, F20-F23, F32-F35. CompanyRegistration collection CRUD is still incomplete."
+    "next_executable_task":  "Continue PM18 historical AR/AP/advance and account-mapping audit; then remaining executable P0, F20-F23, F32-F35. F23 non-saleable custody/disposition must preserve carrying value until approved valuation policy exists."
 }

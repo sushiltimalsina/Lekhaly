@@ -14,6 +14,7 @@ import { ItemsService } from "../../modules/items/items.service";
 import { PartiesService } from "../../modules/parties/parties.service";
 import { QuotationsService } from "../../modules/quotations/quotations.service";
 import { AccountsService } from "../../modules/accounts/accounts.service";
+import { AuthService } from "../../modules/auth/auth.service";
 import { Test } from "@nestjs/testing";
 import { INestApplication } from "@nestjs/common";
 import { JwtService } from "@nestjs/jwt";
@@ -169,6 +170,40 @@ run("Transaction posting on PostgreSQL", () => {
     expect(created).toMatchObject({ productType: "Office equipment", size: "Medium", model: "M-1", brand: "Lekhaly" });
     const updated = await service.update(user, created.id, { productType: "Updated equipment", size: "Large", model: "M-2", brand: "Lekhaly Pro" });
     expect(updated).toMatchObject({ productType: "Updated equipment", size: "Large", model: "M-2", brand: "Lekhaly Pro" });
+  });
+
+  it("creates, updates, scopes and deletes normalized company registrations", async () => {
+    const auth = new AuthService(db, {} as JwtService, {} as any, {} as any, {} as any);
+    const otherCompany = await db.company.create({ data: { name: "Registration isolation company" } });
+    const otherUser = await db.user.create({ data: {
+      companyId: otherCompany.id, email: "registration-isolation@example.invalid", passwordHash: "fixture"
+    } });
+    const created = await auth.createCompanyRegistration(user.sub, {
+      type: "municipal_business", name: "Local registration", number: "REG-DB-100",
+      issuingAuthority: "Local authority", issuedAt: "2026-01-01T00:00:00.000Z", expiresAt: "2027-01-01T00:00:00.000Z"
+    });
+    expect(await auth.listCompanyRegistrations(user.sub)).toContainEqual(expect.objectContaining({
+      id: created.id, companyId: user.companyId, type: "municipal_business", number: "REG-DB-100"
+    }));
+    expect(await auth.listCompanyRegistrations(otherUser.id)).toEqual([]);
+    await expect(auth.createCompanyRegistration(user.sub, {
+      type: "municipal_business", number: "REG-DB-100"
+    })).rejects.toThrow("A registration with this type and number already exists");
+    await expect(auth.updateCompanyRegistration(user.sub, created.id, {
+      expiresAt: "2025-01-01T00:00:00.000Z"
+    })).rejects.toThrow("Expiry date cannot precede issue date");
+    const updated = await auth.updateCompanyRegistration(user.sub, created.id, { number: "REG-DB-101" });
+    expect(updated.number).toBe("REG-DB-101");
+    const profile = await auth.getCompany(user.sub) as unknown as { registrations: Array<{ id: string; number: string }> };
+    expect(profile.registrations).toEqual([expect.objectContaining({ id: created.id, number: "REG-DB-101" })]);
+    await auth.deleteCompanyRegistration(user.sub, created.id);
+    expect(await auth.listCompanyRegistrations(user.sub)).toEqual([]);
+    await auth.updateCompany(user.sub, { localRegistrationNumber: "LEGACY-DB-200" });
+    expect(await auth.listCompanyRegistrations(user.sub)).toEqual([
+      expect.objectContaining({ type: "municipal_business", number: "LEGACY-DB-200" })
+    ]);
+    await auth.updateCompany(user.sub, { localRegistrationNumber: null });
+    expect(await auth.listCompanyRegistrations(user.sub)).toEqual([]);
   });
 
   it("posts invoices to configured trade AR and excludes unrelated party-tagged journal lines from directory balances", async () => {

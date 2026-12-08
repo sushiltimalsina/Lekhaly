@@ -170,6 +170,35 @@ export const CompanySchema = z.object({
   panVat: z.string().trim().max(100).optional(), // Legacy support
 });
 
+const CompanyRegistrationFields = {
+  type: z.string().trim().regex(/^[a-z][a-z0-9_]{1,49}$/),
+  name: z.string().trim().max(120).nullish(),
+  number: z.string().trim().min(1).max(100),
+  issuingAuthority: z.string().trim().max(200).nullish(),
+  issuedAt: z.string().datetime().nullish(),
+  expiresAt: z.string().datetime().nullish(),
+};
+
+export const CompanyRegistrationCreateSchema = z.object(CompanyRegistrationFields).superRefine((value, context) => {
+  if (value.issuedAt && value.expiresAt && value.expiresAt < value.issuedAt) {
+    context.addIssue({ code: "custom", path: ["expiresAt"], message: "Expiry date cannot precede issue date" });
+  }
+});
+
+export const CompanyRegistrationUpdateSchema = z.object({
+  name: CompanyRegistrationFields.name,
+  number: CompanyRegistrationFields.number.optional(),
+  issuingAuthority: CompanyRegistrationFields.issuingAuthority,
+  issuedAt: CompanyRegistrationFields.issuedAt,
+  expiresAt: CompanyRegistrationFields.expiresAt,
+}).refine((value) => Object.values(value).some((field) => field !== undefined), {
+  message: "At least one registration field is required",
+}).superRefine((value, context) => {
+  if (value.issuedAt && value.expiresAt && value.expiresAt < value.issuedAt) {
+    context.addIssue({ code: "custom", path: ["expiresAt"], message: "Expiry date cannot precede issue date" });
+  }
+});
+
 export const CompleteCompanyOnboardingSchema = CompanySchema.extend({
   fiscalYearStartMonth: z.number().int().min(1).max(12),
   fiscalYearStartDateBs: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),

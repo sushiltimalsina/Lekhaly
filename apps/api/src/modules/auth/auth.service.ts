@@ -1,4 +1,4 @@
-import { BadRequestException, ForbiddenException, Injectable, Logger, UnauthorizedException, InternalServerErrorException } from "@nestjs/common";
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException, UnauthorizedException, InternalServerErrorException } from "@nestjs/common";
 import { JwtService } from "@nestjs/jwt";
 import type { JwtSignOptions } from "@nestjs/jwt";
 import { PrismaService } from "../../common/prisma/prisma.service";
@@ -1008,6 +1008,10 @@ export class AuthService {
         companyRegistrationNumber: true,
         localRegistrationNumber: true,
         dftqcNumber: true,
+        registrations: {
+          orderBy: [{ type: "asc" }, { number: "asc" }],
+          select: { id: true, type: true, name: true, number: true, issuingAuthority: true, issuedAt: true, expiresAt: true, createdAt: true, updatedAt: true }
+        },
         tole: true,
         province: true,
         district: true,
@@ -1016,6 +1020,79 @@ export class AuthService {
         onboardingCompleted: true,
       } as any
     });
+  }
+
+  private async companyIdForRegistration(userId: string) {
+    const user = await this.prisma.user.findUnique({ where: { id: userId }, select: { companyId: true } });
+    if (!user) throw new UnauthorizedException();
+    return user.companyId;
+  }
+
+  async listCompanyRegistrations(userId: string) {
+    const companyId = await this.companyIdForRegistration(userId);
+    return this.prisma.companyRegistration.findMany({
+      where: { companyId },
+      orderBy: [{ type: "asc" }, { number: "asc" }],
+    });
+  }
+
+  async createCompanyRegistration(userId: string, dto: {
+    type: string; name?: string | null; number: string; issuingAuthority?: string | null;
+    issuedAt?: string | null; expiresAt?: string | null;
+  }) {
+    const companyId = await this.companyIdForRegistration(userId);
+    try {
+      return await this.prisma.companyRegistration.create({
+        data: {
+          companyId, type: dto.type, name: dto.name ?? null, number: dto.number,
+          issuingAuthority: dto.issuingAuthority ?? null,
+          issuedAt: dto.issuedAt ? new Date(dto.issuedAt) : null,
+          expiresAt: dto.expiresAt ? new Date(dto.expiresAt) : null,
+        }
+      });
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
+        throw new ConflictException("A registration with this type and number already exists");
+      }
+      throw error;
+    }
+  }
+
+  async updateCompanyRegistration(userId: string, id: string, dto: {
+    name?: string | null; number?: string; issuingAuthority?: string | null;
+    issuedAt?: string | null; expiresAt?: string | null;
+  }) {
+    const companyId = await this.companyIdForRegistration(userId);
+    const existing = await this.prisma.companyRegistration.findFirst({ where: { id, companyId } });
+    if (!existing) throw new NotFoundException("Company registration not found");
+    const issuedAt = dto.issuedAt === undefined ? existing.issuedAt : dto.issuedAt ? new Date(dto.issuedAt) : null;
+    const expiresAt = dto.expiresAt === undefined ? existing.expiresAt : dto.expiresAt ? new Date(dto.expiresAt) : null;
+    if (issuedAt && expiresAt && expiresAt < issuedAt) throw new BadRequestException("Expiry date cannot precede issue date");
+    try {
+      return await this.prisma.companyRegistration.update({
+        where: { id },
+        data: {
+          name: dto.name === undefined ? undefined : dto.name,
+          number: dto.number,
+          issuingAuthority: dto.issuingAuthority === undefined ? undefined : dto.issuingAuthority,
+          issuedAt: dto.issuedAt === undefined ? undefined : issuedAt,
+          expiresAt: dto.expiresAt === undefined ? undefined : expiresAt,
+        }
+      });
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
+        throw new ConflictException("A registration with this type and number already exists");
+      }
+      throw error;
+    }
+  }
+
+  async deleteCompanyRegistration(userId: string, id: string) {
+    const companyId = await this.companyIdForRegistration(userId);
+    const existing = await this.prisma.companyRegistration.findFirst({ where: { id, companyId }, select: { id: true } });
+    if (!existing) throw new NotFoundException("Company registration not found");
+    await this.prisma.companyRegistration.delete({ where: { id } });
+    return { id, deleted: true };
   }
 
   async updateCompany(userId: string, dto: {
@@ -1102,7 +1179,8 @@ export class AuthService {
       label: "Company"
     });
 
-    return this.prisma.company.update({
+    return this.prisma.$transaction(async (tx) => {
+      const updated = await tx.company.update({
       where: { id: user.companyId },
       data: {
         name: dto.name ?? undefined,
@@ -1237,6 +1315,10 @@ export class AuthService {
         companyRegistrationNumber: true,
         localRegistrationNumber: true,
         dftqcNumber: true,
+        registrations: {
+          orderBy: [{ type: "asc" }, { number: "asc" }],
+          select: { id: true, type: true, name: true, number: true, issuingAuthority: true, issuedAt: true, expiresAt: true, createdAt: true, updatedAt: true }
+        },
         tole: true,
         province: true,
         district: true,
@@ -1244,6 +1326,32 @@ export class AuthService {
         ward: true,
         onboardingCompleted: true,
       } as any
+      });
+
+      for (const entry of [
+        { field: "localRegistrationNumber" as const, type: "municipal_business" },
+        { field: "dftqcNumber" as const, type: "dftqc" },
+      ]) {
+        if (dto[entry.field] === undefined) continue;
+        const current = await tx.companyRegistration.findFirst({
+          where: { companyId: user.companyId, type: entry.type },
+          orderBy: { createdAt: "asc" },
+          select: { id: true },
+        });
+        const number = dto[entry.field]?.trim() || null;
+        if (number && current) {
+          await tx.companyRegistration.update({ where: { id: current.id }, data: { number } });
+        } else if (number) {
+          await tx.companyRegistration.create({ data: { companyId: user.companyId, type: entry.type, number } });
+        } else if (current) {
+          await tx.companyRegistration.delete({ where: { id: current.id } });
+        }
+      }
+      const registrations = await tx.companyRegistration.findMany({
+        where: { companyId: user.companyId },
+        orderBy: [{ type: "asc" }, { number: "asc" }],
+      });
+      return { ...updated, registrations };
     });
   }
 
