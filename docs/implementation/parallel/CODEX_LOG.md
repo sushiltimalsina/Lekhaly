@@ -189,3 +189,9 @@ Verification on this continuation:
 - TypeScript: `pnpm --filter lekhaly-api exec tsc -p tsconfig.json --noEmit --incremental false` passed after correcting a test type-narrowing issue.
 - Docker/PostgreSQL: not retried. Prior inspection found Docker engine/service unavailable, start denied, and no local PostgreSQL service/listener/`psql`. No database was created or accessed. `lekhaly_accounting` remains untouched. All guarded PostgreSQL scenarios, including the 21 authored advance/landed-cost cases, remain unverified.
 - Integration status remains `BACKEND_IN_PROGRESS`; do not mark ready until isolated PostgreSQL verification and frontend account-specific balance consumption are complete.
+
+## PM18 continuation — executable reconciliation review
+
+Reviewed the party profile/statement/open-balance calculations, advance control-purpose accounting, opening-detail links, and chart-of-account remapping guards against the PM18 reconciliation gate. The existing ledger remains the source of account-specific advance availability. Posted voucher lines preserve their account id, and referenced account-purpose/parent/contra changes are rejected; opening/detail and application journals remain tenant and party scoped. The unit coverage exercises separate AR/AP/customer-advance/supplier-advance balances, positive availability per account, negative balances shown with zero available, settlement/application-adjusted open invoices, and remapping protection.
+
+Verification: `pnpm --filter lekhaly-api exec jest --runInBand src/modules/parties/parties.service.spec.ts src/modules/accounts/accounts.service.spec.ts` — 26 passed. This read-only reconciliation review found no additional code defect to change in this slice. PM18 is still IN_PROGRESS: historical mapping and multi-role/tenant/permission/duplicate-posting acceptance that depends on PostgreSQL remains unverified until the isolated database is available. No production database was accessed.

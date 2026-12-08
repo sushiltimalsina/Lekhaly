@@ -417,7 +417,6 @@ describe("PartiesService", () => {
     expect(profile.customerAdvanceBalance.toString()).toBe("65");
     expect(profile.supplierAdvanceBalance.toString()).toBe("25");
     expect(profile.baseCurrency).toBe("NPR");
-    expect(profile.baseCurrency).toBe("NPR");
     expect(profile.advanceAccountBalances).toEqual([
       expect.objectContaining({ accountId: "cust-advance-1", partyRole: "customer", availableBalance: new Prisma.Decimal(75) }),
       expect.objectContaining({ accountId: "cust-advance-2", partyRole: "customer", ledgerBalance: new Prisma.Decimal(-10), availableBalance: new Prisma.Decimal(0) }),
