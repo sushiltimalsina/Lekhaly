@@ -1,6 +1,6 @@
 {
-  "current_task_id": "PM17",
-  "current_task_status": "FRONTEND_IMPLEMENTED",
+  "current_task_id": "F04-F08 settlement browser verification",
+  "current_task_status": "FRONTEND_VERIFIED",
   "latest_commit": "8d51077a",
   "changed_files": [
     "apps/web/src/lib/api/parties.ts",
@@ -37,7 +37,9 @@
     "web_party_browser": "PASS 1/1",
     "desktop_party_profile_browser": "PASS 1/1",
     "desktop_create_duplicate_browser": "PASS 1/1",
-    "mobile_party_management": "Implemented; mobile TypeScript check passed"
+    "mobile_party_management": "Implemented; mobile TypeScript check passed",
+    "web_settlement_browser": "PASS 7/7",
+    "desktop_settlement_browser": "PASS 6/6"
   },
   "remaining": [
     "Close remaining live desktop and live API transaction acceptance.",

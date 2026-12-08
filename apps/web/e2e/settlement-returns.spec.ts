@@ -12,6 +12,10 @@ async function stubAllocation(page: Page, targetId: string, targetType: string, 
     { id: sourceId, voucherNumber: sourceType === "payment" ? "PAY-1" : "RCP-1", voucherType: sourceType, documentCurrency: "NPR", remainingAmount: "75.00", balanceSide: "debit" }
   ] } }));
   await page.route(`**/v1/vouchers/${sourceId}/allocations`, async (route) => {
+    if (route.request().method() === "GET") {
+      await route.fulfill({ json: [] });
+      return;
+    }
     expect(route.request().postDataJSON()).toMatchObject({ targetVoucherId: targetId, amount: 75 });
     allocated = true;
     await route.fulfill({ status: 201, json: { id: "allocation-return-1", amount: "75.00" } });

@@ -18,6 +18,10 @@ test("posted sales invoice allocates a receipt against its outstanding balance",
     { id: "voucher-receipt-1", voucherNumber: "RCP-1", voucherType: "receipt", documentCurrency: "NPR", remainingAmount: allocated ? "0.00" : "60.00", balanceSide: "credit" }
   ] } }));
   await page.route("**/v1/vouchers/voucher-receipt-1/allocations", async (route) => {
+    if (route.request().method() === "GET") {
+      await route.fulfill({ json: [] });
+      return;
+    }
     expect(route.request().method()).toBe("POST");
     expect(route.request().postDataJSON()).toMatchObject({ targetVoucherId: "voucher-invoice-1", amount: 60 });
     allocated = true;
@@ -50,6 +54,10 @@ test("posted purchase allocates a supplier payment against its payable balance",
     { id: "supplier-payment-1", voucherNumber: "PAY-1", voucherType: "payment", documentCurrency: "NPR", remainingAmount: "100.00", balanceSide: "debit" }
   ] } }));
   await page.route("**/v1/vouchers/supplier-payment-1/allocations", async (route) => {
+    if (route.request().method() === "GET") {
+      await route.fulfill({ json: [] });
+      return;
+    }
     expect(route.request().postDataJSON()).toMatchObject({ targetVoucherId: "purchase-1", amount: 100 });
     allocated = true;
     await route.fulfill({ status: 201, json: { id: "allocation-purchase-1", amount: "100.00" } });

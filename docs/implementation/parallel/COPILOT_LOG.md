@@ -21,3 +21,15 @@
 - Extended party activity profiles to display separate trade receivables/payables, customer/supplier advances, unaged opening balances, overdue balances and credit-limit warnings.
 - Verification: `pnpm --filter lekhaly-mobile run typecheck` passed.
 - Implementation commit: `8d51077a`.
+
+## 2026-12-08 — F04-F08 settlement browser verification
+
+- Corrected settlement browser mocks to handle both allocation-history GET requests and allocation POST requests.
+- Updated the desktop payment validation scenario to align with the real balanced-save guard.
+- Fresh serial verification:
+  - Web settlement/allocation/refund suites: 7/7 passed.
+  - Desktop settlement suite: 6/6 passed.
+  - Web TypeScript check passed.
+  - Desktop TypeScript check passed.
+  - Mobile TypeScript check passed.
+- Live API browser journeys remain unrun because no isolated API server/database was started; mocked browser results verify frontend behavior only.
