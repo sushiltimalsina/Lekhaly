@@ -3,12 +3,12 @@
     "branch":  "parallel/codex-backend",
     "base_branch":  "codex/transaction-standardization",
     "base_head":  "05aab8c0b83753a122bb8ee63fcfa13f862eb4bb",
-    "latest_commit":  "cac415ccdc8c98fb5594f8e715c9b995cd11c27c",
+    "latest_commit":  "8aaf5033",
     "checkpoint_in_history":  "c02dd0c3",
-    "current_task":  "PM12 create-time duplicate party warnings",
+    "current_task":  "F18/F19/PM10 advance application verification continuation",
     "status":  "BACKEND_IN_PROGRESS",
     "implementation":  "BACKEND_IMPLEMENTED",
-    "verification":  "F18/F19 unit/build/type checks pass; F20 inventory units pass 6/6 and multi-receipt PostgreSQL scenario is authored but skipped; PM12 party suite passes 16/16 and source typecheck passes.",
+    "verification":  "Advance application, schema, and timezone unit tests pass 27/27; 21 guarded PostgreSQL cases skip. API typecheck/build are blocked by missing API dependencies/generated Prisma client in this worktree. PostgreSQL provisioning is blocked because Docker Desktop service is unavailable; no DB was accessed.",
     "changed_backend_files":  [
                                   "apps/api/prisma/schema.prisma",
                                   "apps/api/prisma/migrations/20261208200000_party_advance_application/migration.sql",
@@ -17,6 +17,8 @@
                                   "apps/api/src/modules/vouchers/vouchers.controller.ts",
                                   "apps/api/src/modules/vouchers/vouchers.service.ts",
                                   "apps/api/src/modules/vouchers/vouchers.service.spec.ts",
+                                  "apps/api/src/common/date/company-date-boundary.ts",
+                                  "apps/api/src/common/date/company-date-boundary.spec.ts",
                                   "apps/api/src/common/transactions/posting.postgres.spec.ts",
                                   "apps/api/src/modules/inventory/inventory.service.ts (reviewed; unchanged)",
                                   "docs/implementation/parallel/CODEX_STATE.json",
@@ -36,7 +38,8 @@
     "api_handoff":  "See CODEX_LOG.md; pending controlled frontend integration.",
     "blockers":  [
                      "Configured apps/api/.env database is localhost/lekhaly_accounting, not an isolated test database; PostgreSQL integration was not enabled or run.",
-                     "Configured PostgreSQL integration remains unverified until an isolated test database is available.",
+                     "Configured PostgreSQL integration remains unverified until an isolated test database is available; Docker Desktop engine/service could not be started in this environment.",
+                     "API typecheck/build need dependencies and generated Prisma client restored in this worktree.",
                      "PM12 duplicate matching warns on same-company normalized name/PAN/VAT matches; no merge or blocking behavior is performed."
                  ],
     "next_executable_task":  "Continue PM01-PM13 and F01-F15 backend acceptance, then FX, inventory, mobile/offline, reporting and security tasks; PostgreSQL verification remains gated on an isolated DB."

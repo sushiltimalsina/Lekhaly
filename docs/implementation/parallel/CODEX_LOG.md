@@ -2,6 +2,8 @@
 
 ## 2026-12-08 — F18/F19/PM10 verification continuation
 
+Latest Codex implementation commit for this continuation: `8aaf5033`.
+
 Corrected the advance-history cutoff to use the company's accounting timezone: `asOf` selects the company-local calendar date and the query uses the exclusive UTC instant at the next local midnight. Added tests for Kathmandu, UTC, and a Los Angeles date crossing UTC midnight. The API contract below now describes the company-local cutoff, and the next-task section reflects that opening invoice details and unaged opening balances are already implemented; guarded PostgreSQL execution remains pending.
 
 Added a guarded PostgreSQL scenario for two concurrent 70 applications against a 100 advance/100 invoice, cross-tenant service/API access, and missing `voucher.post` permission. It is authored but did not execute because the PostgreSQL guard was not enabled. Existing guarded scenarios cover customer/supplier applications, partial and multi-invoice applications, opening detail and unaged balances, over-allocation, idempotent duplicate requests, reversal, historical application listing, and GL balances. These remain unverified against PostgreSQL.
@@ -18,7 +20,7 @@ Verification on this continuation:
 - Focused Jest: `pnpm --filter lekhaly-api exec jest --runInBand src/common/date/company-date-boundary.spec.ts src/modules/vouchers/vouchers.service.spec.ts src/modules/vouchers/dto/advance-application.schemas.spec.ts src/common/transactions/posting.postgres.spec.ts` — 27 passed, 21 PostgreSQL cases skipped by the opt-in guard; 1 suite skipped.
 - No connection, migration, reset, or test was run against `lekhaly_accounting`.
 - Isolated PostgreSQL provisioning remains blocked: Docker Desktop's service is stopped and its engine pipe is unavailable; the environment denied starting `com.docker.service`. No disposable database was created. Migration `20261208200000_party_advance_application` and full guarded PostgreSQL verification remain pending.
-- The focused Jest checks passed, but typecheck/build could not be completed: this worktree's `apps/api/node_modules` lacks the API dependencies and generated Prisma client (`tsc` reports unresolved imports and `PrismaService` model members; `prisma` is not available). No dependency install or generation was performed. The changes still require typecheck/build when the branch dependencies are restored.
+- The focused Jest checks passed, but typecheck/build could not be completed: this worktree's `apps/api/node_modules` lacks the API dependencies and generated Prisma client (`tsc` reports unresolved imports and `PrismaService` model members; `prisma` is not available). No dependency install or generation was performed. Commit `8aaf5033` contains this timezone correction, the guarded integration scenario, tests, and handoff log. The changes still require typecheck/build when the branch dependencies are restored.
 
 ## 2026-12-08 — F18/F19 / PM10 advance applications
 
