@@ -136,7 +136,8 @@ export const CreatePartyAdvanceApplicationSchema = z.object({
 });
 
 export const ReversePartyAdvanceApplicationSchema = z.object({
-  reason: z.string().trim().min(8).max(500)
+  reason: z.string().trim().min(8).max(500),
+  voucherDate: z.coerce.date().optional()
 });
 
 export const ListPartyAdvanceApplicationsSchema = z.object({

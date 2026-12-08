@@ -160,3 +160,32 @@ Verification:
 - `pnpm --filter lekhaly-api exec jest --runInBand src/modules/parties/parties.service.spec.ts src/modules/parties/dto/party.schemas.spec.ts` — 16 passed, including tenant-scope, warning-only, and role-preservation assertions.
 - `pnpm --filter lekhaly-api exec tsc -p tsconfig.json --noEmit --incremental false` — passed.
 - pnpm --filter lekhaly-api build — passed after PM12 create-response change.
+
+## 2026-12-08 — Advance account availability and effective-date acceptance
+
+The party detail response now includes `baseCurrency` and per-account `advanceAccountBalances`, with eligible customer/supplier control accounts, ledger balance, and available balance calculated from the existing ledger. When a party has more than one positive advance account for the selected role, the application endpoint requires `advanceAccountId`; the response reports the selected account's remaining availability. Application and reversal remain separate journal operations and retain the customer and supplier control balances independently.
+
+The frontend at Copilot commit `471fab71` is compatible with the additive party fields and existing application/reversal request contracts. It currently displays aggregate advance balances and does not consume `advanceAccountBalances`; frontend integration should use these rows to distinguish role, eligible account, company currency, and selected-account availability. Copilot-owned files were not changed.
+
+Allocation policy: advance application requests remain explicit and caller-selected under F18/F19/PM10. Automatic advance-application FIFO is not part of the approved F18 contract. The existing receipt/payment settlement endpoint has automatic due-date FIFO, then residual unaged allocation; its outstanding-capacity calculation now also subtracts active advance applications. Direct authorized unaged allocation remains available. FIFO ties remain deterministic by due date, invoice date, then stable identifier.
+
+Historical activity now uses accounting-effective voucher dates: application voucher date, reversal voucher date, settlement source voucher date, and opening-detail document date. Reversal accepts optional `voucherDate` (existing `{reason}` callers remain valid); the date must satisfy company lock-date and active unlocked fiscal-session rules. The company-local inclusive `asOf` boundary is preserved. Regression coverage includes backdated application/reversal, fiscal locks, and preventing a subsequent settlement from reallocating amounts already applied by advances.
+
+API addendum:
+
+- `GET /parties/:id` (`masters.read`) adds `baseCurrency` and `advanceAccountBalances: [{accountId, accountCode, accountName, partyRole, controlPurpose, ledgerBalance, availableBalance}]`. These are base-currency values using the existing ledger calculation; use `partyRole` and account identity to select the applicable account. No new balance subsystem or migration is introduced.
+- `POST /vouchers/advance-applications` continues to require `voucher.post` and `Idempotency-Key`. It accepts explicit invoice/opening-detail/unaged targets, optional `advanceAccountId`, `partyRole` where needed, and base-currency amounts. Automatic FIFO is not supported on this endpoint.
+- `GET /vouchers/advance-applications` requires `voucher.preview`; history is tenant scoped and supports company-local `asOf`.
+- `POST /vouchers/advance-applications/:applicationVoucherId/reverse` requires `voucher.post` and `Idempotency-Key`; request is `{reason, voucherDate?}`. Idempotency includes the effective date. It posts an inverse journal voucher and does not edit the original.
+- `GET /vouchers/open-balances?partyId=...` (`voucher.preview`) and `GET /parties/:id/opening-details` (`masters.read`) supply eligible invoice and opening-detail balances. Omit `openingDetailId` only for the linked opening balance's unaged remainder.
+- Advance application migration dependency: `20261208200000_party_advance_application`.
+- Existing `POST /parties` duplicate contract remains additive: response includes `duplicateWarnings` with matching party id/name/type/PAN/VAT/active state and matching `reasons`; duplicates remain warnings.
+
+Verification on this continuation:
+
+- Full API Jest run: 139 passed; 21 guarded PostgreSQL tests skipped by the opt-in guard (one suite skipped). Skips are not passed evidence.
+- API production build: passed.
+- Prisma validation and client generation: passed during this continuation from the frozen workspace dependencies.
+- TypeScript: `pnpm --filter lekhaly-api exec tsc -p tsconfig.json --noEmit --incremental false` passed after correcting a test type-narrowing issue.
+- Docker/PostgreSQL: not retried. Prior inspection found Docker engine/service unavailable, start denied, and no local PostgreSQL service/listener/`psql`. No database was created or accessed. `lekhaly_accounting` remains untouched. All guarded PostgreSQL scenarios, including the 21 authored advance/landed-cost cases, remain unverified.
+- Integration status remains `BACKEND_IN_PROGRESS`; do not mark ready until isolated PostgreSQL verification and frontend account-specific balance consumption are complete.

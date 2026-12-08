@@ -147,7 +147,7 @@ export class PartiesService {
         openingDetailId: null,
         ...(allocationCutoff
           ? {
-            createdAt: { lt: allocationCutoff },
+            sourceVoucher: { voucherDate: { lt: allocationCutoff } },
             OR: [{ reversedAt: null }, { reversedAt: { gte: allocationCutoff } }]
           }
           : { reversedAt: null })
@@ -164,7 +164,10 @@ export class PartiesService {
         ...(allocationCutoff
           ? {
             applicationVoucher: { voucherDate: { lt: allocationCutoff } },
-            OR: [{ reversedAt: null }, { reversedAt: { gte: allocationCutoff } }]
+            OR: [
+              { reversalVoucherId: null },
+              { reversalVoucher: { is: { voucherDate: { gte: allocationCutoff } } } }
+            ]
           }
           : { reversedAt: null })
       },
@@ -202,7 +205,7 @@ export class PartiesService {
         companyId,
         partyId,
         openingVoucherId: voucher.id,
-        ...(allocationCutoff ? { createdAt: { lt: allocationCutoff } } : {})
+        ...(allocationCutoff ? { documentDate: { lt: allocationCutoff } } : {})
       },
       select: { accountId: true, amount: true }
     });
@@ -872,7 +875,8 @@ export class PartiesService {
       where: { id, companyId: user.companyId }
     });
     if (!party) throw new NotFoundException("Party not found");
-    const [controlAccounts, balanceLines, openInvoices, allocations, advanceApplications, openingDetails] = await Promise.all([
+    const [company, controlAccounts, balanceLines, openInvoices, allocations, advanceApplications, openingDetails] = await Promise.all([
+      this.prisma.company.findUnique({ where: { id: user.companyId }, select: { baseCurrency: true } }),
       this.prisma.chartOfAccount.findMany({
         where: {
           companyId: user.companyId,
@@ -926,6 +930,7 @@ export class PartiesService {
         orderBy: [{ dueDate: "asc" }, { documentDate: "asc" }, { id: "asc" }]
       })
     ]);
+    if (!company) throw new NotFoundException("Company not found");
 
     const purposeByAccount = new Map(controlAccounts.map((account) => [account.id, account.controlPurpose]));
     const trade = {
@@ -1047,6 +1052,7 @@ export class PartiesService {
     );
     return {
       ...party,
+      baseCurrency: company.baseCurrency,
       tradeReceivableBalance: trade.receivable,
       tradePayableBalance: trade.payable,
       customerAdvanceBalance: trade.customerAdvance,
@@ -1099,7 +1105,7 @@ export class PartiesService {
         where: {
           companyId: user.companyId,
           partyId: id,
-          createdAt: { lt: allocationCutoff },
+          sourceVoucher: { voucherDate: { lt: allocationCutoff } },
           OR: [{ reversedAt: null }, { reversedAt: { gte: allocationCutoff } }]
         },
         select: { sourceVoucherId: true, targetVoucherId: true, openingDetailId: true, amount: true }
@@ -1109,7 +1115,10 @@ export class PartiesService {
           companyId: user.companyId,
           partyId: id,
           applicationVoucher: { voucherDate: { lt: allocationCutoff } },
-          OR: [{ reversedAt: null }, { reversedAt: { gte: allocationCutoff } }]
+          OR: [
+            { reversalVoucherId: null },
+            { reversalVoucher: { is: { voucherDate: { gte: allocationCutoff } } } }
+          ]
         },
         select: { targetVoucherId: true, controlAccountId: true, openingDetailId: true, amount: true }
       }),
@@ -1125,8 +1134,7 @@ export class PartiesService {
           companyId: user.companyId,
           partyId: id,
           openingVoucherId: party.openingVoucherId ?? "",
-          documentDate: { lt: allocationCutoff },
-          createdAt: { lt: allocationCutoff }
+          documentDate: { lt: allocationCutoff }
         },
         include: { account: { select: { controlPurpose: true } } },
         orderBy: [{ dueDate: "asc" }, { documentDate: "asc" }, { id: "asc" }]
@@ -1474,7 +1482,7 @@ export class PartiesService {
               openingDetailId: null,
               ...(allocationCutoff
                 ? {
-                  createdAt: { lt: allocationCutoff },
+                  sourceVoucher: { voucherDate: { lt: allocationCutoff } },
                   OR: [{ reversedAt: null }, { reversedAt: { gte: allocationCutoff } }]
                 }
                 : { reversedAt: null })
@@ -1491,7 +1499,10 @@ export class PartiesService {
               ...(allocationCutoff
                 ? {
                   applicationVoucher: { voucherDate: { lt: allocationCutoff } },
-                  OR: [{ reversedAt: null }, { reversedAt: { gte: allocationCutoff } }]
+                  OR: [
+                    { reversalVoucherId: null },
+                    { reversalVoucher: { is: { voucherDate: { gte: allocationCutoff } } } }
+                  ]
                 }
                 : { reversedAt: null })
             },
@@ -1503,7 +1514,7 @@ export class PartiesService {
               companyId: user.companyId,
               partyId: { in: partyIds },
               openingVoucherId: { in: openingVoucherIds },
-              ...(allocationCutoff ? { createdAt: { lt: allocationCutoff } } : {})
+              ...(allocationCutoff ? { documentDate: { lt: allocationCutoff } } : {})
             },
             _sum: { amount: true }
           })

@@ -159,10 +159,10 @@ export class VouchersController {
   reversePartyAdvanceApplication(
     @CurrentUser() user: AuthUser,
     @Param("id") id: string,
-    @Body(new ZodValidationPipe(ReversePartyAdvanceApplicationSchema)) body: { reason: string },
+    @Body(new ZodValidationPipe(ReversePartyAdvanceApplicationSchema)) body: { reason: string; voucherDate?: Date },
     @Headers("Idempotency-Key") idempotencyKey?: string
   ) {
-    return this.vouchers.reversePartyAdvance(user, id, body.reason, idempotencyKey);
+    return this.vouchers.reversePartyAdvance(user, id, body.reason, idempotencyKey, body.voucherDate);
   }
 
   @Post(":id/void")

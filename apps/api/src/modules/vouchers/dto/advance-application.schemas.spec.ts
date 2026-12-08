@@ -66,6 +66,9 @@ describe("party advance application contracts", () => {
     expect(ListPartyAdvanceApplicationsSchema.safeParse({ partyId, asOf: "2026-04-15" }).success).toBe(true);
     expect(ListPartyAdvanceApplicationsSchema.safeParse({ partyId: "invalid" }).success).toBe(false);
     expect(ReversePartyAdvanceApplicationSchema.safeParse({ reason: "Correct invoice allocation" }).success).toBe(true);
+    expect(ReversePartyAdvanceApplicationSchema.safeParse({
+      reason: "Correct invoice allocation", voucherDate: "2026-12-07"
+    }).success).toBe(true);
     expect(ReversePartyAdvanceApplicationSchema.safeParse({ reason: "wrong" }).success).toBe(false);
   });
 });

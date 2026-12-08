@@ -1438,6 +1438,10 @@ run("Transaction posting on PostgreSQL", () => {
         { targetVoucherId: partyWithOpening.openingVoucherId, amount: 5 }
       ]
     };
+    await db.fiscalSession.update({ where: { id: fiscalId }, data: { isLocked: true } });
+    await expect(vouchers.applyPartyAdvance(user, input, "integration-advance-locked-period"))
+      .rejects.toThrow("The active fiscal session is locked");
+    await db.fiscalSession.update({ where: { id: fiscalId }, data: { isLocked: false } });
     const applied = await vouchers.applyPartyAdvance(user, input, "integration-advance-apply") as {
       applicationVoucher: { id: string }; allocations: unknown[]; availableAdvanceAfter: Prisma.Decimal
     };
@@ -1449,14 +1453,44 @@ run("Transaction posting on PostgreSQL", () => {
       partyId: party.id, allocations: [{ targetVoucherId: saleA.voucherId, amount: 26 }]
     }, "integration-advance-overapply")).rejects.toThrow();
     await assertBalanced(applied.applicationVoucher.id);
+    const beforeApplicationDate = await vouchers.listPartyAdvanceApplications(user, party.id, new Date("2026-12-05T00:00:00.000Z"));
+    expect(beforeApplicationDate).toHaveLength(0);
 
-    const reversed = await vouchers.reversePartyAdvance(user, applied.applicationVoucher.id, "Integration reversal check", "integration-advance-reverse") as {
-      reversalVoucher: { id: string }
+    const remainderReceipt = await vouchers.createDraft(user, {
+      voucherType: "receipt", voucherDate: date, partyId: party.id,
+      lines: [
+        { accountId: cashId, debit: 5 },
+        { accountId: receivableId, partyId: party.id, credit: 5 }
+      ]
+    }) as { id: string };
+    await vouchers.post(user, remainderReceipt.id);
+    const fifoAfterAdvance = await vouchers.allocateSettlement(user, remainderReceipt.id, {
+      targetVoucherId: partyWithOpening.openingVoucherId,
+      amount: 5,
+      allocationMode: "automatic"
+    }, "integration-fifo-after-advance") as {
+      allocations: Array<{ openingDetailId: string | null; amount: Prisma.Decimal }>;
     };
+    expect(fifoAfterAdvance.allocations).toEqual([
+      expect.objectContaining({ openingDetailId: null, amount: new Prisma.Decimal(5) })
+    ]);
+
+    const reversalDate = new Date("2026-12-07T00:00:00.000Z");
+    await db.fiscalSession.update({ where: { id: fiscalId }, data: { isLocked: true } });
+    await expect(vouchers.reversePartyAdvance(
+      user, applied.applicationVoucher.id, "Locked period reversal", "integration-advance-reverse-locked", reversalDate
+    )).rejects.toThrow("An active unlocked fiscal session is required for reversal");
+    await db.fiscalSession.update({ where: { id: fiscalId }, data: { isLocked: false } });
+    const reversed = await vouchers.reversePartyAdvance(user, applied.applicationVoucher.id, "Integration reversal check", "integration-advance-reverse", reversalDate) as {
+      reversalVoucher: { id: string; voucherDate: Date }
+    };
+    expect(reversed.reversalVoucher.voucherDate.toISOString()).toBe(reversalDate.toISOString());
     await assertBalanced(reversed.reversalVoucher.id);
-    const historical = await vouchers.listPartyAdvanceApplications(user, party.id, new Date("2026-12-07T12:00:00.000Z"));
-    expect(historical).toHaveLength(4);
-    expect(historical.every((row) => row.reversedAt === null)).toBe(true);
+    const beforeReversalDate = await vouchers.listPartyAdvanceApplications(user, party.id, new Date("2026-12-06T00:00:00.000Z"));
+    expect(beforeReversalDate).toHaveLength(4);
+    expect(beforeReversalDate.every((row) => row.reversedAt === null)).toBe(true);
+    const onReversalDate = await vouchers.listPartyAdvanceApplications(user, party.id, new Date("2026-12-07T00:00:00.000Z"));
+    expect(onReversalDate).toHaveLength(0);
     const current = await vouchers.listPartyAdvanceApplications(user, party.id);
     expect(current).toHaveLength(4);
     expect(current.every((row) => row.reversalVoucherId === reversed.reversalVoucher.id)).toBe(true);
@@ -1465,7 +1499,7 @@ run("Transaction posting on PostgreSQL", () => {
       db.voucherLine.aggregate({ where: { companyId: user.companyId, partyId: party.id, accountId: receivableId, voucher: { status: "posted" } }, _sum: { debit: true, credit: true } })
     ]);
     expect((advanceGl._sum.credit ?? new Prisma.Decimal(0)).sub(advanceGl._sum.debit ?? 0).toFixed(2)).toBe("100.00");
-    expect((receivableGl._sum.debit ?? new Prisma.Decimal(0)).sub(receivableGl._sum.credit ?? 0).toFixed(2)).toBe("130.00");
+    expect((receivableGl._sum.debit ?? new Prisma.Decimal(0)).sub(receivableGl._sum.credit ?? 0).toFixed(2)).toBe("125.00");
   });
 
   it("applies a supplier advance against a posted purchase without creating a cash posting", async () => {

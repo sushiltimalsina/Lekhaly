@@ -27,7 +27,7 @@ describe("PartiesService", () => {
       voucher: { findMany: jest.fn(), findFirst: jest.fn() },
       voucherSettlementAllocation: { findMany: jest.fn() },
       partyAdvanceApplication: { findMany: jest.fn() },
-      company: { findUnique: jest.fn().mockResolvedValue({ timezone: "UTC" }) },
+      company: { findUnique: jest.fn().mockResolvedValue({ timezone: "UTC", baseCurrency: "NPR" }) },
       partyOpeningBalanceDetail: { findMany: jest.fn(), groupBy: jest.fn() }
     };
     prisma.partyAdvanceApplication.findMany.mockResolvedValue([]);
@@ -356,7 +356,16 @@ describe("PartiesService", () => {
     });
     expect(prisma.voucherSettlementAllocation.findMany).toHaveBeenCalledWith(expect.objectContaining({
       where: expect.objectContaining({
-        createdAt: { lt: new Date("2026-12-08T00:00:00.000Z") }
+        sourceVoucher: { voucherDate: { lt: new Date("2026-12-08T00:00:00.000Z") } }
+      })
+    }));
+    expect(prisma.partyAdvanceApplication.findMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({
+        applicationVoucher: { voucherDate: { lt: new Date("2026-12-08T00:00:00.000Z") } },
+        OR: [
+          { reversalVoucherId: null },
+          { reversalVoucher: { is: { voucherDate: { gte: new Date("2026-12-08T00:00:00.000Z") } } } }
+        ]
       })
     }));
   });
@@ -407,6 +416,8 @@ describe("PartiesService", () => {
     expect(profile.tradePayableBalance.toString()).toBe("50");
     expect(profile.customerAdvanceBalance.toString()).toBe("65");
     expect(profile.supplierAdvanceBalance.toString()).toBe("25");
+    expect(profile.baseCurrency).toBe("NPR");
+    expect(profile.baseCurrency).toBe("NPR");
     expect(profile.advanceAccountBalances).toEqual([
       expect.objectContaining({ accountId: "cust-advance-1", partyRole: "customer", availableBalance: new Prisma.Decimal(75) }),
       expect.objectContaining({ accountId: "cust-advance-2", partyRole: "customer", ledgerBalance: new Prisma.Decimal(-10), availableBalance: new Prisma.Decimal(0) }),

@@ -1135,14 +1135,18 @@ export class VouchersService {
         partyId,
         ...(cutoff ? {
           applicationVoucher: { voucherDate: { lt: cutoff } },
-          OR: [{ reversedAt: null }, { reversedAt: { gte: cutoff } }]
+          OR: [
+            { reversalVoucherId: null },
+            { reversalVoucher: { is: { voucherDate: { gte: cutoff } } } }
+          ]
         } : {})
       },
-      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+      orderBy: [{ applicationVoucher: { voucherDate: "asc" } }, { id: "asc" }],
       include: {
         applicationVoucher: { select: { id: true, voucherNumber: true, voucherDate: true, status: true } },
         targetVoucher: { select: { id: true, voucherNumber: true, voucherType: true, voucherDate: true, dueDate: true } },
-        openingDetail: { select: { id: true, referenceNo: true, documentDate: true, dueDate: true } }
+        openingDetail: { select: { id: true, referenceNo: true, documentDate: true, dueDate: true } },
+        reversalVoucher: { select: { id: true, voucherNumber: true, voucherDate: true, status: true } }
       }
     });
   }
@@ -1386,9 +1390,15 @@ export class VouchersService {
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
   }
 
-  async reversePartyAdvance(user: AuthUser, applicationVoucherId: string, reason: string, idempotencyKey?: string) {
+  async reversePartyAdvance(
+    user: AuthUser,
+    applicationVoucherId: string,
+    reason: string,
+    idempotencyKey?: string,
+    reversalDate?: Date
+  ) {
     if (!idempotencyKey?.trim()) throw new BadRequestException("Idempotency-Key is required for advance application reversal");
-    const request = { applicationVoucherId, reason: reason.trim() };
+    const request = { applicationVoucherId, reason: reason.trim(), voucherDate: reversalDate?.toISOString() ?? null };
     const action = "party.advance.reverse";
     const guard = await this.idempotencyGuard(user, action, idempotencyKey, request);
     if (guard?.kind === "existing") return guard.response;
@@ -1413,7 +1423,7 @@ export class VouchersService {
       });
       const session = companyWithSession?.fiscalSessions[0];
       if (!session || session.isLocked) throw new BadRequestException("An active unlocked fiscal session is required for reversal");
-      const voucherDate = new Date();
+      const voucherDate = reversalDate ?? new Date();
       if (voucherDate < session.startDate || voucherDate > session.endDate) throw new BadRequestException("Reversal date is outside the active fiscal session");
       this.ensureVoucherDate(company, voucherDate);
       const sequence = session.nextJournalNumber;
@@ -1551,7 +1561,7 @@ export class VouchersService {
       }
       const [accountId, sourceNet] = candidates[0];
       const targetNet = targetControl.get(accountId)!;
-      const [sourceAllocated, targetAllocated] = await Promise.all([
+      const [sourceAllocated, targetAllocated, targetAdvanceApplied] = await Promise.all([
         tx.voucherSettlementAllocation.aggregate({
           where: {
             companyId: user.companyId,
@@ -1569,11 +1579,17 @@ export class VouchersService {
             OR: [{ sourceVoucherId: input.targetVoucherId }, { targetVoucherId: input.targetVoucherId }]
           },
           _sum: { amount: true }
+        }),
+        tx.partyAdvanceApplication.aggregate({
+          where: { companyId: user.companyId, targetVoucherId: input.targetVoucherId, controlAccountId: accountId, reversedAt: null },
+          _sum: { amount: true }
         })
       ]);
       const amount = new Prisma.Decimal(String(input.amount));
       const sourceAvailable = sourceNet.abs().sub(sourceAllocated._sum.amount ?? new Prisma.Decimal(0));
-      const targetAvailable = targetNet.abs().sub(targetAllocated._sum.amount ?? new Prisma.Decimal(0));
+      const targetAvailable = targetNet.abs()
+        .sub(targetAllocated._sum.amount ?? new Prisma.Decimal(0))
+        .sub(targetAdvanceApplied._sum.amount ?? new Prisma.Decimal(0));
       if (amount.decimalPlaces() > 2) throw new BadRequestException("Allocation amount cannot have more than two decimal places");
       if (amount.gt(sourceAvailable)) throw new BadRequestException("Allocation exceeds the source settlement or credit balance");
       if (amount.gt(targetAvailable)) throw new BadRequestException("Allocation exceeds the target invoice outstanding balance");
@@ -1644,8 +1660,9 @@ export class VouchersService {
           throw new BadRequestException("One or more selected invoice details do not belong to this party's opening balance");
         }
 
-        const detailAllocations = details.length
-          ? await tx.voucherSettlementAllocation.groupBy({
+        const [detailAllocations, detailAdvanceApplications] = details.length
+          ? await Promise.all([
+            tx.voucherSettlementAllocation.groupBy({
             by: ["openingDetailId"],
             where: {
               companyId: user.companyId,
@@ -1656,14 +1673,35 @@ export class VouchersService {
               reversedAt: null
             },
             _sum: { amount: true }
-          })
-          : [];
+            }),
+            tx.partyAdvanceApplication.groupBy({
+              by: ["openingDetailId"],
+              where: {
+                companyId: user.companyId,
+                partyId: targetParty.id,
+                targetVoucherId: target.id,
+                controlAccountId: accountId,
+                openingDetailId: { in: details.map((detail) => detail.id) },
+                reversedAt: null
+              },
+              _sum: { amount: true }
+            })
+          ])
+          : [[], []];
         const allocatedByDetail = new Map(
           detailAllocations.map((allocation) => [
             allocation.openingDetailId,
             allocation._sum.amount ?? new Prisma.Decimal(0)
           ])
         );
+        for (const application of detailAdvanceApplications) {
+          if (!application.openingDetailId) continue;
+          allocatedByDetail.set(
+            application.openingDetailId,
+            (allocatedByDetail.get(application.openingDetailId) ?? new Prisma.Decimal(0))
+              .add(application._sum.amount ?? new Prisma.Decimal(0))
+          );
+        }
         let remainingToDistribute = amount;
         if (mode === "explicit") {
           const requestedByDetail = new Map(requestedDetails.map((row) => [
@@ -1697,7 +1735,7 @@ export class VouchersService {
           }
         }
 
-        const [detailTotals, unagedAllocations] = await Promise.all([
+        const [detailTotals, unagedAllocations, unagedAdvanceApplications] = await Promise.all([
           tx.partyOpeningBalanceDetail.aggregate({
             where: { companyId: user.companyId, partyId: targetParty.id, openingVoucherId: target.id, accountId },
             _sum: { amount: true }
@@ -1712,12 +1750,24 @@ export class VouchersService {
               reversedAt: null
             },
             _sum: { amount: true }
+          }),
+          tx.partyAdvanceApplication.aggregate({
+            where: {
+              companyId: user.companyId,
+              partyId: targetParty.id,
+              targetVoucherId: target.id,
+              controlAccountId: accountId,
+              openingDetailId: null,
+              reversedAt: null
+            },
+            _sum: { amount: true }
           })
         ]);
         const unagedAvailable = Prisma.Decimal.max(
           targetNet.abs()
             .sub(detailTotals._sum.amount ?? new Prisma.Decimal(0))
-            .sub(unagedAllocations._sum.amount ?? new Prisma.Decimal(0)),
+            .sub(unagedAllocations._sum.amount ?? new Prisma.Decimal(0))
+            .sub(unagedAdvanceApplications._sum.amount ?? new Prisma.Decimal(0)),
           new Prisma.Decimal(0)
         );
         if (remainingToDistribute.gt(unagedAvailable)) {
