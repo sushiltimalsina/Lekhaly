@@ -158,6 +158,93 @@ export async function reverseVoucherAllocation(
   });
 }
 
+export type PartyAdvanceApplicationInput = {
+  partyId: string;
+  partyRole?: "customer" | "supplier";
+  advanceAccountId?: string;
+  voucherDate?: string;
+  allocations: Array<{
+    targetVoucherId: string;
+    openingDetailId?: string;
+    amount: number;
+  }>;
+};
+
+export type PartyAdvanceApplicationRecord = {
+  id: string;
+  partyId: string;
+  applicationVoucherId: string;
+  targetVoucherId: string;
+  advanceAccountId: string;
+  controlAccountId: string;
+  openingDetailId: string | null;
+  amount: string | number;
+  reversedAt: string | null;
+  reversalReason: string | null;
+  reversalVoucherId: string | null;
+  applicationVoucher: {
+    id: string;
+    voucherNumber: string | null;
+    voucherDate: string;
+    status: string;
+  };
+  targetVoucher: {
+    id: string;
+    voucherNumber: string | null;
+    voucherType: VoucherType;
+    voucherDate: string;
+    dueDate: string | null;
+  };
+  openingDetail: {
+    id: string;
+    referenceNo: string;
+    documentDate: string;
+    dueDate: string;
+  } | null;
+};
+
+export async function applyPartyAdvance(
+  input: PartyAdvanceApplicationInput,
+  idempotencyKey: string
+) {
+  return apiRequest<{
+    id: string;
+    applicationVoucher: { id: string; voucherNumber: string | null; voucherDate: string };
+    allocations: Array<{ targetVoucherId: string; openingDetailId: string | null; amount: string | number }>;
+    availableAdvanceAfter: string | number;
+  }>({
+    method: "POST",
+    path: "/vouchers/advance-applications",
+    headers: { "Idempotency-Key": idempotencyKey },
+    body: input,
+  });
+}
+
+export async function listPartyAdvanceApplications(partyId: string, asOf?: string) {
+  return apiRequest<PartyAdvanceApplicationRecord[]>({
+    method: "GET",
+    path: "/vouchers/advance-applications",
+    query: { partyId, asOf },
+  });
+}
+
+export async function reversePartyAdvanceApplication(
+  applicationVoucherId: string,
+  reason: string,
+  idempotencyKey: string
+) {
+  return apiRequest<{
+    applicationVoucherId: string;
+    reversalVoucherId: string;
+    reason: string;
+  }>({
+    method: "POST",
+    path: `/vouchers/advance-applications/${encodeURIComponent(applicationVoucherId)}/reverse`,
+    headers: { "Idempotency-Key": idempotencyKey },
+    body: { reason },
+  });
+}
+
 export async function listVouchers(params?: {
   type?: VoucherType;
   q?: string;

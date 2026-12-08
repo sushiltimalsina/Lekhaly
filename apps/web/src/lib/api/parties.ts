@@ -68,6 +68,10 @@ export type PartyDuplicateWarning = {
   reasons: string[];
 };
 
+export type PartyCreateResponse = PartyRecord & {
+  duplicateWarnings?: PartyDuplicateWarning[];
+};
+
 export async function listParties(params?: { type?: string; q?: string; skip?: number; take?: number; includeBalance?: boolean; financialPosition?: "net_debit" | "net_credit" | "net_zero"; asOf?: string }) {
   const safeParams = params?.take && params.take > 100 ? { ...params, take: 100 } : params;
   return apiRequest<PartyRecord[]>({
@@ -93,7 +97,7 @@ export async function createParty(input: {
   receivableAccountId?: string;
   payableAccountId?: string;
 }) {
-  return apiRequest<PartyRecord>({
+  return apiRequest<PartyCreateResponse>({
     method: "POST",
     path: "/parties",
     body: input,

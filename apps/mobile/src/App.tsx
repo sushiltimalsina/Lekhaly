@@ -755,6 +755,7 @@ export default function App() {
     const refreshed = await api<any>("/parties?isActive=true&includeBalance=true&take=1000", {}, token);
     setPartyList(Array.isArray(refreshed) ? refreshed : refreshed?.items || []);
     Alert.alert(id ? "Party updated" : "Party added", `${created.name || payload.name} is ready to use.`);
+    return !id && Array.isArray(created.duplicateWarnings) ? created.duplicateWarnings : [];
   };
 
   const previewReport = async (report: ReportKind, from?: string, to?: string, filters?: { partyId?: string; accountId?: string }) => {
@@ -2367,7 +2368,7 @@ function PartyDirectorySheet({ parties, accounts, online, canCreate, onCreate, o
     creditLimit?: number;
     receivableAccountId?: string;
     payableAccountId?: string;
-  }) => Promise<void>;
+  }) => Promise<RecordRow[]>;
   onLedger: (party: RecordRow) => void; onClose: () => void; onSelect: (party: RecordRow) => void;
 }) {
   const [query, setQuery] = useState("");
@@ -2379,6 +2380,7 @@ function PartyDirectorySheet({ parties, accounts, online, canCreate, onCreate, o
   const [creditDays, setCreditDays] = useState(""); const [creditLimit, setCreditLimit] = useState("");
   const [receivableAccountId, setReceivableAccountId] = useState(""); const [payableAccountId, setPayableAccountId] = useState("");
   const [saving, setSaving] = useState(false);
+  const [createdDuplicateWarnings, setCreatedDuplicateWarnings] = useState<RecordRow[] | null>(null);
   const normalize = (value: string) => value.toLowerCase().replace(/[^a-z0-9]/g, "");
   const duplicateMatches = useMemo(() => {
     const normalizedName = normalize(name.trim());
@@ -2400,6 +2402,7 @@ function PartyDirectorySheet({ parties, accounts, online, canCreate, onCreate, o
   const resetForm = () => {
     setCreating(false); setEditingId(""); setKind("customer"); setName(""); setPhone(""); setEmail(""); setAddress("");
     setPanNumber(""); setVatNumber(""); setCreditDays(""); setCreditLimit(""); setReceivableAccountId(""); setPayableAccountId("");
+    setCreatedDuplicateWarnings(null);
   };
   const editParty = (party: RecordRow) => {
     setCreating(true); setEditingId(party.id); setKind(party.type || "customer");
@@ -2420,7 +2423,7 @@ function PartyDirectorySheet({ parties, accounts, online, canCreate, onCreate, o
         <Text style={s.formSection}>{editingId ? "EDIT PARTY" : "NEW PARTY"}</Text>
         <View style={s.choiceRail}>{(["customer", "supplier", "both"] as const).map((value) => <Pressable key={value} onPress={() => setKind(value)} style={[s.choiceChip, kind === value && s.choiceChipActive]}><Text style={[s.choiceText, kind === value && s.choiceTextActive]}>{value === "customer" ? "Customer" : value === "supplier" ? "Vendor" : "Both"}</Text></Pressable>)}</View>
         <TextInput value={name} onChangeText={setName} style={s.searchInput} placeholder="Name *" placeholderTextColor={C.muted} />
-        {duplicateMatches.length > 0 && <View style={{ borderWidth: 1, borderColor: C.amber, borderRadius: 10, padding: 10, marginBottom: 8 }}><Text style={[s.fieldLabel, { color: C.amber }]}>POSSIBLE DUPLICATE</Text>{duplicateMatches.map((party) => <Text key={party.id} style={s.activitySubtitle}>{party.name} · review before saving</Text>)}</View>}
+        {(createdDuplicateWarnings ?? duplicateMatches).length > 0 && <View accessibilityRole="alert" style={{ borderWidth: 1, borderColor: C.amber, borderRadius: 10, padding: 10, marginBottom: 8 }}><Text style={[s.fieldLabel, { color: C.amber }]}>{createdDuplicateWarnings ? "SERVER-IDENTIFIED POSSIBLE DUPLICATES" : "POSSIBLE DUPLICATE · ADVISORY"}</Text>{(createdDuplicateWarnings ?? duplicateMatches).map((party) => <Text key={party.id} style={s.activitySubtitle}>{party.name} · {Array.isArray(party.reasons) ? party.reasons.join(", ") : "review the existing party"}</Text>)}{createdDuplicateWarnings && <Text style={s.activitySubtitle}>The party was created; this warning does not block creation or merge records.</Text>}</View>}
         <TextInput value={phone} onChangeText={setPhone} style={s.searchInput} placeholder="Phone" keyboardType="phone-pad" placeholderTextColor={C.muted} />
         <TextInput value={email} onChangeText={setEmail} style={s.searchInput} placeholder="Email" keyboardType="email-address" autoCapitalize="none" placeholderTextColor={C.muted} />
         <TextInput value={address} onChangeText={setAddress} style={s.searchInput} placeholder="Address" placeholderTextColor={C.muted} />
@@ -2436,15 +2439,19 @@ function PartyDirectorySheet({ parties, accounts, online, canCreate, onCreate, o
           <Pressable onPress={() => setPayableAccountId("")} style={[s.choiceChip, !payableAccountId && s.choiceChipActive]}><Text style={[s.choiceText, !payableAccountId && s.choiceTextActive]}>Company default</Text></Pressable>
           {payableAccounts.map((account) => <Pressable key={account.id} onPress={() => setPayableAccountId(account.id)} style={[s.choiceChip, payableAccountId === account.id && s.choiceChipActive]}><Text style={[s.choiceText, payableAccountId === account.id && s.choiceTextActive]}>{account.code ? `${account.code} ` : ""}{account.name}</Text></Pressable>)}
         </ScrollView></View>}
-        <View style={{ flexDirection: "row", gap: 8 }}><Pressable style={[s.secondaryAction, { flex: 1, minHeight: 44 }]} onPress={resetForm}><Text style={s.secondaryActionText}>Cancel</Text></Pressable><Pressable style={[s.primaryWide, { flex: 1, minHeight: 44, marginTop: 0 }]} disabled={saving || !name.trim() || !online} onPress={() => {
+        <View style={{ flexDirection: "row", gap: 8 }}><Pressable style={[s.secondaryAction, { flex: 1, minHeight: 44 }]} onPress={resetForm}><Text style={s.secondaryActionText}>Cancel</Text></Pressable><Pressable style={[s.primaryWide, { flex: 1, minHeight: 44, marginTop: 0 }]} disabled={saving || (!createdDuplicateWarnings && !name.trim()) || !online} onPress={() => {
+          if (createdDuplicateWarnings) { resetForm(); return; }
           setSaving(true);
           void onCreate({
             id: editingId || undefined, type: kind, name: name.trim(), phone: phone.trim() || undefined, email: email.trim() || undefined, address: address.trim() || undefined,
             panNumber: panNumber.trim() || undefined, vatNumber: vatNumber.trim() || undefined,
             creditDays: creditDays.trim() ? Number(creditDays) : undefined, creditLimit: creditLimit.trim() ? Number(creditLimit) : undefined,
             receivableAccountId: receivableAccountId || undefined, payableAccountId: payableAccountId || undefined,
-          }).then(resetForm).catch((error) => Alert.alert(editingId ? "Could not update party" : "Could not add party", apiMessage(error))).finally(() => setSaving(false));
-        }}><Text style={s.primaryWideText}>{saving ? "Saving…" : editingId ? "Save changes" : "Save"}</Text></Pressable></View>
+          }).then((warnings) => {
+            if (editingId || warnings.length === 0) resetForm();
+            else setCreatedDuplicateWarnings(warnings);
+          }).catch((error) => Alert.alert(editingId ? "Could not update party" : "Could not add party", apiMessage(error))).finally(() => setSaving(false));
+        }}><Text style={s.primaryWideText}>{saving ? "Saving…" : createdDuplicateWarnings ? "Done" : editingId ? "Save changes" : "Save"}</Text></Pressable></View>
       </View>}
       <TextInput value={query} onChangeText={setQuery} style={s.searchInput} placeholder="Search parties" placeholderTextColor="#A7B0BF" />
       <ScrollView showsVerticalScrollIndicator={false}>
