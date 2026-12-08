@@ -1,7 +1,7 @@
 {
   "current_task_id": "F04-F08 settlement browser verification",
   "current_task_status": "FRONTEND_VERIFIED",
-  "latest_commit": "8d51077a",
+  "latest_commit": "1dd79cb2",
   "changed_files": [
     "apps/web/src/lib/api/parties.ts",
     "apps/desktop/src/lib/api/parties.ts",

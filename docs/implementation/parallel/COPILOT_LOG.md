@@ -33,3 +33,4 @@
   - Desktop TypeScript check passed.
   - Mobile TypeScript check passed.
 - Live API browser journeys remain unrun because no isolated API server/database was started; mocked browser results verify frontend behavior only.
+- Implementation commit: `1dd79cb2`.
