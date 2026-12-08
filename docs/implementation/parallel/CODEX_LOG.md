@@ -2,9 +2,11 @@
 
 ## 2026-12-08 — locked dependency restore and advance handoff check
 
-Latest Codex implementation commit: `351f6b96`.
+Latest Codex implementation commit: `acb8d36f`.
 
 The date-only accounting cutoff correction is committed as `e6537fcd`.
+
+PM18 audit: account-purpose changes are blocked once a ledger has references. Added a regression test proving an existing receivable mapping cannot be changed to inventory after voucher posting; `pnpm --filter lekhaly-api exec jest --runInBand src/modules/accounts/accounts.service.spec.ts` passes 8/8. Full historical-mapping and permission reconciliation still requires isolated PostgreSQL evidence.
 
 Verification of the final cutoff correction: `pnpm --filter lekhaly-api exec jest --runInBand src/common/date/company-date-boundary.spec.ts src/modules/vouchers/vouchers.service.spec.ts src/modules/parties/parties.service.spec.ts` — 39 passed; API TypeScript check and production build both passed after the correction.
 
