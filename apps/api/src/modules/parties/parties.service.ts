@@ -241,9 +241,15 @@ export class PartiesService {
       ) ?? await this.resolveDefaultControlAccount(user.companyId, "payable");
     }
 
-    return this.prisma.party.create({
+    const duplicateWarnings = await this.getDuplicateWarnings(user.companyId, {
+      name: data.name,
+      panNumber: data.panNumber,
+      vatNumber: data.vatNumber
+    });
+    const party = await this.prisma.party.create({
       data
     });
+    return { ...party, duplicateWarnings };
   }
 
   async update(user: AuthUser, id: string, input: Prisma.PartyUpdateInput) {
@@ -783,29 +789,37 @@ export class PartiesService {
       select: { id: true, name: true, panNumber: true, vatNumber: true }
     });
     if (!party) throw new NotFoundException("Party not found");
-    const normalizedName = party.name.trim();
+    const warnings = await this.getDuplicateWarnings(user.companyId, party, id);
+    return { partyId: id, warnings };
+  }
+
+  private async getDuplicateWarnings(
+    companyId: string,
+    party: { name: string; panNumber?: string | null; vatNumber?: string | null },
+    excludeId?: string
+  ) {
+    const normalizedName = party.name.trim().replace(/\s+/g, " ");
     const candidates = await this.prisma.party.findMany({
       where: {
-        companyId: user.companyId,
-        id: { not: id },
+        companyId,
+        ...(excludeId ? { id: { not: excludeId } } : {}),
         OR: [
           ...(normalizedName ? [{ name: { equals: normalizedName, mode: "insensitive" as const } }] : []),
-          ...(party.panNumber ? [{ panNumber: { equals: party.panNumber, mode: "insensitive" as const } }] : []),
-          ...(party.vatNumber ? [{ vatNumber: { equals: party.vatNumber, mode: "insensitive" as const } }] : [])
+          ...(party.panNumber?.trim() ? [{ panNumber: { equals: party.panNumber.trim(), mode: "insensitive" as const } }] : []),
+          ...(party.vatNumber?.trim() ? [{ vatNumber: { equals: party.vatNumber.trim(), mode: "insensitive" as const } }] : [])
         ]
       },
       select: { id: true, name: true, type: true, panNumber: true, vatNumber: true, isActive: true }
     });
-    return {
-      partyId: id,
-      warnings: candidates.map((candidate) => {
-        const reasons: string[] = [];
-        if (candidate.name.trim().toLowerCase() === normalizedName.toLowerCase()) reasons.push("name");
-        if (party.panNumber && candidate.panNumber?.trim().toLowerCase() === party.panNumber.trim().toLowerCase()) reasons.push("PAN");
-        if (party.vatNumber && candidate.vatNumber?.trim().toLowerCase() === party.vatNumber.trim().toLowerCase()) reasons.push("VAT");
-        return { ...candidate, reasons };
-      })
-    };
+    const normalizeText = (value: string) => value.trim().replace(/\s+/g, " ").toLowerCase();
+    const normalizeIdentifier = (value: string) => value.trim().replace(/[\s-]+/g, "").toLowerCase();
+    return candidates.map((candidate) => {
+      const reasons: string[] = [];
+      if (normalizeText(candidate.name) === normalizeText(party.name)) reasons.push("name");
+      if (party.panNumber && candidate.panNumber && normalizeIdentifier(candidate.panNumber) === normalizeIdentifier(party.panNumber)) reasons.push("PAN");
+      if (party.vatNumber && candidate.vatNumber && normalizeIdentifier(candidate.vatNumber) === normalizeIdentifier(party.vatNumber)) reasons.push("VAT");
+      return { ...candidate, reasons };
+    });
   }
 
   async get(user: AuthUser, id: string) {

@@ -64,3 +64,25 @@ Verification:
 - `pnpm --filter lekhaly-api exec jest --runInBand src/modules/inventory/inventory.service.spec.ts src/common/transactions/posting.postgres.spec.ts` — inventory unit suite passed 6/6; PostgreSQL suite skipped (20 cases) because its explicit opt-in flag was not enabled for the configured non-test DB.
 - `pnpm --filter lekhaly-api exec tsc -p tsconfig.json --noEmit --incremental false` — passed, including the new integration test source.
 - Migration, DB execution, and runtime verification remain pending on a disposable `lekhaly_tx_*`/`lekhaly_settlement_*` database.
+
+## 2026-12-08 — PM12 create-time duplicate warnings
+
+Party creation now searches for existing same-company parties with matching normalized name, PAN or VAT before creation and includes `duplicateWarnings` on the created party response. A duplicate remains a warning: creation proceeds, roles remain exactly as selected, and the service never merges parties. Both the existing `GET /parties/:id/duplicates` route and create-time results use the same warning calculation. The create route retains its existing `masters.write` permission; the directory and existing duplicate-read route retain `masters.read`.
+
+### API handoff
+
+- Task: PM12.
+- Endpoint: `POST /parties` (existing route, additive response field).
+- Request DTO: unchanged `CreatePartySchema` (`type`, `name`, registration identifiers, terms and eligible control-account mappings).
+- Response: the existing created party fields plus `duplicateWarnings: [{ id, name, type, panNumber, vatNumber, isActive, reasons: ["name"|"PAN"|"VAT"] }]`.
+- Validation/permissions: existing DTO validation and `masters.write` permission. Candidate query is scoped to authenticated `companyId`; exact normalized matches are reported, never blocked or merged.
+- Accounting/currency: no accounting effects and no currency behavior.
+- Errors: existing validation/registration/account errors unchanged; no duplicate-specific error.
+- Migration/backward compatibility: no migration; response extension is additive and keeps the prior party fields at top level.
+- Example response: `{ "id": "party-uuid", "type": "customer", "name": "Acme Traders", "duplicateWarnings": [{ "id": "existing-party-uuid", "type": "supplier", "reasons": ["name", "PAN"] }] }`.
+- Integration readiness: backend available for frontend integration; existing post-create `GET /parties/:id/duplicates` remains supported.
+
+Verification:
+
+- `pnpm --filter lekhaly-api exec jest --runInBand src/modules/parties/parties.service.spec.ts src/modules/parties/dto/party.schemas.spec.ts` — 16 passed, including tenant-scope, warning-only, and role-preservation assertions.
+- `pnpm --filter lekhaly-api exec tsc -p tsconfig.json --noEmit --incremental false` — passed.

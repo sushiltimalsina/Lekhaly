@@ -1,37 +1,42 @@
 {
-  "agent": "Codex backend, accounting and database implementation",
-  "branch": "parallel/codex-backend",
-  "base_branch": "codex/transaction-standardization",
-  "base_head": "05aab8c0b83753a122bb8ee63fcfa13f862eb4bb",
-  "latest_commit": "pending F20 coverage commit",
-  "checkpoint_in_history": "c02dd0c3",
-  "current_task": "F20 landed-cost allocation across multiple purchase-order receipts",
-  "status": "BACKEND_IN_PROGRESS",
-  "implementation": "BACKEND_IMPLEMENTED",
-  "verification": "Multi-receipt PostgreSQL scenario added; DB suite skipped because configured DB is not isolated. Inventory unit tests and full API source typecheck pass.",
-  "changed_backend_files": [
-    "apps/api/prisma/schema.prisma",
-    "apps/api/prisma/migrations/20261208200000_party_advance_application/migration.sql",
-    "apps/api/src/modules/vouchers/dto/voucher.schemas.ts",
-    "apps/api/src/modules/vouchers/dto/advance-application.schemas.spec.ts",
-    "apps/api/src/modules/vouchers/vouchers.controller.ts",
-    "apps/api/src/modules/vouchers/vouchers.service.ts",
-    "apps/api/src/modules/vouchers/vouchers.service.spec.ts",
-    "apps/api/src/common/transactions/posting.postgres.spec.ts",
-    "apps/api/src/modules/inventory/inventory.service.ts (reviewed; unchanged)",
-    "docs/implementation/parallel/CODEX_STATE.json",
-    "docs/implementation/parallel/CODEX_LOG.md"
-  ],
-  "actual_commands": {
-    "schema": "pnpm --filter lekhaly-api exec prisma validate — passed",
-    "generate": "pnpm --filter lekhaly-api exec prisma generate — passed",
-    "unit": "pnpm --filter lekhaly-api exec jest --runInBand src/modules/inventory/inventory.service.spec.ts src/common/transactions/posting.postgres.spec.ts — 6 passed; PostgreSQL suite skipped (20 tests)",
-    "source-typecheck": "pnpm --filter lekhaly-api exec tsc -p tsconfig.json --noEmit --incremental false — passed"
-  },
-  "api_handoff": "See CODEX_LOG.md; pending controlled frontend integration.",
-  "blockers": [
-    "Configured apps/api/.env database is localhost/lekhaly_accounting, not an isolated test database; PostgreSQL integration was not enabled or run.",
-    "Advance application includes posted invoices and opening-detail/unaged balances in base currency; FX application remains executable follow-up work."
-  ],
-  "next_executable_task": "Continue F20 verification when isolated database is available; independently inspect PM12 create-time duplicate detection and close remaining PM/F backend acceptance."
+    "agent":  "Codex backend, accounting and database implementation",
+    "branch":  "parallel/codex-backend",
+    "base_branch":  "codex/transaction-standardization",
+    "base_head":  "05aab8c0b83753a122bb8ee63fcfa13f862eb4bb",
+    "latest_commit":  "8925af0b494a63bf6f73d91014f66e402c454db3",
+    "checkpoint_in_history":  "c02dd0c3",
+    "current_task":  "PM12 create-time duplicate party warnings",
+    "status":  "BACKEND_IN_PROGRESS",
+    "implementation":  "BACKEND_IMPLEMENTED",
+    "verification":  "F18/F19 unit/build/type checks pass; F20 inventory units pass 6/6 and multi-receipt PostgreSQL scenario is authored but skipped; PM12 party suite passes 16/16 and source typecheck passes.",
+    "changed_backend_files":  [
+                                  "apps/api/prisma/schema.prisma",
+                                  "apps/api/prisma/migrations/20261208200000_party_advance_application/migration.sql",
+                                  "apps/api/src/modules/vouchers/dto/voucher.schemas.ts",
+                                  "apps/api/src/modules/vouchers/dto/advance-application.schemas.spec.ts",
+                                  "apps/api/src/modules/vouchers/vouchers.controller.ts",
+                                  "apps/api/src/modules/vouchers/vouchers.service.ts",
+                                  "apps/api/src/modules/vouchers/vouchers.service.spec.ts",
+                                  "apps/api/src/common/transactions/posting.postgres.spec.ts",
+                                  "apps/api/src/modules/inventory/inventory.service.ts (reviewed; unchanged)",
+                                  "docs/implementation/parallel/CODEX_STATE.json",
+                                  "docs/implementation/parallel/CODEX_LOG.md",
+                                  "apps/api/src/modules/parties/parties.service.ts",
+                                  "apps/api/src/modules/parties/parties.service.spec.ts"
+                              ],
+    "actual_commands":  {
+                            "schema":  "pnpm --filter lekhaly-api exec prisma validate â€” passed",
+                            "generate":  "pnpm --filter lekhaly-api exec prisma generate â€” passed",
+                            "unit":  "pnpm --filter lekhaly-api exec jest --runInBand src/modules/inventory/inventory.service.spec.ts src/common/transactions/posting.postgres.spec.ts â€” 6 passed; PostgreSQL suite skipped (20 tests)",
+                            "F20 unit":  "pnpm --filter lekhaly-api exec jest --runInBand src/modules/inventory/inventory.service.spec.ts src/common/transactions/posting.postgres.spec.ts — inventory 6 passed; PostgreSQL suite skipped (20 tests)",
+                            "PM12 unit":  "pnpm --filter lekhaly-api exec jest --runInBand src/modules/parties/parties.service.spec.ts src/modules/parties/dto/party.schemas.spec.ts — 16 passed",
+                            "source-typecheck":  "pnpm --filter lekhaly-api exec tsc -p tsconfig.json --noEmit --incremental false — passed"
+                        },
+    "api_handoff":  "See CODEX_LOG.md; pending controlled frontend integration.",
+    "blockers":  [
+                     "Configured apps/api/.env database is localhost/lekhaly_accounting, not an isolated test database; PostgreSQL integration was not enabled or run.",
+                     "Configured PostgreSQL integration remains unverified until an isolated test database is available.",
+                     "PM12 duplicate matching warns on same-company normalized name/PAN/VAT matches; no merge or blocking behavior is performed."
+                 ],
+    "next_executable_task":  "Continue PM01-PM13 and F01-F15 backend acceptance, then FX, inventory, mobile/offline, reporting and security tasks; PostgreSQL verification remains gated on an isolated DB."
 }

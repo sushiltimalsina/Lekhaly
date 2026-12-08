@@ -12,7 +12,7 @@ describe("PartiesService", () => {
         create: jest.fn(),
         findFirst: jest.fn(),
         update: jest.fn(),
-        findMany: jest.fn(),
+        findMany: jest.fn().mockResolvedValue([]),
         count: jest.fn()
       },
       chartOfAccount: {
@@ -134,6 +134,34 @@ describe("PartiesService", () => {
         reasons: ["name", "PAN"]
       })
     ]);
+  });
+
+  it("returns tenant-scoped duplicate warnings when creating a party without blocking creation or merging roles", async () => {
+    prisma.chartOfAccount.findFirst.mockResolvedValue({ id: "ar-1" });
+    prisma.party.findMany.mockResolvedValue([
+      { id: "existing-1", name: "acme traders", type: "supplier", panNumber: "pan-123", vatNumber: null, isActive: true }
+    ]);
+    prisma.party.create.mockResolvedValue({ id: "new-party", type: "customer", name: "Acme Traders" });
+
+    const created = await service.create({ companyId: "company-1" } as any, {
+      type: "customer", name: "Acme Traders", panNumber: "PAN-123"
+    } as any);
+
+    expect(prisma.party.findMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({
+        companyId: "company-1",
+        OR: expect.arrayContaining([
+          { name: { equals: "Acme Traders", mode: "insensitive" } },
+          { panNumber: { equals: "PAN-123", mode: "insensitive" } }
+        ])
+      }),
+      select: { id: true, name: true, type: true, panNumber: true, vatNumber: true, isActive: true }
+    }));
+    expect(created).toMatchObject({ id: "new-party", type: "customer" });
+    expect(created.duplicateWarnings).toEqual([
+      expect.objectContaining({ id: "existing-1", type: "supplier", reasons: ["name", "PAN"] })
+    ]);
+    expect(prisma.party.create).toHaveBeenCalledTimes(1);
   });
 
   it("includes both-role parties in customer and supplier portal filtering", async () => {
