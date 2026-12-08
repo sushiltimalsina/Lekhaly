@@ -44,7 +44,10 @@
     "pnpm --dir apps/web exec playwright test e2e/party-directory.spec.ts --workers=1",
     "pnpm --dir apps/web exec playwright test e2e-desktop/party-directory.spec.ts --config=playwright.desktop.config.ts --grep \"desktop party directory opens\" --workers=1",
     "pnpm --dir apps/web exec playwright test e2e-desktop/party-directory.spec.ts --config=playwright.desktop.config.ts --grep \"desktop vendor creation\" --workers=1",
-    "pnpm --filter lekhaly-web exec playwright test e2e/party-advance-applications.spec.ts e2e/party-create-duplicate-authoritative.spec.ts --workers=1"
+    "pnpm --filter lekhaly-web exec playwright test e2e/party-advance-applications.spec.ts e2e/party-create-duplicate-authoritative.spec.ts --workers=1",
+    "pnpm --filter lekhaly-web exec playwright test e2e/transaction-party-identity.spec.ts --workers=1",
+    "pnpm --filter lekhaly-web exec playwright test e2e-desktop/transaction-identity.spec.ts --config=playwright.desktop.config.ts --workers=1",
+    "pnpm --filter lekhaly-web exec playwright test e2e/settlement-draft-validation.spec.ts e2e/order-print.spec.ts --workers=1"
   ],
   "verification": {
     "web_typecheck": "PASS",
@@ -57,6 +60,9 @@
     "desktop_settlement_browser": "PASS 6/6",
     "web_advance_duplicate_browser": "PASS 9/9 mocked scenarios",
     "desktop_authoritative_duplicate_browser": "PASS 1/1 mocked scenario",
+    "web_transaction_identity_browser": "PASS 7/7 mocked scenarios",
+    "desktop_transaction_identity_browser": "PASS 8/8 mocked scenarios",
+    "web_receipt_payment_and_order_print_browser": "PASS 4/4 mocked scenarios",
     "web_production_build": "PASS",
     "desktop_production_build": "PASS",
     "mobile_typecheck": "PASS"

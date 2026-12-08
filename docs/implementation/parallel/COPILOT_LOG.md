@@ -46,3 +46,10 @@
 - Backend-owned files were not changed. Advance endpoints and authoritative POST duplicate warnings remain dependent on reviewed backend commits `7151e419` and `ed329edd` being integrated into the backend release. No live API journey or database test was run; `lekhaly_accounting` was not used.
 - Implementation commit: `471fab71`.
 - Remaining: disposable test database setup, authenticated live API/browser acceptance after backend integration, mobile runtime verification, and assigned F10-F12/F24-F28 work.
+
+## 2026-12-08 — F10-F12 routed transaction verification continuation
+
+- Continued the six-document and receipt/payment acceptance work without changing transaction behavior.
+- Serial mocked browser results: web transaction identity/HS/draft suite 7/7; desktop transaction identity/HS/draft suite 8/8; web order print plus receipt/payment draft validation 4/4.
+- These checks cover invoice and return identity headers, HS preflight, draft save/post guard behavior, persisted sales/purchase order print, and receipt/payment date/ledger validation. They do not close the full six-form conditional header/edit/retrieval matrix or represent live accounting acceptance.
+- Focused live API/browser transaction journeys and the broader F10-F12 and F24-F28 requirements remain open.
