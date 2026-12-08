@@ -1,7 +1,7 @@
 {
   "current_task_id": "F18-F19 advance applications and party duplicate response integration",
   "current_task_status": "FRONTEND_IMPLEMENTED_MOCK_VERIFIED",
-  "latest_commit": "00a3bf5b",
+  "latest_commit": "adaa55ed",
   "changed_files": [
     "apps/web/src/lib/api/parties.ts",
     "apps/desktop/src/lib/api/parties.ts",
@@ -102,7 +102,6 @@
     "Configure and verify a dedicated disposable database accepted by backend test guards; never use lekhaly_accounting.",
     "Run authenticated browser-to-live-API advance, duplicate, reversal, permission, and fiscal-lock journeys after backend integration.",
     "Codex backend contract dependency: expose invoice due dates and an approved oldest-due-first advance-allocation contract; do not reuse settlement FIFO or infer due dates.",
-    "Codex backend dependency: expose authoritative account-specific advance balances so the UI can accurately present balances when multiple eligible advance accounts exist.",
     "Continue executable F10-F12 and F24-F28 transaction, reporting, and mobile requirements; perform mobile runtime verification.",
     "Continue mobile acceptance for invoice/order/return/receipt/payment/settlement/history workflows; emulator/live verification remains outstanding for opening-balance and advance interfaces.",
     "Mobile party-aging runtime/live API verification remains outstanding; true invoice-due aging and distinct AR/AP reports require backend support.",

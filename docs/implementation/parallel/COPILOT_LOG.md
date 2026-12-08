@@ -80,6 +80,16 @@
 - Current checks are mocked frontend acceptance; they do not represent live financial posting acceptance or close the full six-document matrix.
 - Implementation commit: `846ab1ee`.
 
+## 2026-12-08 - Account-specific advance balance integration
+
+- Integrated the approved additive party fields `baseCurrency` and `advanceAccountBalances` in the web, desktop, and mobile advance application surfaces.
+- The selected advance account now controls the displayed available balance and submission guard. Aggregate party customer/supplier advance balances remain visible for financial summaries.
+- Successful application/reversal refreshes already reload authoritative party data, so account-specific balances are refreshed after each operation.
+- Added a desktop mocked multiple-account test covering account selection and different account-specific available balances.
+- Verification: web, desktop, and mobile TypeScript checks passed; desktop advance suite passed 6/6; web advance suite passed 5/6 on the first serial run and the one artifact-race scenario passed on an isolated rerun. Mobile Android Expo bundle export passed and temporary export output was removed.
+- These remain mocked/browser and bundle checks, not live accounting acceptance.
+- Implementation commit: `adaa55ed`.
+
 ## 2026-12-08 - Mobile reporting preview continuation
 
 - Added online report previews using the actual server routes and response rows for stock summary (`/inventory/report`), inventory valuation (`/inventory/valuation`), and VAT register (`/taxes/reports/vat`). Query parameters are limited to those accepted by each route; inventory valuation does not show irrelevant date controls.
