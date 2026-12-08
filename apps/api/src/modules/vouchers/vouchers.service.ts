@@ -1027,7 +1027,8 @@ export class VouchersService {
     const allVouchers = [...vouchers, ...(openingVoucher ? [openingVoucher] : [])];
     const voucherIds = allVouchers.map((voucher) => voucher.id);
     const purposeByAccount = new Map(controlAccounts.map((account) => [account.id, account.controlPurpose]));
-    const allocations = voucherIds.length ? await this.prisma.voucherSettlementAllocation.findMany({
+    const [allocations, advanceApplications] = voucherIds.length ? await Promise.all([
+      this.prisma.voucherSettlementAllocation.findMany({
       where: {
         companyId: user.companyId,
         partyId,
@@ -1035,13 +1036,22 @@ export class VouchersService {
         OR: [{ sourceVoucherId: { in: voucherIds } }, { targetVoucherId: { in: voucherIds } }]
       },
       select: { sourceVoucherId: true, targetVoucherId: true, accountId: true, amount: true }
-    }) : [];
+      }),
+      this.prisma.partyAdvanceApplication.findMany({
+        where: { companyId: user.companyId, partyId, targetVoucherId: { in: voucherIds }, reversedAt: null },
+        select: { targetVoucherId: true, controlAccountId: true, amount: true }
+      })
+    ]) : [[], []];
     const allocationTotals = new Map<string, Prisma.Decimal>();
     for (const allocation of allocations) {
       for (const voucherId of [allocation.sourceVoucherId, allocation.targetVoucherId]) {
         const key = `${voucherId}:${allocation.accountId}`;
         allocationTotals.set(key, (allocationTotals.get(key) ?? new Prisma.Decimal(0)).add(allocation.amount));
       }
+    }
+    for (const application of advanceApplications) {
+      const key = `${application.targetVoucherId}:${application.controlAccountId}`;
+      allocationTotals.set(key, (allocationTotals.get(key) ?? new Prisma.Decimal(0)).add(application.amount));
     }
     const data = allVouchers.flatMap((voucher) => {
       const byAccount = new Map<string, Prisma.Decimal>();

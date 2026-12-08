@@ -5,10 +5,17 @@ import { PrismaService } from "../../common/prisma/prisma.service";
 import type { AuthUser } from "../../common/auth/auth.types";
 import { validateRegistrationIdentifiers } from "../../common/transactions/transaction-validation";
 import { lockCompanyPosting } from "../../common/transactions/posting-lock";
+import { companyDateExclusiveCutoff } from "../../common/date/company-date-boundary";
 
 @Injectable()
 export class PartiesService {
   constructor(private prisma: PrismaService) { }
+
+  private async accountingDateCutoff(companyId: string, asOf: Date) {
+    const company = await this.prisma.company.findUnique({ where: { id: companyId }, select: { timezone: true } });
+    if (!company) throw new NotFoundException("Company not found");
+    return companyDateExclusiveCutoff(asOf, company.timezone || "UTC");
+  }
 
   private async idempotencyGuard(
     user: AuthUser,
@@ -105,13 +112,14 @@ export class PartiesService {
     const zero = new Prisma.Decimal(0);
     if (!openingVoucherId) return { receivable: zero, payable: zero };
 
+    const allocationCutoff = asOf ? await this.accountingDateCutoff(companyId, asOf) : undefined;
     const voucher = await this.prisma.voucher.findFirst({
       where: {
         id: openingVoucherId,
         companyId,
         status: VoucherStatus.posted,
         voucherType: VoucherType.opening,
-        ...(asOf ? { voucherDate: { lte: asOf } } : {})
+        ...(allocationCutoff ? { voucherDate: { lt: allocationCutoff } } : {})
       },
       include: {
         lines: {
@@ -131,9 +139,6 @@ export class PartiesService {
     });
     const purposeByAccount = new Map(controlAccounts.map((account) => [account.id, account.controlPurpose]));
     const accountIds = controlAccounts.map((account) => account.id);
-    const allocationCutoff = asOf
-      ? new Date(Date.UTC(asOf.getUTCFullYear(), asOf.getUTCMonth(), asOf.getUTCDate() + 1))
-      : undefined;
     const allocations = accountIds.length ? await this.prisma.voucherSettlementAllocation.findMany({
       where: {
         companyId,
@@ -149,11 +154,33 @@ export class PartiesService {
       },
       select: { accountId: true, amount: true }
     }) : [];
+    const advanceApplications = accountIds.length ? await this.prisma.partyAdvanceApplication.findMany({
+      where: {
+        companyId,
+        partyId,
+        targetVoucherId: voucher.id,
+        controlAccountId: { in: accountIds },
+        openingDetailId: null,
+        ...(allocationCutoff
+          ? {
+            applicationVoucher: { voucherDate: { lt: allocationCutoff } },
+            OR: [{ reversedAt: null }, { reversedAt: { gte: allocationCutoff } }]
+          }
+          : { reversedAt: null })
+      },
+      select: { controlAccountId: true, amount: true }
+    }) : [];
     const allocatedByAccount = new Map<string, Prisma.Decimal>();
     for (const allocation of allocations) {
       allocatedByAccount.set(
         allocation.accountId,
         (allocatedByAccount.get(allocation.accountId) ?? zero).add(allocation.amount)
+      );
+    }
+    for (const application of advanceApplications) {
+      allocatedByAccount.set(
+        application.controlAccountId,
+        (allocatedByAccount.get(application.controlAccountId) ?? zero).add(application.amount)
       );
     }
 
@@ -827,7 +854,7 @@ export class PartiesService {
       where: { id, companyId: user.companyId }
     });
     if (!party) throw new NotFoundException("Party not found");
-    const [controlAccounts, balanceLines, openInvoices, allocations, openingDetails] = await Promise.all([
+    const [controlAccounts, balanceLines, openInvoices, allocations, advanceApplications, openingDetails] = await Promise.all([
       this.prisma.chartOfAccount.findMany({
         where: {
           companyId: user.companyId,
@@ -866,6 +893,10 @@ export class PartiesService {
       this.prisma.voucherSettlementAllocation.findMany({
         where: { companyId: user.companyId, partyId: id, reversedAt: null },
         select: { sourceVoucherId: true, targetVoucherId: true, openingDetailId: true, amount: true }
+      }),
+      this.prisma.partyAdvanceApplication.findMany({
+        where: { companyId: user.companyId, partyId: id, reversedAt: null },
+        select: { targetVoucherId: true, openingDetailId: true, amount: true }
       }),
       this.prisma.partyOpeningBalanceDetail.findMany({
         where: {
@@ -933,6 +964,18 @@ export class PartiesService {
         allocatedByDetail.set(
           allocation.openingDetailId,
           (allocatedByDetail.get(allocation.openingDetailId) ?? new Prisma.Decimal(0)).add(allocation.amount)
+        );
+      }
+    }
+    for (const application of advanceApplications) {
+      allocatedByVoucher.set(
+        application.targetVoucherId,
+        (allocatedByVoucher.get(application.targetVoucherId) ?? new Prisma.Decimal(0)).add(application.amount)
+      );
+      if (application.openingDetailId) {
+        allocatedByDetail.set(
+          application.openingDetailId,
+          (allocatedByDetail.get(application.openingDetailId) ?? new Prisma.Decimal(0)).add(application.amount)
         );
       }
     }
@@ -1007,30 +1050,20 @@ export class PartiesService {
       select: { id: true, openingVoucherId: true }
     });
     if (!party) throw new NotFoundException("Party not found");
-    const asOf = filters.asOf
-      ? new Date(Date.UTC(
-        filters.asOf.getUTCFullYear(),
-        filters.asOf.getUTCMonth(),
-        filters.asOf.getUTCDate(),
-        23,
-        59,
-        59,
-        999
-      ))
+    const allocationCutoff = filters.asOf
+      ? await this.accountingDateCutoff(user.companyId, filters.asOf)
       : new Date();
-    const allocationCutoff = new Date(Date.UTC(
-      asOf.getUTCFullYear(),
-      asOf.getUTCMonth(),
-      asOf.getUTCDate() + 1
-    ));
-    const [salesInvoices, purchaseVouchers, allocations, controlAccounts, openingDetails] = await Promise.all([
+    const asOf = filters.asOf
+      ? new Date(Date.UTC(filters.asOf.getUTCFullYear(), filters.asOf.getUTCMonth(), filters.asOf.getUTCDate(), 23, 59, 59, 999))
+      : new Date();
+    const [salesInvoices, purchaseVouchers, allocations, advanceApplications, controlAccounts, openingDetails] = await Promise.all([
       this.prisma.invoice.findMany({
         where: {
           companyId: user.companyId,
           partyId: id,
           type: "sales",
           status: "posted",
-          date: { lte: asOf }
+          date: { lt: allocationCutoff }
         },
         select: { id: true, invoiceNo: true, date: true, dueDate: true, total: true, voucherId: true }
       }),
@@ -1040,7 +1073,7 @@ export class PartiesService {
           partyId: id,
           status: "posted",
           voucherType: { in: [VoucherType.purchase, VoucherType.purchase_return] },
-          voucherDate: { lte: asOf }
+          voucherDate: { lt: allocationCutoff }
         },
         include: { lines: { select: { accountId: true, debit: true, credit: true } } }
       }),
@@ -1052,6 +1085,15 @@ export class PartiesService {
           OR: [{ reversedAt: null }, { reversedAt: { gte: allocationCutoff } }]
         },
         select: { sourceVoucherId: true, targetVoucherId: true, openingDetailId: true, amount: true }
+      }),
+      this.prisma.partyAdvanceApplication.findMany({
+        where: {
+          companyId: user.companyId,
+          partyId: id,
+          applicationVoucher: { voucherDate: { lt: allocationCutoff } },
+          OR: [{ reversedAt: null }, { reversedAt: { gte: allocationCutoff } }]
+        },
+        select: { targetVoucherId: true, controlAccountId: true, openingDetailId: true, amount: true }
       }),
       this.prisma.chartOfAccount.findMany({
         where: {
@@ -1065,7 +1107,7 @@ export class PartiesService {
           companyId: user.companyId,
           partyId: id,
           openingVoucherId: party.openingVoucherId ?? "",
-          documentDate: { lte: asOf },
+          documentDate: { lt: allocationCutoff },
           createdAt: { lt: allocationCutoff }
         },
         include: { account: { select: { controlPurpose: true } } },
@@ -1086,6 +1128,18 @@ export class PartiesService {
         allocatedByOpeningDetail.set(
           allocation.openingDetailId,
           (allocatedByOpeningDetail.get(allocation.openingDetailId) ?? new Prisma.Decimal(0)).add(allocation.amount)
+        );
+      }
+    }
+    for (const application of advanceApplications) {
+      allocatedByVoucher.set(
+        application.targetVoucherId,
+        (allocatedByVoucher.get(application.targetVoucherId) ?? new Prisma.Decimal(0)).add(application.amount)
+      );
+      if (application.openingDetailId) {
+        allocatedByOpeningDetail.set(
+          application.openingDetailId,
+          (allocatedByOpeningDetail.get(application.openingDetailId) ?? new Prisma.Decimal(0)).add(application.amount)
         );
       }
     }
@@ -1173,7 +1227,7 @@ export class PartiesService {
       user.companyId,
       id,
       party.openingVoucherId,
-      asOf
+      filters.asOf
     );
     const sumBuckets = (documents: Array<{ outstanding: Prisma.Decimal; bucket: string }>) => {
       const totals = emptyBuckets();
@@ -1211,9 +1265,19 @@ export class PartiesService {
     if (!accounts.length) return { partyId: party.id, partyName: party.name, from: filters.from ?? null, to: filters.to ?? new Date(), receivable: null, payable: null };
     const purposes = ["trade_receivable", "trade_payable"] as const;
     const openingBalances = Object.fromEntries(purposes.map((purpose) => [purpose, new Prisma.Decimal(0)])) as Record<typeof purposes[number], Prisma.Decimal>;
-    if (filters.from) {
+    const fromCutoff = filters.from
+      ? await this.accountingDateCutoff(
+        user.companyId,
+        new Date(Date.UTC(filters.from.getUTCFullYear(), filters.from.getUTCMonth(), filters.from.getUTCDate() - 1))
+      )
+      : undefined;
+    const toCutoff = filters.to
+      ? await this.accountingDateCutoff(user.companyId, filters.to)
+      : undefined;
+    const to = toCutoff ? new Date(toCutoff.getTime() - 1) : new Date();
+    if (fromCutoff) {
       const openingLines = await this.prisma.voucherLine.findMany({
-        where: { companyId: user.companyId, partyId: id, accountId: { in: accounts.map((a) => a.id) }, voucher: { status: "posted", voucherDate: { lt: filters.from } } },
+        where: { companyId: user.companyId, partyId: id, accountId: { in: accounts.map((a) => a.id) }, voucher: { status: "posted", voucherDate: { lt: fromCutoff } } },
         select: { accountId: true, debit: true, credit: true }
       });
       for (const line of openingLines) {
@@ -1222,29 +1286,21 @@ export class PartiesService {
         else if (purpose === "trade_payable") openingBalances[purpose] = openingBalances[purpose].add(line.credit).sub(line.debit);
       }
     }
-    const to = filters.to
-      ? new Date(Date.UTC(
-        filters.to.getUTCFullYear(),
-        filters.to.getUTCMonth(),
-        filters.to.getUTCDate(),
-        23,
-        59,
-        59,
-        999
-      ))
-      : new Date();
     const unagedOpening = await this.getUnagedOpeningBalances(
       user.companyId,
       id,
       party.openingVoucherId,
-      to
+      filters.to
     );
     const lines = await this.prisma.voucherLine.findMany({
       where: {
         companyId: user.companyId,
         partyId: id,
         accountId: { in: accounts.map((a) => a.id) },
-        voucher: { status: "posted", voucherDate: { ...(filters.from ? { gte: filters.from } : {}), lte: to } }
+        voucher: {
+          status: "posted",
+          voucherDate: { ...(fromCutoff ? { gte: fromCutoff } : {}), ...(toCutoff ? { lt: toCutoff } : { lte: to }) }
+        }
       },
       include: { voucher: true, account: { select: { code: true, name: true, controlPurpose: true } } },
       orderBy: [{ voucher: { voucherDate: "asc" } }, { voucher: { voucherNumber: "asc" } }, { lineNo: "asc" }]
@@ -1295,16 +1351,8 @@ export class PartiesService {
     user: AuthUser,
     filters: { type?: string; isActive?: boolean; q?: string; skip?: number; take?: number; includeBalance?: boolean; financialPosition?: "net_debit" | "net_credit" | "net_zero"; asOf?: Date }
   ): Promise<any[]> {
-    const asOf = filters.asOf
-      ? new Date(Date.UTC(
-        filters.asOf.getUTCFullYear(),
-        filters.asOf.getUTCMonth(),
-        filters.asOf.getUTCDate(),
-        23,
-        59,
-        59,
-        999
-      ))
+    const allocationCutoff = filters.asOf
+      ? await this.accountingDateCutoff(user.companyId, filters.asOf)
       : undefined;
     const where: Prisma.PartyWhereInput = { companyId: user.companyId };
     if (filters.type === "customer") where.type = { in: ["customer", "both"] };
@@ -1344,7 +1392,7 @@ export class PartiesService {
             partyId: { in: partyIds, not: null },
             voucher: {
               status: "posted",
-              ...(asOf ? { voucherDate: { lte: asOf } } : {})
+              ...(allocationCutoff ? { voucherDate: { lt: allocationCutoff } } : {})
             }
           },
           _sum: { debit: true, credit: true }
@@ -1381,13 +1429,10 @@ export class PartiesService {
         .filter((id): id is string => Boolean(id));
       const unagedByParty = new Map<string, { receivable: Prisma.Decimal; payable: Prisma.Decimal }>();
       if (openingVoucherIds.length) {
-        const allocationCutoff = asOf
-          ? new Date(Date.UTC(asOf.getUTCFullYear(), asOf.getUTCMonth(), asOf.getUTCDate() + 1))
-          : undefined;
         const controlAccountIds = controlAccounts
           .filter((account) => ["trade_receivable", "trade_payable"].includes(account.controlPurpose ?? ""))
           .map((account) => account.id);
-        const [openingLines, openingAllocations, openingDetails] = await Promise.all([
+        const [openingLines, openingAllocations, openingAdvanceApplications, openingDetails] = await Promise.all([
           this.prisma.voucherLine.groupBy({
             by: ["voucherId", "partyId", "accountId"],
             where: {
@@ -1398,7 +1443,7 @@ export class PartiesService {
               voucher: {
                 status: "posted",
                 voucherType: VoucherType.opening,
-                ...(asOf ? { voucherDate: { lte: asOf } } : {})
+                ...(allocationCutoff ? { voucherDate: { lt: allocationCutoff } } : {})
               }
             },
             _sum: { debit: true, credit: true }
@@ -1418,6 +1463,22 @@ export class PartiesService {
             },
             select: { targetVoucherId: true, accountId: true, amount: true }
           }),
+          this.prisma.partyAdvanceApplication.findMany({
+            where: {
+              companyId: user.companyId,
+              partyId: { in: partyIds },
+              targetVoucherId: { in: openingVoucherIds },
+              controlAccountId: { in: controlAccountIds },
+              openingDetailId: null,
+              ...(allocationCutoff
+                ? {
+                  applicationVoucher: { voucherDate: { lt: allocationCutoff } },
+                  OR: [{ reversedAt: null }, { reversedAt: { gte: allocationCutoff } }]
+                }
+                : { reversedAt: null })
+            },
+            select: { targetVoucherId: true, controlAccountId: true, amount: true }
+          }),
           this.prisma.partyOpeningBalanceDetail.groupBy({
             by: ["openingVoucherId", "accountId"],
             where: {
@@ -1435,6 +1496,13 @@ export class PartiesService {
           allocatedByOpeningAccount.set(
             key,
             (allocatedByOpeningAccount.get(key) ?? new Prisma.Decimal(0)).add(allocation.amount)
+          );
+        }
+        for (const application of openingAdvanceApplications) {
+          const key = `${application.targetVoucherId}:${application.controlAccountId}`;
+          allocatedByOpeningAccount.set(
+            key,
+            (allocatedByOpeningAccount.get(key) ?? new Prisma.Decimal(0)).add(application.amount)
           );
         }
         const detailedByOpeningAccount = new Map<string, Prisma.Decimal>();

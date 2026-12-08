@@ -106,6 +106,7 @@ describe("VouchersService", () => {
     prisma.partyOpeningBalanceDetail.findMany.mockResolvedValue([]);
     prisma.partyOpeningBalanceDetail.aggregate.mockResolvedValue({ _sum: { amount: new Prisma.Decimal(0) } });
     prisma.partyOpeningBalanceDetail.groupBy.mockResolvedValue([]);
+    prisma.partyAdvanceApplication.findMany.mockResolvedValue([]);
     prisma.voucherSettlementAllocation.groupBy.mockResolvedValue([]);
     prisma.voucherSettlementAllocation.aggregate.mockResolvedValue({ _sum: { amount: new Prisma.Decimal(0) } });
 
@@ -367,6 +368,9 @@ describe("VouchersService", () => {
     prisma.voucherSettlementAllocation.findMany.mockResolvedValue([
       { sourceVoucherId: "receipt-1", targetVoucherId: "opening-1", accountId: "ar-1", amount: new Prisma.Decimal(30) }
     ]);
+    prisma.partyAdvanceApplication.findMany.mockResolvedValue([
+      { targetVoucherId: "opening-1", controlAccountId: "ar-1", amount: new Prisma.Decimal(15) }
+    ]);
 
     const result = await service.listOpenBalances(user, "party-1");
 
@@ -376,8 +380,8 @@ describe("VouchersService", () => {
       voucherType: VoucherType.opening,
       documentCurrency: "NPR",
       balanceAmount: new Prisma.Decimal(100),
-      allocatedAmount: new Prisma.Decimal(30),
-      remainingAmount: new Prisma.Decimal(70)
+      allocatedAmount: new Prisma.Decimal(45),
+      remainingAmount: new Prisma.Decimal(55)
     });
     expect(prisma.chartOfAccount.findMany).toHaveBeenCalledWith(expect.objectContaining({
       where: expect.objectContaining({ controlPurpose: { in: ["trade_receivable", "trade_payable"] } })
