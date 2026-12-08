@@ -1,5 +1,6 @@
 "use client";
 
+import { validateBalancedVoucherDraft } from "@lekhaly/core";
 import * as React from "react";
 import { getCurrencySettings } from "@/lib/store/ui";
 import PageHeader from "@/components/app/page-header";
@@ -231,6 +232,11 @@ export default function PaymentCreatePage() {
     };
 
     const onSave = async () => {
+        const validationError = validateBalancedVoucherDraft(form.date, lines, "Payment");
+        if (validationError) {
+            setError(validationError);
+            return;
+        }
         if (!totals.balanced) {
             setError("Payment must be balanced.");
             return;

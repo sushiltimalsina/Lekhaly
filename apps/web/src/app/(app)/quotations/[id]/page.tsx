@@ -29,6 +29,7 @@ import {
     acceptQuotation,
     declineQuotation,
     convertToSalesOrder
+    , deleteQuotationDraft
 } from "@/lib/api/quotations";
 import { useDateFormat } from "@/lib/date-format";
 import { getDateDisplay } from "@/lib/dates/display";
@@ -274,6 +275,7 @@ export default function QuotationDetailPage() {
                             >
                                 Edit Document
                             </DropdownMenuItem>
+                            {status === "draft" && <DropdownMenuItem onClick={async () => { if (window.confirm("Delete this draft quotation?")) { await deleteQuotationDraft(id); router.push("/quotations"); } }} className="text-red-600">Delete Draft</DropdownMenuItem>}
                         </DropdownMenuContent>
                     </DropdownMenu>
                 </div>

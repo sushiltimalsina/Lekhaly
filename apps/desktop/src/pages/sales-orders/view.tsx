@@ -22,7 +22,7 @@ import { MoneyText } from "@/components/app/money";
 import ConfirmDialog from "@/components/app/confirm-dialog";
 import {
     getSalesOrder,
-    cancelSalesOrder,
+    cancelSalesOrder, deleteSalesOrderDraft,
     convertToInvoice
 } from "@/lib/api/sales-orders";
 import { useDateFormat } from "@/lib/date-format";
@@ -196,11 +196,12 @@ export default function SalesOrderDetailPage() {
                                 </DropdownMenuItem>
                             )}
                             <DropdownMenuItem
-                                onClick={() => navigate(`/sales-orders/create?id=${id}`)}
+                                onClick={() => navigate(`/sales-orders/create?id=${id}&edit=1`)}
                                 className="flex items-center gap-2 text-slate-700 rounded-xl px-3 py-2.5 font-bold text-xs uppercase tracking-widest"
                             >
                                 Edit Order Details
                             </DropdownMenuItem>
+                            {status === "draft" && <DropdownMenuItem onClick={async () => { if (window.confirm("Delete this draft order?")) { await deleteSalesOrderDraft(id!); navigate("/sales-orders"); } }} className="text-red-600">Delete Draft</DropdownMenuItem>}
                         </DropdownMenuContent>
                     </DropdownMenu>
                 </div>

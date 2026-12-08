@@ -21,6 +21,7 @@ enum TaxRegistrationStatus {
   unknown
   vat_registered
   pan_registered
+  pending
   unregistered_business
   unregistered_individual
   foreign
@@ -158,6 +159,21 @@ model Company {
   mobileNumber              String?
   email                     String?
   ownerName                 String?
+  tradeName                 String?
+  legalStructure            String?
+  industry                  String?
+  website                   String?
+  registrationDate          DateTime?
+  registrationAuthority     String?
+  country                   String? @default("Nepal")
+  stateRegion               String?
+  city                      String?
+  postalCode                String?
+  taxOffice                 String?
+  panRegistrationDate       DateTime?
+  vatEffectiveDate          DateTime?
+  registrationApplicationReference String?
+  additionalRegistrations   Json? @db.JsonB
   panNumber                 String?
   vatNumber                 String?
   taxRegistrationStatus     TaxRegistrationStatus @default(unknown)

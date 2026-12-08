@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Post, Put, Query } from "@nestjs/common";
+import { Body, Controller, Delete, Get, Param, Post, Put, Query } from "@nestjs/common";
 import { Audit } from "../../common/audit/audit.decorator";
 import { CurrentUser, RequirePerm } from "../../common/auth/auth.decorator";
 import { ZodValidationPipe } from "../../common/zod/zod.pipe";
@@ -44,6 +44,12 @@ export class PurchaseOrdersController {
     @RequirePerm("voucher.preview")
     getById(@CurrentUser() user: AuthUser, @Param("id") id: string) {
         return this.purchaseOrders.getById(user, id);
+    }
+
+    @Delete(":id/draft")
+    @RequirePerm("voucher.draft.create")
+    deleteDraft(@CurrentUser() user: AuthUser, @Param("id") id: string) {
+        return this.purchaseOrders.deleteDraft(user, id);
     }
 
     @Post(":id/cancel")

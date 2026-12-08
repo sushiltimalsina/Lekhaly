@@ -4,7 +4,8 @@ import * as React from "react";
 import PageHeader from "@/components/app/page-header";
 import { Button } from "@lekhaly/ui";
 import { MoneyText } from "@/components/app/money";
-import { listQuotations } from "@/lib/api/quotations";
+import { listQuotations, deleteQuotationDraft } from "@/lib/api/quotations";
+import DraftBulkActions from "@/components/app/draft-bulk-actions";
 import StatusBadge, { DocStatus } from "@/components/app/status-badge";
 import { useDateFormat } from "@/lib/date-format";
 import { getDateDisplay } from "@/lib/dates/display";
@@ -143,6 +144,7 @@ export default function QuotationsListPage() {
                 onVisibleColumnsChange={setVisibleColumns}
                 className="border-green-100 dark:border-green-900/50"
             />
+            <DraftBulkActions rows={data} onDelete={async (ids) => { await Promise.all(ids.map((id) => deleteQuotationDraft(id))); await load(); }} />
 
             <div className="overflow-hidden rounded-[28px] border border-slate-200 bg-white shadow-xl shadow-slate-200/40 dark:border-slate-800 dark:bg-slate-950 dark:shadow-none">
                 {loading && data.length === 0 ? (

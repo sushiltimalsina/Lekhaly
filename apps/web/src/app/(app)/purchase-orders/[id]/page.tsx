@@ -22,7 +22,7 @@ import { MoneyText } from "@/components/app/money";
 import ConfirmDialog from "@/components/app/confirm-dialog";
 import {
     getPurchaseOrder,
-    cancelPurchaseOrder,
+    cancelPurchaseOrder, deletePurchaseOrderDraft,
     convertToPurchase
 } from "@/lib/api/purchase-orders";
 import { useDateFormat } from "@/lib/date-format";
@@ -201,6 +201,7 @@ export default function PurchaseOrderDetailPage() {
                             >
                                 Open Order Form
                             </DropdownMenuItem>
+                            {status === "draft" && <DropdownMenuItem onClick={async () => { if (window.confirm("Delete this draft order?")) { await deletePurchaseOrderDraft(id); router.push("/purchase-orders"); } }} className="text-red-600">Delete Draft</DropdownMenuItem>}
                         </DropdownMenuContent>
                     </DropdownMenu>
                 </div>

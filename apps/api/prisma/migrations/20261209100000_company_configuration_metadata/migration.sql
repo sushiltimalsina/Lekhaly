@@ -1,0 +1,16 @@
+ALTER TABLE "Company"
+  ADD COLUMN IF NOT EXISTS "tradeName" TEXT,
+  ADD COLUMN IF NOT EXISTS "legalStructure" TEXT,
+  ADD COLUMN IF NOT EXISTS "industry" TEXT,
+  ADD COLUMN IF NOT EXISTS "website" TEXT,
+  ADD COLUMN IF NOT EXISTS "registrationDate" TIMESTAMP(3),
+  ADD COLUMN IF NOT EXISTS "registrationAuthority" TEXT,
+  ADD COLUMN IF NOT EXISTS "country" TEXT DEFAULT 'Nepal',
+  ADD COLUMN IF NOT EXISTS "stateRegion" TEXT,
+  ADD COLUMN IF NOT EXISTS "city" TEXT,
+  ADD COLUMN IF NOT EXISTS "postalCode" TEXT,
+  ADD COLUMN IF NOT EXISTS "taxOffice" TEXT,
+  ADD COLUMN IF NOT EXISTS "panRegistrationDate" TIMESTAMP(3),
+  ADD COLUMN IF NOT EXISTS "vatEffectiveDate" TIMESTAMP(3),
+  ADD COLUMN IF NOT EXISTS "registrationApplicationReference" TEXT,
+  ADD COLUMN IF NOT EXISTS "additionalRegistrations" JSONB;

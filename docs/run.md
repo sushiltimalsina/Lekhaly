@@ -26,6 +26,9 @@ frontend
 cd apps/desktop
 pnpm run tauri dev
 
+for mobile
+ pnpm exec expo start --lan
+
 
 ## Advanced modules
 

@@ -29,6 +29,7 @@ import AddSaleTypeDialog from "@/components/app/add-sale-type-dialog";
 import { useUiState } from "@/lib/store/ui";
 import { useExcelPaste } from "@/hooks/use-excel-paste";
 import { useNextVoucherNumber } from "@/hooks/use-next-voucher-number";
+import { getCompany } from "@/lib/api/auth";
 
 import {
   Plus,
@@ -572,6 +573,8 @@ function SalesDocumentContent({ mode }: { mode: DocumentMode }) {
   const [sundryOptions, setSundryOptions] = React.useState<BillSundryRecord[]>([]);
   const [paymentMethods, setPaymentMethods] = React.useState<any[]>([]);
   const [saleTypes, setSaleTypes] = React.useState<any[]>([]);
+  const [companyTaxStatus, setCompanyTaxStatus] = React.useState<string>("unknown");
+  const [companyVatNumber, setCompanyVatNumber] = React.useState<string>("");
   const [inventorySettings, setInventorySettings] = React.useState<InventorySettings | null>(null);
   const [warehouses, setWarehouses] = React.useState<Warehouse[]>([]);
 
@@ -663,6 +666,21 @@ function SalesDocumentContent({ mode }: { mode: DocumentMode }) {
 
   ]);
 
+  React.useEffect(() => {
+    const vatSales = /vat\s*13/i.test(form.salesType);
+    setBillSundries((previous) => {
+      const vatOption = sundryOptions.find((option) => /vat\s*13/i.test(option.name));
+      const withoutVat = previous.filter((row) => row.id !== "vat");
+      if (!vatSales) return withoutVat;
+      const existing = previous.find((row) => row.id === "vat");
+      const discount = withoutVat.find((row) => row.id === "discount") || { id: "discount", name: "Discount", type: "less" as const, ratePct: "0" };
+      const otherRows = withoutVat.filter((row) => row.id !== "discount");
+      return existing
+        ? [discount, { ...existing, name: vatOption?.name || existing.name || "VAT 13%", sundryId: vatOption?.id || existing.sundryId, type: "add", ratePct: "13", isManual: false }, ...otherRows]
+        : [discount, { id: "vat", name: vatOption?.name || "VAT 13%", sundryId: vatOption?.id, type: "add", ratePct: "13", isManual: false }, ...otherRows];
+    });
+  }, [form.salesType, sundryOptions]);
+
   const [showTerms, setShowTerms] = React.useState(false);
 
   const defaultReceivable = React.useMemo(() => accounts[0]?.id ?? "", [accounts]);
@@ -722,11 +740,12 @@ function SalesDocumentContent({ mode }: { mode: DocumentMode }) {
       listBillSundries({ take: 100 }),
       listPaymentMethods({ isActive: true }),
       listSaleTypes({ isActive: true }),
+      getCompany(),
       getInventorySettings(),
       listWarehouses({ isActive: true }),
       getStockReport().catch(() => []),
     ])
-      .then(([p, a, i, s, pm, st, inv, wh, stockReport]) => {
+      .then(([p, a, i, s, pm, st, companyInfo, inv, wh, stockReport]) => {
         if (!alive) return;
         setParties(normalizeList<PartyRecord>(p));
         setAccounts(normalizeList<AccountRecord>(a));
@@ -744,6 +763,8 @@ function SalesDocumentContent({ mode }: { mode: DocumentMode }) {
         setSundryOptions(opts);
         setPaymentMethods(normalizeList<any>(pm));
         setSaleTypes(normalizeList<any>(st));
+        setCompanyTaxStatus(companyInfo?.taxRegistrationStatus ?? "unknown");
+        setCompanyVatNumber(String(companyInfo?.vatNumber ?? ""));
         setInventorySettings(inv as InventorySettings);
         setWarehouses(normalizeList<Warehouse>(wh));
 
@@ -979,19 +1000,30 @@ function SalesDocumentContent({ mode }: { mode: DocumentMode }) {
     return lines.reduce((sum, l) => sum + roundMoney(Number(l.qty || 0) * Number(l.rate || 0)), 0);
   }, [lines]);
 
-  const billSundryComputed = React.useMemo(() => {
-    const filteredRows = billSundries.filter(r => {
-      if (!quotationMode && (r.id === "vat" || /^vat$/i.test(r.name.trim()))) return false;
-      return true;
-    });
+  const availableSaleTypes = React.useMemo(() => {
+    const vatRegistered = companyTaxStatus === "vat_registered" || Boolean(companyVatNumber.trim());
+    return saleTypes.filter((type) => vatRegistered || !/vat|export/i.test(String(type.name ?? "")));
+  }, [companyTaxStatus, companyVatNumber, saleTypes]);
 
-    const rows = filteredRows.map((r) => {
+  // If a draft was already open when the company was changed to PAN-only,
+  // move it off a now-invalid VAT/export type and clear inherited tax codes.
+  React.useEffect(() => {
+    if (companyTaxStatus === "vat_registered" || companyTaxStatus === "unknown" || !saleTypes.length) return;
+    if (!/vat|export/i.test(String(form.salesType ?? ""))) return;
+    const fallback = saleTypes.find((type) => !/vat|export/i.test(String(type.name ?? "")));
+    setForm((current) => ({ ...current, saleTypeId: fallback?.id ?? "", salesType: fallback?.name ?? "PAN Sales" }));
+    setLines((current) => current.map((line) => ({ ...line, taxCodeIds: [] })));
+  }, [companyTaxStatus, saleTypes, form.salesType]);
+
+  const billSundryComputed = React.useMemo(() => {
+    const rows = billSundries.map((r) => {
       const pct = Number(r.ratePct || 0);
       const amount = (r.isManual || pct === 0) ? Number(r.manualAmount || 0) : (itemsSubtotal * pct) / 100;
       return { ...r, amount };
     });
-    const add = rows.filter((r) => r.type === "add").reduce((s, r) => s + r.amount, 0);
-    const less = rows.filter((r) => r.type === "less").reduce((s, r) => s + r.amount, 0);
+    const accountingRows = rows.filter((r) => r.id !== "vat");
+    const add = accountingRows.filter((r) => r.type === "add").reduce((s, r) => s + r.amount, 0);
+    const less = accountingRows.filter((r) => r.type === "less").reduce((s, r) => s + r.amount, 0);
     return { rows, net: add - less };
   }, [billSundries, itemsSubtotal, form.salesType, orderMode]);
 
@@ -1026,9 +1058,13 @@ function SalesDocumentContent({ mode }: { mode: DocumentMode }) {
   }, [billSundryComputed, fromOrder]);
 
   function selectedTaxIds(line: Line) {
-    if (line.taxCodeIds !== undefined) return line.taxCodeIds;
     if (/exempt|non.?vat|out.?of.?scope/i.test(form.salesType)) return [];
+    if (line.taxCodeIds?.length) return line.taxCodeIds;
     const item = items.find((entry) => entry.id === line.itemId);
+    if (/vat\s*13/i.test(form.salesType)) {
+      const vat13 = taxCodes.find((code) => Math.abs(Number(code.rate) - 13) < 0.01);
+      if (vat13) return [vat13.id];
+    }
     return item?.taxCodeIds?.length ? item.taxCodeIds : item?.taxCodeId ? [item.taxCodeId] : [];
   }
   const taxesEmitted = lines.map((line) => lineTaxes(Number(line.qty) * Number(line.rate), taxCodes.filter((code) => selectedTaxIds(line).includes(code.id))));
@@ -1109,7 +1145,7 @@ function SalesDocumentContent({ mode }: { mode: DocumentMode }) {
         notes: form.notes || undefined,
         terms: form.termsOverrideEnabled ? form.termsText : undefined,
         items: quotationItems,
-        sundries: billSundryComputed.rows.filter(r => Math.abs(r.amount) > 0.01).map(r => ({ billSundryId: r.sundryId, name: r.name, type: r.type, rate: Number(r.ratePct) || null, amount: r.amount })),
+        sundries: billSundryComputed.rows.filter(r => r.id !== "vat" && Math.abs(r.amount) > 0.01).map(r => ({ billSundryId: r.sundryId, name: r.name, type: r.type, rate: Number(r.ratePct) || null, amount: r.amount })),
       };
       return payload;
     }
@@ -1192,7 +1228,7 @@ function SalesDocumentContent({ mode }: { mode: DocumentMode }) {
       referenceNo: form.referenceNo || undefined,
       stockDispatchId: form.stockDispatchId || undefined,
       items: payloadItems,
-      sundries: billSundryComputed.rows.map(r => ({
+      sundries: billSundryComputed.rows.filter(r => r.id !== "vat").map(r => ({
         billSundryId: r.sundryId,
         name: r.name,
         type: r.type,
@@ -1256,7 +1292,7 @@ function SalesDocumentContent({ mode }: { mode: DocumentMode }) {
         terms: form.termsOverrideEnabled ? form.termsText : undefined,
         items,
         sundries: billSundryComputed.rows
-          .filter(row => Math.abs(row.amount) >= 0.01)
+          .filter(row => row.id !== "vat" && Math.abs(row.amount) >= 0.01)
           .map(row => ({
             billSundryId: row.sundryId,
             name: row.name.trim(),
@@ -1598,7 +1634,7 @@ function SalesDocumentContent({ mode }: { mode: DocumentMode }) {
                       placeholder="Select sales typeâ€¦"
                       valueId={form.saleTypeId}
                       onChange={(id, opt) => setForm((f) => ({ ...f, saleTypeId: id, salesType: opt?.name }))}
-                      options={saleTypes}
+                      options={availableSaleTypes}
                       className="mt-2"
                       buttonClassName={cn(
                         "h-11 rounded-2xl bg-white dark:bg-zinc-900 border-slate-200 dark:border-zinc-700",
@@ -2602,3 +2638,4 @@ function SalesDocumentContent({ mode }: { mode: DocumentMode }) {
     </div>
   );
 }
+

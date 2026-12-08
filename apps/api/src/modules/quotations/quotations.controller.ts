@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Patch, Post, Query } from "@nestjs/common";
+import { Body, Controller, Delete, Get, Param, Patch, Post, Query } from "@nestjs/common";
 import { Audit } from "../../common/audit/audit.decorator";
 import { CurrentUser, RequirePerm } from "../../common/auth/auth.decorator";
 import { ZodValidationPipe } from "../../common/zod/zod.pipe";
@@ -44,6 +44,12 @@ export class QuotationsController {
         @Body("status") status: QuotationStatus
     ) {
         return this.quotations.updateStatus(user, id, status);
+    }
+
+    @Delete(":id/draft")
+    @RequirePerm("voucher.draft.create")
+    deleteDraft(@CurrentUser() user: AuthUser, @Param("id") id: string) {
+        return this.quotations.deleteDraft(user, id);
     }
 
     @Post(":id/convert-to-sales-order")

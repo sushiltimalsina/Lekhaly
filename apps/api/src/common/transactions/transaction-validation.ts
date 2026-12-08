@@ -1,7 +1,7 @@
 import { BadRequestException } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
 
-export type RegistrationStatus = "unknown" | "vat_registered" | "pan_registered" | "unregistered_business" | "unregistered_individual" | "foreign";
+export type RegistrationStatus = "unknown" | "vat_registered" | "pan_registered" | "pending" | "unregistered_business" | "unregistered_individual" | "foreign";
 
 export function deriveDueDate(invoiceDate: Date, creditDays: number | null | undefined) {
   if (creditDays == null || !Number.isInteger(creditDays) || creditDays <= 0) return undefined;

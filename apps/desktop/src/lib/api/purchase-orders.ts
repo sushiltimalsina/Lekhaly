@@ -103,6 +103,10 @@ export async function listPurchaseOrders(params?: {
     });
 }
 
+export async function deletePurchaseOrderDraft(id: string) {
+    return apiRequest<any>({ method: "DELETE", path: `/purchase-orders/${id}/draft` });
+}
+
 export async function cancelPurchaseOrder(id: string) {
     return apiRequest<any>({
         method: "POST",

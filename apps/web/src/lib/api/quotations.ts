@@ -87,6 +87,10 @@ export async function listQuotations(params?: {
     });
 }
 
+export async function deleteQuotationDraft(id: string) {
+    return apiRequest<any>({ method: "DELETE", path: `/quotations/${id}/draft` });
+}
+
 export async function acceptQuotation(id: string) {
     return apiRequest<any>({
         method: "POST",

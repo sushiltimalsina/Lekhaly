@@ -26,6 +26,7 @@ import { listBillSundries, type BillSundryRecord } from "@/lib/api/bill-sundries
 import { useUiState } from "@/lib/store/ui";
 import { useExcelPaste } from "@/hooks/use-excel-paste";
 import { useNextVoucherNumber } from "@/hooks/use-next-voucher-number";
+import { getCompany } from "@/lib/api/auth";
 import { createPurchaseOrder, updatePurchaseOrder, getPurchaseOrder, convertToPurchase, type PurchaseOrderInput } from "@/lib/api/purchase-orders";
 
 import {
@@ -478,6 +479,8 @@ function PurchaseDocumentContent({ mode }: { mode: PurchaseDocumentMode }) {
     const [sundryOptions, setSundryOptions] = React.useState<BillSundryRecord[]>([]);
     const [paymentMethods, setPaymentMethods] = React.useState<any[]>([]);
     const [purchaseTypes, setPurchaseTypes] = React.useState<any[]>([]);
+    const [companyTaxStatus, setCompanyTaxStatus] = React.useState<string>("unknown");
+    const [companyVatNumber, setCompanyVatNumber] = React.useState<string>("");
     const [inventorySettings, setInventorySettings] = React.useState<InventorySettings | null>(null);
     const [warehouses, setWarehouses] = React.useState<Warehouse[]>([]);
 
@@ -624,10 +627,11 @@ function PurchaseDocumentContent({ mode }: { mode: PurchaseDocumentMode }) {
             listBillSundries({ take: 100 }),
             listPaymentMethods({ isActive: true }),
             listPurchaseTypes({ isActive: true }),
+            getCompany(),
             getInventorySettings(),
             listWarehouses({ isActive: true })
         ])
-            .then(([p, a, i, s, pm, pt, inv, wh]) => {
+            .then(([p, a, i, s, pm, pt, companyInfo, inv, wh]) => {
                 if (!alive) return;
                 setParties(normalizeList<PartyRecord>(p));
                 setAccounts(normalizeList<AccountRecord>(a));
@@ -636,6 +640,8 @@ function PurchaseDocumentContent({ mode }: { mode: PurchaseDocumentMode }) {
                 setSundryOptions(opts);
                 setPaymentMethods(normalizeList<any>(pm));
                 setPurchaseTypes(normalizeList<any>(pt));
+                setCompanyTaxStatus(companyInfo?.taxRegistrationStatus ?? "unknown");
+                setCompanyVatNumber(String(companyInfo?.vatNumber ?? ""));
                 setInventorySettings(inv as InventorySettings);
                 setWarehouses(normalizeList<Warehouse>(wh));
 
@@ -1607,7 +1613,7 @@ function PurchaseDocumentContent({ mode }: { mode: PurchaseDocumentMode }) {
                                             placeholder="Select purchase typeâ€¦"
                                             valueId={form.purchaseTypeId}
                                             onChange={(id, opt) => setForm((f) => ({ ...f, purchaseTypeId: id, purchaseType: opt?.name }))}
-                                            options={purchaseTypes}
+                                            options={purchaseTypes.filter((type) => (companyTaxStatus === "vat_registered" || Boolean(companyVatNumber.trim())) || !/vat|import|export/i.test(String(type.name ?? "")))}
                                             className="mt-2"
                                             buttonClassName={cn(
                                                 "h-11 rounded-2xl bg-white dark:bg-zinc-900 border-slate-200 dark:border-zinc-700",
@@ -2455,3 +2461,4 @@ function PurchaseDocumentContent({ mode }: { mode: PurchaseDocumentMode }) {
         </div>
     );
 }
+

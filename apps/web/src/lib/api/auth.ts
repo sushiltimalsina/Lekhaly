@@ -230,6 +230,55 @@ export async function completeCompanyOnboarding(body: Record<string, unknown>) {
   });
 }
 
+export type CompanyRegistration = {
+  id: string;
+  type: string;
+  name?: string | null;
+  number: string;
+  issuingAuthority?: string | null;
+  issuedAt?: string | null;
+  expiresAt?: string | null;
+};
+
+export type CompanyRegistrationInput = {
+  type: string;
+  number: string;
+  name?: string | null;
+  issuingAuthority?: string | null;
+  issuedAt?: string | null;
+  expiresAt?: string | null;
+};
+
+export async function listCompanyRegistrations() {
+  return apiRequest<CompanyRegistration[]>({
+    method: "GET",
+    path: "/auth/company/registrations",
+  });
+}
+
+export async function createCompanyRegistration(body: CompanyRegistrationInput) {
+  return apiRequest<CompanyRegistration>({
+    method: "POST",
+    path: "/auth/company/registrations",
+    body,
+  });
+}
+
+export async function updateCompanyRegistration(id: string, body: Partial<Omit<CompanyRegistrationInput, "type">>) {
+  return apiRequest<CompanyRegistration>({
+    method: "PATCH",
+    path: `/auth/company/registrations/${encodeURIComponent(id)}`,
+    body,
+  });
+}
+
+export async function deleteCompanyRegistration(id: string) {
+  return apiRequest<{ id: string; deleted: true }>({
+    method: "DELETE",
+    path: `/auth/company/registrations/${encodeURIComponent(id)}`,
+  });
+}
+
 export async function updateNotifications(body: Record<string, unknown>) {
   return apiRequest<any>({
     method: "PATCH",

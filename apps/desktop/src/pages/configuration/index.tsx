@@ -29,7 +29,17 @@ import { MoneyText } from "@/components/app/money";
 import DualDateInput from "@/components/app/dual-date-input";
 import { adToBs } from "@/lib/dates/convert";
 import { getFiscalYearEndDate } from "@/lib/dates/fiscal-year";
-import { completeCompanyOnboarding, getCompany, updateCompany } from "@/lib/api/auth";
+import {
+  completeCompanyOnboarding,
+  getCompany,
+  updateCompany,
+  listCompanyRegistrations,
+  createCompanyRegistration,
+  updateCompanyRegistration,
+  deleteCompanyRegistration,
+  type CompanyRegistration,
+  type CompanyRegistrationInput,
+} from "@/lib/api/auth";
 import { createFiscalSession, createNextFiscalSession, formatVoucherNumber, getActiveFiscalSession, listFiscalSessions, lockFiscalSession, switchFiscalSession, type FiscalSessionRecord } from "@/lib/api/fiscal-sessions";
 import { getInventorySettings, updateInventorySettings, type InventorySettings } from "@/lib/api/inventory";
 import { listWarehouses, type Warehouse } from "@/lib/api/warehouses";
@@ -38,6 +48,61 @@ function normalizeList<T>(input: unknown): T[] {
   if (Array.isArray(input)) return input as T[];
   const obj = input as { items?: T[]; data?: T[] } | null;
   return obj?.items ?? obj?.data ?? [];
+}
+
+function RegistrationEditorDesktop({
+  registration,
+  onSaved,
+  onDeleted,
+  setError,
+}: {
+  registration: CompanyRegistration;
+  onSaved: () => Promise<void>;
+  onDeleted: () => Promise<void>;
+  setError: (message: string) => void;
+}) {
+  const [draft, setDraft] = React.useState<CompanyRegistration>({ ...registration });
+  const [busy, setBusy] = React.useState(false);
+  const handleError = (error: any) => setError(error?.status === 409
+    ? "A registration with this type and number already exists."
+    : error?.status === 404
+      ? "The registration is missing or inaccessible."
+      : error?.status === 403
+        ? "Changing registrations requires masters.write permission."
+        : error?.status === 400
+          ? error.message
+          : error?.message ?? "Could not update company registration.");
+  const save = async () => {
+    if (!draft.number?.trim()) { setError("Registration number is required."); return; }
+    setBusy(true);
+    try {
+      await updateCompanyRegistration(registration.id, {
+        number: draft.number.trim(),
+        name: draft.name?.trim() || null,
+        issuingAuthority: draft.issuingAuthority?.trim() || null,
+        issuedAt: draft.issuedAt || null,
+        expiresAt: draft.expiresAt || null,
+      });
+      await onSaved();
+      setError("");
+    } catch (error: any) { handleError(error); } finally { setBusy(false); }
+  };
+  const remove = async () => {
+    setBusy(true);
+    try {
+      await deleteCompanyRegistration(registration.id);
+      await onDeleted();
+      setError("");
+    } catch (error: any) { handleError(error); } finally { setBusy(false); }
+  };
+  return <div className="grid gap-3 border-t p-3 sm:grid-cols-2">
+    {draft.type === "other_registration" && <label className="space-y-1 text-xs font-medium">Custom Name<Input value={draft.name ?? ""} onChange={(event) => setDraft((current) => ({ ...current, name: event.target.value }))} /></label>}
+    <label className="space-y-1 text-xs font-medium">Registration Number<Input value={draft.number} onChange={(event) => setDraft((current) => ({ ...current, number: event.target.value }))} /></label>
+    <label className="space-y-1 text-xs font-medium">Issuing Authority<Input value={draft.issuingAuthority ?? ""} onChange={(event) => setDraft((current) => ({ ...current, issuingAuthority: event.target.value }))} /></label>
+    <label className="space-y-1 text-xs font-medium">Issue Date<Input type="date" value={draft.issuedAt?.slice(0,10) ?? ""} onChange={(event) => setDraft((current) => ({ ...current, issuedAt: event.target.value || null }))} /></label>
+    <label className="space-y-1 text-xs font-medium">Expiry Date<Input type="date" value={draft.expiresAt?.slice(0,10) ?? ""} onChange={(event) => setDraft((current) => ({ ...current, expiresAt: event.target.value || null }))} /></label>
+    <div className="flex justify-end gap-2 sm:col-span-2"><Button type="button" variant="outline" size="sm" onClick={() => void remove()} disabled={busy}>Remove</Button><Button type="button" size="sm" onClick={() => void save()} disabled={busy}>{busy ? "Saving..." : "Save"}</Button></div>
+  </div>;
 }
 
 function NumberingRow({
@@ -197,6 +262,14 @@ export default function ConfigurationPage() {
   // Company Settings State
   const [company, setCompany] = React.useState<any>(null);
   const [companyForm, setCompanyForm] = React.useState<any>({});
+  const [registrations, setRegistrations] = React.useState<CompanyRegistration[]>([]);
+  const [registrationsError, setRegistrationsError] = React.useState("");
+  const [registrationBusy, setRegistrationBusy] = React.useState(false);
+  const [additionalTaxExpanded, setAdditionalTaxExpanded] = React.useState(false);
+  const [additionalRegistrationsExpanded, setAdditionalRegistrationsExpanded] = React.useState(false);
+  const [newRegistrationType, setNewRegistrationType] = React.useState("");
+  const [newRegistration, setNewRegistration] = React.useState<Partial<CompanyRegistrationInput>>({});
+  const [expandedRegistrationId, setExpandedRegistrationId] = React.useState<string | null>(null);
   const [fiscalSessions, setFiscalSessions] = React.useState<FiscalSessionRecord[]>([]);
   const [activeFiscalSessionId, setActiveFiscalSessionId] = React.useState<string | undefined>();
   const [fiscalSessionLockTarget, setFiscalSessionLockTarget] = React.useState<{ id: string; name: string; lock: boolean } | null>(null);
@@ -251,6 +324,19 @@ export default function ConfigurationPage() {
       setPurchaseTypes(normalizeList<any>(ptRes));
       setCompany(cRes);
       setCompanyForm(cRes);
+      if (cRes?.onboardingCompleted) {
+        try {
+          setRegistrations(await listCompanyRegistrations());
+          setRegistrationsError("");
+        } catch (registrationError: any) {
+          setRegistrations([]);
+          setRegistrationsError(registrationError?.status === 403
+            ? "Viewing registrations requires masters.read permission."
+            : registrationError?.message ?? "Could not load company registrations.");
+        }
+      } else {
+        setRegistrations(Array.isArray(cRes?.registrations) ? cRes.registrations : []);
+      }
       setFiscalSessions(normalizeList<FiscalSessionRecord>(fiscalSessionRes));
       setActiveFiscalSessionId(activeFiscalSession?.id);
       const startAd = activeFiscalSession?.startDate.slice(0, 10) ?? "";
@@ -377,12 +463,59 @@ export default function ConfigurationPage() {
     try {
       const res = await updateCompany(updates);
       setCompany(res);
-      setCompanyForm(res);
+      setCompanyForm((current: any) => ({ ...current, ...res }));
       // Optional: Show success toast/message
     } catch (e: any) {
       setError(e?.message ?? "Failed to update company settings.");
     } finally {
       setBusy(false);
+    }
+  };
+
+  const refreshRegistrations = async () => {
+    try {
+      setRegistrations(await listCompanyRegistrations());
+      setRegistrationsError("");
+    } catch (registrationError: any) {
+      setRegistrationsError(registrationError?.status === 403
+        ? "This operation requires masters.write permission."
+        : registrationError?.message ?? "Could not update company registrations.");
+    }
+  };
+
+  const addRegistration = async () => {
+    if (!company?.onboardingCompleted) {
+      setRegistrationsError("Complete company creation before creating normalized registrations.");
+      return;
+    }
+    if (!newRegistrationType || !newRegistration.number?.trim()) {
+      setRegistrationsError("Select a registration type and enter its registration number.");
+      return;
+    }
+    setRegistrationBusy(true);
+    setRegistrationsError("");
+    try {
+      await createCompanyRegistration({
+        type: newRegistrationType,
+        number: newRegistration.number.trim(),
+        name: newRegistration.name?.trim() || null,
+        issuingAuthority: newRegistration.issuingAuthority?.trim() || null,
+        issuedAt: newRegistration.issuedAt || null,
+        expiresAt: newRegistration.expiresAt || null,
+      });
+      setNewRegistrationType("");
+      setNewRegistration({});
+      await refreshRegistrations();
+    } catch (registrationError: any) {
+      setRegistrationsError(registrationError?.status === 409
+        ? "A registration with this type and number already exists."
+        : registrationError?.status === 403
+          ? "Creating registrations requires masters.write permission."
+          : registrationError?.status === 400
+            ? registrationError.message
+            : registrationError?.message ?? "Could not create company registration.");
+    } finally {
+      setRegistrationBusy(false);
     }
   };
 
@@ -398,9 +531,18 @@ export default function ConfigurationPage() {
         email: companyForm.email,
         ownerName: companyForm.ownerName,
         panVatNumber: companyForm.panVatNumber,
-        companyRegistrationNumber: companyForm.companyRegistrationNumber,
-        localRegistrationNumber: companyForm.localRegistrationNumber,
-        dftqcNumber: companyForm.dftqcNumber,
+        vatNumber: companyForm.vatNumber,
+        taxRegistrationStatus: companyForm.taxRegistrationStatus,
+        tradeName: companyForm.tradeName,
+        legalStructure: companyForm.legalStructure,
+        industry: companyForm.industry,
+        businessActivity: companyForm.industry,
+        website: companyForm.website || null,
+        panRegistrationDate: companyForm.panRegistrationDate || null,
+        vatEffectiveDate: companyForm.vatEffectiveDate || null,
+        taxOfficeName: companyForm.taxOfficeName || null,
+        taxOfficeCode: companyForm.taxOfficeCode || null,
+        taxApplicationReference: companyForm.taxApplicationReference || null,
         tole: companyForm.tole,
         province: companyForm.province,
         district: companyForm.district,
@@ -683,7 +825,7 @@ export default function ConfigurationPage() {
             </span>
           </span>
         </button>
-        {!company?.onboardingCompleted && <Button onClick={completeOnboarding} disabled={busy || loading || !companyAddressComplete}>{busy ? "Saving..." : "Complete Setup"}</Button>}
+        {!company?.onboardingCompleted && <Button type="button" onClick={completeOnboarding} disabled={busy || loading || !companyAddressComplete}>{busy ? "Saving..." : "Complete Setup"}</Button>}
         </div>
         {companyExpanded && <div className="space-y-5 px-5 pb-5 sm:px-6 sm:pb-6">
           <div className="grid gap-4 sm:grid-cols-2">
@@ -691,8 +833,15 @@ export default function ConfigurationPage() {
               <label htmlFor="company-name" className="text-sm font-medium">Company Name{!company?.onboardingCompleted && <span className="text-destructive"> *</span>}</label>
               <Input id="company-name" className="h-11" required={!company?.onboardingCompleted} value={companyForm.name ?? ""} onChange={(event) => setCompanyForm({ ...companyForm, name: event.target.value })} />
             </div>
+            <div className="space-y-2"><label htmlFor="company-trade-name" className="text-sm font-medium">Trade Name</label><Input id="company-trade-name" className="h-11" value={companyForm.tradeName ?? ""} onChange={(event) => setCompanyForm({ ...companyForm, tradeName: event.target.value })} /></div>
+            <div className="space-y-2"><label htmlFor="company-legal-structure" className="text-sm font-medium">Legal Structure *</label><select id="company-legal-structure" className="h-11 w-full border border-input bg-background px-3 text-sm" value={companyForm.legalStructure ?? ""} onChange={(event) => setCompanyForm({ ...companyForm, legalStructure: event.target.value })}><option value="">Select legal structure</option><option>Sole Proprietorship / Private Firm</option><option>Partnership Firm</option><option>Private Limited Company</option><option>Public Limited Company</option><option>Cooperative</option><option>Non-Profit Organization</option><option>Foreign Company / Branch</option><option>Other</option></select></div>
+            <div className="space-y-2"><label htmlFor="company-industry" className="text-sm font-medium">Industry / Business Activity</label><select id="company-industry" className="h-11 w-full border border-input bg-background px-3 text-sm" value={companyForm.industry ?? ""} onChange={(event) => setCompanyForm({ ...companyForm, industry: event.target.value })}><option value="">Select activity</option>{["Retail","Wholesale","Trading & Distribution","Manufacturing","Professional Services","Food & Beverage","Construction","Agriculture","Import & Export","Hospitality","Healthcare","Education","Other"].map((value) => <option key={value}>{value}</option>)}</select></div>
             <div className="space-y-2">
-              <label htmlFor="company-owner-name" className="text-sm font-medium">Owner Name{!company?.onboardingCompleted && <span className="text-destructive"> *</span>}</label>
+              <label htmlFor="company-owner-name" className="text-sm font-medium">
+                {(companyForm.legalStructure ?? "").startsWith("Sole") ? "Proprietor / Authorized Representative" :
+                  (companyForm.legalStructure ?? "").includes("Foreign") ? "Authorized Representative" : "Authorized Representative / Director"}
+                {!company?.onboardingCompleted && <span className="text-destructive"> *</span>}
+              </label>
               <Input id="company-owner-name" className="h-11" required={!company?.onboardingCompleted} value={companyForm.ownerName ?? ""} onChange={(event) => setCompanyForm({ ...companyForm, ownerName: event.target.value })} />
             </div>
             <div className="space-y-2">
@@ -708,20 +857,64 @@ export default function ConfigurationPage() {
               <Input id="company-mobile-number" className="h-11" type="tel" value={companyForm.mobileNumber ?? ""} onChange={(event) => setCompanyForm({ ...companyForm, mobileNumber: event.target.value })} />
             </div>
             <div className="space-y-2">
-              <label htmlFor="company-pan-vat" className="text-sm font-medium">PAN/VAT Number</label>
-              <Input id="company-pan-vat" className="h-11" value={companyForm.panVatNumber ?? ""} onChange={(event) => setCompanyForm({ ...companyForm, panVatNumber: event.target.value })} />
+              <label htmlFor="company-website" className="text-sm font-medium">Website</label>
+              <Input id="company-website" className="h-11" type="url" placeholder="https://example.com" value={companyForm.website ?? ""} onChange={(event) => setCompanyForm({ ...companyForm, website: event.target.value })} />
             </div>
-            <div className="space-y-2">
-              <label htmlFor="company-registration" className="text-sm font-medium">Company Registration Number</label>
-              <Input id="company-registration" className="h-11" value={companyForm.companyRegistrationNumber ?? ""} onChange={(event) => setCompanyForm({ ...companyForm, companyRegistrationNumber: event.target.value })} />
+            <div className="space-y-3 sm:col-span-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <label className="text-sm font-medium">Tax Registration</label>
+                {companyForm.taxRegistrationStatus === "unknown" || companyForm.taxRegistrationStatus === "foreign" ? <span className="text-xs text-muted-foreground">Preserved legacy status: {companyForm.taxRegistrationStatus === "foreign" ? "Foreign" : "Unknown"}</span> : null}
+              </div>
+              <div className="inline-grid w-full grid-cols-2 rounded-xl border bg-muted/20 p-1 sm:w-auto sm:grid-cols-4" role="radiogroup" aria-label="Tax registration status">
+                {[["vat_registered","VAT Registered"],["pan_registered","PAN Only"],["pending","Pending"],["unregistered_business","Unregistered"]].map(([value,label]) => (
+                  <button key={value} type="button" role="radio" aria-checked={companyForm.taxRegistrationStatus === value}
+                    onClick={() => setCompanyForm((current: any) => ({ ...current, taxRegistrationStatus: value, ...(value === "pan_registered" ? { vatNumber: "" } : {}) }))}
+                    className={`h-9 rounded-lg px-3 text-xs font-semibold ${companyForm.taxRegistrationStatus === value ? "bg-background shadow-sm text-primary" : "text-muted-foreground"}`}>{label}</button>
+                ))}
+              </div>
+              {companyForm.legalStructure?.includes("Foreign") && <p className="text-xs text-muted-foreground">Foreign legal structure is independent of local tax registration status.</p>}
             </div>
-            <div className="space-y-2">
-              <label htmlFor="company-local-registration" className="text-sm font-medium">Local Registration Number</label>
-              <Input id="company-local-registration" className="h-11" value={companyForm.localRegistrationNumber ?? ""} onChange={(event) => setCompanyForm({ ...companyForm, localRegistrationNumber: event.target.value })} />
+            {companyForm.taxRegistrationStatus === "vat_registered" ? <div className="space-y-2 sm:col-span-2"><label htmlFor="company-pan-vat" className="text-sm font-medium">PAN / VAT Number</label><Input id="company-pan-vat" className="h-11" placeholder="PAN / VAT number" value={companyForm.vatNumber ?? companyForm.panVatNumber ?? companyForm.panNumber ?? ""} onChange={(event) => setCompanyForm({ ...companyForm, panVatNumber: event.target.value, panNumber: event.target.value, vatNumber: event.target.value })} /></div> : companyForm.taxRegistrationStatus === "pan_registered" ? <div className="space-y-2 sm:col-span-2"><label htmlFor="company-pan" className="text-sm font-medium">PAN Number</label><Input id="company-pan" className="h-11" placeholder="PAN number" value={companyForm.panVatNumber ?? companyForm.panNumber ?? ""} onChange={(event) => setCompanyForm({ ...companyForm, panVatNumber: event.target.value, panNumber: event.target.value, vatNumber: "" })} /></div> : null}
+            <div className="sm:col-span-2 rounded-xl border">
+              <button type="button" className="flex w-full items-center justify-between px-4 py-3 text-left" onClick={() => setAdditionalTaxExpanded((open) => !open)} aria-expanded={additionalTaxExpanded}>
+                <span className="text-sm font-semibold">Additional Tax Details</span>{additionalTaxExpanded ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
+              </button>
+              {additionalTaxExpanded && <div className="grid gap-3 border-t p-4 sm:grid-cols-2">
+                <label className="space-y-1 text-xs font-medium">PAN Registration Date<Input type="date" value={companyForm.panRegistrationDate?.slice(0,10) ?? ""} onChange={(event) => setCompanyForm((current: any) => ({ ...current, panRegistrationDate: event.target.value || null }))} /></label>
+                <label className="space-y-1 text-xs font-medium">VAT Effective Date<Input type="date" value={companyForm.vatEffectiveDate?.slice(0,10) ?? ""} onChange={(event) => setCompanyForm((current: any) => ({ ...current, vatEffectiveDate: event.target.value || null }))} /></label>
+                <label className="space-y-1 text-xs font-medium">Tax Office Name / Metadata<Input value={companyForm.taxOfficeName ?? ""} placeholder="Manual entry" onChange={(event) => setCompanyForm((current: any) => ({ ...current, taxOfficeName: event.target.value }))} /></label>
+                <label className="space-y-1 text-xs font-medium">Tax Office Code<Input value={companyForm.taxOfficeCode ?? ""} placeholder="Manual entry" onChange={(event) => setCompanyForm((current: any) => ({ ...current, taxOfficeCode: event.target.value }))} /></label>
+                <label className="space-y-1 text-xs font-medium sm:col-span-2">Registration Application Reference<Input value={companyForm.taxApplicationReference ?? ""} onChange={(event) => setCompanyForm((current: any) => ({ ...current, taxApplicationReference: event.target.value }))} /></label>
+                <p className="text-xs text-muted-foreground sm:col-span-2">Official tax-office master data is not verified in this interface. The fields above use manual entry.</p>
+              </div>}
             </div>
-            <div className="space-y-2">
-              <label htmlFor="company-dftqc" className="text-sm font-medium">DFTQC Number</label>
-              <Input id="company-dftqc" className="h-11" value={companyForm.dftqcNumber ?? ""} onChange={(event) => setCompanyForm({ ...companyForm, dftqcNumber: event.target.value })} />
+            <div className="sm:col-span-2 rounded-xl border">
+              <div className="flex items-center justify-between px-4 py-3">
+                <button type="button" className="flex flex-1 items-center justify-between text-left" onClick={() => setAdditionalRegistrationsExpanded((open) => !open)} aria-expanded={additionalRegistrationsExpanded}>
+                  <span className="text-sm font-semibold">Additional Registrations</span>{additionalRegistrationsExpanded ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
+                </button>
+                {company?.onboardingCompleted && <Button type="button" size="sm" variant="outline" onClick={() => setAdditionalRegistrationsExpanded(true)}>+ Add Registration</Button>}
+              </div>
+              {additionalRegistrationsExpanded && <div className="space-y-3 border-t p-4">
+                {registrationsError && <p role="alert" className="rounded-lg border border-red-200 p-2 text-xs text-red-700">{registrationsError}</p>}
+                {company?.onboardingCompleted ? <>
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <label className="space-y-1 text-xs font-medium">Registration Type<select className="h-10 w-full border border-input bg-background px-3 text-sm" value={newRegistrationType} onChange={(event) => setNewRegistrationType(event.target.value)}><option value="">Select registration</option><option value="municipal_registration">Municipal Registration</option><option value="industry_registration">Industry Registration</option><option value="dftqc_license">DFTQC License</option><option value="exim_code">EXIM Code</option><option value="excise_license">Excise License</option><option value="social_security_fund">Social Security Fund</option><option value="other_registration">Other Registration</option></select></label>
+                    {newRegistrationType === "other_registration" && <label className="space-y-1 text-xs font-medium">Custom Name<Input value={newRegistration.name ?? ""} onChange={(event) => setNewRegistration((current) => ({ ...current, name: event.target.value }))} /></label>}
+                    <label className="space-y-1 text-xs font-medium">Registration Number<Input value={newRegistration.number ?? ""} onChange={(event) => setNewRegistration((current) => ({ ...current, number: event.target.value }))} /></label>
+                    <label className="space-y-1 text-xs font-medium">Issuing Authority<Input value={newRegistration.issuingAuthority ?? ""} onChange={(event) => setNewRegistration((current) => ({ ...current, issuingAuthority: event.target.value }))} /></label>
+                    <label className="space-y-1 text-xs font-medium">Issue Date<Input type="date" value={newRegistration.issuedAt?.slice(0,10) ?? ""} onChange={(event) => setNewRegistration((current) => ({ ...current, issuedAt: event.target.value || undefined }))} /></label>
+                    <label className="space-y-1 text-xs font-medium">Expiry Date<Input type="date" value={newRegistration.expiresAt?.slice(0,10) ?? ""} onChange={(event) => setNewRegistration((current) => ({ ...current, expiresAt: event.target.value || undefined }))} /></label>
+                  </div>
+                  <div className="flex justify-end"><Button type="button" size="sm" onClick={() => void addRegistration()} disabled={registrationBusy}>{registrationBusy ? "Saving..." : "Add Registration"}</Button></div>
+                </> : <p className="text-xs text-muted-foreground">Complete company creation before creating normalized registrations.</p>}
+                {registrations.map((registration) => <div key={registration.id} className="rounded-lg border">
+                  <button type="button" className="flex w-full items-center justify-between px-3 py-2 text-left" onClick={() => setExpandedRegistrationId(expandedRegistrationId === registration.id ? null : registration.id)}>
+                    <span className="text-sm font-medium">{registration.name || registration.type.replace(/_/g, " ")} — {registration.number}</span>{expandedRegistrationId === registration.id ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
+                  </button>
+                  {expandedRegistrationId === registration.id && <RegistrationEditorDesktop registration={registration} onSaved={refreshRegistrations} onDeleted={refreshRegistrations} setError={setRegistrationsError} />}
+                </div>)}
+              </div>}
             </div>
             <div className="sm:col-span-2 border-t border-border pt-5 mt-1">
               <h3 className="text-sm font-semibold">Address</h3>
@@ -781,7 +974,7 @@ export default function ConfigurationPage() {
             </div>
           </div>
           <div className="flex justify-end gap-3">
-          {company?.onboardingCompleted && <Button variant="outline" onClick={() => saveCompanySettings({ name: companyForm.name, address: companyForm.address, phone: companyForm.phone, mobileNumber: companyForm.mobileNumber, email: companyForm.email?.trim() || null, ownerName: companyForm.ownerName, panVatNumber: companyForm.panVatNumber, companyRegistrationNumber: companyForm.companyRegistrationNumber, localRegistrationNumber: companyForm.localRegistrationNumber, dftqcNumber: companyForm.dftqcNumber, province: companyForm.province, district: companyForm.district, localLevel: companyForm.localLevel, ward: companyForm.ward, tole: companyForm.tole })} disabled={busy || loading}>Save Company Information</Button>}
+          {company?.onboardingCompleted && <Button type="button" variant="outline" onClick={() => saveCompanySettings({ name: companyForm.name, address: companyForm.address, phone: companyForm.phone, mobileNumber: companyForm.mobileNumber, email: companyForm.email?.trim() || null, ownerName: companyForm.ownerName, tradeName: companyForm.tradeName, legalStructure: companyForm.legalStructure, industry: companyForm.industry, businessActivity: companyForm.industry, website: companyForm.website || null, panVatNumber: companyForm.panVatNumber, vatNumber: companyForm.vatNumber, taxRegistrationStatus: companyForm.taxRegistrationStatus, panRegistrationDate: companyForm.panRegistrationDate || null, vatEffectiveDate: companyForm.vatEffectiveDate || null, taxOfficeName: companyForm.taxOfficeName || null, taxOfficeCode: companyForm.taxOfficeCode || null, taxApplicationReference: companyForm.taxApplicationReference || null, province: companyForm.province, district: companyForm.district, localLevel: companyForm.localLevel, ward: companyForm.ward, tole: companyForm.tole })} disabled={busy || loading}>Save Company Information</Button>}
           </div>
         </div>}
       </section>

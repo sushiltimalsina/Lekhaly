@@ -123,6 +123,10 @@ export async function listSalesOrders(params?: {
     });
 }
 
+export async function deleteSalesOrderDraft(id: string) {
+    return apiRequest<any>({ method: "DELETE", path: `/sales-orders/${id}/draft` });
+}
+
 export async function cancelSalesOrder(id: string) {
     return apiRequest<any>({
         method: "POST",

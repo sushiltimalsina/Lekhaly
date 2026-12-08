@@ -27,6 +27,7 @@ import {
     previewVoucher,
     postVoucher,
     voidVoucher,
+    deleteVoucherDraft,
     listVoucherAttachments,
     getVoucherAttachmentUrl,
     deleteVoucherAttachment,
@@ -279,14 +280,15 @@ export default function VoucherDetailPage() {
                                     </DropdownMenuItem>
                                 )}
                                 {/* Add edit action if draft */}
-                                {status === "draft" && (
+                                {status === "draft" && <>
                                     <DropdownMenuItem
-                                        onClick={() => navigate(`/${voucher.voucherType}s/create?id=${id}`)}
+                                        onClick={() => navigate(`/${voucher.voucherType}s/create?id=${id}&edit=1`)}
                                         className="flex items-center gap-2 text-slate-700 rounded-xl px-3 py-2.5 font-bold text-xs uppercase tracking-widest"
                                     >
                                         Edit Draft
                                     </DropdownMenuItem>
-                                )}
+                                    <DropdownMenuItem onClick={async () => { if (window.confirm("Delete this draft?")) { await deleteVoucherDraft(id!); navigate("/vouchers"); } }} className="text-red-600">Delete Draft</DropdownMenuItem>
+                                </>}
                             </DropdownMenuContent>
                         </DropdownMenu>
                     )}

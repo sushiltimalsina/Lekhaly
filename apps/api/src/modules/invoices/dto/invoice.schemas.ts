@@ -5,7 +5,8 @@ export const InvoiceItemSchema = z.object({
   originalLineId: z.string().uuid().optional(),
   itemId: z.string().uuid().optional(),
   description: z.string().trim().max(255).optional(),
-  qty: z.number().positive(),
+  qty: z.number().nonnegative().default(0),
+  adjustmentAmount: z.number().positive().optional(),
   rate: z.number().nonnegative(),
   taxCodeId: z.string().uuid().optional(),
   taxCodeIds: z.array(z.string().uuid()).optional(),
@@ -53,6 +54,16 @@ export const CreateInvoiceDraftSchema = z.object({
       if (!item.itemId) {
         ctx.addIssue({ code: "custom", message: "Select an item or service", path: ["items", index, "itemId"] });
       }
+    });
+  }
+  if (data.type === "sales_return" && data.returnStockMode !== "financial_only") {
+    data.items.forEach((item, index) => {
+      if (item.qty <= 0) ctx.addIssue({ code: "custom", message: "Return quantity is required", path: ["items", index, "qty"] });
+    });
+  }
+  if (data.type === "sales_return" && data.returnStockMode === "financial_only") {
+    data.items.forEach((item, index) => {
+      if (item.adjustmentAmount == null && item.qty <= 0) ctx.addIssue({ code: "custom", message: "Adjustment amount is required for value adjustments", path: ["items", index, "adjustmentAmount"] });
     });
   }
 });

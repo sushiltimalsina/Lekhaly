@@ -40,7 +40,7 @@ async function expectPartyIdentity(page: import("@playwright/test").Page) {
 async function selectSearchResult(page: import("@playwright/test").Page, name: string) {
   const search = page.getByPlaceholder(/Type to search/);
   await search.fill(name);
-  await page.getByText(name, { exact: true }).last().click();
+  await page.getByText(name, { exact: false }).last().click();
 }
 
 test("desktop sales invoice shows customer PAN, VAT and address", async ({ page }) => {
@@ -176,20 +176,26 @@ test("desktop purchase invoice saves a draft without posting-only payment and su
 
 test("desktop sales return shows source customer PAN, VAT and address", async ({ page }) => {
   await stubEditorApis(page, "customer");
-  const source = { id: "sales-source", type: "sales", status: "posted", invoiceNo: "INV-1", party, items: [] };
+  const source = { id: "sales-source", type: "sales", status: "posted", invoiceNo: "INV-1", partyId: party.id, party, receivableAccountId: "ar-1", items: [] };
   await page.route("**/v1/invoices?**", (route) => route.fulfill({ json: [source] }));
   await page.route("**/v1/invoices/sales-source", (route) => route.fulfill({ json: source }));
   await page.goto("/sales-return/create", { waitUntil: "domcontentloaded" });
-  await page.getByLabel("Original sales invoice").selectOption("sales-source");
+  await page.getByRole("button").filter({ hasText: "Search customer" }).click();
+  await selectSearchResult(page, "Dual Tax Party");
+  await page.getByRole("button").filter({ hasText: "Search original invoice" }).click();
+  await selectSearchResult(page, "INV-1");
   await expectPartyIdentity(page);
 });
 
 test("desktop purchase return shows source supplier PAN, VAT and address", async ({ page }) => {
   await stubEditorApis(page, "supplier");
-  const source = { id: "purchase-source", voucherType: "purchase", status: "posted", voucherNumber: "PUR-1", party, lines: [] };
+  const source = { id: "purchase-source", voucherType: "purchase", status: "posted", voucherNumber: "PUR-1", partyId: party.id, party, lines: [] };
   await page.route("**/v1/vouchers?**", (route) => route.fulfill({ json: [source] }));
   await page.route("**/v1/vouchers/purchase-source", (route) => route.fulfill({ json: source }));
   await page.goto("/purchase-return/create", { waitUntil: "domcontentloaded" });
-  await page.getByLabel("Original purchase invoice").selectOption("purchase-source");
+  await page.getByRole("button").filter({ hasText: "Search vendor" }).click();
+  await selectSearchResult(page, "Dual Tax Party");
+  await page.getByRole("button").filter({ hasText: "Search original invoice" }).click();
+  await selectSearchResult(page, "PUR-1");
   await expectPartyIdentity(page);
 });

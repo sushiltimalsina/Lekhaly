@@ -45,24 +45,34 @@ async function expectImportedHsVisible(page: import("@playwright/test").Page) {
 }
 
 test("sales return header shows both PAN and VAT from the original customer", async ({ page }) => {
-  const source = { id: "sales-source", type: "sales", status: "posted", invoiceNo: "INV-1", party: sourceParty, items: [] };
+  const source = { id: "sales-source", type: "sales", status: "posted", invoiceNo: "INV-1", partyId: sourceParty.id, party: sourceParty, receivableAccountId: "ar-1", items: [] };
   await page.route("**/v1/invoices?**", (route) => route.fulfill({ json: [source] }));
   await page.route("**/v1/invoices/sales-source", (route) => route.fulfill({ json: source }));
 
   await page.goto("/sales-return/create");
-  await page.getByLabel("Original sales invoice").selectOption("sales-source");
+  await page.getByRole("button").filter({ hasText: "Search customer" }).click();
+  await page.getByPlaceholder(/Type to search/).fill("Dual Tax Party");
+  await page.getByText("Dual Tax Party", { exact: true }).last().click();
+  await page.getByRole("button").filter({ hasText: "Search original invoice" }).click();
+  await page.getByPlaceholder(/Type to search/).fill("INV-1");
+  await page.getByText("INV-1 · Dual Tax Party").click();
   await expect(page.getByText("PAN 111111111")).toBeVisible();
   await expect(page.getByText("VAT 222222222")).toBeVisible();
   await expect(page.getByText("42 Test Road")).toBeVisible();
 });
 
 test("purchase return header shows both PAN and VAT from the original supplier", async ({ page }) => {
-  const source = { id: "purchase-source", voucherType: "purchase", status: "posted", voucherNumber: "PUR-1", party: sourceParty, lines: [] };
+  const source = { id: "purchase-source", voucherType: "purchase", status: "posted", voucherNumber: "PUR-1", partyId: sourceParty.id, party: sourceParty, lines: [] };
   await page.route("**/v1/vouchers?**", (route) => route.fulfill({ json: [source] }));
   await page.route("**/v1/vouchers/purchase-source", (route) => route.fulfill({ json: source }));
 
   await page.goto("/purchase-return/create");
-  await page.getByLabel("Original purchase invoice").selectOption("purchase-source");
+  await page.getByRole("button").filter({ hasText: "Search vendor" }).click();
+  await page.getByPlaceholder(/Type to search/).fill("Dual Tax Party");
+  await page.getByText("Dual Tax Party", { exact: true }).last().click();
+  await page.getByRole("button").filter({ hasText: "Search original invoice" }).click();
+  await page.getByPlaceholder(/Type to search/).fill("PUR-1");
+  await page.getByText("PUR-1 · Dual Tax Party").click();
   await expect(page.getByText("PAN 111111111")).toBeVisible();
   await expect(page.getByText("VAT 222222222")).toBeVisible();
   await expect(page.getByText("42 Test Road")).toBeVisible();

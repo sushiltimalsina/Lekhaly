@@ -18,7 +18,7 @@ import {
 import PageHeader from "@/components/app/page-header";
 import StatusBadge, { DocStatus } from "@/components/app/status-badge";
 import { MoneyText } from "@/components/app/money";
-import { listVouchers, VoucherType } from "@/lib/api/vouchers";
+import { listVouchers, deleteVoucherDraft, VoucherType } from "@/lib/api/vouchers";
 import { useDateFormat } from "@/lib/date-format";
 import { getDateDisplay } from "@/lib/dates/display";
 import { cn } from "@/lib/utils";
@@ -45,6 +45,8 @@ export default function VouchersListPage() {
 
   const [loading, setLoading] = React.useState(true);
   const [vouchers, setVouchers] = React.useState<any[]>([]);
+  const [selectedIds, setSelectedIds] = React.useState<string[]>([]);
+  const [selectionMode, setSelectionMode] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
 
   const [filters, setFilters] = React.useState({
@@ -70,6 +72,13 @@ export default function VouchersListPage() {
     const draftCount = vouchers.filter(v => v.status === "draft").length;
     return { totalDebit, draftCount };
   }, [vouchers]);
+  const selectedRows = vouchers.filter((row) => selectedIds.includes(row.id));
+  const canDeleteSelected = selectedRows.length > 0 && selectedRows.every((row) => row.status === "draft");
+  async function removeSelectedDrafts() {
+    if (!canDeleteSelected || !window.confirm(`Delete ${selectedRows.length} selected draft(s)?`)) return;
+    try { await Promise.all(selectedRows.map((row) => deleteVoucherDraft(row.id))); setSelectedIds([]); setSelectionMode(false); await load(); }
+    catch (e: any) { setError(e?.message ?? "Failed to delete selected drafts"); }
+  }
 
   async function load() {
     setLoading(true);
@@ -206,6 +215,7 @@ export default function VouchersListPage() {
         onFilterChange={handleFilterChange}
         filterOptions={filterOptions}
       />
+      <div className="flex items-center justify-between rounded-xl border bg-card px-4 py-3 text-sm"><span>{selectionMode ? `${selectedIds.length} selected` : "Draft actions"}</span>{selectionMode ? <Button variant="outline" disabled={!canDeleteSelected} onClick={() => void removeSelectedDrafts()} className="text-red-600">Delete Selected Drafts</Button> : <Button variant="outline" onClick={() => setSelectionMode(true)} className="text-red-600">Delete Drafts</Button>}</div>
 
       {/* Content */}
       <div className="overflow-hidden rounded-[28px] border border-slate-200 bg-white shadow-xl shadow-slate-200/40 dark:border-slate-800 dark:bg-slate-950 dark:shadow-none flex flex-col">
@@ -225,7 +235,7 @@ export default function VouchersListPage() {
               <table className="w-full text-sm text-left">
                 <thead>
                   <tr className="border-b border-slate-100 dark:border-slate-800 bg-slate-50/30 dark:bg-slate-900/30">
-                    <th className={cn("px-6 font-black text-slate-400 uppercase tracking-widest text-[10px]", compactMode ? "py-3" : "py-4")}>Date Identity</th>
+                    {selectionMode && <th className={cn("px-6 font-black text-slate-400 uppercase tracking-widest text-[10px]", compactMode ? "py-3" : "py-4")}><input type="checkbox" aria-label="Select all visible vouchers" checked={vouchers.length > 0 && vouchers.every((row) => selectedIds.includes(row.id))} onChange={(event) => setSelectedIds(event.target.checked ? vouchers.map((row) => row.id) : [])} /></th>}<th className={cn("px-6 font-black text-slate-400 uppercase tracking-widest text-[10px]", compactMode ? "py-3" : "py-4")}>Date Identity</th>
                     <th className={cn("px-6 font-black text-slate-400 uppercase tracking-widest text-[10px]", compactMode ? "py-3" : "py-4")}>Voucher Reference</th>
                     <th className={cn("px-6 font-black text-slate-400 uppercase tracking-widest text-[10px]", compactMode ? "py-3" : "py-4")}>Category</th>
                     <th className={cn("px-6 font-black text-slate-400 uppercase tracking-widest text-[10px]", compactMode ? "py-3" : "py-4")}>Party Context</th>
@@ -251,6 +261,7 @@ export default function VouchersListPage() {
                         onClick={() => navigate(`/vouchers/${v.id}`)}
                         className="group cursor-pointer hover:bg-indigo-50/20 dark:hover:bg-indigo-900/10 transition-colors"
                       >
+                        {selectionMode && <td className={`px-6 ${py} whitespace-nowrap`} onClick={(event) => event.stopPropagation()}><input type="checkbox" aria-label={`Select ${v.voucherNumber || v.id}`} checked={selectedIds.includes(v.id)} onChange={(event) => setSelectedIds((current) => event.target.checked ? [...current, v.id] : current.filter((id) => id !== v.id))} /></td>}
                         <td className={`px-6 ${py} whitespace-nowrap`}>
                           <div className="flex flex-col">
                             <span className="font-bold text-slate-700 dark:text-slate-200">{dateInfo.primary}</span>

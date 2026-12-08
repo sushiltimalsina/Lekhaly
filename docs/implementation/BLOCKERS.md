@@ -1,5 +1,9 @@
 # Current blockers
 
+## Local API schema drift — resolved 2026-12-08
+
+- The configured local database was behind the checked-out Prisma schema. Five pending migrations through `20261208190000` were applied successfully and Prisma Client was regenerated. Restart the API process, then recheck dashboard, PDF and outbox requests.
+
 ## F29 — NFRS 15 recognition policy
 
 - Needed: approved policy for performance obligations, recognition timing, contract modifications, variable consideration, and reversals.

@@ -989,6 +989,21 @@ export class AuthService {
         mobileNumber: true,
         email: true,
         ownerName: true,
+        tradeName: true,
+        legalStructure: true,
+        industry: true,
+        website: true,
+        registrationDate: true,
+        registrationAuthority: true,
+        country: true,
+        stateRegion: true,
+        city: true,
+        postalCode: true,
+        taxOffice: true,
+        panRegistrationDate: true,
+        vatEffectiveDate: true,
+        registrationApplicationReference: true,
+        additionalRegistrations: true,
         panNumber: true,
         vatNumber: true,
         panVatNumber: true,
@@ -1008,7 +1023,7 @@ export class AuthService {
   async updateCompany(userId: string, dto: {
     name?: string;
     baseCurrency?: string;
-    taxRegistrationStatus?: "unknown" | "vat_registered" | "pan_registered" | "unregistered_business" | "foreign";
+    taxRegistrationStatus?: "unknown" | "vat_registered" | "pan_registered" | "pending" | "unregistered_business" | "foreign";
     timezone?: string;
     fiscalYearStartMonth?: number;
     invoicePrefix?: string;
@@ -1049,6 +1064,21 @@ export class AuthService {
     mobileNumber?: string | null;
     email?: string | null;
     ownerName?: string | null;
+    tradeName?: string | null;
+    legalStructure?: string | null;
+    industry?: string | null;
+    website?: string | null;
+    registrationDate?: string | null;
+    registrationAuthority?: string | null;
+    country?: string | null;
+    stateRegion?: string | null;
+    city?: string | null;
+    postalCode?: string | null;
+    taxOffice?: string | null;
+    panRegistrationDate?: string | null;
+    vatEffectiveDate?: string | null;
+    registrationApplicationReference?: string | null;
+    additionalRegistrations?: unknown;
     panNumber?: string;
     vatNumber?: string;
     panVatNumber?: string | null;
@@ -1069,10 +1099,15 @@ export class AuthService {
 
     const company = await this.prisma.company.findUnique({ where: { id: user.companyId } });
     if (!company) throw new UnauthorizedException();
+    const nextStatus = dto.taxRegistrationStatus ?? company.taxRegistrationStatus;
+    const nextPan = dto.panNumber === undefined ? company.panNumber : dto.panNumber;
+    // Nepal commonly uses the same taxpayer identifier for PAN and VAT.
+    // Accept the single PAN/VAT value from the UI for VAT-registered companies.
+    const nextVat = dto.vatNumber === undefined ? (nextStatus === "vat_registered" ? (nextPan ?? company.vatNumber) : company.vatNumber) : dto.vatNumber;
     validateRegistrationIdentifiers({
-      status: dto.taxRegistrationStatus ?? company.taxRegistrationStatus,
-      panNumber: dto.panNumber === undefined ? company.panNumber : dto.panNumber,
-      vatNumber: dto.vatNumber === undefined ? company.vatNumber : dto.vatNumber,
+      status: nextStatus,
+      panNumber: nextPan,
+      vatNumber: nextVat,
       label: "Company"
     });
 
@@ -1122,8 +1157,23 @@ export class AuthService {
         mobileNumber: dto.mobileNumber !== undefined ? dto.mobileNumber : undefined,
         email: dto.email !== undefined ? dto.email : undefined,
         ownerName: dto.ownerName !== undefined ? dto.ownerName : undefined,
+        tradeName: dto.tradeName !== undefined ? dto.tradeName : undefined,
+        legalStructure: dto.legalStructure !== undefined ? dto.legalStructure : undefined,
+        industry: dto.industry !== undefined ? dto.industry : undefined,
+        website: dto.website !== undefined ? dto.website : undefined,
+        registrationDate: dto.registrationDate !== undefined ? (dto.registrationDate ? new Date(dto.registrationDate) : null) : undefined,
+        registrationAuthority: dto.registrationAuthority !== undefined ? dto.registrationAuthority : undefined,
+        country: dto.country !== undefined ? dto.country : undefined,
+        stateRegion: dto.stateRegion !== undefined ? dto.stateRegion : undefined,
+        city: dto.city !== undefined ? dto.city : undefined,
+        postalCode: dto.postalCode !== undefined ? dto.postalCode : undefined,
+        taxOffice: dto.taxOffice !== undefined ? dto.taxOffice : undefined,
+        panRegistrationDate: dto.panRegistrationDate !== undefined ? (dto.panRegistrationDate ? new Date(dto.panRegistrationDate) : null) : undefined,
+        vatEffectiveDate: dto.vatEffectiveDate !== undefined ? (dto.vatEffectiveDate ? new Date(dto.vatEffectiveDate) : null) : undefined,
+        registrationApplicationReference: dto.registrationApplicationReference !== undefined ? dto.registrationApplicationReference : undefined,
+        additionalRegistrations: dto.additionalRegistrations as any,
         panNumber: dto.panNumber ?? undefined,
-        vatNumber: dto.vatNumber ?? undefined,
+        vatNumber: nextVat ?? undefined,
         panVatNumber: dto.panVatNumber !== undefined ? dto.panVatNumber : undefined,
         companyRegistrationNumber: dto.companyRegistrationNumber !== undefined ? dto.companyRegistrationNumber : undefined,
         localRegistrationNumber: dto.localRegistrationNumber !== undefined ? dto.localRegistrationNumber : undefined,
@@ -1179,6 +1229,21 @@ export class AuthService {
         mobileNumber: true,
         email: true,
         ownerName: true,
+        tradeName: true,
+        legalStructure: true,
+        industry: true,
+        website: true,
+        registrationDate: true,
+        registrationAuthority: true,
+        country: true,
+        stateRegion: true,
+        city: true,
+        postalCode: true,
+        taxOffice: true,
+        panRegistrationDate: true,
+        vatEffectiveDate: true,
+        registrationApplicationReference: true,
+        additionalRegistrations: true,
         panNumber: true,
         vatNumber: true,
         panVatNumber: true,

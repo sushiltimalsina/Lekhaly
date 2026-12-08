@@ -1,4 +1,5 @@
 // apps/desktop/src/pages/vouchers/receipt-create.tsx
+import { validateBalancedVoucherDraft } from "@lekhaly/core";
 import * as React from "react";
 import PageHeader from "@/components/app/page-header";
 import { DualDateInput } from "@/components/app/dual-date-input";
@@ -115,6 +116,11 @@ export default function ReceiptCreatePage() {
     };
 
     const onSave = async () => {
+        const validationError = validateBalancedVoucherDraft(form.date, lines, "Receipt");
+        if (validationError) {
+            setError(validationError);
+            return;
+        }
         if (!totals.balanced) {
             setError("Receipt must be balanced.");
             return;

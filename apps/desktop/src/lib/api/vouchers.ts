@@ -98,6 +98,10 @@ export async function updateVoucherDraft(id: string, input: VoucherDraftInput) {
   });
 }
 
+export async function deleteVoucherDraft(id: string) {
+  return apiRequest<any>({ method: "DELETE", path: `/vouchers/${id}/draft` });
+}
+
 export async function getVoucher(id: string) {
   return apiRequest<any>({
     method: "GET",

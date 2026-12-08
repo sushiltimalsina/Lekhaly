@@ -280,6 +280,17 @@ export class SalesOrdersService {
         });
     }
 
+    async deleteDraft(user: AuthUser, id: string) {
+        return this.prisma.$transaction(async (tx) => {
+            const order = await tx.salesOrder.findFirst({ where: { id, companyId: user.companyId }, select: { status: true, invoice: { select: { id: true } } } });
+            if (!order) throw new NotFoundException("Sales order not found");
+            if (order.status !== SalesOrderStatus.draft || order.invoice) throw new BadRequestException("Only unlinked draft sales orders can be deleted");
+            await tx.salesOrderItem.deleteMany({ where: { orderId: id } });
+            await tx.salesOrderSundry.deleteMany({ where: { orderId: id } });
+            return tx.salesOrder.delete({ where: { id } });
+        });
+    }
+
     async list(user: AuthUser, filters: any) {
         const where: Prisma.SalesOrderWhereInput = { companyId: user.companyId };
         if (filters.status) where.status = filters.status;

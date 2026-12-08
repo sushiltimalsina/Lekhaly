@@ -7,7 +7,7 @@ import PageHeader from "@/components/app/page-header";
 import StatusBadge, { DocStatus } from "@/components/app/status-badge";
 import { MoneyText } from "@/components/app/money";
 import ConfirmDialog from "@/components/app/confirm-dialog";
-import { getVoucher, postVoucher, voidVoucher, listVoucherAttachments } from "@/lib/api/vouchers";
+import { getVoucher, postVoucher, voidVoucher, deleteVoucherDraft, listVoucherAttachments } from "@/lib/api/vouchers";
 import { useDateFormat } from "@/lib/date-format";
 import { getDateDisplay } from "@/lib/dates/display";
 import RegisterBackButton from "@/components/app/register-back-button";
@@ -160,9 +160,13 @@ export default function PurchaseReturnDetailPage() {
                             <Printer className="mr-2 h-4 w-4" /> Print
                         </Button>
                         {status === "draft" && (
+                            <>
+                            <Button variant="outline" onClick={() => navigate(`/purchase-return/create?id=${id}&edit=1`)}>Edit Draft</Button>
+                            <Button variant="outline" onClick={async () => { if (window.confirm("Delete this draft?")) { await deleteVoucherDraft(id!); navigate("/purchase-return"); } }} className="text-red-600">Delete Draft</Button>
                             <Button onClick={() => setConfirmPost(true)} className="rounded-full bg-slate-900 text-white hover:bg-slate-800 px-6 shadow-lg shadow-slate-200 dark:shadow-none">
                                 <CheckCircle2 className="mr-2 h-4 w-4" /> Post Return
                             </Button>
+                            </>
                         )}
                         <Button variant="ghost" size="icon" className="h-10 w-10 rounded-full border border-transparent hover:border-slate-200 dark:hover:border-slate-800">
                             <MoreVertical className="h-5 w-5" />
