@@ -5,6 +5,7 @@ import { apiRequest } from "./client";
 export type PartyRecord = {
   id: string;
   name: string;
+  baseCurrency?: string | null;
   type?: "customer" | "supplier" | "both";
   email?: string | null;
   phone?: string | null;
@@ -29,6 +30,15 @@ export type PartyRecord = {
   supplierAdvanceBalance?: number | string;
   unagedOpeningReceivableBalance?: number | string;
   unagedOpeningPayableBalance?: number | string;
+  advanceAccountBalances?: Array<{
+    accountId: string;
+    accountCode: string;
+    accountName: string;
+    partyRole: "customer" | "supplier";
+    controlPurpose: string;
+    ledgerBalance: number | string;
+    availableBalance: number | string;
+  }>;
   netFinancialExposure?: number | string;
   financialPosition?: "net_debit" | "net_credit" | "net_zero";
   overdueReceivable?: number | string;

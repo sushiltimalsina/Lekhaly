@@ -64,6 +64,7 @@ async function loadControlAccounts(): Promise<AccountRecord[]> {
 }
 
 export function PartyAdvanceApplicationsPanel({ party, onPartyRefresh }: Props) {
+  const [freshParty, setFreshParty] = useState(party);
   const [balances, setBalances] = useState<OpenBalance[]>([]);
   const [openingDetails, setOpeningDetails] = useState<PartyOpeningBalanceDetail[]>([]);
   const [accounts, setAccounts] = useState<AccountRecord[]>([]);
@@ -88,6 +89,8 @@ export function PartyAdvanceApplicationsPanel({ party, onPartyRefresh }: Props) 
   const applicationKey = useRef<{ fingerprint: string; key: string } | null>(null);
   const reversalKeys = useRef<Record<string, { fingerprint: string; key: string }>>({});
 
+  useEffect(() => { setFreshParty(party); }, [party]);
+
   const allowedRoles: Array<"customer" | "supplier"> = party.type === "both"
     ? ["customer", "supplier"]
     : party.type === "supplier"
@@ -111,7 +114,9 @@ export function PartyAdvanceApplicationsPanel({ party, onPartyRefresh }: Props) 
     setOpeningDetails(details.data);
     setAccounts(controlAccounts);
     setBaseCurrency(currency);
-    onPartyRefresh(await getParty(party.id));
+    const refreshedParty = await getParty(party.id);
+    setFreshParty(refreshedParty);
+    onPartyRefresh(refreshedParty);
   }, [onPartyRefresh, party.id, party.openingVoucherId]);
 
   const loadHistory = useCallback(async () => {
@@ -211,11 +216,20 @@ export function PartyAdvanceApplicationsPanel({ party, onPartyRefresh }: Props) 
     return result;
   }, [accountById, balances, baseCurrency, openingDetails, selectedRole]);
 
-  const availableAdvance = selectedRole === "customer"
-    ? Number(party.customerAdvanceBalance || 0)
+  const aggregateAvailableAdvance = selectedRole === "customer"
+    ? Number(freshParty.customerAdvanceBalance || 0)
     : selectedRole === "supplier"
-      ? Number(party.supplierAdvanceBalance || 0)
+      ? Number(freshParty.supplierAdvanceBalance || 0)
       : 0;
+  const selectedAccountBalance = advanceAccountId
+    ? freshParty.advanceAccountBalances?.find((balance) =>
+      balance.accountId === advanceAccountId &&
+      balance.partyRole === selectedRole
+    )
+    : undefined;
+  const availableAdvance = selectedAccountBalance
+    ? Number(selectedAccountBalance.availableBalance || 0)
+    : aggregateAvailableAdvance;
   const allocations = targets
     .map((target) => ({ target, amount: Number(amounts[target.key] || 0) }))
     .filter((allocation) => allocation.amount > 0);
@@ -348,7 +362,15 @@ export function PartyAdvanceApplicationsPanel({ party, onPartyRefresh }: Props) 
               {selectedRole && (
                 <>
                   <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-                    <div className="rounded-md border p-3"><div className="text-xs text-muted-foreground">Available {selectedRole} advances</div><strong>{money(availableAdvance)} {baseCurrency}</strong><p className="mt-1 text-xs text-muted-foreground">Aggregate server balance across advance accounts.</p></div>
+                    <div className="rounded-md border p-3">
+                      <div className="text-xs text-muted-foreground">Available {selectedRole} advances</div>
+                      <strong>{money(availableAdvance)} {baseCurrency}</strong>
+                      <p className="mt-1 text-xs text-muted-foreground">
+                        {selectedAccountBalance
+                          ? `${selectedAccountBalance.accountCode} — ${selectedAccountBalance.accountName} (account-specific)`
+                          : `Aggregate server balance: ${money(aggregateAvailableAdvance)} ${baseCurrency}`}
+                      </p>
+                    </div>
                     <div className="rounded-md border p-3"><div className="text-xs text-muted-foreground">Unaged opening balance</div><strong>{money(selectedRole === "customer" ? party.unagedOpeningReceivableBalance || 0 : party.unagedOpeningPayableBalance || 0)} {baseCurrency}</strong></div>
                     <div className="rounded-md border p-3"><div className="text-xs text-muted-foreground">Selected allocations</div><strong>{money(allocationTotal)} {baseCurrency}</strong></div>
                     <div className="rounded-md border p-3"><div className="text-xs text-muted-foreground">Advance remaining after allocation</div><strong>{money(availableAdvance - allocationTotal)} {baseCurrency}</strong></div>
@@ -359,7 +381,10 @@ export function PartyAdvanceApplicationsPanel({ party, onPartyRefresh }: Props) 
                         <option value="">Select advance account</option>
                         {advanceAccounts.map((account) => <option key={account.id} value={account.id}>{account.code} — {account.name}</option>)}
                       </select>
-                      <span className="mt-1 block text-xs text-muted-foreground">The displayed party balance is aggregate; the server validates the selected account's available balance.</span>
+                      <span className="mt-1 block text-xs text-muted-foreground">
+                        Account-specific available balance: {selectedAccountBalance ? `${money(selectedAccountBalance.availableBalance)} ${baseCurrency}` : "select an account"}.
+                        {" "}Aggregate party advance balance: {money(aggregateAvailableAdvance)} {baseCurrency}.
+                      </span>
                     </label>
                   )}
                   {advanceAccounts.length === 0 && <p role="alert" className="text-sm text-destructive">No active {selectedRole} advance account is available.</p>}

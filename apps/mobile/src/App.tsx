@@ -3864,9 +3864,17 @@ function AdvanceApplicationsSheet({ party, token, online, canPost, canPreview, b
     }
     return result;
   }, [accountById, balances, baseCurrency, openingDetails, selectedRole]);
-  const availableAdvance = Number(selectedRole === "customer"
+  const aggregateAvailableAdvance = Number(selectedRole === "customer"
     ? freshParty.customerAdvanceBalance || 0
     : selectedRole === "supplier" ? freshParty.supplierAdvanceBalance || 0 : 0);
+  const selectedAccountBalance = advanceAccountId
+    ? freshParty.advanceAccountBalances?.find((balance: RecordRow) =>
+      balance.accountId === advanceAccountId && balance.partyRole === selectedRole
+    )
+    : undefined;
+  const availableAdvance = selectedAccountBalance
+    ? Number(selectedAccountBalance.availableBalance || 0)
+    : aggregateAvailableAdvance;
   const allocations = targets
     .map((target) => ({ target, amount: Number(amounts[target.key] || 0) }))
     .filter((allocation) => allocation.amount > 0);
@@ -4024,7 +4032,9 @@ function AdvanceApplicationsSheet({ party, token, online, canPost, canPreview, b
           <View style={s.customerBalance}>
             <Text style={s.totalLabel}>AVAILABLE {selectedRole.toUpperCase()} ADVANCES</Text>
             <Text style={s.totalAmount}>{money(availableAdvance)} {baseCurrency}</Text>
-            <Text style={s.activitySubtitle}>Aggregate server balance. The server validates the selected advance account.</Text>
+            <Text style={s.activitySubtitle}>{selectedAccountBalance
+              ? `${selectedAccountBalance.accountCode} ${selectedAccountBalance.accountName} — account-specific server balance`
+              : `Aggregate server balance: ${money(aggregateAvailableAdvance)} ${baseCurrency}`}</Text>
             <Text style={[s.totalLabel, { marginTop: 10 }]}>ADVANCE REMAINING AFTER ALLOCATION</Text>
             <Text style={s.totalAmount}>{money(availableAdvance - allocationTotal)} {baseCurrency}</Text>
           </View>

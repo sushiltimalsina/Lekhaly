@@ -35,6 +35,7 @@ type HistoryRow = {
 };
 type MockOptions = {
   foreignInvoice?: boolean;
+  multipleCustomerAccounts?: boolean;
   applicationHandler: (route: Route) => Promise<void>;
 };
 
@@ -53,6 +54,16 @@ async function openPartyProfile(page: Page, options: MockOptions) {
   await page.route(`**/v1/parties/${partyId}`, (route) => route.fulfill({ json: {
     id: partyId, name: "Desktop Dual Party", type: "both", isActive: true, openingVoucherId,
     customerAdvanceBalance: "120.00", supplierAdvanceBalance: "90.00",
+    baseCurrency: "NPR",
+    advanceAccountBalances: options.multipleCustomerAccounts
+      ? [
+        { accountId: customerAdvanceId, accountCode: "1150", accountName: "Customer advances", partyRole: "customer", controlPurpose: "customer_advance", ledgerBalance: "100.00", availableBalance: "40.00" },
+        { accountId: "customer-advance-account-2", accountCode: "1152", accountName: "Customer advances alternate", partyRole: "customer", controlPurpose: "customer_advance", ledgerBalance: "80.00", availableBalance: "15.00" },
+      ]
+      : [
+        { accountId: customerAdvanceId, accountCode: "1150", accountName: "Customer advances", partyRole: "customer", controlPurpose: "customer_advance", ledgerBalance: "120.00", availableBalance: "120.00" },
+        { accountId: supplierAdvanceId, accountCode: "1151", accountName: "Supplier advances", partyRole: "supplier", controlPurpose: "supplier_advance", ledgerBalance: "90.00", availableBalance: "90.00" },
+      ],
     unagedOpeningReceivableBalance: "20.00", unagedOpeningPayableBalance: "30.00",
   } }));
   await page.route(`**/v1/parties/${partyId}/duplicates`, (route) => route.fulfill({ json: { partyId, warnings: [] } }));
@@ -63,6 +74,9 @@ async function openPartyProfile(page: Page, options: MockOptions) {
       { id: "ap-account", code: "2100", name: "Trade payable", type: "liability", controlPurpose: "trade_payable", isActive: true, isPostable: true },
       { id: customerAdvanceId, code: "1150", name: "Customer advances", type: "liability", controlPurpose: "customer_advance", isActive: true, isPostable: true },
       { id: supplierAdvanceId, code: "1151", name: "Supplier advances", type: "asset", controlPurpose: "supplier_advance", isActive: true, isPostable: true },
+      ...(options.multipleCustomerAccounts ? [
+        { id: "customer-advance-account-2", code: "1152", name: "Customer advances alternate", type: "liability", controlPurpose: "customer_advance", isActive: true, isPostable: true },
+      ] : []),
     ];
     return route.fulfill({ json: accounts.filter((account) => account.type === type) });
   });
@@ -212,6 +226,39 @@ test("desktop Both-role supplier selection applies to a supplier invoice", async
     allocations: [{ targetVoucherId: purchaseInvoiceId, amount: 25 }]
   });
   await expect(page.getByLabel(/Apply amount to DSI-001/)).toHaveCount(0);
+});
+
+test("desktop selected account uses its authoritative available balance", async ({ page }) => {
+  let posted: ApplyRequest | undefined;
+  await openPartyProfile(page, {
+    multipleCustomerAccounts: true,
+    applicationHandler: async (route) => {
+      if (route.request().method() === "GET") return route.fulfill({ json: [] });
+      posted = route.request().postDataJSON() as ApplyRequest;
+      return route.fulfill({ status: 201, json: {
+        id: "account-application",
+        applicationVoucher: { id: "account-application", voucherNumber: "DAA-ACCOUNT", voucherDate: posted.voucherDate },
+        allocations: posted.allocations,
+        availableAdvanceAfter: "5.00"
+      } });
+    }
+  });
+
+  await page.getByLabel("Apply role").selectOption("customer");
+  await page.getByLabel("Advance account").selectOption(customerAdvanceId);
+  await expect(page.getByText("1150 — Customer advances (account-specific)")).toBeVisible();
+  await expect(page.getByText(/Account-specific available balance: 40.00 NPR/)).toBeVisible();
+  await page.getByLabel("Advance account").selectOption("customer-advance-account-2");
+  await expect(page.getByText("1152 — Customer advances alternate (account-specific)")).toBeVisible();
+  await expect(page.getByText(/Account-specific available balance: 15.00 NPR/)).toBeVisible();
+  await page.getByLabel(/Apply amount to DSI-001/).fill("15");
+  page.once("dialog", (dialog) => dialog.accept());
+  await page.getByRole("button", { name: "Confirm advance application" }).click();
+  await expect.poll(() => posted).toMatchObject({
+    partyRole: "customer",
+    advanceAccountId: "customer-advance-account-2",
+    allocations: [{ targetVoucherId: salesInvoiceId, amount: 15 }]
+  });
 });
 
 test("desktop retry uses the same key after an uncertain result and a new key for a new operation", async ({ page }) => {
