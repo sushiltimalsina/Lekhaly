@@ -174,8 +174,13 @@ run("Transaction posting on PostgreSQL", () => {
 
   it("creates, updates, scopes and deletes normalized company registrations", async () => {
     const auth = new AuthService(db, {} as JwtService, {} as any, {} as any, {} as any);
-    await auth.updateCompany(user.sub, { panVat: "LEGACY-PAN-VAT-200" });
-    expect((await auth.getCompany(user.sub) as any).panVatNumber).toBe("LEGACY-PAN-VAT-200");
+    const updatedCompany = await auth.updateCompany(user.sub, {
+      panVat: "LEGACY-PAN-VAT-200", taxRegistrationStatus: "vat_registered", vatNumber: "123456789"
+    });
+    expect(updatedCompany).toMatchObject({ taxRegistrationStatus: "vat_registered", vatNumber: "123456789" });
+    expect(await auth.getCompany(user.sub)).toMatchObject({
+      panVatNumber: "LEGACY-PAN-VAT-200", taxRegistrationStatus: "vat_registered", vatNumber: "123456789"
+    });
     const otherCompany = await db.company.create({ data: { name: "Registration isolation company" } });
     const otherUser = await db.user.create({ data: {
       companyId: otherCompany.id, email: "registration-isolation@example.invalid", passwordHash: "fixture"
