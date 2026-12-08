@@ -139,3 +139,4 @@
 - Added focused web coverage for quotation/sales-order/purchase-order mandatory Idempotency-Key, identical retry, changed-payload 409 and missing-key 400 behavior.
 - Added web and desktop authoritative party-aging coverage for separate receivable/payable server totals, undated balances and CSV/XLSX export.
 - Verification: web idempotency 3/3 passed; web aging 2/2 passed; desktop aging 1/1 passed; web/desktop/mobile TypeScript passed; web and desktop production builds passed; mobile Android Expo bundle passed. These are mocked/browser/build checks, not live accounting or mobile runtime acceptance.
+- Acceptance commit: `9b4b1d12`.
