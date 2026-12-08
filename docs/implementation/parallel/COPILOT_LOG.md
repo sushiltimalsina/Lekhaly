@@ -131,3 +131,4 @@
 - Web and desktop party-aging pages now expose separate Receivables/Payables views and CSV/XLSX export controls.
 - Verification: web, desktop and mobile TypeScript passed; web order-print Playwright 2/2 passed; mobile Android Expo bundle export passed and temporary output was removed. Mocked/browser and bundle checks are not live accounting acceptance.
 - Implementation commit: `defaccf0`.
+- State checkpoint commit: `aa1b0667`.
