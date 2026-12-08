@@ -3,7 +3,7 @@
     "branch":  "parallel/codex-backend",
     "base_branch":  "codex/transaction-standardization",
     "base_head":  "05aab8c0b83753a122bb8ee63fcfa13f862eb4bb",
-    "latest_commit":  "8925af0b494a63bf6f73d91014f66e402c454db3",
+    "latest_commit":  "ed329edd2b11a5ebd1c1d3bd9ce7edfffc1b2e48",
     "checkpoint_in_history":  "c02dd0c3",
     "current_task":  "PM12 create-time duplicate party warnings",
     "status":  "BACKEND_IN_PROGRESS",
@@ -25,12 +25,12 @@
                                   "apps/api/src/modules/parties/parties.service.spec.ts"
                               ],
     "actual_commands":  {
-                            "schema":  "pnpm --filter lekhaly-api exec prisma validate â€” passed",
-                            "generate":  "pnpm --filter lekhaly-api exec prisma generate â€” passed",
-                            "unit":  "pnpm --filter lekhaly-api exec jest --runInBand src/modules/inventory/inventory.service.spec.ts src/common/transactions/posting.postgres.spec.ts â€” 6 passed; PostgreSQL suite skipped (20 tests)",
-                            "F20 unit":  "pnpm --filter lekhaly-api exec jest --runInBand src/modules/inventory/inventory.service.spec.ts src/common/transactions/posting.postgres.spec.ts — inventory 6 passed; PostgreSQL suite skipped (20 tests)",
-                            "PM12 unit":  "pnpm --filter lekhaly-api exec jest --runInBand src/modules/parties/parties.service.spec.ts src/modules/parties/dto/party.schemas.spec.ts — 16 passed",
-                            "source-typecheck":  "pnpm --filter lekhaly-api exec tsc -p tsconfig.json --noEmit --incremental false — passed"
+                            "schema":  "pnpm --filter lekhaly-api exec prisma validate Ã¢â‚¬â€ passed",
+                            "generate":  "pnpm --filter lekhaly-api exec prisma generate Ã¢â‚¬â€ passed",
+                            "unit":  "pnpm --filter lekhaly-api exec jest --runInBand src/modules/inventory/inventory.service.spec.ts src/common/transactions/posting.postgres.spec.ts Ã¢â‚¬â€ 6 passed; PostgreSQL suite skipped (20 tests)",
+                            "F20 unit":  "pnpm --filter lekhaly-api exec jest --runInBand src/modules/inventory/inventory.service.spec.ts src/common/transactions/posting.postgres.spec.ts â€” inventory 6 passed; PostgreSQL suite skipped (20 tests)",
+                            "PM12 unit":  "pnpm --filter lekhaly-api exec jest --runInBand src/modules/parties/parties.service.spec.ts src/modules/parties/dto/party.schemas.spec.ts â€” 16 passed",
+                            "source-typecheck":  "pnpm --filter lekhaly-api exec tsc -p tsconfig.json --noEmit --incremental false â€” passed"
                         },
     "api_handoff":  "See CODEX_LOG.md; pending controlled frontend integration.",
     "blockers":  [
