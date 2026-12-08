@@ -714,14 +714,15 @@ describe("VouchersService", () => {
 
   it("lists tenant-scoped advance application history with an inclusive as-of day", async () => {
     prisma.party.findFirst.mockResolvedValue({ id: "party-1" });
+    prisma.company.findUnique.mockResolvedValue({ timezone: "Asia/Kathmandu" });
     prisma.partyAdvanceApplication.findMany.mockResolvedValue([]);
     await service.listPartyAdvanceApplications(user, "party-1", new Date("2026-06-10T09:00:00.000Z"));
     expect(prisma.partyAdvanceApplication.findMany).toHaveBeenCalledWith(expect.objectContaining({
       where: expect.objectContaining({
         companyId: user.companyId,
         partyId: "party-1",
-        applicationVoucher: { voucherDate: { lt: new Date("2026-06-11T00:00:00.000Z") } },
-        OR: [{ reversedAt: null }, { reversedAt: { gte: new Date("2026-06-11T00:00:00.000Z") } }]
+        applicationVoucher: { voucherDate: { lt: new Date("2026-06-10T18:15:00.000Z") } },
+        OR: [{ reversedAt: null }, { reversedAt: { gte: new Date("2026-06-10T18:15:00.000Z") } }]
       })
     }));
   });

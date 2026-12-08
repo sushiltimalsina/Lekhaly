@@ -5,6 +5,7 @@ import { PrismaService } from "../../common/prisma/prisma.service";
 import type { AuthUser } from "../../common/auth/auth.types";
 import crypto from "crypto";
 import { adToBsDate, resolveAdDate } from "../../common/date/nepali-date";
+import { companyDateExclusiveCutoff } from "../../common/date/company-date-boundary";
 import { InventoryService } from "../inventory/inventory.service";
 import { calculatePurchaseReturn, type PurchaseReturnDetails } from "./purchase-return";
 import { lockCompanyPosting } from "../../common/transactions/posting-lock";
@@ -1089,7 +1090,11 @@ export class VouchersService {
       select: { id: true }
     });
     if (!party) throw new NotFoundException("Party not found");
-    const cutoff = asOf ? new Date(Date.UTC(asOf.getUTCFullYear(), asOf.getUTCMonth(), asOf.getUTCDate() + 1)) : undefined;
+    const company = asOf
+      ? await this.prisma.company.findUnique({ where: { id: user.companyId }, select: { timezone: true } })
+      : null;
+    if (asOf && !company) throw new NotFoundException("Company not found");
+    const cutoff = asOf ? companyDateExclusiveCutoff(asOf, company!.timezone || "UTC") : undefined;
     return this.prisma.partyAdvanceApplication.findMany({
       where: {
         companyId: user.companyId,

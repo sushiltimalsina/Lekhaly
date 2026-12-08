@@ -1504,4 +1504,72 @@ run("Transaction posting on PostgreSQL", () => {
     expect(cash._sum.debit).toBeNull();
     expect(cash._sum.credit).toBeNull();
   });
+
+  it("serializes competing advance applications and enforces tenant and permission boundaries", async () => {
+    const party = await db.party.create({
+      data: { companyId: user.companyId, type: "customer", name: "Concurrent advance application", receivableAccountId: receivableId }
+    });
+    await new PartiesService(db).postOpeningBalance(user, party.id, {
+      openingDate: date, referenceNo: "ADVANCE-CONCURRENT-OPEN", currency: "NPR", exchangeRate: 1,
+      counterpartAccountId: openingEquityId, receivableAmount: 0, payableAmount: 0,
+      customerAdvanceAmount: 100, supplierAdvanceAmount: 0
+    });
+    const invoice = await invoices.post(user, (await invoices.createDraft(user, {
+      type: "sales", date, partyId: party.id, receivableAccountId: receivableId, paymentMethodId,
+      items: [{ itemId, qty: 1, rate: 100 }]
+    })).id);
+    if (!invoice.voucherId) throw new Error("Posted invoice is missing its voucher ID");
+
+    const attempts = await Promise.allSettled([
+      vouchers.applyPartyAdvance(user, {
+        partyId: party.id, voucherDate: date,
+        allocations: [{ targetVoucherId: invoice.voucherId, amount: 70 }]
+      }, "integration-advance-race-a"),
+      vouchers.applyPartyAdvance(user, {
+        partyId: party.id, voucherDate: date,
+        allocations: [{ targetVoucherId: invoice.voucherId, amount: 70 }]
+      }, "integration-advance-race-b")
+    ]);
+    expect(attempts.filter((result) => result.status === "fulfilled")).toHaveLength(1);
+    expect(attempts.filter((result) => result.status === "rejected")).toHaveLength(1);
+    const applications = await db.partyAdvanceApplication.findMany({
+      where: { companyId: user.companyId, partyId: party.id, targetVoucherId: invoice.voucherId, reversedAt: null }
+    });
+    expect(applications.reduce((sum, entry) => sum.add(entry.amount), new Prisma.Decimal(0)).toFixed(2)).toBe("70.00");
+
+    const otherCompany = await db.company.create({ data: { name: "Advance isolation company" } });
+    const otherUserRecord = await db.user.create({
+      data: { companyId: otherCompany.id, email: "advance-isolation@example.invalid", passwordHash: "fixture" }
+    });
+    const otherUser = { sub: otherUserRecord.id, companyId: otherCompany.id, perms: ["voucher.post"], step: "none", ver: 0 } as AuthUser;
+    await expect(vouchers.applyPartyAdvance(otherUser, {
+      partyId: party.id, allocations: [{ targetVoucherId: invoice.voucherId, amount: 1 }]
+    }, "integration-advance-cross-tenant")).rejects.toThrow("Company or party not found");
+
+    const testingModule = await Test.createTestingModule({ imports: [AppModule] }).compile();
+    const app: INestApplication = testingModule.createNestApplication();
+    app.setGlobalPrefix("v1");
+    await app.init();
+    try {
+      const jwt = app.get(JwtService);
+      const noWriteToken = jwt.sign({ sub: user.sub, companyId: user.companyId, perms: ["voucher.preview"], step: "none", ver: 0 });
+      await request(app.getHttpServer())
+        .post("/v1/vouchers/advance-applications")
+        .set("Authorization", `Bearer ${noWriteToken}`)
+        .set("Idempotency-Key", "integration-advance-no-post-permission")
+        .send({ partyId: party.id, allocations: [{ targetVoucherId: invoice.voucherId, amount: 1 }] })
+        .expect(403);
+      const otherTenantToken = jwt.sign({
+        sub: otherUser.sub, companyId: otherCompany.id, perms: ["voucher.post"], step: "none", ver: 0
+      });
+      await request(app.getHttpServer())
+        .post("/v1/vouchers/advance-applications")
+        .set("Authorization", `Bearer ${otherTenantToken}`)
+        .set("Idempotency-Key", "integration-advance-http-cross-tenant")
+        .send({ partyId: party.id, allocations: [{ targetVoucherId: invoice.voucherId, amount: 1 }] })
+        .expect(404);
+    } finally {
+      await app.close();
+    }
+  });
 });

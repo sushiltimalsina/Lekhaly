@@ -1,5 +1,25 @@
 # Codex backend implementation log
 
+## 2026-12-08 — F18/F19/PM10 verification continuation
+
+Corrected the advance-history cutoff to use the company's accounting timezone: `asOf` selects the company-local calendar date and the query uses the exclusive UTC instant at the next local midnight. Added tests for Kathmandu, UTC, and a Los Angeles date crossing UTC midnight. The API contract below now describes the company-local cutoff, and the next-task section reflects that opening invoice details and unaged opening balances are already implemented; guarded PostgreSQL execution remains pending.
+
+Added a guarded PostgreSQL scenario for two concurrent 70 applications against a 100 advance/100 invoice, cross-tenant service/API access, and missing `voucher.post` permission. It is authored but did not execute because the PostgreSQL guard was not enabled. Existing guarded scenarios cover customer/supplier applications, partial and multi-invoice applications, opening detail and unaged balances, over-allocation, idempotent duplicate requests, reversal, historical application listing, and GL balances. These remain unverified against PostgreSQL.
+
+Frontend handoff details:
+
+- `GET /parties/:id` (`masters.read`) includes `customerAdvanceBalance` and `supplierAdvanceBalance`; these are company-scoped posted-ledger balances. Use the balance matching the selected customer/supplier role to display current available advance, then refresh after posting. The POST response also returns `availableAdvanceAfter` for the selected advance account.
+- `GET /vouchers/open-balances?partyId=<uuid>` (`voucher.preview`) returns `{ "data": [{ "id", "voucherNumber", "voucherType", "voucherDate", "partyId", "accountId", "documentCurrency", "balanceSide", "balanceAmount", "allocatedAmount", "remainingAmount" }] }` for eligible posted open documents, including aggregate unaged opening balance.
+- `GET /parties/:id/opening-details` (`masters.read`) returns opening-detail candidates and their amount/outstanding information; pass the selected detail's `id` as `openingDetailId`. Omit it to apply to unaged opening balance.
+- All routes are mounted under the API `/v1` prefix. Amounts are base-currency amounts. Apply/reverse routes require `Idempotency-Key`; list/balance retrieval routes do not.
+
+Verification on this continuation:
+
+- Focused Jest: `pnpm --filter lekhaly-api exec jest --runInBand src/common/date/company-date-boundary.spec.ts src/modules/vouchers/vouchers.service.spec.ts src/modules/vouchers/dto/advance-application.schemas.spec.ts src/common/transactions/posting.postgres.spec.ts` — 27 passed, 21 PostgreSQL cases skipped by the opt-in guard; 1 suite skipped.
+- No connection, migration, reset, or test was run against `lekhaly_accounting`.
+- Isolated PostgreSQL provisioning remains blocked: Docker Desktop's service is stopped and its engine pipe is unavailable; the environment denied starting `com.docker.service`. No disposable database was created. Migration `20261208200000_party_advance_application` and full guarded PostgreSQL verification remain pending.
+- The focused Jest checks passed, but typecheck/build could not be completed: this worktree's `apps/api/node_modules` lacks the API dependencies and generated Prisma client (`tsc` reports unresolved imports and `PrismaService` model members; `prisma` is not available). No dependency install or generation was performed. The changes still require typecheck/build when the branch dependencies are restored.
+
 ## 2026-12-08 — F18/F19 / PM10 advance applications
 
 Implemented an API for customer and supplier advances to be reclassified against posted invoices. The operation posts a balanced journal voucher and records one application row per invoice in a serializable transaction. Existing settlement allocation behavior and cash/bank posting are untouched. Both-role parties must explicitly select `customer` or `supplier`. Each role retains its own control accounts. Applications are limited to the company base currency while foreign-currency party settlement remains incomplete.
@@ -26,14 +46,14 @@ The service checks tenant ownership, party role, active postable advance and tra
 
 - `GET /vouchers/advance-applications?partyId=uuid&asOf=ISO-date`
 - Permission: `voucher.preview`.
-- Response: tenant-scoped application rows with application voucher, target invoice/opening balance, optional opening detail, amount, accounts, created/reversed timestamps, reversal reason/user and reversal voucher ID. `asOf` is inclusive through the UTC day and excludes applications/reversals after that cutoff.
+- Response: tenant-scoped application rows with application voucher, target invoice/opening balance, optional opening detail, amount, accounts, created/reversed timestamps, reversal reason/user and reversal voucher ID. `asOf` is inclusive through the company-local accounting day and excludes applications/reversals after that cutoff.
 - Currency: amounts are company base currency for this implementation.
 - Compatibility/migration: same additive migration as apply route.
 
 **F18, F19, PM10 — reverse an application**
 
 - `POST /vouchers/advance-applications/:applicationVoucherId/reverse`
-- Permission: `voucher.post`; `Idempotency-Key` and a reason of 8–500 characters are required.
+- Permission: `voucher.post`; headers include required `Idempotency-Key`; JSON body is `{ "reason": "..." }` with 8–500 trimmed characters.
 - Response: `{ "id": "application-voucher-uuid", "applicationVoucherId": "uuid", "reversalVoucherId": "uuid", "reversalVoucher": <posted reversal voucher>, "reason": "..." }`.
 - Accounting: posts inverse debit/credit lines in the active unlocked fiscal period; no prior posted voucher is edited. Application rows retain the reversal timestamp, actor, reason and voucher reference.
 - Errors: 404 for missing company-scoped application; 409 if already reversed or idempotency key body conflicts; 400 if no active unlocked fiscal period/date; 403 for permission rejection.
@@ -51,7 +71,7 @@ The service checks tenant ownership, party role, active postable advance and tra
 
 ### Next backend work
 
-1. Extend advance applications to opening-balance details/unaged balances without changing existing settlement allocation semantics.
+1. Opening-balance detail and unaged opening-balance applications are implemented and covered by authored guarded PostgreSQL scenarios; execution remains pending until an isolated DB is available.
 2. Apply migrations and run authored PostgreSQL scenarios only against a disposable isolated database, including concurrency, tenant/permission, duplicate, reversal/as-of and GL reconciliation cases.
 3. Continue remaining PM01–PM18 and F01–F35 backend acceptance, prioritizing executable P0 work and recording policy/external blockers without inventing rules.
 
