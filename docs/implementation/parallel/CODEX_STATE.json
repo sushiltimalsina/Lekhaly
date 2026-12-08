@@ -3,7 +3,7 @@
     "branch":  "parallel/codex-backend",
     "base_branch":  "codex/transaction-standardization",
     "base_head":  "05aab8c0b83753a122bb8ee63fcfa13f862eb4bb",
-    "latest_commit":  "39110cc5",
+    "latest_commit":  "601211d1",
     "current_task":  "Resolve guarded PostgreSQL failures, then continue PM18 and remaining executable backend acceptance",
     "status":  "BACKEND_IN_PROGRESS",
     "implementation":  "BACKEND_IMPLEMENTED",
