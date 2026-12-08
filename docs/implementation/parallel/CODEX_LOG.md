@@ -24,6 +24,7 @@ Keys are scoped by company and endpoint action using the existing `ApiIdempotenc
 - Documents age from actual invoice due dates. `current` means not overdue; `1_30`, `31_60`, `61_90`, and `over_90` are days overdue. Missing due dates stay `dueDate: null` and are reported in `undated`; the API does not invent a date.
 - Opening details age separately from unaged opening balances. Partial settlement, advance applications, and allocated return credits reduce the relevant document balance. Unapplied return credits are reported separately. Reversal and history filters use accounting dates where the underlying operation has an accounting voucher.
 - Receivable and payable control balances are returned independently from document aging totals, preserving gross AR/AP sides. The as-of boundary follows the company's local accounting day.
+- CSV and XLSX exports retain the prior net columns and add separate AR/AP aging, undated and unaged balances, gross control balances, and unapplied credit totals.
 
 ## Advance API handoff
 
@@ -39,6 +40,7 @@ Keys are scoped by company and endpoint action using the existing `ApiIdempotenc
 
 - Full API Jest: 145 passed; 22 guarded PostgreSQL tests skipped (not passed), including the authored concurrent quotation/order idempotency scenario.
 - Focused Jest: 36 passed across idempotency, party aging/reporting, and sales/purchase order service tests.
+- Reporting export Jest after adding separate AR/AP columns: 9 passed.
 - TypeScript: `pnpm --filter lekhaly-api exec tsc -p tsconfig.json --noEmit --incremental false` passed.
 - API production build: `pnpm --filter lekhaly-api build` passed.
 - Earlier advance checkpoint: Prisma validate/generate passed; account-specific advance, effective-date history, and PM18 unit review are recorded in commits `6487cfc5` and `f787809c`.

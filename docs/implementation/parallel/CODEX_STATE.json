@@ -7,8 +7,8 @@
     "current_task":  "Order create idempotency and invoice-level party aging; continue PM18 and executable backend acceptance",
     "status":  "BACKEND_IN_PROGRESS",
     "implementation":  "BACKEND_IMPLEMENTED",
-    "verification":  "Full API Jest: 145 passed; 22 guarded PostgreSQL tests skipped (not passed). Focused idempotency, party-aging/reporting, and order tests: 36 passed. TypeScript and API production build passed after final query changes. PostgreSQL remains unavailable; no database accessed.",
-    "api_handoff":  "CODEX_LOG.md documents idempotent POST quotations/sales-orders/purchase-orders, invoice due-date aging, and the advance API contract. Copilot 471fab71 can consume account-specific advance balances. Required Idempotency-Key on three create routes is a frontend integration dependency.",
+    "verification":  "Full API Jest: 145 passed; 22 guarded PostgreSQL tests skipped (not passed). Focused idempotency/aging/order suites: 36 passed. Reporting export suite after AR/AP export fields: 9 passed. TypeScript and API production build passed after final reporting export changes. PostgreSQL unavailable; no DB accessed.",
+    "api_handoff":  "CODEX_LOG.md documents idempotent POST quotations/sales-orders/purchase-orders; all three now require Idempotency-Key. It documents invoice due-date party aging and separate AR/AP CSV/XLSX details. Advance contracts include per-account advanceAccountBalances. Copilot should send stable operation keys for order creates and consume account-specific balances.",
     "changed_files":  [
                           "apps/api/src/common/idempotency/idempotency.ts and idempotency.spec.ts",
                           "apps/api/src/common/transactions/posting.postgres.spec.ts",

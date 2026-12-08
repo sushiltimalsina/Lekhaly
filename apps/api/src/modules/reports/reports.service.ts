@@ -558,9 +558,24 @@ export class ReportsService {
         format === "csv" ? this.buildBalanceSheetCsv(data) : this.buildBalanceSheetText(data, range);
     } else if (input.report === "party-aging") {
       data = await this.partyAging(companyId, filters);
+      const agingColumns = [
+        "Party", "0-30", "31-60", "61-90", "91+", "Total",
+        "AR not due", "AR 1-30", "AR 31-60", "AR 61-90", "AR over 90", "AR undated", "AR unaged opening", "AR control balance", "AR unapplied credits",
+        "AP not due", "AP 1-30", "AP 31-60", "AP 61-90", "AP over 90", "AP undated", "AP unaged opening", "AP control balance", "AP unapplied credits"
+      ];
+      const exportValues = (row: any) => {
+        const value = (amount: unknown) => Number(amount ?? 0);
+        const sideValues = (side: "receivable" | "payable") => [
+          value(row[side]?.totals.current), value(row[side]?.totals["1_30"]), value(row[side]?.totals["31_60"]),
+          value(row[side]?.totals["61_90"]), value(row[side]?.totals.over_90), value(row[side]?.totals.undated),
+          value(row[side]?.unagedOpeningBalance), value(row[side]?.controlBalance), value(row[side]?.unappliedCreditTotal)
+        ];
+        return [row.partyName, row.buckets["0-30"], row.buckets["31-60"], row.buckets["61-90"], row.buckets["91+"], row.total,
+          ...sideValues("receivable"), ...sideValues("payable")];
+      };
       contentText = format === "csv"
-        ? this.rowsToCsv(["Party", "0-30", "31-60", "61-90", "91+", "Total"], (data.rows || []).map((row: any) => [row.partyName, row.buckets["0-30"], row.buckets["31-60"], row.buckets["61-90"], row.buckets["91+"], row.total]))
-        : `Party aging\nAs of ${data.asOf.toISOString()}\n${(data.rows || []).map((row: any) => `${row.partyName}: ${row.total}`).join("\n")}`;
+        ? this.rowsToCsv(agingColumns, (data.rows || []).map(exportValues))
+        : `Party aging\nAs of ${data.asOf.toISOString()}\n${(data.rows || []).map((row: any) => `${row.partyName}: AR ${row.receivable.controlBalance}; AP ${row.payable.controlBalance}`).join("\n")}`;
     } else if (input.report === "ledger") {
       data = await this.partyLedger(companyId, { ...filters, partyId: input.partyId, accountId: input.accountId });
       contentText = format === "csv"
@@ -586,7 +601,34 @@ export class ReportsService {
           for (const row of data[section] || []) rows.push({ Section: section[0].toUpperCase() + section.slice(1), Account: row.label, Amount: Number(row.amount) });
         }
       } else if (input.report === "party-aging") {
-        for (const row of data.rows || []) rows.push({ Party: row.partyName, "0-30": Number(row.buckets["0-30"]), "31-60": Number(row.buckets["31-60"]), "61-90": Number(row.buckets["61-90"]), "91+": Number(row.buckets["91+"]), Total: Number(row.total) });
+        for (const row of data.rows || []) {
+          rows.push({
+            Party: row.partyName,
+            "0-30": Number(row.buckets["0-30"]),
+            "31-60": Number(row.buckets["31-60"]),
+            "61-90": Number(row.buckets["61-90"]),
+            "91+": Number(row.buckets["91+"]),
+            Total: Number(row.total),
+            "AR not due": Number(row.receivable.totals.current),
+            "AR 1-30": Number(row.receivable.totals["1_30"]),
+            "AR 31-60": Number(row.receivable.totals["31_60"]),
+            "AR 61-90": Number(row.receivable.totals["61_90"]),
+            "AR over 90": Number(row.receivable.totals.over_90),
+            "AR undated": Number(row.receivable.totals.undated),
+            "AR unaged opening": Number(row.receivable.unagedOpeningBalance),
+            "AR control balance": Number(row.receivable.controlBalance),
+            "AR unapplied credits": Number(row.receivable.unappliedCreditTotal),
+            "AP not due": Number(row.payable.totals.current),
+            "AP 1-30": Number(row.payable.totals["1_30"]),
+            "AP 31-60": Number(row.payable.totals["31_60"]),
+            "AP 61-90": Number(row.payable.totals["61_90"]),
+            "AP over 90": Number(row.payable.totals.over_90),
+            "AP undated": Number(row.payable.totals.undated),
+            "AP unaged opening": Number(row.payable.unagedOpeningBalance),
+            "AP control balance": Number(row.payable.controlBalance),
+            "AP unapplied credits": Number(row.payable.unappliedCreditTotal)
+          });
+        }
       } else if (input.report === "ledger") {
         rows.push({ Date: "", Reference: "", Party: "", Memo: "Opening balance", Debit: "", Credit: "", Balance: Number(data.openingBalance) });
         for (const row of data.rows || []) rows.push({ Date: row.date, Reference: row.ref, Party: row.partyName, Memo: row.memo, Debit: Number(row.debit), Credit: Number(row.credit), Balance: Number(row.balance) });

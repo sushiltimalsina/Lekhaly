@@ -203,6 +203,29 @@ describe("ReportsService export", () => {
     expect(partyAging.aging).toHaveBeenCalledTimes(2);
   });
 
+  it("exports separate receivable and payable due-date aging columns while preserving legacy columns", async () => {
+    const asOf = new Date("2026-12-07T00:00:00Z");
+    const side = (controlBalance: number) => ({
+      documents: [],
+      totals: { current: new Prisma.Decimal(10), "1_30": new Prisma.Decimal(20), "31_60": new Prisma.Decimal(0), "61_90": new Prisma.Decimal(0), over_90: new Prisma.Decimal(0), undated: new Prisma.Decimal(0) },
+      unagedOpeningBalance: new Prisma.Decimal(5),
+      controlBalance: new Prisma.Decimal(controlBalance),
+      unappliedCredits: [],
+      unappliedCreditTotal: new Prisma.Decimal(0)
+    });
+    prisma.party.findMany.mockResolvedValue([{ id: "party-1", name: "Alpha" }]);
+    partyAging.aging.mockResolvedValue({ asOf, receivable: side(35), payable: side(0) });
+
+    const result = await service.exportPdf("company-1", { report: "party-aging", format: "csv", to: asOf }, "user-1");
+    const csv = Buffer.from(result.contentBase64, "base64").toString("utf8");
+
+    expect(csv).toContain("\"0-30\"");
+    expect(csv).toContain("\"AR not due\"");
+    expect(csv).toContain("\"AR control balance\"");
+    expect(csv).toContain("\"AP unaged opening\"");
+    expect(csv).toContain("\"Alpha\"");
+  });
+
   it("returns party ledger with running balance", async () => {
     prisma.voucherLine.findMany.mockResolvedValue([
       {
