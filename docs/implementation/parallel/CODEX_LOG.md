@@ -1,5 +1,9 @@
 # Codex backend implementation log
 
+## 2026-12-08 — F01 read-only migration source audit
+
+Reviewed the current 64-migration chain with a source scan for destructive DDL/DML. It found no `DROP TABLE`, `DROP COLUMN`, `TRUNCATE`, `DELETE FROM`, or column rename. The existing schema-reconciliation migration contains six `updatedAt DROP DEFAULT` clauses, which remove defaults without deleting stored data. The advance-application migration is additive: it creates its table, indexes, and restrictive foreign keys. This is a source review only; no migration was applied and no database was accessed. F01/F15 runtime preflight and migration verification remain pending an isolated PostgreSQL database.
+
 ## 2026-12-08 — F16 voucher currency rate validation
 
 Latest implementation commit: `b0b735c5`.

@@ -5,10 +5,10 @@
     "base_head":  "05aab8c0b83753a122bb8ee63fcfa13f862eb4bb",
     "latest_commit":  "b0b735c5d944ca18f3bb1fe600f3d572e217ae35",
     "checkpoint_in_history":  "c02dd0c3",
-    "current_task":  "F16 foreign-currency voucher rate validation; F17 FX accounting policy decisions and guarded PostgreSQL verification remain open",
+    "current_task":  "F01/F15 P0 migration safety and transaction acceptance; guarded PostgreSQL verification remains blocked by unavailable local infrastructure",
     "status":  "BACKEND_IN_PROGRESS",
     "implementation":  "BACKEND_IMPLEMENTED",
-    "verification":  "Latest broad run before the final regression passed 60 unit tests; 21 guarded PostgreSQL cases skipped and are not counted as passed. Latest voucher service suite passes 23/23, including currency-change validation. API TypeScript check and production build pass after F16 source changes; Prisma validate/generate pass from frozen offline restore. Docker and local PostgreSQL remain unavailable; no database was accessed.",
+    "verification":  "Latest broad run before the final regression passed 60 unit tests; 21 guarded PostgreSQL cases skipped and are not counted as passed. Latest voucher service suite passes 23/23, including currency-change validation. API TypeScript check and production build pass after F16 source changes; Prisma validate/generate pass from frozen offline restore. Static scan reviewed 64 migrations without finding destructive table/column drops or DELETE/TRUNCATE. Docker and local PostgreSQL remain unavailable; no database was accessed.",
     "changed_backend_files":  [
                                   "apps/api/prisma/schema.prisma",
                                   "apps/api/prisma/migrations/20261208200000_party_advance_application/migration.sql",
