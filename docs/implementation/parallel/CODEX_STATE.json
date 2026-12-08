@@ -3,45 +3,26 @@
     "branch":  "parallel/codex-backend",
     "base_branch":  "codex/transaction-standardization",
     "base_head":  "05aab8c0b83753a122bb8ee63fcfa13f862eb4bb",
-    "latest_commit":  "6487cfc5813e03395e567f1577a3f293cb9c5268",
-    "checkpoint_in_history":  "c02dd0c3",
-    "current_task":  "PM18 full party accounting reconciliation and remaining backend acceptance; PostgreSQL execution blocked by unavailable isolated database",
+    "latest_commit":  "ce21ead8fb1b8bc43e7e72d1a3d2d8ce40b95b78",
+    "current_task":  "Order create idempotency and invoice-level party aging; continue PM18 and executable backend acceptance",
     "status":  "BACKEND_IN_PROGRESS",
     "implementation":  "BACKEND_IMPLEMENTED",
-    "verification":  "Full API Jest run: 139 passed, 21 guarded PostgreSQL tests skipped (not passed). API production build passed. Prisma validate and generate passed. TypeScript passed with --incremental false after fixing a test narrowing issue. Docker engine/service unavailable, start denied, and no local PostgreSQL service/listener/psql; no database created or accessed. lekhaly_accounting was not accessed. Advance historical tests use accounting-effective dates and account-specific party detail balances are additive.",
-    "changed_backend_files":  [
-                                  "apps/api/prisma/schema.prisma",
-                                  "apps/api/prisma/migrations/20261208200000_party_advance_application/migration.sql",
-                                  "apps/api/src/modules/vouchers/dto/voucher.schemas.ts",
-                                  "apps/api/src/modules/vouchers/dto/advance-application.schemas.spec.ts",
-                                  "apps/api/src/modules/vouchers/vouchers.controller.ts",
-                                  "apps/api/src/modules/vouchers/vouchers.service.ts",
-                                  "apps/api/src/modules/vouchers/vouchers.service.spec.ts",
-                                  "apps/api/src/modules/parties/parties.service.ts",
-                                  "apps/api/src/modules/parties/parties.service.spec.ts",
-                                  "apps/api/src/modules/accounts/accounts.service.spec.ts",
-                                  "apps/api/src/common/date/company-date-boundary.ts",
-                                  "apps/api/src/common/date/company-date-boundary.spec.ts",
-                                  "apps/api/src/common/transactions/posting.postgres.spec.ts",
-                                  "apps/api/src/modules/inventory/inventory.service.ts (reviewed; unchanged)",
-                                  "docs/implementation/parallel/CODEX_STATE.json",
-                                  "docs/implementation/parallel/CODEX_LOG.md",
-                                  "docs/implementation/MASTER_BACKLOG.md"
-                              ],
-    "actual_commands":  {
-                            "schema":  "pnpm --filter lekhaly-api exec prisma validate ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â passed",
-                            "generate":  "pnpm --filter lekhaly-api exec prisma generate ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â passed",
-                            "unit":  "pnpm --filter lekhaly-api exec jest --runInBand src/modules/inventory/inventory.service.spec.ts src/common/transactions/posting.postgres.spec.ts ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â 6 passed; PostgreSQL suite skipped (20 tests)",
-                            "F20 unit":  "pnpm --filter lekhaly-api exec jest --runInBand src/modules/inventory/inventory.service.spec.ts src/common/transactions/posting.postgres.spec.ts ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â inventory 6 passed; PostgreSQL suite skipped (20 tests)",
-                            "PM12 unit":  "pnpm --filter lekhaly-api exec jest --runInBand src/modules/parties/parties.service.spec.ts src/modules/parties/dto/party.schemas.spec.ts ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â 16 passed",
-                            "source-typecheck":  "pnpm --filter lekhaly-api exec tsc -p tsconfig.json --noEmit --incremental false ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â passed",
-                            "PM12 build":  "pnpm --filter lekhaly-api build â€” passed"
-                        },
-    "api_handoff":  "Advance apply/list/reverse and account-specific GET /parties/:id balances are documented in CODEX_LOG.md. Copilot 471fab71 is contract-compatible; its current screen consumes aggregate balances and should adopt advanceAccountBalances. Advance application remains caller-explicit; automatic FIFO belongs to receipt/payment settlement, which now subtracts active advance allocations from eligible capacity. Reversal accepts optional effective voucherDate. PostgreSQL runtime verification remains pending.",
+    "verification":  "Full API Jest: 145 passed; 22 guarded PostgreSQL tests skipped (not passed). Focused idempotency, party-aging/reporting, and order tests: 36 passed. TypeScript and API production build passed after final query changes. PostgreSQL remains unavailable; no database accessed.",
+    "api_handoff":  "CODEX_LOG.md documents idempotent POST quotations/sales-orders/purchase-orders, invoice due-date aging, and the advance API contract. Copilot 471fab71 can consume account-specific advance balances. Required Idempotency-Key on three create routes is a frontend integration dependency.",
+    "changed_files":  [
+                          "apps/api/src/common/idempotency/idempotency.ts and idempotency.spec.ts",
+                          "apps/api/src/common/transactions/posting.postgres.spec.ts",
+                          "apps/api/src/modules/quotations/quotations.controller.ts and quotations.service.ts",
+                          "apps/api/src/modules/sales-orders/sales-orders.controller.ts, sales-orders.service.ts, sales-orders.service.spec.ts",
+                          "apps/api/src/modules/purchase-orders/purchase-orders.controller.ts, purchase-orders.service.ts, purchase-orders.service.spec.ts",
+                          "apps/api/src/modules/parties/parties.module.ts, parties.service.ts, parties.service.spec.ts",
+                          "apps/api/src/modules/reports/reports.module.ts, reports.service.ts, reports.service.spec.ts",
+                          "docs/implementation/parallel/CODEX_LOG.md and CODEX_STATE.json"
+                      ],
     "blockers":  [
-                     "Docker Desktop engine/service unavailable; service start denied; no local PostgreSQL service/listener/psql. The 21 guarded PostgreSQL scenarios remain skipped, not passed.",
-                     "PM18 reconciliation, F20 multi-receipt landed-cost DB execution, and remaining backend acceptance require further work; do not mark integration ready.",
-                     "PM12 duplicate matching remains warning-only and scoped to same-company normalized name/PAN/VAT."
+                     "Docker and local PostgreSQL are unavailable. 22 guarded PostgreSQL tests are skipped, not passed. Do not access lekhaly_accounting.",
+                     "PM18 full PostgreSQL reconciliation, F20-F23 database verification, remaining P0, F32/F33 and other executable requirements remain.",
+                     "FX realized/unrealized treatment remains blocked pending approved source/date, settlement, revaluation timing, and gain/loss accounts."
                  ],
-    "next_executable_task":  "Continue PM18 party accounting reconciliation and remaining independent backend acceptance; return to guarded PostgreSQL execution only after a dedicated isolated test database is available. Never access lekhaly_accounting."
+    "next_executable_task":  "Continue PM18 historical COA and full AR/AP reconciliation, then remaining P0, F20-F23, F32/F33 and executable FX requirements. Run PostgreSQL guards only on a dedicated disposable database."
 }
