@@ -8,7 +8,7 @@
     "current_task":  "PM18 accounting reconciliation and foreign currency accounting; guarded advance application and F20 PostgreSQL verification awaits isolated infrastructure",
     "status":  "BACKEND_IN_PROGRESS",
     "implementation":  "BACKEND_IMPLEMENTED",
-    "verification":  "Focused party, voucher, and company-date suites pass 40/40; latest API TypeScript check and production build pass. Prisma validate/generate pass from the frozen offline restore. Docker and local PostgreSQL remain unavailable; all guarded PostgreSQL scenarios remain unexecuted. No database was accessed.",
+    "verification":  "Focused party, voucher, and company-date suites pass 40/40. Broader run passes 58 unit tests; 21 guarded PostgreSQL cases skipped and are not counted as passed. API TypeScript check, production build, Prisma validate/generate pass. Docker and local PostgreSQL remain unavailable; no database was accessed.",
     "changed_backend_files":  [
                                   "apps/api/prisma/schema.prisma",
                                   "apps/api/prisma/migrations/20261208200000_party_advance_application/migration.sql",
