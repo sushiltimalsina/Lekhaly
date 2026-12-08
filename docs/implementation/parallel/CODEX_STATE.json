@@ -3,12 +3,12 @@
     "branch":  "parallel/codex-backend",
     "base_branch":  "codex/transaction-standardization",
     "base_head":  "05aab8c0b83753a122bb8ee63fcfa13f862eb4bb",
-    "latest_commit":  "24cd367d46789885ed93c73783ca46b6c5751d7c",
+    "latest_commit":  "b0b735c5d944ca18f3bb1fe600f3d572e217ae35",
     "checkpoint_in_history":  "c02dd0c3",
     "current_task":  "F16 foreign-currency voucher rate validation; F17 FX accounting policy decisions and guarded PostgreSQL verification remain open",
     "status":  "BACKEND_IN_PROGRESS",
     "implementation":  "BACKEND_IMPLEMENTED",
-    "verification":  "Latest broad run passes 60 unit tests; 21 guarded PostgreSQL cases skipped and are not counted as passed. Voucher service/schema run passes 26/26. API TypeScript check and production build pass after F16 changes; Prisma validate/generate pass from frozen offline restore. Docker and local PostgreSQL remain unavailable; no database was accessed.",
+    "verification":  "Latest broad run before the final regression passed 60 unit tests; 21 guarded PostgreSQL cases skipped and are not counted as passed. Latest voucher service suite passes 23/23, including currency-change validation. API TypeScript check and production build pass after F16 source changes; Prisma validate/generate pass from frozen offline restore. Docker and local PostgreSQL remain unavailable; no database was accessed.",
     "changed_backend_files":  [
                                   "apps/api/prisma/schema.prisma",
                                   "apps/api/prisma/migrations/20261208200000_party_advance_application/migration.sql",
@@ -43,5 +43,5 @@
                      "Configured PostgreSQL integration remains unverified until an isolated test database is available; Docker Desktop engine/service is unavailable and no local PostgreSQL service/listener/psql exists.",
                      "PM12 duplicate matching warns on same-company normalized name/PAN/VAT matches; no merge or blocking behavior is performed."
                  ],
-    "next_executable_task":  "Continue F16 foreign-currency posting coverage and identify F17 approved rate-source, settlement, revaluation, and gain/loss account policy. Resume guarded PostgreSQL cases only after a disposable lekhaly_tx_* database is available; do not access lekhaly_accounting."
+    "next_executable_task":  "Continue remaining executable P0 transaction acceptance and F01/F15 migration safety review while PostgreSQL is unavailable; then resume F16 posting reconciliation. Keep F17 blocked until an approved rate source/date, settlement, revaluation, and gain/loss account policy is recorded. Never access lekhaly_accounting."
 }
