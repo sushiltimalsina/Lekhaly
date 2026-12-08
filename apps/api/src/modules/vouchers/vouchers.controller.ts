@@ -4,7 +4,7 @@ import { CurrentUser, RequirePerm, RequireStep } from "../../common/auth/auth.de
 import { ZodValidationPipe } from "../../common/zod/zod.pipe";
 import type { AuthUser } from "../../common/auth/auth.types";
 import { CreateVoucherAttachmentSchema } from "./dto/attachment.schemas";
-import { CreateVoucherDraftSchema, CreateVoucherSettlementAllocationSchema, ListOpenVoucherBalancesSchema, ListVoucherQuerySchema, ReverseVoucherSettlementAllocationSchema, UpdateVoucherDraftSchema } from "./dto/voucher.schemas";
+import { CreatePartyAdvanceApplicationSchema, CreateVoucherDraftSchema, CreateVoucherSettlementAllocationSchema, ListOpenVoucherBalancesSchema, ListPartyAdvanceApplicationsSchema, ListVoucherQuerySchema, ReversePartyAdvanceApplicationSchema, ReverseVoucherSettlementAllocationSchema, UpdateVoucherDraftSchema } from "./dto/voucher.schemas";
 import { VouchersService } from "./vouchers.service";
 
 @Controller("vouchers")
@@ -133,6 +133,36 @@ export class VouchersController {
   @RequirePerm("voucher.preview")
   listAllocations(@CurrentUser() user: AuthUser, @Param("id") id: string) {
     return this.vouchers.listAllocations(user, id);
+  }
+
+  @Post("advance-applications")
+  @RequirePerm("voucher.post")
+  applyPartyAdvance(
+    @CurrentUser() user: AuthUser,
+    @Body(new ZodValidationPipe(CreatePartyAdvanceApplicationSchema)) body: any,
+    @Headers("Idempotency-Key") idempotencyKey?: string
+  ) {
+    return this.vouchers.applyPartyAdvance(user, body, idempotencyKey);
+  }
+
+  @Get("advance-applications")
+  @RequirePerm("voucher.preview")
+  listPartyAdvanceApplications(
+    @CurrentUser() user: AuthUser,
+    @Query(new ZodValidationPipe(ListPartyAdvanceApplicationsSchema)) query: any
+  ) {
+    return this.vouchers.listPartyAdvanceApplications(user, query.partyId, query.asOf);
+  }
+
+  @Post("advance-applications/:id/reverse")
+  @RequirePerm("voucher.post")
+  reversePartyAdvanceApplication(
+    @CurrentUser() user: AuthUser,
+    @Param("id") id: string,
+    @Body(new ZodValidationPipe(ReversePartyAdvanceApplicationSchema)) body: { reason: string },
+    @Headers("Idempotency-Key") idempotencyKey?: string
+  ) {
+    return this.vouchers.reversePartyAdvance(user, id, body.reason, idempotencyKey);
   }
 
   @Post(":id/void")

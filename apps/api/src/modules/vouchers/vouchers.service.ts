@@ -1083,6 +1083,329 @@ export class VouchersService {
     });
   }
 
+  async listPartyAdvanceApplications(user: AuthUser, partyId: string, asOf?: Date) {
+    const party = await this.prisma.party.findFirst({
+      where: { id: partyId, companyId: user.companyId },
+      select: { id: true }
+    });
+    if (!party) throw new NotFoundException("Party not found");
+    const cutoff = asOf ? new Date(Date.UTC(asOf.getUTCFullYear(), asOf.getUTCMonth(), asOf.getUTCDate() + 1)) : undefined;
+    return this.prisma.partyAdvanceApplication.findMany({
+      where: {
+        companyId: user.companyId,
+        partyId,
+        ...(cutoff ? {
+          applicationVoucher: { voucherDate: { lt: cutoff } },
+          OR: [{ reversedAt: null }, { reversedAt: { gte: cutoff } }]
+        } : {})
+      },
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+      include: {
+        applicationVoucher: { select: { id: true, voucherNumber: true, voucherDate: true, status: true } },
+        targetVoucher: { select: { id: true, voucherNumber: true, voucherType: true, voucherDate: true, dueDate: true } },
+        openingDetail: { select: { id: true, referenceNo: true, documentDate: true, dueDate: true } }
+      }
+    });
+  }
+
+  async applyPartyAdvance(
+    user: AuthUser,
+    input: { partyId: string; partyRole?: "customer" | "supplier"; advanceAccountId?: string; voucherDate?: Date; allocations: Array<{ targetVoucherId: string; openingDetailId?: string; amount: number }> },
+    idempotencyKey?: string
+  ) {
+    if (!idempotencyKey?.trim()) throw new BadRequestException("Idempotency-Key is required for advance application");
+    const request = {
+      partyId: input.partyId,
+      partyRole: input.partyRole ?? null,
+      advanceAccountId: input.advanceAccountId ?? null,
+      voucherDate: input.voucherDate?.toISOString() ?? null,
+      allocations: input.allocations.map((entry) => ({ targetVoucherId: entry.targetVoucherId, openingDetailId: entry.openingDetailId ?? null, amount: String(entry.amount) }))
+    };
+    const action = "party.advance.apply";
+    const guard = await this.idempotencyGuard(user, action, idempotencyKey, request);
+    if (guard?.kind === "existing") return guard.response;
+
+    return this.prisma.$transaction(async (tx) => {
+      await lockCompanyPosting(tx, user.companyId);
+      const repeated = await this.idempotencyGuard(user, action, idempotencyKey, request, tx);
+      if (repeated?.kind === "existing") return repeated.response;
+      const [company, party] = await Promise.all([
+        tx.company.findUnique({ where: { id: user.companyId } }),
+        tx.party.findFirst({ where: { id: input.partyId, companyId: user.companyId } })
+      ]);
+      if (!company || !party) throw new NotFoundException("Company or party not found");
+      const requestedRole = input.partyRole ?? party.type;
+      const isCustomer = requestedRole === "customer";
+      const isSupplier = requestedRole === "supplier";
+      const targetTypes: VoucherType[] = isCustomer
+        ? [VoucherType.sales_invoice, VoucherType.opening]
+        : isSupplier ? [VoucherType.purchase, VoucherType.opening] : [];
+      const advancePurpose = isCustomer ? "customer_advance" : "supplier_advance";
+      const tradePurpose = isCustomer ? "trade_receivable" : "trade_payable";
+      const tradeBalanceSide = isCustomer ? "debit" : "credit";
+      if (!targetTypes.length) throw new BadRequestException("Party role is not eligible for advance application");
+      if (party.type === "both" && !input.partyRole) {
+        throw new BadRequestException("Select the customer or supplier role for a both-role party");
+      }
+      if ((isCustomer && !["customer", "both"].includes(party.type)) || (isSupplier && !["supplier", "both"].includes(party.type))) {
+        throw new BadRequestException("Selected role is not enabled for this party");
+      }
+      const targetIds = [...new Set(input.allocations.map((entry) => entry.targetVoucherId))];
+      const targetKeys = input.allocations.map((entry) => `${entry.targetVoucherId}:${entry.openingDetailId ?? "unaged"}`);
+      if (new Set(targetKeys).size !== targetKeys.length) throw new BadRequestException("An invoice or opening detail can only appear once");
+      const amounts = input.allocations.map((entry) => new Prisma.Decimal(String(entry.amount)));
+      if (amounts.some((amount) => amount.decimalPlaces() > 2 || amount.lte(0))) {
+        throw new BadRequestException("Application amounts must be positive and use no more than two decimal places");
+      }
+      const total = amounts.reduce((sum, amount) => sum.add(amount), new Prisma.Decimal(0));
+      const companyWithSession = await tx.company.findUnique({
+        where: { id: user.companyId },
+        include: { fiscalSessions: { where: { id: company.activeFiscalSessionId ?? undefined } } }
+      });
+      const session = companyWithSession?.fiscalSessions[0];
+      if (!session) throw new BadRequestException("No active fiscal session found. Please create and activate a fiscal session first.");
+      if (session.isLocked) throw new BadRequestException("The active fiscal session is locked.");
+      const voucherDate = input.voucherDate ?? new Date();
+      if (voucherDate < session.startDate || voucherDate > session.endDate) throw new BadRequestException("Advance application date is outside the active fiscal session");
+      this.ensureVoucherDate(company, voucherDate);
+
+      const advanceAccounts = await tx.chartOfAccount.findMany({
+        where: {
+          companyId: user.companyId,
+          controlPurpose: advancePurpose,
+          type: isCustomer ? "liability" : "asset",
+          isActive: true,
+          isPostable: true,
+          ...(input.advanceAccountId ? { id: input.advanceAccountId } : {})
+        },
+        select: { id: true }
+      });
+      if (!advanceAccounts.length) throw new BadRequestException("Configure an active postable advance control account first");
+      const advanceLines = await tx.voucherLine.findMany({
+        where: {
+          companyId: user.companyId,
+          partyId: party.id,
+          itemId: null,
+          accountId: { in: advanceAccounts.map((account) => account.id) },
+          voucher: { companyId: user.companyId, status: VoucherStatus.posted }
+        },
+        select: { accountId: true, debit: true, credit: true }
+      });
+      const availableByAccount = new Map<string, Prisma.Decimal>();
+      for (const line of advanceLines) {
+        const movement = isCustomer ? line.credit.sub(line.debit) : line.debit.sub(line.credit);
+        availableByAccount.set(line.accountId, (availableByAccount.get(line.accountId) ?? new Prisma.Decimal(0)).add(movement));
+      }
+      const eligibleAdvanceAccounts = [...availableByAccount.entries()].filter(([, balance]) => balance.gt(0));
+      const selectedAdvance = input.advanceAccountId
+        ? eligibleAdvanceAccounts.find(([accountId]) => accountId === input.advanceAccountId)
+        : eligibleAdvanceAccounts.length === 1 ? eligibleAdvanceAccounts[0] : null;
+      if (!selectedAdvance) {
+        if (eligibleAdvanceAccounts.length > 1) throw new BadRequestException("Select the advance control account to apply");
+        throw new BadRequestException("The party has no available advance balance");
+      }
+      if (total.gt(selectedAdvance[1])) throw new BadRequestException("Application exceeds the available advance balance");
+
+      const targets = await tx.voucher.findMany({
+        where: { id: { in: targetIds }, companyId: user.companyId, voucherType: { in: targetTypes }, status: VoucherStatus.posted },
+          include: { lines: { include: { account: { select: { id: true, controlPurpose: true, type: true, isActive: true, isPostable: true } } } } }
+      });
+      if (targets.length !== targetIds.length) throw new BadRequestException("Every target must be a posted eligible invoice for this party");
+      const applications: Array<{ targetVoucherId: string; controlAccountId: string; openingDetailId: string | null; amount: Prisma.Decimal }> = [];
+      for (let index = 0; index < input.allocations.length; index++) {
+        const requestLine = input.allocations[index];
+        const target = targets.find((voucher) => voucher.id === requestLine.targetVoucherId)!;
+        const targetIsOpening = target.voucherType === VoucherType.opening;
+        if (targetIsOpening ? party.openingVoucherId !== target.id : target.partyId !== party.id) {
+          throw new BadRequestException("Every target must belong to this party and selected commercial role");
+        }
+        if (requestLine.openingDetailId && !targetIsOpening) {
+          throw new BadRequestException("Opening invoice detail is only valid for the party opening balance");
+        }
+        const currency = (target.documentCurrency || company.baseCurrency).toUpperCase();
+        if (currency !== company.baseCurrency.toUpperCase()) throw new BadRequestException("Advance application currently requires invoices in the company base currency");
+        const controls = new Map<string, Prisma.Decimal>();
+        for (const line of target.lines) {
+          if (line.partyId !== party.id || line.itemId || line.account.controlPurpose !== tradePurpose ||
+            line.account.type !== (isCustomer ? "asset" : "liability") || !line.account.isActive || !line.account.isPostable) continue;
+          controls.set(line.accountId, (controls.get(line.accountId) ?? new Prisma.Decimal(0)).add(line.debit.sub(line.credit)));
+        }
+        const candidates = [...controls.entries()].filter(([, balance]) => balance.mul(tradeBalanceSide === "debit" ? 1 : -1).gt(0));
+        if (candidates.length !== 1) throw new BadRequestException("Each invoice must have one matching party control account");
+        const [controlAccountId, signedBalance] = candidates[0];
+        const targetBalance = signedBalance.abs();
+        const [settled, applied] = await Promise.all([
+          tx.voucherSettlementAllocation.aggregate({
+            where: {
+              companyId: user.companyId, accountId: controlAccountId, reversedAt: null,
+              ...(targetIsOpening
+                ? { targetVoucherId: target.id, openingDetailId: requestLine.openingDetailId ?? null }
+                : { OR: [{ sourceVoucherId: target.id }, { targetVoucherId: target.id }] })
+            },
+            _sum: { amount: true }
+          }),
+          tx.partyAdvanceApplication.aggregate({
+            where: {
+              companyId: user.companyId, targetVoucherId: target.id, controlAccountId, reversedAt: null,
+              ...(targetIsOpening ? { openingDetailId: requestLine.openingDetailId ?? null } : {})
+            },
+            _sum: { amount: true }
+          })
+        ]);
+        let eligibleBalance = targetBalance;
+        if (targetIsOpening) {
+          if (requestLine.openingDetailId) {
+            const detail = await tx.partyOpeningBalanceDetail.findFirst({
+              where: {
+                id: requestLine.openingDetailId, companyId: user.companyId, partyId: party.id,
+                openingVoucherId: target.id, accountId: controlAccountId
+              },
+              select: { amount: true }
+            });
+            if (!detail) throw new BadRequestException("Opening detail does not belong to this party, balance or control account");
+            eligibleBalance = detail.amount;
+          } else {
+            const [details, agedSettlements, agedApplications] = await Promise.all([
+              tx.partyOpeningBalanceDetail.aggregate({
+                where: { companyId: user.companyId, partyId: party.id, openingVoucherId: target.id, accountId: controlAccountId },
+                _sum: { amount: true }
+              }),
+              tx.voucherSettlementAllocation.aggregate({
+                where: { companyId: user.companyId, targetVoucherId: target.id, accountId: controlAccountId, openingDetailId: { not: null }, reversedAt: null },
+                _sum: { amount: true }
+              }),
+              tx.partyAdvanceApplication.aggregate({
+                where: { companyId: user.companyId, targetVoucherId: target.id, controlAccountId, openingDetailId: { not: null }, reversedAt: null },
+                _sum: { amount: true }
+              })
+            ]);
+            const detailTotal = details._sum.amount ?? new Prisma.Decimal(0);
+            const agedAllocated = (agedSettlements._sum.amount ?? new Prisma.Decimal(0))
+              .add(agedApplications._sum.amount ?? new Prisma.Decimal(0));
+            eligibleBalance = Prisma.Decimal.max(targetBalance.sub(detailTotal).sub(agedAllocated), new Prisma.Decimal(0));
+          }
+        }
+        const outstanding = eligibleBalance.sub(settled._sum.amount ?? new Prisma.Decimal(0)).sub(applied._sum.amount ?? new Prisma.Decimal(0));
+        if (amounts[index].gt(outstanding)) throw new BadRequestException(`Application exceeds invoice ${target.voucherNumber || target.id} outstanding balance`);
+        applications.push({ targetVoucherId: target.id, controlAccountId, openingDetailId: requestLine.openingDetailId ?? null, amount: amounts[index] });
+      }
+
+      const [advanceAccount] = await Promise.all([
+        tx.chartOfAccount.findFirst({ where: { id: selectedAdvance[0], companyId: user.companyId } })
+      ]);
+      if (!advanceAccount) throw new BadRequestException("Advance account is unavailable");
+      const sequence = session.nextJournalNumber;
+      const prefix = session.journalPrefix || "";
+      const suffix = session.journalSuffix ? (session.journalSuffix.startsWith("-") ? session.journalSuffix : `-${session.journalSuffix}`) : "";
+      const voucherNumber = `${prefix ? (prefix.endsWith("-") ? prefix : `${prefix}-`) : ""}${sequence}${suffix}`;
+      const voucher = await tx.voucher.create({
+        data: {
+          companyId: user.companyId,
+          voucherType: VoucherType.journal,
+          status: VoucherStatus.posted,
+          voucherNumber,
+          voucherDate,
+          partyId: party.id,
+          memo: `Advance application ${party.name}`,
+          source: "api",
+          createdByUserId: user.sub,
+          postedByUserId: user.sub,
+          postedAt: new Date(),
+          fiscalSessionId: session.id,
+          documentCurrency: company.baseCurrency,
+          documentExchangeRate: new Prisma.Decimal(1),
+          lines: {
+            create: applications.flatMap((entry, index) => [
+              {
+                companyId: user.companyId, lineNo: index * 2 + 1, accountId: advanceAccount.id, partyId: party.id,
+                description: "Apply existing party advance", debit: isCustomer ? entry.amount : new Prisma.Decimal(0),
+                credit: isSupplier ? entry.amount : new Prisma.Decimal(0), qty: new Prisma.Decimal(0), taxAmount: new Prisma.Decimal(0)
+              },
+              {
+                companyId: user.companyId, lineNo: index * 2 + 2, accountId: entry.controlAccountId, partyId: party.id,
+                description: `Advance application to ${targets.find((target) => target.id === entry.targetVoucherId)?.voucherNumber || entry.targetVoucherId}`,
+                debit: isSupplier ? entry.amount : new Prisma.Decimal(0),
+                credit: isCustomer ? entry.amount : new Prisma.Decimal(0), qty: new Prisma.Decimal(0), taxAmount: new Prisma.Decimal(0)
+              }
+            ])
+          }
+        },
+        include: { lines: true }
+      });
+      await tx.partyAdvanceApplication.createMany({
+        data: applications.map((entry) => ({
+          companyId: user.companyId, partyId: party.id, applicationVoucherId: voucher.id,
+          targetVoucherId: entry.targetVoucherId, advanceAccountId: advanceAccount.id,
+          controlAccountId: entry.controlAccountId, openingDetailId: entry.openingDetailId, amount: entry.amount
+        }))
+      });
+      await tx.fiscalSession.update({ where: { id: session.id }, data: { nextJournalNumber: { increment: 1 } } });
+      const result = { id: voucher.id, applicationVoucher: voucher, allocations: applications, availableAdvanceAfter: selectedAdvance[1].sub(total) };
+      const json = this.toJsonSafe(result);
+      await this.storeIdempotency(user, action, idempotencyKey, repeated?.kind === "new" ? repeated.requestHash : null, json, tx);
+      return result;
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+  }
+
+  async reversePartyAdvance(user: AuthUser, applicationVoucherId: string, reason: string, idempotencyKey?: string) {
+    if (!idempotencyKey?.trim()) throw new BadRequestException("Idempotency-Key is required for advance application reversal");
+    const request = { applicationVoucherId, reason: reason.trim() };
+    const action = "party.advance.reverse";
+    const guard = await this.idempotencyGuard(user, action, idempotencyKey, request);
+    if (guard?.kind === "existing") return guard.response;
+    return this.prisma.$transaction(async (tx) => {
+      await lockCompanyPosting(tx, user.companyId);
+      const repeated = await this.idempotencyGuard(user, action, idempotencyKey, request, tx);
+      if (repeated?.kind === "existing") return repeated.response;
+      const applications = await tx.partyAdvanceApplication.findMany({
+        where: { companyId: user.companyId, applicationVoucherId },
+        include: { applicationVoucher: { include: { lines: true } } }
+      });
+      if (!applications.length) throw new NotFoundException("Advance application not found");
+      if (applications.some((entry) => entry.reversedAt)) throw new ConflictException("Advance application has already been reversed");
+      const original = applications[0].applicationVoucher;
+      if (original.status !== VoucherStatus.posted || applications.some((entry) => entry.applicationVoucherId !== original.id)) {
+        throw new BadRequestException("Advance application is not a posted reclassification voucher");
+      }
+      const company = await tx.company.findUnique({ where: { id: user.companyId } });
+      if (!company) throw new NotFoundException("Company not found");
+      const companyWithSession = await tx.company.findUnique({
+        where: { id: user.companyId }, include: { fiscalSessions: { where: { id: company.activeFiscalSessionId ?? undefined } } }
+      });
+      const session = companyWithSession?.fiscalSessions[0];
+      if (!session || session.isLocked) throw new BadRequestException("An active unlocked fiscal session is required for reversal");
+      const voucherDate = new Date();
+      if (voucherDate < session.startDate || voucherDate > session.endDate) throw new BadRequestException("Reversal date is outside the active fiscal session");
+      this.ensureVoucherDate(company, voucherDate);
+      const sequence = session.nextJournalNumber;
+      const prefix = session.journalPrefix || "";
+      const suffix = session.journalSuffix ? (session.journalSuffix.startsWith("-") ? session.journalSuffix : `-${session.journalSuffix}`) : "";
+      const voucherNumber = `${prefix ? (prefix.endsWith("-") ? prefix : `${prefix}-`) : ""}${sequence}${suffix}`;
+      const reversal = await tx.voucher.create({
+        data: {
+          companyId: user.companyId, voucherType: VoucherType.reversal, status: VoucherStatus.posted,
+          voucherNumber, voucherDate, partyId: original.partyId, memo: `Reversal of advance application ${original.voucherNumber || original.id}: ${reason.trim()}`,
+          source: "api", createdByUserId: user.sub, postedByUserId: user.sub, postedAt: new Date(),
+          fiscalSessionId: session.id, reversalOfVoucherId: original.id,
+          documentCurrency: company.baseCurrency, documentExchangeRate: new Prisma.Decimal(1),
+          lines: { create: original.lines.map((line, index) => ({
+            companyId: user.companyId, lineNo: index + 1, accountId: line.accountId, partyId: line.partyId,
+            description: `Reverse: ${line.description || "Advance application"}`,
+            debit: line.credit, credit: line.debit, qty: new Prisma.Decimal(0), taxAmount: new Prisma.Decimal(0)
+          })) }
+        }, include: { lines: true }
+      });
+      await tx.partyAdvanceApplication.updateMany({
+        where: { companyId: user.companyId, applicationVoucherId, reversedAt: null },
+        data: { reversedAt: new Date(), reversedByUserId: user.sub, reversalReason: reason.trim(), reversalVoucherId: reversal.id }
+      });
+      await tx.fiscalSession.update({ where: { id: session.id }, data: { nextJournalNumber: { increment: 1 } } });
+      const result = { id: applicationVoucherId, applicationVoucherId, reversalVoucherId: reversal.id, reversalVoucher: reversal, reason: reason.trim() };
+      await this.storeIdempotency(user, action, idempotencyKey, repeated?.kind === "new" ? repeated.requestHash : null, this.toJsonSafe(result), tx);
+      return result;
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+  }
+
   async allocateSettlement(
     user: AuthUser,
     sourceVoucherId: string,

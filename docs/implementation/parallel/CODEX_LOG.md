@@ -1,0 +1,56 @@
+# Codex backend implementation log
+
+## 2026-12-08 — F18/F19 / PM10 advance applications
+
+Implemented an API for customer and supplier advances to be reclassified against posted invoices. The operation posts a balanced journal voucher and records one application row per invoice in a serializable transaction. Existing settlement allocation behavior and cash/bank posting are untouched. Both-role parties must explicitly select `customer` or `supplier`. Each role retains its own control accounts. Applications are limited to the company base currency while foreign-currency party settlement remains incomplete.
+
+The service checks tenant ownership, party role, active postable advance and trade control accounts, posted invoice type/status, invoice party, available advance balance, outstanding amount after existing settlement/application records, invoice currency, idempotency key and active unlocked fiscal session/date. Company posting locks serialize applications with voucher posting and settlement allocation. Audited reversal posts an opposite journal in the current unlocked period, records user/reason/time/reversal voucher, and is idempotent. History supports an inclusive `asOf` day and retains rows that were active on the requested date.
+
+### API handoff
+
+**F18, F19, PM10 — apply an existing advance**
+
+- `POST /vouchers/advance-applications`
+- Permission: `voucher.post`
+- Idempotency: `Idempotency-Key` header is required; reuse with a changed body returns conflict.
+- Request: `{ "partyId": "uuid", "partyRole": "customer|supplier", "advanceAccountId": "uuid", "voucherDate": "ISO date", "allocations": [{ "targetVoucherId": "uuid", "openingDetailId": "uuid", "amount": 25.50 }] }`. `partyRole`, `advanceAccountId`, and `voucherDate` are optional except `partyRole` is required for a `both` party. `openingDetailId` applies only to a party's linked opening voucher; omit it to apply against the remaining unaged opening balance. Repeated invoice/detail targets are rejected.
+- Validation: positive finite amounts, at most two decimal places; one to 500 distinct posted invoices, all within the party/company and selected role. Active postable purpose/type mappings are required. Amounts cannot exceed the selected advance account's available functional balance or each target invoice's remaining control balance. Invoice and advance must use company base currency. Date must be in the active unlocked fiscal session and after the company lock date.
+- Response: `{ "id": "application-voucher-uuid", "applicationVoucher": <posted journal voucher with lines>, "allocations": [{ "targetVoucherId": "uuid", "controlAccountId": "uuid", "openingDetailId": "uuid|null", "amount": "decimal" }], "availableAdvanceAfter": "decimal" }`.
+- Accounting: customer: debit customer-advance liability, credit trade receivable. Supplier: debit trade payable, credit supplier-advance asset. No cash/bank, revenue, expense, purchase, or VAT entry is created.
+- Errors: validation 400; missing tenant records 404; reused idempotency key with changed body 409; unmapped account/no balance/excess allocation/locked period 400; permission rejection 403.
+- Migration dependency: `20261208200000_party_advance_application` (after opening-detail migration).
+- Compatibility: additive routes/schema; existing voucher and settlement contracts unchanged.
+- Integration readiness: backend implementation exists; controlled frontend integration pending. FX applications remain outside this slice.
+
+**F18, F19, PM10 — list application history**
+
+- `GET /vouchers/advance-applications?partyId=uuid&asOf=ISO-date`
+- Permission: `voucher.preview`.
+- Response: tenant-scoped application rows with application voucher, target invoice/opening balance, optional opening detail, amount, accounts, created/reversed timestamps, reversal reason/user and reversal voucher ID. `asOf` is inclusive through the UTC day and excludes applications/reversals after that cutoff.
+- Currency: amounts are company base currency for this implementation.
+- Compatibility/migration: same additive migration as apply route.
+
+**F18, F19, PM10 — reverse an application**
+
+- `POST /vouchers/advance-applications/:applicationVoucherId/reverse`
+- Permission: `voucher.post`; `Idempotency-Key` and a reason of 8–500 characters are required.
+- Response: `{ "id": "application-voucher-uuid", "applicationVoucherId": "uuid", "reversalVoucherId": "uuid", "reversalVoucher": <posted reversal voucher>, "reason": "..." }`.
+- Accounting: posts inverse debit/credit lines in the active unlocked fiscal period; no prior posted voucher is edited. Application rows retain the reversal timestamp, actor, reason and voucher reference.
+- Errors: 404 for missing company-scoped application; 409 if already reversed or idempotency key body conflicts; 400 if no active unlocked fiscal period/date; 403 for permission rejection.
+- Compatibility: additive route; controlled frontend integration pending.
+
+### Verification and limits
+
+- `pnpm --filter lekhaly-api exec prisma validate` — passed.
+- `pnpm --filter lekhaly-api exec prisma generate` — passed.
+- `pnpm --filter lekhaly-api exec jest --runInBand src/modules/vouchers/dto/advance-application.schemas.spec.ts src/modules/vouchers/vouchers.service.spec.ts src/common/transactions/posting.postgres.spec.ts` — 25 unit tests passed; 19 PostgreSQL integration tests skipped by the existing opt-in guard. This includes new contract and service-key/history tests plus authored customer invoice/opening-detail/unaged/reversal/GL and supplier no-cash integration scenarios.
+- `pnpm --filter lekhaly-api build` — passed.
+- `pnpm --filter lekhaly-api exec tsc -p tsconfig.json --noEmit --incremental false` — passed, including the skipped PostgreSQL test source.
+- `.env` and `apps/api/.env` both configure localhost database `lekhaly_accounting`. No PostgreSQL test was enabled and no DB connection or migration was attempted because the configured database is not the disposable isolated test DB required by the project guard.
+- Workspace started on `codex/transaction-standardization` at `05aab8c0` (which includes `c02dd0c3` plus two local commits). `git switch -c parallel/codex-backend` failed because Git ref storage is read-only. No changes were stashed, reset or committed. Two pre-existing API migration edits are BOM-only and were left untouched.
+
+### Next backend work
+
+1. Extend advance applications to opening-balance details/unaged balances without changing existing settlement allocation semantics.
+2. Apply migrations and run authored PostgreSQL scenarios only against a disposable isolated database, including concurrency, tenant/permission, duplicate, reversal/as-of and GL reconciliation cases.
+3. Continue remaining PM01–PM18 and F01–F35 backend acceptance, prioritizing executable P0 work and recording policy/external blockers without inventing rules.

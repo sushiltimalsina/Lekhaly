@@ -1,0 +1,37 @@
+{
+  "agent": "Codex backend, accounting and database implementation",
+  "branch": "parallel/codex-backend (not creatable: .git is read-only)",
+  "base_branch": "codex/transaction-standardization",
+  "base_head": "05aab8c0b83753a122bb8ee63fcfa13f862eb4bb",
+  "checkpoint_in_history": "c02dd0c3",
+  "current_task": "F18/F19 and PM10 customer/supplier advance application",
+  "status": "BACKEND_IN_PROGRESS",
+  "implementation": "BACKEND_IMPLEMENTED",
+  "verification": "Focused DTO/service tests and production build pass; PostgreSQL suite authored but skipped because configured DB is not isolated.",
+  "changed_backend_files": [
+    "apps/api/prisma/schema.prisma",
+    "apps/api/prisma/migrations/20261208200000_party_advance_application/migration.sql",
+    "apps/api/src/modules/vouchers/dto/voucher.schemas.ts",
+    "apps/api/src/modules/vouchers/dto/advance-application.schemas.spec.ts",
+    "apps/api/src/modules/vouchers/vouchers.controller.ts",
+    "apps/api/src/modules/vouchers/vouchers.service.ts",
+    "apps/api/src/modules/vouchers/vouchers.service.spec.ts",
+    "apps/api/src/common/transactions/posting.postgres.spec.ts",
+    "docs/implementation/parallel/CODEX_STATE.json",
+    "docs/implementation/parallel/CODEX_LOG.md"
+  ],
+  "actual_commands": {
+    "schema": "pnpm --filter lekhaly-api exec prisma validate — passed",
+    "generate": "pnpm --filter lekhaly-api exec prisma generate — passed",
+    "unit": "pnpm --filter lekhaly-api exec jest --runInBand src/modules/vouchers/dto/advance-application.schemas.spec.ts src/modules/vouchers/vouchers.service.spec.ts src/common/transactions/posting.postgres.spec.ts — 25 passed; PostgreSQL suite skipped (19 tests)",
+    "source-typecheck": "pnpm --filter lekhaly-api exec tsc -p tsconfig.json --noEmit --incremental false — passed",
+    "build": "pnpm --filter lekhaly-api build — passed"
+  },
+  "api_handoff": "See CODEX_LOG.md; pending controlled frontend integration.",
+  "blockers": [
+    "Configured apps/api/.env database is localhost/lekhaly_accounting, not an isolated test database; PostgreSQL integration was not enabled or run.",
+    "Git refs are read-only in this workspace; parallel/codex-backend could not be created and implementation remains uncommitted on the current branch.",
+    "Advance application includes posted invoices and opening-detail/unaged balances in base currency; FX application remains executable follow-up work."
+  ],
+  "next_executable_task": "Run supplier/customer PostgreSQL, race, tenant and reversal verification against a configured disposable isolated database; then continue remaining PM and F backlog backend acceptance."
+}

@@ -37,6 +37,12 @@ describe("VouchersService", () => {
         updateMany: jest.fn(),
         create: jest.fn()
       },
+      partyAdvanceApplication: {
+        aggregate: jest.fn(),
+        createMany: jest.fn(),
+        findMany: jest.fn(),
+        updateMany: jest.fn()
+      },
       company: {
         findUnique: jest.fn(),
         findFirst: jest.fn(),
@@ -86,6 +92,7 @@ describe("VouchersService", () => {
       voucher: prisma.voucher,
       voucherLine: prisma.voucherLine,
       voucherSettlementAllocation: prisma.voucherSettlementAllocation,
+      partyAdvanceApplication: prisma.partyAdvanceApplication,
       partyOpeningBalanceDetail: prisma.partyOpeningBalanceDetail,
       company: prisma.company,
       fiscalSession: prisma.fiscalSession,
@@ -694,5 +701,28 @@ describe("VouchersService", () => {
     expect(result.attachmentId).toBe("att-3");
     expect(result.url).toContain("local/scan.png");
     expect(result.expiresAt).toBeInstanceOf(Date);
+  });
+
+  it("requires idempotency keys before advance application or reversal can start", async () => {
+    await expect(service.applyPartyAdvance(user, {
+      partyId: "party-1", allocations: [{ targetVoucherId: "invoice-1", amount: 10 }]
+    })).rejects.toThrow("Idempotency-Key is required");
+    await expect(service.reversePartyAdvance(user, "application-1", "Reverse incorrect allocation"))
+      .rejects.toThrow("Idempotency-Key is required");
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
+  it("lists tenant-scoped advance application history with an inclusive as-of day", async () => {
+    prisma.party.findFirst.mockResolvedValue({ id: "party-1" });
+    prisma.partyAdvanceApplication.findMany.mockResolvedValue([]);
+    await service.listPartyAdvanceApplications(user, "party-1", new Date("2026-06-10T09:00:00.000Z"));
+    expect(prisma.partyAdvanceApplication.findMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({
+        companyId: user.companyId,
+        partyId: "party-1",
+        applicationVoucher: { voucherDate: { lt: new Date("2026-06-11T00:00:00.000Z") } },
+        OR: [{ reversedAt: null }, { reversedAt: { gte: new Date("2026-06-11T00:00:00.000Z") } }]
+      })
+    }));
   });
 });

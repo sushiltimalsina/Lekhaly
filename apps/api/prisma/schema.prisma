@@ -223,6 +223,7 @@ model Company {
   roles                  Role[]
   parties                Party[]
   partyOpeningBalanceDetails PartyOpeningBalanceDetail[]
+  partyAdvanceApplications PartyAdvanceApplication[]
   items                  Item[]
   itemGroups             ItemGroup[]
   units                  Unit[]
@@ -421,6 +422,7 @@ model Party {
 
   vouchers              Voucher[]
   settlementAllocations VoucherSettlementAllocation[]
+  advanceApplications  PartyAdvanceApplication[]
   openingBalanceDetails PartyOpeningBalanceDetail[]
   voucherLines          VoucherLine[]
   expenses              Expense[]
@@ -466,6 +468,8 @@ model ChartOfAccount {
   voucherLines          VoucherLine[]
   settlementAllocations VoucherSettlementAllocation[]
   openingBalanceDetails PartyOpeningBalanceDetail[]
+  advanceApplications   PartyAdvanceApplication[]
+  advanceApplicationsControl PartyAdvanceApplication[] @relation("AdvanceApplicationControlAccount")
   incomeItems           Item[]                        @relation("IncomeAccount")
   expenseItems          Item[]                        @relation("ExpenseAccount")
   // Back-relations for Tax codes
@@ -911,6 +915,9 @@ model Voucher {
   vatRegisterLines          VatRegisterLine[]
   proformas                 ProformaInvoice[]
   landedCostExpenses        LandedCostAllocation[]        @relation("LandedCostExpenses")
+  advanceApplications       PartyAdvanceApplication[]     @relation("AdvanceApplicationVoucher")
+  advanceApplicationsTo     PartyAdvanceApplication[]     @relation("AdvanceApplicationTarget")
+  advanceApplicationReversals PartyAdvanceApplication[]  @relation("AdvanceApplicationReversal")
 
   fiscalSessionId           String?
   fiscalSession             FiscalSession?             @relation(fields: [fiscalSessionId], references: [id])
@@ -972,10 +979,42 @@ model PartyOpeningBalanceDetail {
   createdByUserId String?
   createdAt       DateTime       @default(now())
   allocations     VoucherSettlementAllocation[]
+  advanceApplications PartyAdvanceApplication[]
 
   @@unique([companyId, partyId, openingVoucherId, accountId, referenceNo])
   @@index([companyId, partyId, dueDate])
   @@index([companyId, openingVoucherId, accountId])
+}
+
+model PartyAdvanceApplication {
+  id                  String   @id @default(uuid())
+  companyId           String
+  company             Company  @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  partyId             String
+  party               Party    @relation(fields: [partyId], references: [id], onDelete: Restrict)
+  applicationVoucherId String
+  applicationVoucher Voucher  @relation("AdvanceApplicationVoucher", fields: [applicationVoucherId], references: [id], onDelete: Restrict)
+  targetVoucherId     String
+  targetVoucher       Voucher  @relation("AdvanceApplicationTarget", fields: [targetVoucherId], references: [id], onDelete: Restrict)
+  advanceAccountId    String
+  advanceAccount      ChartOfAccount @relation(fields: [advanceAccountId], references: [id], onDelete: Restrict)
+  controlAccountId    String
+  controlAccount      ChartOfAccount @relation("AdvanceApplicationControlAccount", fields: [controlAccountId], references: [id], onDelete: Restrict)
+  amount              Decimal  @db.Decimal(14, 2)
+  createdAt           DateTime @default(now())
+  reversedAt          DateTime?
+  reversedByUserId    String?
+  reversalReason      String?  @db.Text
+  reversalVoucherId   String?
+  reversalVoucher     Voucher? @relation("AdvanceApplicationReversal", fields: [reversalVoucherId], references: [id], onDelete: Restrict)
+
+  openingDetailId    String?
+  openingDetail      PartyOpeningBalanceDetail? @relation(fields: [openingDetailId], references: [id], onDelete: Restrict)
+
+  @@index([companyId, applicationVoucherId, targetVoucherId])
+  @@index([companyId, partyId, createdAt])
+  @@index([companyId, applicationVoucherId, reversedAt])
+  @@index([companyId, targetVoucherId, controlAccountId, reversedAt])
 }
 
 model Invoice {
