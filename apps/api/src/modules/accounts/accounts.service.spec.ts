@@ -78,6 +78,20 @@ describe("AccountsService", () => {
     } as any)).rejects.toThrow("requires masters.write permission");
   });
 
+  it("preserves historical accounting-purpose mappings on referenced ledgers", async () => {
+    prisma.chartOfAccount.findFirst
+      .mockResolvedValueOnce({
+        id: "ar-1", companyId: "company-1", parentId: null, type: "asset", isGroup: false,
+        isContra: false, controlPurpose: "trade_receivable", purposeOverride: true
+      })
+      .mockResolvedValueOnce({ _count: { voucherLines: 1 } });
+
+    await expect(service.update({ companyId: "company-1", perms: ["masters.write"] } as any, "ar-1", {
+      controlPurpose: "inventory"
+    } as any)).rejects.toThrow("control purpose, parent or contra status cannot change while the account is referenced");
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
   it("rejects moving an account under one of its descendants", async () => {
     prisma.chartOfAccount.findFirst
       .mockResolvedValueOnce({ id: "child", companyId: "company-1", parentId: null, type: "asset", isGroup: false })
