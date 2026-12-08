@@ -83,11 +83,12 @@ export type SalesOrderRecord = {
     items?: SalesOrderLine[];
 };
 
-export async function createSalesOrder(input: SalesOrderInput) {
+export async function createSalesOrder(input: SalesOrderInput, idempotencyKey?: string) {
     return apiRequest<any>({
         method: "POST",
         path: "/sales-orders",
         body: input,
+        headers: idempotencyKey ? { "Idempotency-Key": idempotencyKey } : undefined,
     });
 }
 

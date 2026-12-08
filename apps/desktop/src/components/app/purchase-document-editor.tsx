@@ -593,6 +593,7 @@ function PurchaseDocumentContent({ mode }: { mode: PurchaseDocumentMode }) {
     const [linkedInvoice, setLinkedInvoice] = React.useState<{ id: string; status: string } | null>(null);
     const [converting, setConverting] = React.useState(false);
     const orderRequest = React.useRef(false);
+    const orderCreateKey = React.useRef<{ fingerprint: string; key: string } | null>(null);
     const [voucherStatus, setVoucherStatus] = React.useState<string | null>(null);
     const [fromOrder, setFromOrder] = React.useState(false);
 
@@ -1248,7 +1249,23 @@ function PurchaseDocumentContent({ mode }: { mode: PurchaseDocumentMode }) {
                 items,
                 sundries,
             };
-            const saved = orderId ? await updatePurchaseOrder(orderId, payload) : await createPurchaseOrder(payload);
+            let saved: any;
+            if (orderId) {
+                saved = await updatePurchaseOrder(orderId, payload);
+            } else {
+                const fingerprint = JSON.stringify(payload);
+                if (orderCreateKey.current?.fingerprint !== fingerprint) {
+                    orderCreateKey.current = { fingerprint, key: crypto.randomUUID() };
+                }
+                try {
+                    saved = await createPurchaseOrder(payload, orderCreateKey.current.key);
+                } catch (err: any) {
+                    if (err?.status === 409) throw new Error("Idempotency conflict: this key was reused for a changed purchase order. Start a new operation.");
+                    if (err?.status === 400) throw new Error(err.message || "A valid Idempotency-Key is required.");
+                    throw err;
+                }
+                orderCreateKey.current = null;
+            }
             if (!saved?.id) throw new Error("The saved order could not be opened.");
             setVoucherStatus(saved.status);
             setForm(current => ({ ...current, referenceNo: saved.orderNo ?? current.referenceNo }));

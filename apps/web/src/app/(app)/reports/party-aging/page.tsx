@@ -6,6 +6,7 @@ import AdvancedFilterBar from "@/components/app/advanced-filter-bar";
 import DataTable, { Column } from "@/components/app/data-table";
 import { MoneyText } from "@/components/app/money";
 import { getPartyAging } from "@/lib/api/reports";
+import { exportReport } from "@/lib/api/reports";
 import { useDateFormat } from "@/lib/date-format";
 import { Card, CardContent } from "@lekhaly/ui";
 import { Button } from "@lekhaly/ui";
@@ -15,11 +16,14 @@ import { getDateRange } from "@/lib/dates/ranges";
 
 type Row = {
   partyName?: string;
+  receivable?: { totals: Record<string, number | string>; unagedOpeningBalance: number | string; controlBalance: number | string; unappliedCreditTotal: number | string };
+  payable?: { totals: Record<string, number | string>; unagedOpeningBalance: number | string; controlBalance: number | string; unappliedCreditTotal: number | string };
   current?: number;
   days1to30?: number;
   days31to60?: number;
   days61to90?: number;
   days90plus?: number;
+  undated?: number;
   total?: number;
 };
 
@@ -30,6 +34,7 @@ export default function PartyAgingPage() {
   const [rows, setRows] = React.useState<Row[]>([]);
   const [error, setError] = React.useState<string | null>(null);
   const [searchQuery, setSearchQuery] = React.useState("");
+  const [side, setSide] = React.useState<"receivable" | "payable">("receivable");
 
   async function run() {
     setLoading(true);
@@ -41,7 +46,17 @@ export default function PartyAgingPage() {
       });
 
       const data = Array.isArray(res) ? res : res?.rows ?? res?.data ?? res?.items ?? [];
-      setRows(data as Row[]);
+      setRows((data as Row[]).map((row) => {
+        const selected = row[side];
+        const totals = selected?.totals ?? {};
+        const current = Number(totals.current ?? 0);
+        const days1to30 = Number(totals["1_30"] ?? 0);
+        const days31to60 = Number(totals["31_60"] ?? 0);
+        const days61to90 = Number(totals["61_90"] ?? 0);
+        const days90plus = Number(totals.over_90 ?? 0);
+        const undated = Number(totals.undated ?? 0);
+        return { ...row, current, days1to30, days31to60, days61to90, days90plus, undated, total: current + days1to30 + days31to60 + days61to90 + days90plus + undated };
+      }));
     } catch (e: any) {
       setError(e?.message ?? "Failed to load party aging");
       setRows([]);
@@ -53,7 +68,7 @@ export default function PartyAgingPage() {
   React.useEffect(() => {
     run();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [asOf, searchQuery]);
+  }, [asOf, searchQuery, side]);
 
   const totals = rows.reduce((acc, r) => ({
     current: acc.current + (r.current ?? 0),
@@ -110,6 +125,13 @@ export default function PartyAgingPage() {
       cell: (r) => <MoneyText value={Number(r.days90plus ?? 0)} className={cn(r.days90plus && r.days90plus > 0 ? "text-red-700 font-black" : "text-muted-foreground/30")} />
     },
     {
+      key: "undated",
+      header: <span className="w-full block text-right">Undated</span>,
+      align: "right",
+      width: 120,
+      cell: (r) => <MoneyText value={Number(r.undated ?? 0)} />
+    },
+    {
       key: "total",
       header: <span className="w-full block text-right font-black text-foreground underline decoration-primary/30 underline-offset-4">Total Due</span>,
       align: "right",
@@ -126,6 +148,30 @@ export default function PartyAgingPage() {
     window.print();
   };
 
+  const handleExport = async (format: "csv" | "xlsx") => {
+    try {
+      const result: any = await exportReport({
+        report: "party-aging",
+        format,
+        to: asOf?.toISOString() || undefined,
+      });
+      const binary = atob(result.contentBase64);
+      const bytes = new Uint8Array(binary.length);
+      for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index);
+      const mime = format === "xlsx"
+        ? "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        : "text/csv;charset=utf-8";
+      const url = URL.createObjectURL(new Blob([bytes], { type: mime }));
+      const anchor = document.createElement("a");
+      anchor.href = url;
+      anchor.download = result.fileName || `party-aging.${format}`;
+      anchor.click();
+      URL.revokeObjectURL(url);
+    } catch (e: any) {
+      setError(e?.message ?? "Could not export party aging.");
+    }
+  };
+
   const handleFilterChange = (filters: any) => {
     if (filters.dateRange) {
       setAsOf(filters.dateRange.to || filters.dateRange.from || null);
@@ -140,6 +186,8 @@ export default function PartyAgingPage() {
           description="Analyze outstanding balances across different time buckets."
         />
         <div className="flex items-center gap-2">
+          <Button variant="outline" size="sm" onClick={() => setSide("receivable")} className={cn("rounded-xl h-10", side === "receivable" && "border-primary text-primary")}>Receivables</Button>
+          <Button variant="outline" size="sm" onClick={() => setSide("payable")} className={cn("rounded-xl h-10", side === "payable" && "border-primary text-primary")}>Payables</Button>
           <Button variant="outline" size="sm" onClick={run} disabled={loading} className="rounded-xl h-10 border-border/50">
             <RefreshCw className={cn("mr-2 h-4 w-4", loading && "animate-spin")} />
             Refresh
@@ -148,9 +196,11 @@ export default function PartyAgingPage() {
             <Printer className="mr-2 h-4 w-4" />
             Print List
           </Button>
-          <Button size="sm" className="rounded-xl h-10 bg-primary/90 hover:bg-primary shadow-lg shadow-primary/10">
-            <FileDown className="mr-2 h-4 w-4" />
-            Export aging
+          <Button size="sm" onClick={() => void handleExport("csv")} className="rounded-xl h-10 bg-primary/90 hover:bg-primary shadow-lg shadow-primary/10">
+            <FileDown className="mr-2 h-4 w-4" />CSV
+          </Button>
+          <Button variant="outline" size="sm" onClick={() => void handleExport("xlsx")} className="rounded-xl h-10">
+            <FileDown className="mr-2 h-4 w-4" />XLSX
           </Button>
         </div>
       </div>
@@ -179,7 +229,7 @@ export default function PartyAgingPage() {
       <Card className="border-border/50 glass-card overflow-hidden shadow-xl shadow-foreground/5 min-h-[400px]">
         <div className="hidden print:flex flex-col items-center p-8 border-b border-border/50 text-foreground">
           <h1 className="text-2xl font-black">Lekhaly</h1>
-          <h2 className="text-lg font-bold mt-1 uppercase tracking-widest text-primary">Aged Receivables Report</h2>
+          <h2 className="text-lg font-bold mt-1 uppercase tracking-widest text-primary">Aged {side === "receivable" ? "Receivables" : "Payables"} Report</h2>
           <div className="mt-2 text-sm text-muted-foreground">Snapshot As of: {asOf?.toLocaleDateString() || "Today"}</div>
         </div>
         <DataTable
@@ -214,7 +264,7 @@ export default function PartyAgingPage() {
 
       <div className="flex items-center gap-2 p-4 rounded-xl bg-orange-500/5 border border-orange-500/10 text-[11px] text-orange-600 dark:text-orange-400 font-medium">
         <AlertCircle className="h-4 w-4" />
-        <span>Note: Aging is calculated based on invoice dates. Overdue status depends on your payment terms configuration.</span>
+        <span>Note: Buckets and undated balances are supplied by the server from actual invoice due dates.</span>
       </div>
     </div>
   );

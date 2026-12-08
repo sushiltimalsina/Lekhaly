@@ -679,6 +679,8 @@ function SalesDocumentContent({ mode }: { mode: DocumentMode }) {
   const [orderLoaded, setOrderLoaded] = React.useState(false);
   const [linkedInvoice, setLinkedInvoice] = React.useState<{ id: string; status: string } | null>(null);
   const orderRequest = React.useRef(false);
+  const orderCreateKey = React.useRef<{ fingerprint: string; key: string } | null>(null);
+  const quotationCreateKey = React.useRef<{ fingerprint: string; key: string } | null>(null);
   const [invoiceStatus, setInvoiceStatus] = React.useState<string | null>(null);
   const [fromOrder, setFromOrder] = React.useState(false);
 
@@ -1264,7 +1266,23 @@ function SalesDocumentContent({ mode }: { mode: DocumentMode }) {
           })),
       };
       if (payload.sundries?.some(row => !row.name)) throw new Error("Select a bill sundry for each adjustment.");
-      const saved = orderId ? await updateSalesOrder(orderId, payload) : await createSalesOrder(payload);
+      let saved: any;
+      if (orderId) {
+        saved = await updateSalesOrder(orderId, payload);
+      } else {
+        const fingerprint = JSON.stringify(payload);
+        if (orderCreateKey.current?.fingerprint !== fingerprint) {
+          orderCreateKey.current = { fingerprint, key: crypto.randomUUID() };
+        }
+        try {
+          saved = await createSalesOrder(payload, orderCreateKey.current.key);
+        } catch (err: any) {
+          if (err?.status === 409) throw new Error("Idempotency conflict: this key was reused for a changed sales order. Start a new operation.");
+          if (err?.status === 400) throw new Error(err.message || "A valid Idempotency-Key is required.");
+          throw err;
+        }
+        orderCreateKey.current = null;
+      }
       const id = saved?.id;
       if (!id) throw new Error("The saved order could not be opened.");
       setInvoiceStatus(saved.status);
@@ -1311,7 +1329,23 @@ function SalesDocumentContent({ mode }: { mode: DocumentMode }) {
       const editId = searchParams.get("id");
       let res: any;
       if (quotationMode) {
-        res = editId ? await updateQuotation(editId, buildPayload()) : await createQuotation(buildPayload());
+        if (editId) {
+          res = await updateQuotation(editId, buildPayload());
+        } else {
+          const payload = buildPayload();
+          const fingerprint = JSON.stringify(payload);
+          if (quotationCreateKey.current?.fingerprint !== fingerprint) {
+            quotationCreateKey.current = { fingerprint, key: crypto.randomUUID() };
+          }
+          try {
+            res = await createQuotation(payload, quotationCreateKey.current.key);
+          } catch (err: any) {
+            if (err?.status === 409) throw new Error("Idempotency conflict: this key was reused for a changed quotation. Start a new operation.");
+            if (err?.status === 400) throw new Error(err.message || "A valid Idempotency-Key is required.");
+            throw err;
+          }
+          quotationCreateKey.current = null;
+        }
       } else if (editId) {
         res = await updateInvoiceDraft(editId, buildPayload() as any);
       } else {

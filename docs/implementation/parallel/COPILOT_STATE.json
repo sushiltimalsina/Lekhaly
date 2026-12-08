@@ -1,7 +1,7 @@
 {
   "current_task_id": "F18-F19 advance applications and party duplicate response integration",
   "current_task_status": "FRONTEND_IMPLEMENTED_MOCK_VERIFIED",
-  "latest_commit": "adaa55ed",
+  "latest_commit": "cf0e585f",
   "changed_files": [
     "apps/web/src/lib/api/parties.ts",
     "apps/desktop/src/lib/api/parties.ts",
@@ -36,7 +36,7 @@
     "mobile_reporting_previews": "Added online server-backed mobile previews for stock summary (/inventory/report), inventory valuation (/inventory/valuation), and VAT register (/taxes/reports/vat). Preview rows use backend results; unsupported VAT and inventory-valuation PDF exports are explicitly disabled. No mobile runtime journey was available.",
     "mobile_purchase_return_retry": "Purchase return draft creation now reuses the same Idempotency-Key after an uncertain response for an identical payload, generates a new key for a changed payload or after a confirmed operation, blocks concurrent submissions, and preserves the post key for draft retry.",
     "mobile_opening_balances": "Added an online, masters.write-gated party opening-balance interface for base-currency receivable/payable and advance amounts, server-posted once per party, plus dated opening invoice details constrained by server-reported unaged balances and protected with Idempotency-Key. Runtime and live API acceptance remain outstanding.",
-    "mobile_party_aging": "The mobile party-aging report uses an as-of date and renders backend-provided buckets, totals, and as-of date. The backend currently ages by posted voucher date rather than invoice due date and does not separate AR/AP; no client-side aging or financial totals are inferred. Typecheck and Android bundle export passed; runtime and live API verification remain outstanding."
+    "mobile_party_aging": "The mobile party-aging report uses the server as-of invoice-due aging contract and renders separate receivable/payable buckets, undated balances, unaged opening balances, unapplied credits and gross control balances. No due dates or totals are inferred client-side. Runtime and live API verification remain outstanding."
   },
   "api_dependencies": [
     "GET /v1/parties",
@@ -49,9 +49,9 @@
     "GET /v1/parties/{id}/opening-details",
     "POST /v1/parties/{id}/opening-balance and POST /v1/parties/{id}/opening-details",
     "POST /v1/parties (duplicateWarnings response)",
-    "GET /reports/party-aging?asOf=ISO-date (server buckets are by posted voucher date; distinct invoice-due aging and separate receivables/payables require a backend contract)",
-    "Order create endpoints POST /quotations, POST /sales-orders, and POST /purchase-orders do not accept Idempotency-Key; Codex needs to provide an approved idempotency or reconciliation contract before the mobile client can safely retry uncertain creates.",
-    "Oldest-due-date-first advance assistance is not currently supported: open-balances omits invoice dueDate and the advance-application endpoint accepts explicit allocations only."
+    "GET /parties/{id}/aging?asOf=YYYY-MM-DD and GET /reports/party-aging?asOf=YYYY-MM-DD; separate receivable/payable buckets, undated, unaged opening, unapplied credits and gross control balances are server-authoritative.",
+    "POST /quotations, POST /sales-orders, and POST /purchase-orders require a stable Idempotency-Key; identical retries replay the stored response, changed payloads with the same key return 409, and missing/invalid keys return 400.",
+    "Advance applications remain explicit allocations. Ordinary receipt/payment settlement may use due-date FIFO; oldest-due-date-first assistance is not applicable to advance applications."
   ],
   "browser_commands": [
     "pnpm --dir apps/web exec playwright test e2e/party-directory.spec.ts --workers=1",
@@ -101,7 +101,6 @@
     "Integrate backend commits 7151e419 (advance applications) and ed329edd (party duplicateWarnings) into the backend release before authenticated live API journeys.",
     "Configure and verify a dedicated disposable database accepted by backend test guards; never use lekhaly_accounting.",
     "Run authenticated browser-to-live-API advance, duplicate, reversal, permission, and fiscal-lock journeys after backend integration.",
-    "Codex backend contract dependency: expose invoice due dates and an approved oldest-due-first advance-allocation contract; do not reuse settlement FIFO or infer due dates.",
     "Continue executable F10-F12 and F24-F28 transaction, reporting, and mobile requirements; perform mobile runtime verification.",
     "Continue mobile acceptance for invoice/order/return/receipt/payment/settlement/history workflows; emulator/live verification remains outstanding for opening-balance and advance interfaces.",
     "Mobile party-aging runtime/live API verification remains outstanding; true invoice-due aging and distinct AR/AP reports require backend support.",
@@ -114,7 +113,6 @@
     "F30/F31 official external specifications",
     "F34 production Prisma migrator environment",
     "Mobile runtime/emulator journey could not be run because ADB/emulator tooling is unavailable in this environment.",
-    "Mobile quotation and sales/purchase order creation endpoints lack server-supported idempotency; safe retry after uncertain network outcomes requires a Codex backend contract."
   ],
   "next_executable_task": "Continue F10-F12 six-document acceptance and F24-F28 mobile transaction workflows."
 }

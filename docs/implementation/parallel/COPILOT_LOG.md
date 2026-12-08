@@ -121,3 +121,12 @@
 - Verification: `pnpm --filter lekhaly-mobile run typecheck` passed; Android Expo export completed and its temporary output was removed; `git diff --check` passed.
 - No emulator/runtime or live API report journey was run. Typecheck and bundle export are not full mobile acceptance.
 - Implementation commit: `00a3bf5b`.
+
+## 2026-12-08 - Frontend order idempotency and invoice-aging integration
+
+- Preserved the restored Sales/Purchase Return layouts and replaced the return stock-treatment labels with `Stock Return`, `Value Adjustment`, and `Non-Saleable Return`; internal payload enums remain `physical`, `financial_only`, and `no_restock`.
+- Added mandatory `Idempotency-Key` support to web and desktop quotation, sales-order and purchase-order create API helpers and threaded stable operation keys through each routed create workflow. Identical retries reuse the key, changed payloads receive a new key, concurrent in-flight submissions are blocked, and HTTP 400/409 errors are surfaced explicitly.
+- Added mobile create operation-key reuse and concurrent-submission guards for quotation, sales-order and purchase-order POST workflows.
+- Updated party-profile, web/desktop party-aging, and mobile party-aging surfaces to consume server-authoritative receivable/payable buckets, undated balances, unaged opening balances, unapplied credits and gross control balances. Invoice due dates are not inferred.
+- Web and desktop party-aging pages now expose separate Receivables/Payables views and CSV/XLSX export controls.
+- Verification: web, desktop and mobile TypeScript passed; web order-print Playwright 2/2 passed; mobile Android Expo bundle export passed and temporary output was removed. Mocked/browser and bundle checks are not live accounting acceptance.

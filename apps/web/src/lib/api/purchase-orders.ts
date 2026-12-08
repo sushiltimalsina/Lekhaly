@@ -64,11 +64,12 @@ export type PurchaseOrderRecord = {
     updatedAt: string;
 };
 
-export async function createPurchaseOrder(input: PurchaseOrderInput) {
+export async function createPurchaseOrder(input: PurchaseOrderInput, idempotencyKey?: string) {
     return apiRequest<any>({
         method: "POST",
         path: "/purchase-orders",
         body: input,
+        headers: idempotencyKey ? { "Idempotency-Key": idempotencyKey } : undefined,
     });
 }
 

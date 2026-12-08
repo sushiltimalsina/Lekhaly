@@ -217,6 +217,8 @@ export default function App() {
   const [orderKind, setOrderKind] = useState<OrderKind>("quotation");
   const [orderOpen, setOrderOpen] = useState(false);
   const [savingOrder, setSavingOrder] = useState(false);
+  const orderCreateAttempt = useRef<{ fingerprint: string; key: string } | null>(null);
+  const orderCreateInFlight = useRef(false);
   const [saleCatalog, setSaleCatalog] = useState<SaleCatalog | null>(null);
   const [partyList, setPartyList] = useState<RecordRow[]>([]);
   const [itemList, setItemList] = useState<RecordRow[]>([]);
@@ -815,7 +817,7 @@ export default function App() {
     if (!token) throw new Error("Sign in again to load report data.");
     const params = new URLSearchParams();
     if (report === "party-aging") {
-      params.set("asOf", `${to || localIsoDate()}T23:59:59.999Z`);
+      params.set("asOf", to || localIsoDate());
     } else if (report !== "stock-valuation") {
       if (from) params.set("from", `${from}T00:00:00.000Z`);
       if (to) params.set("to", `${to}T23:59:59.999Z`);
@@ -1138,17 +1140,33 @@ export default function App() {
       Alert.alert("Connection required", "Connect to the internet before saving this document.");
       return;
     }
+    if (orderCreateInFlight.current) return;
+    orderCreateInFlight.current = true;
     setSavingOrder(true);
     const endpoint = orderKind === "quotation" ? "/quotations" :
       orderKind === "sales-order" ? "/sales-orders" : "/purchase-orders";
     try {
-      const saved = await api<RecordRow>(endpoint, { method: "POST", body: JSON.stringify(payload) }, token);
+      const fingerprint = JSON.stringify(payload);
+      if (orderCreateAttempt.current?.fingerprint !== fingerprint) {
+        orderCreateAttempt.current = { fingerprint, key: Crypto.randomUUID() };
+      }
+      const saved = await api<RecordRow>(endpoint, {
+        method: "POST",
+        headers: { "Idempotency-Key": orderCreateAttempt.current.key },
+        body: JSON.stringify(payload)
+      }, token);
+      orderCreateAttempt.current = null;
       setOrderOpen(false);
       await loadInvoices();
       Alert.alert(`${orderTitle(orderKind)} saved`, `Created ${saved.quotationNo || saved.orderNo || "draft"}.`);
     } catch (error) {
-      Alert.alert(`Couldn't save ${orderTitle(orderKind).toLowerCase()}`, `${apiMessage(error)} If the connection dropped, refresh the list before trying again.`);
+      const message = apiMessage(error);
+      const conflict = /conflict|409/i.test(message)
+        ? "The idempotency key was reused for changed order data. Start a new operation."
+        : message;
+      Alert.alert(`Couldn't save ${orderTitle(orderKind).toLowerCase()}`, `${conflict} If the connection dropped, keep this operation and retry only after refreshing the list.`);
     } finally {
+      orderCreateInFlight.current = false;
       setSavingOrder(false);
     }
   };
@@ -2690,16 +2708,30 @@ function ReportsSheet({ calendar, language, devanagariDigits, palette, online, c
       ...(previewData.income || []).map((row: RecordRow) => ({ section: "Income", name: row.label, value: money(row.amount) })),
       ...(previewData.expense || []).map((row: RecordRow) => ({ section: "Expense", name: row.label, value: money(row.amount) })),
     ];
-    if (report === "party-aging") return (previewData.rows || []).flatMap((row: RecordRow) => [
-      ...["0-30", "31-60", "61-90", "91+"]
-        .filter((bucket) => row.buckets?.[bucket] !== undefined && row.buckets?.[bucket] !== null)
-        .map((bucket) => ({
-          section: `${row.partyName || "Party"} · ${bucket} days`,
-          name: "Server aging bucket",
-          value: money(row.buckets[bucket])
-        })),
-      { section: "Party total", name: row.partyName || "Party", value: money(row.total) }
-    ]);
+    if (report === "party-aging") return (previewData.rows || []).flatMap((row: RecordRow) => {
+      const buckets = [
+        ["Current", "current"],
+        ["1-30", "1_30"],
+        ["31-60", "31_60"],
+        ["61-90", "61_90"],
+        ["Over 90", "over_90"],
+        ["Undated", "undated"],
+      ] as const;
+      return [
+        ...(["receivable", "payable"] as const).flatMap((side) =>
+          buckets.map(([label, key]) => ({
+            section: `${row.partyName || "Party"} · ${side === "receivable" ? "Receivable" : "Payable"}`,
+            name: label,
+            value: money(row[side]?.totals?.[key])
+          }))
+        ),
+        ...(["receivable", "payable"] as const).flatMap((side) => [
+          { section: `${row.partyName || "Party"} · ${side}`, name: "Unaged opening", value: money(row[side]?.unagedOpeningBalance) },
+          { section: `${row.partyName || "Party"} · ${side}`, name: "Gross control balance", value: money(row[side]?.controlBalance) },
+          { section: `${row.partyName || "Party"} · ${side}`, name: "Unapplied credits", value: money(row[side]?.unappliedCreditTotal) }
+        ])
+      ];
+    });
     if (report === "ledger") return [
       { section: "Opening balance", name: "Opening balance", value: money(previewData.openingBalance) },
       ...(previewData.rows || []).map((row: RecordRow) => ({ section: row.ref || "Ledger entry", name: `${row.date ? new Date(row.date).toLocaleDateString() : ""} ${row.partyName || ""} ${row.memo || ""}`.trim(), value: `${money(row.debit)} / ${money(row.credit)} · ${money(row.balance)}` })),
@@ -2716,7 +2748,7 @@ function ReportsSheet({ calendar, language, devanagariDigits, palette, online, c
     { key: "profit-loss", title: "Profit & loss", detail: "Income, expenses and net profit" },
     { key: "trial-balance", title: "Trial balance", detail: "Debits and credits by account" },
     { key: "balance-sheet", title: "Balance sheet", detail: "Assets, liabilities and equity" },
-    { key: "party-aging", title: "Party aging", detail: "Server aging buckets by posted voucher date" },
+    { key: "party-aging", title: "Party aging", detail: "Server invoice-due aging for receivables and payables" },
     { key: "ledger", title: "Ledger", detail: "Account or party transactions" },
     { key: "stock-summary", title: "Stock summary", detail: "Server quantities, movements and availability" },
     { key: "stock-valuation", title: "Inventory valuation", detail: "Server-valued on-hand quantities and costs" },
@@ -4537,7 +4569,19 @@ function buildReportHtml(
       <p class="net">Net profit <strong>${amount(data.netProfit)}</strong></p>`;
   } else if (report === "party-aging") {
     const rows = Array.isArray(data.rows) ? data.rows : [];
-    content = `${table(["Party", "0–30", "31–60", "61–90", "91+", "Total"], rows.map((row: RecordRow) => [String(row.partyName || ""), amount(row.buckets?.["0-30"]), amount(row.buckets?.["31-60"]), amount(row.buckets?.["61-90"]), amount(row.buckets?.["91+"]), amount(row.total)]))}`;
+    content = `${table(["Party", "Side", "Current", "1–30", "31–60", "61–90", "Over 90", "Undated", "Unaged opening", "Gross control", "Unapplied credits"], rows.flatMap((row: RecordRow) => (["receivable", "payable"] as const).map((side) => [
+      String(row.partyName || ""),
+      side === "receivable" ? "Receivable" : "Payable",
+      amount(row[side]?.totals?.current),
+      amount(row[side]?.totals?.["1_30"]),
+      amount(row[side]?.totals?.["31_60"]),
+      amount(row[side]?.totals?.["61_90"]),
+      amount(row[side]?.totals?.over_90),
+      amount(row[side]?.totals?.undated),
+      amount(row[side]?.unagedOpeningBalance),
+      amount(row[side]?.controlBalance),
+      amount(row[side]?.unappliedCreditTotal)
+    ])))}`;
   } else if (report === "ledger") {
     const rows = Array.isArray(data.rows) ? data.rows : [];
     content = `<p>Opening balance: <strong>${amount(data.openingBalance)}</strong></p>${table(["Date", "Reference", "Party", "Memo", "Debit", "Credit", "Balance"], rows.map((row: RecordRow) => [row.date ? new Date(row.date).toLocaleDateString() : "", String(row.ref || ""), String(row.partyName || ""), String(row.memo || ""), amount(row.debit), amount(row.credit), amount(row.balance)]))}<p class="total">Closing balance <strong>${amount(data.balance)}</strong></p>`;
