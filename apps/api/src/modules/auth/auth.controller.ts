@@ -156,15 +156,20 @@ export class AuthController {
 
   @Post("company/registrations")
   @RequirePerm("masters.write")
-  @UsePipes(new ZodValidationPipe(CompanyRegistrationCreateSchema))
-  createCompanyRegistration(@CurrentUser("sub") userId: string, @Body() body: any) {
+  createCompanyRegistration(
+    @CurrentUser("sub") userId: string,
+    @Body(new ZodValidationPipe(CompanyRegistrationCreateSchema)) body: any
+  ) {
     return this.auth.createCompanyRegistration(userId, body);
   }
 
   @Patch("company/registrations/:id")
   @RequirePerm("masters.write")
-  @UsePipes(new ZodValidationPipe(CompanyRegistrationUpdateSchema))
-  updateCompanyRegistration(@CurrentUser("sub") userId: string, @Param("id") id: string, @Body() body: any) {
+  updateCompanyRegistration(
+    @CurrentUser("sub") userId: string,
+    @Param("id") id: string,
+    @Body(new ZodValidationPipe(CompanyRegistrationUpdateSchema)) body: any
+  ) {
     return this.auth.updateCompanyRegistration(userId, id, body);
   }
 

@@ -204,6 +204,44 @@ run("Transaction posting on PostgreSQL", () => {
     ]);
     await auth.updateCompany(user.sub, { localRegistrationNumber: null });
     expect(await auth.listCompanyRegistrations(user.sub)).toEqual([]);
+
+    const testingModule = await Test.createTestingModule({ imports: [AppModule] }).compile();
+    const app: INestApplication = testingModule.createNestApplication();
+    app.setGlobalPrefix("v1");
+    await app.init();
+    try {
+      const jwt = app.get(JwtService);
+      const writeToken = jwt.sign({ sub: user.sub, companyId: user.companyId, perms: ["masters.read", "masters.write"], step: "none", ver: 0 });
+      const createdResponse = await request(app.getHttpServer())
+        .post("/v1/auth/company/registrations")
+        .set("Authorization", `Bearer ${writeToken}`)
+        .send({ type: "company_other", number: "API-REG-1" });
+      if (createdResponse.status !== 201) throw new Error(JSON.stringify({ status: createdResponse.status, body: createdResponse.body }));
+      const registration = (createdResponse.body.data ?? createdResponse.body) as { id: string };
+      const listedResponse = await request(app.getHttpServer()).get("/v1/auth/company/registrations")
+        .set("Authorization", `Bearer ${writeToken}`).expect(200);
+      expect(listedResponse.body.data ?? listedResponse.body).toEqual(
+        expect.arrayContaining([expect.objectContaining({ id: registration.id, number: "API-REG-1" })])
+      );
+      await request(app.getHttpServer())
+        .patch(`/v1/auth/company/registrations/${registration.id}`)
+        .set("Authorization", `Bearer ${writeToken}`)
+        .send({ number: "API-REG-2" })
+        .expect(200);
+      await request(app.getHttpServer())
+        .delete(`/v1/auth/company/registrations/${registration.id}`)
+        .set("Authorization", `Bearer ${writeToken}`)
+        .expect(200);
+      const readOnlyToken = jwt.sign({ sub: user.sub, companyId: user.companyId, perms: [], step: "none", ver: 0 });
+      await request(app.getHttpServer()).get("/v1/auth/company/registrations")
+        .set("Authorization", `Bearer ${readOnlyToken}`).expect(403);
+      await request(app.getHttpServer()).post("/v1/auth/company/registrations")
+        .set("Authorization", `Bearer ${readOnlyToken}`)
+        .send({ type: "company_other", number: "API-REG-3" })
+        .expect(403);
+    } finally {
+      await app.close();
+    }
   });
 
   it("posts invoices to configured trade AR and excludes unrelated party-tagged journal lines from directory balances", async () => {
