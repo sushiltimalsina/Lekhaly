@@ -3,7 +3,7 @@
     "branch":  "parallel/codex-backend",
     "base_branch":  "codex/transaction-standardization",
     "base_head":  "05aab8c0b83753a122bb8ee63fcfa13f862eb4bb",
-    "latest_commit":  "fb48e89a",
+    "latest_commit":  "9091a71e",
     "current_task":  "Order create client handoff and return accounting acceptance; continue PM18 and remaining executable backend acceptance",
     "status":  "BACKEND_IN_PROGRESS",
     "implementation":  "BACKEND_IMPLEMENTED",
@@ -19,7 +19,6 @@
                           "apps/api/src/modules/reports/reports.module.ts, reports.service.ts, reports.service.spec.ts",
                           "apps/api/src/modules/vouchers/purchase-return.ts and purchase-return.spec.ts",
                           "apps/api/src/modules/vouchers/vouchers.service.ts",
-                          "apps/api/src/common/transactions/posting.postgres.spec.ts",
                           "docs/implementation/parallel/CODEX_LOG.md and CODEX_STATE.json"
                       ],
     "blockers":  [
