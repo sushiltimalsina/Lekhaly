@@ -12,3 +12,4 @@
   - Routed desktop vendor creation duplicate-warning test passed 1/1.
 - API dependencies remain existing party-list, party statement and company profile endpoints.
 - Mocked browser tests verify frontend behavior only; live accounting/financial acceptance remains to be run where isolated database setup is available.
+- Implementation commit: `6c05e220`.
