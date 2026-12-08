@@ -327,7 +327,7 @@ run("Transaction posting on PostgreSQL", () => {
     });
     const purchaseDraft = await purchaseOrders.convertToPurchase(user, order.id) as { id: string };
     await vouchers.updateDraft(user, purchaseDraft.id, {
-      purchaseDocumentKind: "alternative", referenceNo: "MULTI-RECEIPT-PURCHASE-01"
+      purchaseDocumentKind: "alternative", referenceNo: "MULTI-RECEIPT-PURCHASE-01", paymentMethodId
     });
     await vouchers.post(user, purchaseDraft.id);
     const purchaseLine = await db.voucherLine.findFirstOrThrow({ where: { voucherId: purchaseDraft.id, itemId: item.id } });
@@ -553,11 +553,12 @@ run("Transaction posting on PostgreSQL", () => {
   });
 
   it("keeps physical stock returns valued at cost and financial-only value adjustments quantity-neutral", async () => {
+    await db.inventorySettings.update({ where: { companyId: user.companyId }, data: { inventoryTrackingEnabled: true } });
     const returnItem = await db.item.create({
       data: {
         companyId: user.companyId, name: "Return treatment goods", type: "goods", unit: "each",
         incomeAccountId: (await db.chartOfAccount.findFirstOrThrow({ where: { companyId: user.companyId, code: "4000" } })).id,
-        expenseAccountId: expenseId
+        expenseAccountId: expenseId, trackInventory: true
       }
     });
     const purchaseDraft = await vouchers.createDraft(user, {
@@ -575,20 +576,20 @@ run("Transaction posting on PostgreSQL", () => {
       type: "sales", date, partyId: customerId, receivableAccountId: receivableId, paymentMethodId,
       items: [{ itemId: returnItem.id, qty: 3, rate: 20 }]
     });
-    await invoices.post(user, saleDraft.id);
+    const salePost = await invoices.post(user, saleDraft.id);
     const originalSale = await invoices.getById(user, saleDraft.id);
     const physicalSaleReturn = await invoices.createDraft(user, {
       type: "sales_return", date, partyId: customerId, receivableAccountId: receivableId,
       originalInvoiceId: saleDraft.id, returnReason: "Physical return to stock", returnStockMode: "physical",
       items: [{ itemId: returnItem.id, originalLineId: originalSale.items[0].id, qty: 1, rate: 999 }]
     });
-    await invoices.post(user, physicalSaleReturn.id);
+    const physicalSaleReturnPost = await invoices.post(user, physicalSaleReturn.id);
     const valueAdjustmentReturn = await invoices.createDraft(user, {
       type: "sales_return", date, partyId: customerId, receivableAccountId: receivableId,
       originalInvoiceId: saleDraft.id, returnReason: "Value adjustment only", returnStockMode: "financial_only",
       items: [{ itemId: returnItem.id, originalLineId: originalSale.items[0].id, qty: 1, rate: 999 }]
     });
-    await invoices.post(user, valueAdjustmentReturn.id);
+    const valueAdjustmentReturnPost = await invoices.post(user, valueAdjustmentReturn.id);
 
     const physicalPurchaseReturn = await vouchers.createDraft(user, {
       voucherType: "purchase_return", voucherDate: date, partyId: vendorId, originalPurchaseId: purchaseDraft.id,
@@ -600,9 +601,9 @@ run("Transaction posting on PostgreSQL", () => {
     const [stock, purchaseReturnMovement, salePhysicalMovement, saleValueMovement, itemLayers] = await Promise.all([
       db.stockLedger.aggregate({ where: { companyId: user.companyId, itemId: returnItem.id }, _sum: { qtyIn: true, qtyOut: true, amount: true } }),
       db.stockLedger.findMany({ where: { voucherId: physicalPurchaseReturn.id, itemId: returnItem.id } }),
-      db.stockLedger.findMany({ where: { voucherId: physicalSaleReturn.id, itemId: returnItem.id } }),
-      db.stockLedger.findMany({ where: { voucherId: valueAdjustmentReturn.id, itemId: returnItem.id } }),
-      db.inventoryLayer.aggregate({ where: { companyId: user.companyId, itemId: returnItem.id }, _sum: { remainingQty: true, totalCost: true } })
+      db.stockLedger.findMany({ where: { voucherId: physicalSaleReturnPost.voucherId!, itemId: returnItem.id } }),
+      db.stockLedger.findMany({ where: { voucherId: valueAdjustmentReturnPost.voucherId!, itemId: returnItem.id } }),
+      db.inventoryLayer.findMany({ where: { companyId: user.companyId, itemId: returnItem.id } })
     ]);
     expect((stock._sum.qtyIn ?? new Prisma.Decimal(0)).sub(stock._sum.qtyOut ?? 0).toFixed(2)).toBe("1.00");
     expect(purchaseReturnMovement).toHaveLength(1);
@@ -612,9 +613,11 @@ run("Transaction posting on PostgreSQL", () => {
     expect(salePhysicalMovement[0].qtyIn.toFixed(2)).toBe("1.00");
     expect(salePhysicalMovement[0].amount.toFixed(2)).toBe("10.00");
     expect(saleValueMovement).toHaveLength(0);
-    expect((itemLayers._sum.remainingQty ?? new Prisma.Decimal(0)).toFixed(2)).toBe("1.00");
-    expect((itemLayers._sum.totalCost ?? new Prisma.Decimal(0)).toFixed(2)).toBe("10.00");
-    await Promise.all([purchaseDraft.id, saleDraft.id, physicalSaleReturn.id, valueAdjustmentReturn.id, physicalPurchaseReturn.id].map(assertBalanced));
+    const remainingLayerQty = itemLayers.reduce((sum, layer) => sum.add(layer.remainingQty), new Prisma.Decimal(0));
+    const remainingLayerValue = itemLayers.reduce((sum, layer) => sum.add(layer.remainingQty.mul(layer.unitCost)), new Prisma.Decimal(0));
+    expect(remainingLayerQty.toFixed(2)).toBe("1.00");
+    expect(remainingLayerValue.toFixed(2)).toBe("10.00");
+    await Promise.all([purchaseDraft.id, salePost.voucherId!, physicalSaleReturnPost.voucherId!, valueAdjustmentReturnPost.voucherId!, physicalPurchaseReturn.id].map(assertBalanced));
   });
 
   it("posts a receipt-backed purchase and dispatch-backed sale without repeating stock movements", async () => {
@@ -1093,7 +1096,7 @@ run("Transaction posting on PostgreSQL", () => {
     const saleLine = (await invoices.getById(user, sale.id)).items[0];
     const salesPrint = (await new PdfService(db).printInvoice(user, sale.id)).html;
     expect(salesPrint).toContain("8471.30");
-    expect(salesPrint).toContain("Portable computer � 14 inch � X-1 � Example");
+    expect(salesPrint).toContain("Portable computer · 14 inch · X-1 · Example");
     await db.item.update({ where: { id: imported.id }, data: { hsCode: "9999.00", productType: "Changed type", size: "Changed size", model: "Changed model", brand: "Changed brand" } });
     const salesReturn = await invoices.createDraft(user, {
       type: "sales_return", date, partyId: customerId, receivableAccountId: receivableId,
@@ -1103,7 +1106,7 @@ run("Transaction posting on PostgreSQL", () => {
     await invoices.post(user, salesReturn.id);
     const salesReturnPrint = (await new PdfService(db).printInvoice(user, salesReturn.id)).html;
     expect(salesReturnPrint).toContain("8471.30");
-    expect(salesReturnPrint).toContain("Portable computer � 14 inch � X-1 � Example");
+    expect(salesReturnPrint).toContain("Portable computer · 14 inch · X-1 · Example");
 
     const purchaseDraft = await vouchers.createDraft(user, {
       voucherType: "purchase", voucherDate: date, partyId: vendorId, paymentMethodId,
@@ -1115,7 +1118,7 @@ run("Transaction posting on PostgreSQL", () => {
     if (!purchaseLine) throw new Error("Posted purchase did not return its imported item line");
     const purchasePrint = (await new PdfService(db).printPurchase(user, purchaseDraft.id)).html;
     expect(purchasePrint).toContain("9999.00");
-    expect(purchasePrint).toContain("Changed type � Changed size � Changed model � Changed brand");
+    expect(purchasePrint).toContain("Changed type · Changed size · Changed model · Changed brand");
     await db.item.update({ where: { id: imported.id }, data: { hsCode: "1111.00", productType: "Final type", size: "Final size", model: "Final model", brand: "Final brand" } });
     const purchaseReturn = await vouchers.createDraft(user, {
       voucherType: "purchase_return", voucherDate: date, partyId: vendorId, originalPurchaseId: purchaseDraft.id,
@@ -1125,7 +1128,7 @@ run("Transaction posting on PostgreSQL", () => {
     await vouchers.post(user, purchaseReturn.id);
     const purchaseReturnPrint = (await new PdfService(db).printPurchase(user, purchaseReturn.id)).html;
     expect(purchaseReturnPrint).toContain("9999.00");
-    expect(purchaseReturnPrint).toContain("Changed type � Changed size � Changed model � Changed brand");
+    expect(purchaseReturnPrint).toContain("Changed type · Changed size · Changed model · Changed brand");
   });
 
   it("reports only each overdue invoice's unpaid balance, excluding settled and not-yet-due invoices", async () => {
@@ -1271,6 +1274,10 @@ run("Transaction posting on PostgreSQL", () => {
         where: { voucherId: openingVoucherId },
         orderBy: { lineNo: "asc" }
       });
+      const [openingCustomerAdvance, openingSupplierAdvance] = await Promise.all([
+        db.chartOfAccount.findFirstOrThrow({ where: { companyId: user.companyId, type: "liability", controlPurpose: "customer_advance", isActive: true, isPostable: true }, orderBy: { code: "asc" } }),
+        db.chartOfAccount.findFirstOrThrow({ where: { companyId: user.companyId, type: "asset", controlPurpose: "supplier_advance", isActive: true, isPostable: true }, orderBy: { code: "asc" } })
+      ]);
       const debitTotal = lines.reduce((total, line) => total.add(line.debit), new Prisma.Decimal(0));
       const creditTotal = lines.reduce((total, line) => total.add(line.credit), new Prisma.Decimal(0));
       const lineFor = (accountId: string) => lines.find((line) => line.accountId === accountId);
@@ -1282,10 +1289,10 @@ run("Transaction posting on PostgreSQL", () => {
       expect(lineFor(receivableId)?.partyId).toBe(openingParty.id);
       expect(lineFor(payableId)?.credit.toFixed(2)).toBe("10640.00");
       expect(lineFor(payableId)?.partyId).toBe(openingParty.id);
-      expect(lineFor(customerAdvanceAccount.id)?.credit.toFixed(2)).toBe("3990.00");
-      expect(lineFor(customerAdvanceAccount.id)?.partyId).toBe(openingParty.id);
-      expect(lineFor(supplierAdvanceAccount.id)?.debit.toFixed(2)).toBe("1330.00");
-      expect(lineFor(supplierAdvanceAccount.id)?.partyId).toBe(openingParty.id);
+      expect(lineFor(openingCustomerAdvance.id)?.credit.toFixed(2)).toBe("3990.00");
+      expect(lineFor(openingCustomerAdvance.id)?.partyId).toBe(openingParty.id);
+      expect(lineFor(openingSupplierAdvance.id)?.debit.toFixed(2)).toBe("1330.00");
+      expect(lineFor(openingSupplierAdvance.id)?.partyId).toBe(openingParty.id);
       expect(lineFor(counterpart.id)?.credit.toFixed(2)).toBe("2660.00");
       expect(lineFor(counterpart.id)?.partyId).toBeNull();
 
@@ -1509,13 +1516,16 @@ run("Transaction posting on PostgreSQL", () => {
   });
 
   it("applies a customer advance across invoices, enforces balances, records history and reverses through balanced GL", async () => {
+    const openingCounterpart = await db.chartOfAccount.create({
+      data: { companyId: user.companyId, code: "3911", name: "Customer advance opening equity", type: "equity", controlPurpose: "general", isPostable: true }
+    });
     const party = await db.party.create({
       data: { companyId: user.companyId, type: "customer", name: "Advance application integration", receivableAccountId: receivableId }
     });
     const parties = new PartiesService(db);
     await parties.postOpeningBalance(user, party.id, {
       openingDate: date, referenceNo: "ADVANCE-APP-OPEN", currency: "NPR", exchangeRate: 1,
-      counterpartAccountId: openingEquityId, receivableAmount: 30, payableAmount: 0,
+      counterpartAccountId: openingCounterpart.id, receivableAmount: 30, payableAmount: 0,
       customerAdvanceAmount: 100, supplierAdvanceAmount: 0
     });
     const partyWithOpening = await db.party.findUniqueOrThrow({ where: { id: party.id } });
@@ -1599,8 +1609,9 @@ run("Transaction posting on PostgreSQL", () => {
     const current = await vouchers.listPartyAdvanceApplications(user, party.id);
     expect(current).toHaveLength(4);
     expect(current.every((row) => row.reversalVoucherId === reversed.reversalVoucher.id)).toBe(true);
+    const applicationRecord = await db.partyAdvanceApplication.findFirstOrThrow({ where: { companyId: user.companyId, partyId: party.id } });
     const [advanceGl, receivableGl] = await Promise.all([
-      db.voucherLine.aggregate({ where: { companyId: user.companyId, partyId: party.id, accountId: customerAdvanceId, voucher: { status: "posted" } }, _sum: { debit: true, credit: true } }),
+      db.voucherLine.aggregate({ where: { companyId: user.companyId, partyId: party.id, accountId: applicationRecord.advanceAccountId, voucher: { status: "posted" } }, _sum: { debit: true, credit: true } }),
       db.voucherLine.aggregate({ where: { companyId: user.companyId, partyId: party.id, accountId: receivableId, voucher: { status: "posted" } }, _sum: { debit: true, credit: true } })
     ]);
     expect((advanceGl._sum.credit ?? new Prisma.Decimal(0)).sub(advanceGl._sum.debit ?? 0).toFixed(2)).toBe("100.00");
@@ -1608,12 +1619,15 @@ run("Transaction posting on PostgreSQL", () => {
   });
 
   it("applies a supplier advance against a posted purchase without creating a cash posting", async () => {
+    const openingCounterpart = await db.chartOfAccount.create({
+      data: { companyId: user.companyId, code: "3912", name: "Supplier advance opening equity", type: "equity", controlPurpose: "general", isPostable: true }
+    });
     const party = await db.party.create({
       data: { companyId: user.companyId, type: "supplier", name: "Supplier advance application integration", payableAccountId: payableId }
     });
     await new PartiesService(db).postOpeningBalance(user, party.id, {
       openingDate: date, referenceNo: "SUPPLIER-ADVANCE-APP-OPEN", currency: "NPR", exchangeRate: 1,
-      counterpartAccountId: openingEquityId, receivableAmount: 0, payableAmount: 0,
+      counterpartAccountId: openingCounterpart.id, receivableAmount: 0, payableAmount: 0,
       customerAdvanceAmount: 0, supplierAdvanceAmount: 80
     });
     const purchase = await vouchers.createDraft(user, {
@@ -1633,8 +1647,9 @@ run("Transaction posting on PostgreSQL", () => {
     };
     expect(applied.availableAdvanceAfter.toFixed(2)).toBe("40.00");
     await assertBalanced(applied.applicationVoucher.id);
+    const applicationRecord = await db.partyAdvanceApplication.findFirstOrThrow({ where: { companyId: user.companyId, partyId: party.id } });
     const [advance, payable, cash] = await Promise.all([
-      db.voucherLine.aggregate({ where: { companyId: user.companyId, partyId: party.id, accountId: supplierAdvanceId, voucher: { status: "posted" } }, _sum: { debit: true, credit: true } }),
+      db.voucherLine.aggregate({ where: { companyId: user.companyId, partyId: party.id, accountId: applicationRecord.advanceAccountId, voucher: { status: "posted" } }, _sum: { debit: true, credit: true } }),
       db.voucherLine.aggregate({ where: { companyId: user.companyId, partyId: party.id, accountId: payableId, voucher: { status: "posted" } }, _sum: { debit: true, credit: true } }),
       db.voucherLine.aggregate({ where: { voucherId: applied.applicationVoucher.id, accountId: { in: [cashId, bankId] } }, _sum: { debit: true, credit: true } })
     ]);
@@ -1645,12 +1660,15 @@ run("Transaction posting on PostgreSQL", () => {
   });
 
   it("serializes competing advance applications and enforces tenant and permission boundaries", async () => {
+    const openingCounterpart = await db.chartOfAccount.create({
+      data: { companyId: user.companyId, code: "3913", name: "Concurrent advance opening equity", type: "equity", controlPurpose: "general", isPostable: true }
+    });
     const party = await db.party.create({
       data: { companyId: user.companyId, type: "customer", name: "Concurrent advance application", receivableAccountId: receivableId }
     });
     await new PartiesService(db).postOpeningBalance(user, party.id, {
       openingDate: date, referenceNo: "ADVANCE-CONCURRENT-OPEN", currency: "NPR", exchangeRate: 1,
-      counterpartAccountId: openingEquityId, receivableAmount: 0, payableAmount: 0,
+      counterpartAccountId: openingCounterpart.id, receivableAmount: 0, payableAmount: 0,
       customerAdvanceAmount: 100, supplierAdvanceAmount: 0
     });
     const invoice = await invoices.post(user, (await invoices.createDraft(user, {

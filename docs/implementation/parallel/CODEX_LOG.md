@@ -77,3 +77,9 @@ Keys are scoped by company and endpoint action using the existing `ApiIdempotenc
 - Fix and rerun the seven failures listed in the disposable PostgreSQL verification section.
 - PM18 historical COA and full AR/AP/advance reconciliation, F20-F23 database valuation/customs verification, remaining P0 acceptance, F32/F33 and other executable requirements remain in progress.
 - Foreign currency settlement/revaluation remains blocked pending an approved FX rate source and date, realized settlement treatment, revaluation timing, and gain/loss accounts. No policy is inferred.
+
+## PostgreSQL failure closeout — 2026-12-08
+
+- Root causes corrected: multi-receipt landed-cost fixture omitted the required purchase payment method; Sales Return test queried stock movements by invoice ID instead of the posted voucher ID and aggregated original layer `totalCost` instead of remaining quantity × unit cost; opening advance test assumed a particular eligible account instead of selecting by the documented account-purpose ordering; advance GL checks now use the account ID persisted on the application; three advance fixtures now create valid same-tenant, active, postable general-purpose equity counterparts; historical advance listing now suppresses reversal metadata until the reversal voucher's accounting date is in the as-of period; three HS descriptor assertions now expect the actual UTF-8 middle-dot output.
+- Verification: focused seven-scenario rerun passed 7/7. Full guarded PostgreSQL suite passed 23/23. Full API Jest passed 174/174. API TypeScript check passed. API production build passed.
+- The BOM fixes and isolated test Compose service are in commit `39110cc5`; this regression and as-of correction is the next backend implementation commit. The disposable PostgreSQL container remains isolated on loopback with tmpfs. `lekhaly_accounting` was not accessed.

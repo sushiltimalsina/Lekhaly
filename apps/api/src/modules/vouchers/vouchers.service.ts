@@ -1129,7 +1129,7 @@ export class VouchersService {
       : null;
     if (asOf && !company) throw new NotFoundException("Company not found");
     const cutoff = asOf ? companyDateExclusiveCutoff(asOf, company!.timezone || "UTC") : undefined;
-    return this.prisma.partyAdvanceApplication.findMany({
+    const applications = await this.prisma.partyAdvanceApplication.findMany({
       where: {
         companyId: user.companyId,
         partyId,
@@ -1148,6 +1148,13 @@ export class VouchersService {
         openingDetail: { select: { id: true, referenceNo: true, documentDate: true, dueDate: true } },
         reversalVoucher: { select: { id: true, voucherNumber: true, voucherDate: true, status: true } }
       }
+    });
+    if (!cutoff) return applications;
+    return applications.map((application) => {
+      const reversedAfterAsOf = application.reversalVoucher && application.reversalVoucher.voucherDate >= cutoff;
+      return reversedAfterAsOf
+        ? { ...application, reversedAt: null, reversedByUserId: null, reversalReason: null, reversalVoucherId: null, reversalVoucher: null }
+        : application;
     });
   }
 
