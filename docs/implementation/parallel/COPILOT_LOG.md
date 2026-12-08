@@ -53,3 +53,29 @@
 - Serial mocked browser results: web transaction identity/HS/draft suite 7/7; desktop transaction identity/HS/draft suite 8/8; web order print plus receipt/payment draft validation 4/4.
 - These checks cover invoice and return identity headers, HS preflight, draft save/post guard behavior, persisted sales/purchase order print, and receipt/payment date/ledger validation. They do not close the full six-form conditional header/edit/retrieval matrix or represent live accounting acceptance.
 - Focused live API/browser transaction journeys and the broader F10-F12 and F24-F28 requirements remain open.
+
+## 2026-12-08 - Desktop advance application acceptance
+
+- Added dedicated routed desktop browser tests for Both-role customer/supplier selection; partial allocations across multiple invoices, opening details, and unaged opening balance; reversal; pending-submit protection; permission denial; unsupported foreign currency; server allocation errors; and fiscal-lock errors.
+- Simulated an uncertain network outcome after server-side idempotent processing: retry reused the original `Idempotency-Key` and did not duplicate the operation. A later, distinct application received a new key.
+- Verification: serial desktop Playwright suite passed 5/5 mocked tests:
+  `pnpm --filter lekhaly-web exec playwright test e2e-desktop/party-advance-applications.spec.ts --config=playwright.desktop.config.ts --workers=1`.
+- Contract review: the approved open-balances response returns voucher dates but no invoice due dates; its advance-application endpoint accepts explicit allocations. Settlement FIFO is a separate API and does not provide an advance FIFO contract. Oldest-due-date-first assistance is therefore recorded as a Codex backend dependency; no due dates or automatic allocation behavior were invented.
+- The reviewed frontend API exposes aggregate party advance balances, not account-specific balances. Accurate per-account balance display remains a Codex backend dependency when multiple advance accounts are configured.
+- These are mocked frontend tests, not live accounting acceptance. Backend release integration and an isolated disposable database are still prerequisites for authenticated live journeys; `lekhaly_accounting` was not accessed.
+
+## 2026-12-08 - Mobile advance application continuation
+
+- Added an online-only advance application and history sheet from the mobile party financial profile. It loads current party, open-invoice, opening-detail, advance-account, and application-history data from existing APIs; supports customer/supplier role selection, partial/multiple allocations, opening details, unaged opening balances, base-currency-only handling, and reversal with a required reason.
+- Added `voucher.preview`/`voucher.post` permission messaging, server error display, explicit confirmations, in-flight duplicate guards, and stable idempotency keys for uncertain application/reversal retries. Financial applications cannot be queued or posted offline.
+- Verification: `pnpm --filter lekhaly-mobile run typecheck` passed; `pnpm --filter lekhaly-mobile exec expo export --platform android --output-dir <temporary-directory>` bundled successfully. The temporary export was removed.
+- Expo runtime/emulator verification was not available because ADB/emulator tooling is absent. The Android bundle and typecheck are not full mobile acceptance.
+- The mobile panel also does not implement oldest-due-first assistance because the approved application contract has no such operation or invoice due dates; the Codex dependency is recorded above.
+
+## 2026-12-08 - Receipt/payment browser regression continuation
+
+- Inspected the pre-existing web/desktop receipt and payment changes before testing; did not alter those implementation files.
+- Web receipt/payment draft validation and sales/purchase order print tests passed 4/4 after an initial Next dev-server readiness timeout.
+- Desktop receipt/payment settlement suite passed 6/6. The first run exposed a test interaction issue: typing into the date input opens the calendar, so the test now commits the date with Enter before clicking the ledger selector. The receipt and payment draft payloads, receipt allocation, and sales HS-code preflight all passed on the successful run.
+- Current checks are mocked frontend acceptance; they do not represent live financial posting acceptance or close the full six-document matrix.
+- Implementation commit: `846ab1ee`.

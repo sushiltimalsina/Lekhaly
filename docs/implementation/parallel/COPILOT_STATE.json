@@ -1,7 +1,7 @@
 {
   "current_task_id": "F18-F19 advance applications and party duplicate response integration",
   "current_task_status": "FRONTEND_IMPLEMENTED_MOCK_VERIFIED",
-  "latest_commit": "471fab71",
+  "latest_commit": "846ab1ee",
   "changed_files": [
     "apps/web/src/lib/api/parties.ts",
     "apps/desktop/src/lib/api/parties.ts",
@@ -19,7 +19,10 @@
     "apps/web/src/components/app/party-advance-applications-panel.tsx",
     "apps/desktop/src/components/app/party-advance-applications-panel.tsx",
     "apps/web/e2e/party-advance-applications.spec.ts",
-    "apps/web/e2e/party-create-duplicate-authoritative.spec.ts"
+    "apps/web/e2e/party-create-duplicate-authoritative.spec.ts",
+    "apps/web/e2e-desktop/party-advance-applications.spec.ts",
+    "apps/web/e2e-desktop/settlement.spec.ts",
+    "apps/mobile/src/App.tsx"
   ],
   "acceptance": {
     "create_time_duplicate_warning": "Server POST duplicateWarnings now replace advisory list candidates on web, desktop, and mobile. Customer, Supplier, and Both warning-only flows are covered by mocked web browser tests; desktop Both-role response is covered.",
@@ -27,7 +30,9 @@
     "party_statement_pdf": "Implemented for routed web and desktop profiles using actual loaded statement data, party identity, company identity, period and configured currency.",
     "browser_pdf_verification": "Passed one web party journey and one desktop party journey.",
     "duplicate_verification": "Passed 3 web role-specific tests and 1 desktop Both-role test; server warnings replace advisory candidates without blocking or merging.",
-    "advance_application_verification": "Passed mocked tests for customer and supplier role selection, partial invoice and opening-detail allocations, reversal, duplicate-submit guard, unsupported foreign currency, permission denial, over-allocation, and fiscal-lock error display. Mocked tests are not full accounting acceptance."
+    "advance_application_verification": "Passed mocked tests for customer and supplier role selection, partial invoice and opening-detail allocations, reversal, duplicate-submit guard, unsupported foreign currency, permission denial, over-allocation, and fiscal-lock error display. Mocked tests are not full accounting acceptance.",
+    "desktop_advance_application_verification": "Passed 5/5 mocked desktop browser tests for customer/supplier roles, multiple partial invoice/opening/unaged allocations, reversal, pending-submit protection, permission and fiscal-lock/API errors, unsupported currency, and stable Idempotency-Key after an uncertain outcome. A distinct successful operation used a new key. Mocked tests are not full accounting acceptance.",
+    "mobile_advance_application": "Added an online-only party-profile application/history interface using server open balances, opening details, party balances, explicit Idempotency-Key requests, and server reversal. Mobile TypeScript check and Android Expo bundle export passed. No emulator/runtime journey was available; ADB was not found."
   },
   "api_dependencies": [
     "GET /v1/parties",
@@ -38,7 +43,8 @@
     "POST /v1/vouchers/advance-applications/{applicationVoucherId}/reverse",
     "GET /v1/vouchers/open-balances?partyId=",
     "GET /v1/parties/{id}/opening-details",
-    "POST /v1/parties (duplicateWarnings response)"
+    "POST /v1/parties (duplicateWarnings response)",
+    "Oldest-due-date-first advance assistance is not currently supported: open-balances omits invoice dueDate and the advance-application endpoint accepts explicit allocations only."
   ],
   "browser_commands": [
     "pnpm --dir apps/web exec playwright test e2e/party-directory.spec.ts --workers=1",
@@ -47,7 +53,9 @@
     "pnpm --filter lekhaly-web exec playwright test e2e/party-advance-applications.spec.ts e2e/party-create-duplicate-authoritative.spec.ts --workers=1",
     "pnpm --filter lekhaly-web exec playwright test e2e/transaction-party-identity.spec.ts --workers=1",
     "pnpm --filter lekhaly-web exec playwright test e2e-desktop/transaction-identity.spec.ts --config=playwright.desktop.config.ts --workers=1",
-    "pnpm --filter lekhaly-web exec playwright test e2e/settlement-draft-validation.spec.ts e2e/order-print.spec.ts --workers=1"
+    "pnpm --filter lekhaly-web exec playwright test e2e/settlement-draft-validation.spec.ts e2e/order-print.spec.ts --workers=1",
+    "pnpm --filter lekhaly-web exec playwright test e2e-desktop/party-advance-applications.spec.ts --config=playwright.desktop.config.ts --workers=1",
+    "pnpm --filter lekhaly-web exec playwright test e2e-desktop/settlement.spec.ts --config=playwright.desktop.config.ts --workers=1"
   ],
   "verification": {
     "web_typecheck": "PASS",
@@ -60,25 +68,36 @@
     "desktop_settlement_browser": "PASS 6/6",
     "web_advance_duplicate_browser": "PASS 9/9 mocked scenarios",
     "desktop_authoritative_duplicate_browser": "PASS 1/1 mocked scenario",
+    "desktop_advance_application_browser": "PASS 5/5 mocked scenarios; includes uncertain-outcome retry key reuse and new-operation key generation",
     "web_transaction_identity_browser": "PASS 7/7 mocked scenarios",
     "desktop_transaction_identity_browser": "PASS 8/8 mocked scenarios",
     "web_receipt_payment_and_order_print_browser": "PASS 4/4 mocked scenarios",
+    "desktop_receipt_payment_browser": "PASS 6/6 mocked scenarios; typed dates are explicitly committed before using controls covered by the date picker overlay.",
+    "web_receipt_payment_browser": "PASS 4/4 mocked scenarios after one initial webServer readiness timeout; serial retry succeeded.",
     "web_production_build": "PASS",
     "desktop_production_build": "PASS",
-    "mobile_typecheck": "PASS"
+    "mobile_typecheck": "PASS",
+    "mobile_advance_typecheck": "PASS",
+    "mobile_android_bundle_export": "PASS",
+    "mobile_runtime": "NOT RUN; no ADB/emulator tooling available"
   },
   "remaining": [
     "Integrate backend commits 7151e419 (advance applications) and ed329edd (party duplicateWarnings) into the backend release before authenticated live API journeys.",
     "Configure and verify a dedicated disposable database accepted by backend test guards; never use lekhaly_accounting.",
     "Run authenticated browser-to-live-API advance, duplicate, reversal, permission, and fiscal-lock journeys after backend integration.",
+    "Codex backend contract dependency: expose invoice due dates and an approved oldest-due-first advance-allocation contract; do not reuse settlement FIFO or infer due dates.",
+    "Codex backend dependency: expose authoritative account-specific advance balances so the UI can accurately present balances when multiple eligible advance accounts exist.",
     "Continue executable F10-F12 and F24-F28 transaction, reporting, and mobile requirements; perform mobile runtime verification.",
+    "Continue mobile acceptance for invoice/order/return/receipt/payment/settlement/history workflows and party opening-balance management; do not treat the advance screen as full mobile acceptance.",
     "Close remaining live desktop and live API transaction acceptance."
   ],
   "blockers": [
     "Advance and duplicate API implementations are reviewed on parallel/codex-backend but are not integrated in this frontend checkout; live API acceptance is blocked until backend release integration.",
+    "Advance application API currently accepts explicit allocations only; open-balances does not provide invoice due dates, so oldest-due-date-first assistance cannot be safely implemented in the frontend.",
     "F29 policy dependency",
     "F30/F31 official external specifications",
-    "F34 production Prisma migrator environment"
+    "F34 production Prisma migrator environment",
+    "Mobile runtime/emulator journey could not be run because ADB/emulator tooling is unavailable in this environment."
   ],
   "next_executable_task": "Continue PM01/PM13 acceptance and remaining routed transaction verification."
 }
