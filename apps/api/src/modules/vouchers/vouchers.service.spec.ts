@@ -159,6 +159,25 @@ describe("VouchersService", () => {
     expect(prisma.voucher.create).not.toHaveBeenCalled();
   });
 
+  it("requires an exchange rate when changing a base-currency draft to foreign currency", async () => {
+    prisma.voucher.findFirst.mockResolvedValue({
+      id: "voucher-1",
+      companyId: user.companyId,
+      voucherType: VoucherType.journal,
+      status: VoucherStatus.draft,
+      partyId: null,
+      documentCurrency: "NPR",
+      documentExchangeRate: new Prisma.Decimal(1),
+      lines: []
+    });
+    prisma.company.findUnique.mockResolvedValue({ id: user.companyId, baseCurrency: "NPR", lockDate: null });
+
+    await expect(service.updateDraft(user, "voucher-1", { documentCurrency: "USD" }))
+      .rejects.toThrow("A document exchange rate is required when changing to foreign currency");
+
+    expect(prisma.voucher.update).not.toHaveBeenCalled();
+  });
+
   it("allocates a posted receipt to a same-party invoice within both open balances", async () => {
     const source = {
       id: "receipt-1", companyId: user.companyId, partyId: "party-1", voucherType: VoucherType.receipt,
