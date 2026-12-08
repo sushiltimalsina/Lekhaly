@@ -103,3 +103,10 @@
 - Verification: `pnpm --filter lekhaly-mobile run typecheck` passed; Android Expo export completed and its temporary output was removed. No emulator/runtime or live API journey was run.
 - Contract dependency found while checking order retries: current `POST /quotations`, `POST /sales-orders`, and `POST /purchase-orders` controllers accept no `Idempotency-Key`. No mobile order retry contract was invented; safe recovery after uncertain create outcomes remains a Codex backend dependency.
 - Implementation commit: `a4773edc`.
+
+## 2026-12-08 - Mobile party aging accuracy
+
+- Changed the mobile party-aging report to use an explicit as-of date and display the backend's returned aging buckets, party totals, and as-of date. The report is labeled "Party aging" rather than implying it is receivables-only.
+- The current backend contract buckets by posted voucher date, not invoice due date, and does not separate receivables from payables. The client presents those server results without inferring due dates or synthesizing financial values; true invoice-due aging and separate AR/AP reporting remain dependent on backend contracts.
+- Verification: `pnpm --filter lekhaly-mobile run typecheck` passed; Android Expo export completed and its temporary output was removed; `git diff --check` passed.
+- No emulator/runtime or live API report journey was run. Typecheck and bundle export are not full mobile acceptance.

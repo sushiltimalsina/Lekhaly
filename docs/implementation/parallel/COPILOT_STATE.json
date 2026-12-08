@@ -35,7 +35,8 @@
     "mobile_advance_application": "Added an online-only party-profile application/history interface using server open balances, opening details, party balances, explicit Idempotency-Key requests, and server reversal. Mobile TypeScript check and Android Expo bundle export passed. No emulator/runtime journey was available; ADB was not found.",
     "mobile_reporting_previews": "Added online server-backed mobile previews for stock summary (/inventory/report), inventory valuation (/inventory/valuation), and VAT register (/taxes/reports/vat). Preview rows use backend results; unsupported VAT and inventory-valuation PDF exports are explicitly disabled. No mobile runtime journey was available.",
     "mobile_purchase_return_retry": "Purchase return draft creation now reuses the same Idempotency-Key after an uncertain response for an identical payload, generates a new key for a changed payload or after a confirmed operation, blocks concurrent submissions, and preserves the post key for draft retry.",
-    "mobile_opening_balances": "Added an online, masters.write-gated party opening-balance interface for base-currency receivable/payable and advance amounts, server-posted once per party, plus dated opening invoice details constrained by server-reported unaged balances and protected with Idempotency-Key. Runtime and live API acceptance remain outstanding."
+    "mobile_opening_balances": "Added an online, masters.write-gated party opening-balance interface for base-currency receivable/payable and advance amounts, server-posted once per party, plus dated opening invoice details constrained by server-reported unaged balances and protected with Idempotency-Key. Runtime and live API acceptance remain outstanding.",
+    "mobile_party_aging": "The mobile party-aging report uses an as-of date and renders backend-provided buckets, totals, and as-of date. The backend currently ages by posted voucher date rather than invoice due date and does not separate AR/AP; no client-side aging or financial totals are inferred. Typecheck and Android bundle export passed; runtime and live API verification remain outstanding."
   },
   "api_dependencies": [
     "GET /v1/parties",
@@ -48,6 +49,7 @@
     "GET /v1/parties/{id}/opening-details",
     "POST /v1/parties/{id}/opening-balance and POST /v1/parties/{id}/opening-details",
     "POST /v1/parties (duplicateWarnings response)",
+    "GET /reports/party-aging?asOf=ISO-date (server buckets are by posted voucher date; distinct invoice-due aging and separate receivables/payables require a backend contract)",
     "Order create endpoints POST /quotations, POST /sales-orders, and POST /purchase-orders do not accept Idempotency-Key; Codex needs to provide an approved idempotency or reconciliation contract before the mobile client can safely retry uncertain creates.",
     "Oldest-due-date-first advance assistance is not currently supported: open-balances omits invoice dueDate and the advance-application endpoint accepts explicit allocations only."
   ],
@@ -90,6 +92,9 @@
     "mobile_purchase_return_android_bundle_export": "PASS; Metro bundled Android output successfully; temporary output was removed",
     "mobile_opening_balance_typecheck": "PASS",
     "mobile_opening_balance_android_bundle_export": "PASS; Metro bundled Android output successfully; temporary output was removed",
+    "mobile_party_aging_typecheck": "PASS",
+    "mobile_party_aging_android_bundle_export": "PASS; Metro bundled Android output successfully; temporary output was removed",
+    "mobile_party_aging_diff_check": "PASS",
     "mobile_runtime": "NOT RUN; no ADB/emulator tooling available"
   },
   "remaining": [
@@ -100,6 +105,7 @@
     "Codex backend dependency: expose authoritative account-specific advance balances so the UI can accurately present balances when multiple eligible advance accounts exist.",
     "Continue executable F10-F12 and F24-F28 transaction, reporting, and mobile requirements; perform mobile runtime verification.",
     "Continue mobile acceptance for invoice/order/return/receipt/payment/settlement/history workflows; emulator/live verification remains outstanding for opening-balance and advance interfaces.",
+    "Mobile party-aging runtime/live API verification remains outstanding; true invoice-due aging and distinct AR/AP reports require backend support.",
     "Close remaining live desktop and live API transaction acceptance."
   ],
   "blockers": [
