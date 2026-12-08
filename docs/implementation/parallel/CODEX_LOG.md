@@ -1,5 +1,13 @@
 # Codex backend implementation log
 
+## 2026-12-08 — F16 voucher currency rate validation
+
+Latest implementation commit: `24cd367d`.
+
+F16 source audit found that a foreign-currency voucher could be drafted without an exchange rate and silently default to 1, or a company-base-currency voucher could use a non-1 rate. Draft creation now requires an explicit rate for foreign currency and rejects non-1 base-currency rates. Changing an existing draft to a foreign currency requires a rate; changing it back to the company base currency resets the rate to 1. This keeps journal and tax line conversion to base currency consistent at posting.
+
+Verification: voucher service and advance schema suites passed 26/26; the broader backend run passed 60 unit tests, with 21 guarded PostgreSQL cases skipped and not counted as passed. API TypeScript verification and production build passed. Foreign-currency posting reconciliation remains pending PostgreSQL execution. F17 realized/unrealized gain-loss postings remain blocked pending an approved rate source/date, settlement treatment, revaluation timing, and gain/loss account mapping; none is inferred here.
+
 ## 2026-12-08 — Advance application subledger reconciliation
 
 Latest implementation commit: `58459700`.
