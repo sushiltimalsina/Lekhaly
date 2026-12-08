@@ -252,6 +252,8 @@ export default function App() {
   const [partyVouchers, setPartyVouchers] = useState<RecordRow[]>([]);
   const [selectedItem, setSelectedItem] = useState<RecordRow | null>(null);
   const syncLock = useRef(false);
+  const purchaseReturnInFlight = useRef(false);
+  const purchaseReturnAttempt = useRef<{ fingerprint: string; key: string } | null>(null);
   const previousLowStockIds = useRef<Set<string>>(new Set());
   const [loginEmail, setLoginEmail] = useState("");
   const [loginPassword, setLoginPassword] = useState("");
@@ -1250,38 +1252,67 @@ export default function App() {
   };
 
   const savePurchaseReturn = async (payload: RecordRow) => {
-    if (!token || !isOnline) return;
+    if (purchaseReturnInFlight.current) return;
+    if (!token || !isOnline) {
+      Alert.alert("Connection required", "Connect to the internet before saving a purchase return.");
+      return;
+    }
+    if (!hasPermission("voucher.draft.create")) {
+      Alert.alert("Permission required", "Your role does not allow creating return drafts.");
+      return;
+    }
+    const fingerprint = JSON.stringify(payload);
+    const currentAttempt = purchaseReturnAttempt.current;
+    const attempt = currentAttempt?.fingerprint === fingerprint
+      ? currentAttempt
+      : { fingerprint, key: Crypto.randomUUID() };
+    purchaseReturnAttempt.current = attempt;
+    purchaseReturnInFlight.current = true;
     setSavingTransaction(true);
-    const key = Crypto.randomUUID();
+    const key = attempt.key;
     let saved: RecordRow | null = null;
     try {
       saved = await api<RecordRow>("/vouchers/draft", {
         method: "POST", headers: { "Idempotency-Key": key }, body: JSON.stringify(payload)
       }, token);
+      if (!saved?.id) throw new Error("The server did not return the saved draft ID. Retry this same return before starting another.");
       if (hasPermission("voucher.post")) {
         const posted = await api<RecordRow>(`/vouchers/${saved.id}/post`, {
           method: "POST", headers: { "Idempotency-Key": `${key}-post` }
         }, token);
+        purchaseReturnAttempt.current = null;
         setPurchaseReturnOpen(false);
         await loadInvoices();
         Alert.alert("Purchase return posted", `The server confirmed ${posted.voucherNumber || "the return"}.`);
       } else {
+        purchaseReturnAttempt.current = null;
         setPurchaseReturnOpen(false);
-        setSelectedRecord({ ...saved, isVoucherDraft: true, kind: "purchase_return", items: saved.lines || payload.lines });
+        setSelectedRecord({ ...saved, isVoucherDraft: true, kind: "purchase_return", items: saved.lines || payload.lines, idempotencyKey: key });
         await loadInvoices();
         Alert.alert("Purchase return draft saved", "Your role can create the draft but cannot post it.");
       }
     } catch (error) {
       if (saved?.id) {
+        purchaseReturnAttempt.current = null;
         setPurchaseReturnOpen(false);
-        setSelectedRecord({ ...saved, isVoucherDraft: true, kind: "purchase_return", items: saved.lines || payload.lines });
+        setSelectedRecord({ ...saved, isVoucherDraft: true, kind: "purchase_return", items: saved.lines || payload.lines, idempotencyKey: key });
         await loadInvoices();
         Alert.alert("Purchase return draft saved", `Posting did not complete: ${apiMessage(error)}. Open the draft and retry.`);
       } else {
-        Alert.alert("Couldn't save purchase return", apiMessage(error));
+        const status = error instanceof Error && "status" in error
+          ? (error as Error & { status?: number }).status
+          : undefined;
+        if (status && status < 500) purchaseReturnAttempt.current = null;
+        Alert.alert(
+          status ? "Couldn't save purchase return" : "Purchase return save not confirmed",
+          status
+            ? apiMessage(error)
+            : `${apiMessage(error)} Retry the same return to safely reuse its request key.`
+        );
       }
     } finally {
       setSavingTransaction(false);
+      purchaseReturnInFlight.current = false;
     }
   };
 
