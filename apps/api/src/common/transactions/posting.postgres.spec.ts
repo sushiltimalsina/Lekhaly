@@ -302,6 +302,68 @@ run("Transaction posting on PostgreSQL", () => {
     })).rejects.toThrow("before any of the received stock is consumed");
   });
 
+  it("allocates one landed-cost invoice across multiple posted receipts linked to a purchase order", async () => {
+    const supplier = await db.party.create({
+      data: { companyId: user.companyId, type: "supplier", name: "Multi-receipt supplier", payableAccountId: payableId }
+    });
+    const item = await db.item.create({
+      data: { companyId: user.companyId, name: "Multi-receipt goods", type: "goods", unit: "each", expenseAccountId: expenseId }
+    });
+    const order = await purchaseOrders.create(user, {
+      partyId: supplier.id,
+      orderDate: date,
+      items: [{ itemId: item.id, qty: 4, rate: 20 }]
+    });
+    const receiptA = await inventory.postGoodsReceipt(user, {
+      purchaseOrderId: order.id, supplierId: supplier.id, date,
+      lines: [{ itemId: item.id, qty: 2, rate: 20 }]
+    });
+    const receiptB = await inventory.postGoodsReceipt(user, {
+      purchaseOrderId: order.id, supplierId: supplier.id, date,
+      lines: [{ itemId: item.id, qty: 2, rate: 20 }]
+    });
+    const purchaseDraft = await purchaseOrders.convertToPurchase(user, order.id) as { id: string };
+    await vouchers.updateDraft(user, purchaseDraft.id, {
+      purchaseDocumentKind: "alternative", referenceNo: "MULTI-RECEIPT-PURCHASE-01"
+    });
+    await vouchers.post(user, purchaseDraft.id);
+    const purchaseLine = await db.voucherLine.findFirstOrThrow({ where: { voucherId: purchaseDraft.id, itemId: item.id } });
+    const expenseVoucher = await vouchers.createDraft(user, {
+      voucherType: "journal", voucherDate: date,
+      lines: [{ accountId: expenseId, debit: 10 }, { accountId: cashId, credit: 10 }]
+    }) as { id: string };
+    await vouchers.post(user, expenseVoucher.id);
+
+    const adjustment = await inventory.allocateLandedCost(user, {
+      expenseVoucherId: expenseVoucher.id,
+      purchaseVoucherId: purchaseDraft.id,
+      allocationMethod: "value",
+      allocationLines: [{ purchaseVoucherLineId: purchaseLine.id, amount: 10 }]
+    });
+    expect(adjustment.allocatedAmount).toBe(10);
+    await assertBalanced(adjustment.adjustmentVoucherId);
+    const [receiptLineA, receiptLineB] = await Promise.all([
+      db.goodsReceiptLine.findFirstOrThrow({ where: { goodsReceiptId: receiptA.receiptId, itemId: item.id } }),
+      db.goodsReceiptLine.findFirstOrThrow({ where: { goodsReceiptId: receiptB.receiptId, itemId: item.id } })
+    ]);
+    const [ledgerA, ledgerB] = await Promise.all([
+      db.stockLedger.findUniqueOrThrow({ where: { id: receiptLineA.stockLedgerId! } }),
+      db.stockLedger.findUniqueOrThrow({ where: { id: receiptLineB.stockLedgerId! } })
+    ]);
+    expect(ledgerA.amount.toFixed(2)).toBe("45.00");
+    expect(ledgerB.amount.toFixed(2)).toBe("45.00");
+    const [layerA, layerB, inventoryDebitLine, expenseCredit] = await Promise.all([
+      db.inventoryLayer.findFirstOrThrow({ where: { sourceLedgerId: ledgerA.id } }),
+      db.inventoryLayer.findFirstOrThrow({ where: { sourceLedgerId: ledgerB.id } }),
+      db.voucherLine.findFirstOrThrow({ where: { voucherId: adjustment.adjustmentVoucherId, description: { contains: "Capitalized Landed Cost" } } }),
+      db.voucherLine.aggregate({ where: { voucherId: adjustment.adjustmentVoucherId, accountId: expenseId }, _sum: { credit: true } })
+    ]);
+    expect(layerA.totalCost.toFixed(2)).toBe("45.00");
+    expect(layerB.totalCost.toFixed(2)).toBe("45.00");
+    expect(inventoryDebitLine.debit.toFixed(2)).toBe("10.00");
+    expect((expenseCredit._sum.credit ?? new Prisma.Decimal(0)).toFixed(2)).toBe("10.00");
+  });
+
   it("posts a taxable service invoice once and serializes two competing sales returns", async () => {
     const created = await invoices.createDraft(user, {
       type: "sales", date, partyId: customerId, receivableAccountId: receivableId, paymentMethodId,

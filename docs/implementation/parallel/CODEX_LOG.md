@@ -54,3 +54,13 @@ The service checks tenant ownership, party role, active postable advance and tra
 1. Extend advance applications to opening-balance details/unaged balances without changing existing settlement allocation semantics.
 2. Apply migrations and run authored PostgreSQL scenarios only against a disposable isolated database, including concurrency, tenant/permission, duplicate, reversal/as-of and GL reconciliation cases.
 3. Continue remaining PM01–PM18 and F01–F35 backend acceptance, prioritizing executable P0 work and recording policy/external blockers without inventing rules.
+
+## 2026-12-08 — F20 multi-receipt landed-cost acceptance
+
+Added a guarded PostgreSQL integration case for one purchase-order-backed purchase invoice fulfilled by two separate goods receipts. The case capitalizes landed costs on the purchase line and asserts both receipt stock-ledger rows and inventory layers receive the proportional cost, while the adjustment journal debits inventory and credits the landed-cost expense exactly once. It exercises the existing implementation without changing its accounting behavior.
+
+Verification:
+
+- `pnpm --filter lekhaly-api exec jest --runInBand src/modules/inventory/inventory.service.spec.ts src/common/transactions/posting.postgres.spec.ts` — inventory unit suite passed 6/6; PostgreSQL suite skipped (20 cases) because its explicit opt-in flag was not enabled for the configured non-test DB.
+- `pnpm --filter lekhaly-api exec tsc -p tsconfig.json --noEmit --incremental false` — passed, including the new integration test source.
+- Migration, DB execution, and runtime verification remain pending on a disposable `lekhaly_tx_*`/`lekhaly_settlement_*` database.
