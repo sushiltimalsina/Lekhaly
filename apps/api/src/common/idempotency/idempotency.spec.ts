@@ -14,6 +14,17 @@ describe("request idempotency", () => {
     expect(requireIdempotencyKey("  retry-1  ")).toBe("retry-1");
   });
 
+  it("keeps quotation, sales-order and purchase-order create keys in separate action namespaces", async () => {
+    const db = { apiIdempotency: { findUnique: jest.fn().mockResolvedValue(null) } };
+    const user = { companyId: "tenant-1", sub: "user-1" } as any;
+    for (const action of ["quotation.create", "sales-order.create", "purchase-order.create"]) {
+      await expect(findIdempotentResponse(db, user, action, "shared-key", "payload-hash")).resolves.toBeNull();
+      expect(db.apiIdempotency.findUnique).toHaveBeenCalledWith({
+        where: { companyId_key_action: { companyId: "tenant-1", key: "shared-key", action } }
+      });
+    }
+  });
+
   it("replays only an identical payload within the tenant and action namespace", async () => {
     const db = { apiIdempotency: { findUnique: jest.fn().mockResolvedValue({ requestHash: "same", responseJson: { id: "created-1" } }) } };
     const user = { companyId: "tenant-1", sub: "user-1" } as any;
