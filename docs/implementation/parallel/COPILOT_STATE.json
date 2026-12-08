@@ -1,7 +1,7 @@
 {
   "current_task_id": "F18-F19 advance applications and party duplicate response integration",
   "current_task_status": "FRONTEND_IMPLEMENTED_MOCK_VERIFIED",
-  "latest_commit": "aa1b0667",
+  "latest_commit": "557961ac",
   "changed_files": [
     "apps/web/src/lib/api/parties.ts",
     "apps/desktop/src/lib/api/parties.ts",
@@ -25,6 +25,8 @@
     "apps/mobile/src/App.tsx"
   ],
   "acceptance": {
+    "order_idempotency": "Web, desktop and mobile create workflows preserve operation keys for identical retries and rotate keys for changed/new operations. API helpers send Idempotency-Key for quotation, sales-order and purchase-order creation; HTTP 400/409 responses are surfaced.",
+    "invoice_aging": "Web, desktop and mobile consume server-authoritative invoice-due AR/AP aging, including undated, unaged opening, unapplied credit and gross control balances.",
     "create_time_duplicate_warning": "Server POST duplicateWarnings now replace advisory list candidates on web, desktop, and mobile. Customer, Supplier, and Both warning-only flows are covered by mocked web browser tests; desktop Both-role response is covered.",
     "advance_application": "Routed web and desktop panels use server-authoritative party/open-balance/opening-detail data; support customer/supplier role selection, multiple allocations, partial/full amount entry, unaged opening balance, base-currency restriction, application date, confirmation, history, reversal reason, permissions, idempotency, and visible API/fiscal-lock errors.",
     "party_statement_pdf": "Implemented for routed web and desktop profiles using actual loaded statement data, party identity, company identity, period and configured currency.",
@@ -83,6 +85,9 @@
     "web_receipt_payment_browser": "PASS 4/4 mocked scenarios after one initial webServer readiness timeout; serial retry succeeded.",
     "web_production_build": "PASS",
     "desktop_production_build": "PASS",
+    "web_order_idempotency_browser": "PASS 3/3 mocked create-contract scenarios",
+    "web_party_aging_authoritative_browser": "PASS 2/2 mocked server AR/AP/export scenarios",
+    "desktop_party_aging_authoritative_browser": "PASS 1/1 mocked server AR/AP scenario",
     "mobile_typecheck": "PASS",
     "mobile_advance_typecheck": "PASS",
     "mobile_android_bundle_export": "PASS; latest report-preview bundle exported successfully and temporary output was removed",
@@ -102,17 +107,16 @@
     "Configure and verify a dedicated disposable database accepted by backend test guards; never use lekhaly_accounting.",
     "Run authenticated browser-to-live-API advance, duplicate, reversal, permission, and fiscal-lock journeys after backend integration.",
     "Continue executable F10-F12 and F24-F28 transaction, reporting, and mobile requirements; perform mobile runtime verification.",
-    "Continue mobile acceptance for invoice/order/return/receipt/payment/settlement/history workflows; emulator/live verification remains outstanding for opening-balance and advance interfaces.",
-    "Mobile party-aging runtime/live API verification remains outstanding; true invoice-due aging and distinct AR/AP reports require backend support.",
+    "Continue mobile acceptance for invoice/order/return/receipt/payment/settlement/history workflows; emulator/live verification remains outstanding.",
+    "Verify mobile party-aging runtime/live API acceptance using server-reported invoice-due aging.",
     "Close remaining live desktop and live API transaction acceptance."
   ],
   "blockers": [
-    "Advance and duplicate API implementations are reviewed on parallel/codex-backend but are not integrated in this frontend checkout; live API acceptance is blocked until backend release integration.",
-    "Advance application API currently accepts explicit allocations only; open-balances does not provide invoice due dates, so oldest-due-date-first assistance cannot be safely implemented in the frontend.",
+    "Reviewed backend must be integrated before authenticated live API journeys; this frontend checkout does not provide a disposable live database.",
     "F29 policy dependency",
     "F30/F31 official external specifications",
     "F34 production Prisma migrator environment",
-    "Mobile runtime/emulator journey could not be run because ADB/emulator tooling is unavailable in this environment.",
+    "Mobile runtime/emulator journey could not be run because ADB/emulator tooling is unavailable in this environment."
   ],
   "next_executable_task": "Continue F10-F12 six-document acceptance and F24-F28 mobile transaction workflows."
 }

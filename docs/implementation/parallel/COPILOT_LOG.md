@@ -60,8 +60,8 @@
 - Simulated an uncertain network outcome after server-side idempotent processing: retry reused the original `Idempotency-Key` and did not duplicate the operation. A later, distinct application received a new key.
 - Verification: serial desktop Playwright suite passed 5/5 mocked tests:
   `pnpm --filter lekhaly-web exec playwright test e2e-desktop/party-advance-applications.spec.ts --config=playwright.desktop.config.ts --workers=1`.
-- Contract review: the approved open-balances response returns voucher dates but no invoice due dates; its advance-application endpoint accepts explicit allocations. Settlement FIFO is a separate API and does not provide an advance FIFO contract. Oldest-due-date-first assistance is therefore recorded as a Codex backend dependency; no due dates or automatic allocation behavior were invented.
-- The reviewed frontend API exposes aggregate party advance balances, not account-specific balances. Accurate per-account balance display remains a Codex backend dependency when multiple advance accounts are configured.
+- Contract review: advance applications use explicit caller-selected allocations. Settlement FIFO is a separate API and is not applicable to advance applications.
+- Account-specific party balances are integrated in web, desktop and mobile from `advanceAccountBalances`; aggregate balances remain available for summaries.
 - These are mocked frontend tests, not live accounting acceptance. Backend release integration and an isolated disposable database are still prerequisites for authenticated live journeys; `lekhaly_accounting` was not accessed.
 
 ## 2026-12-08 - Mobile advance application continuation
@@ -116,8 +116,8 @@
 
 ## 2026-12-08 - Mobile party aging accuracy
 
-- Changed the mobile party-aging report to use an explicit as-of date and display the backend's returned aging buckets, party totals, and as-of date. The report is labeled "Party aging" rather than implying it is receivables-only.
-- The current backend contract buckets by posted voucher date, not invoice due date, and does not separate receivables from payables. The client presents those server results without inferring due dates or synthesizing financial values; true invoice-due aging and separate AR/AP reporting remain dependent on backend contracts.
+- Changed the mobile party-aging report to use the server's explicit as-of invoice-due aging contract and display separate receivable/payable totals, undated balances, unaged opening balances, unapplied credits and gross control balances.
+- The client does not infer due dates or calculate aging from posted voucher dates. Mobile runtime remains outstanding without an emulator/ADB.
 - Verification: `pnpm --filter lekhaly-mobile run typecheck` passed; Android Expo export completed and its temporary output was removed; `git diff --check` passed.
 - No emulator/runtime or live API report journey was run. Typecheck and bundle export are not full mobile acceptance.
 - Implementation commit: `00a3bf5b`.
@@ -132,3 +132,10 @@
 - Verification: web, desktop and mobile TypeScript passed; web order-print Playwright 2/2 passed; mobile Android Expo bundle export passed and temporary output was removed. Mocked/browser and bundle checks are not live accounting acceptance.
 - Implementation commit: `defaccf0`.
 - State checkpoint commit: `aa1b0667`.
+
+## 2026-12-08 - Frontend finalization checkpoint
+
+- Cleaned stale state dependencies: account-specific advance balances, invoice-level AR/AP aging, and order-create idempotency are implemented; advance applications do not use automatic FIFO.
+- Added focused web coverage for quotation/sales-order/purchase-order mandatory Idempotency-Key, identical retry, changed-payload 409 and missing-key 400 behavior.
+- Added web and desktop authoritative party-aging coverage for separate receivable/payable server totals, undated balances and CSV/XLSX export.
+- Verification: web idempotency 3/3 passed; web aging 2/2 passed; desktop aging 1/1 passed; web/desktop/mobile TypeScript passed; web and desktop production builds passed; mobile Android Expo bundle passed. These are mocked/browser/build checks, not live accounting or mobile runtime acceptance.
