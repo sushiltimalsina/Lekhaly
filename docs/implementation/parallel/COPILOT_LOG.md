@@ -110,3 +110,4 @@
 - The current backend contract buckets by posted voucher date, not invoice due date, and does not separate receivables from payables. The client presents those server results without inferring due dates or synthesizing financial values; true invoice-due aging and separate AR/AP reporting remain dependent on backend contracts.
 - Verification: `pnpm --filter lekhaly-mobile run typecheck` passed; Android Expo export completed and its temporary output was removed; `git diff --check` passed.
 - No emulator/runtime or live API report journey was run. Typecheck and bundle export are not full mobile acceptance.
+- Implementation commit: `00a3bf5b`.
