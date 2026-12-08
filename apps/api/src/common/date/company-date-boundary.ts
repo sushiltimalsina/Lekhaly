@@ -1,14 +1,9 @@
 /** Returns the UTC instant immediately after a company-local accounting date. */
 export function companyDateExclusiveCutoff(asOf: Date, timeZone: string): Date {
   if (!Number.isFinite(asOf.getTime())) throw new RangeError("Invalid as-of date");
-  const dateParts = new Intl.DateTimeFormat("en-US", {
-    timeZone,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit"
-  }).formatToParts(asOf);
-  const part = (type: "year" | "month" | "day") => Number(dateParts.find((entry) => entry.type === type)?.value);
-  const targetLocalMidnight = Date.UTC(part("year"), part("month") - 1, part("day") + 1);
+  // `asOf` is a date-only accounting value parsed by Zod as UTC midnight. Preserve
+  // that requested calendar date, then resolve its next midnight in the company zone.
+  const targetLocalMidnight = Date.UTC(asOf.getUTCFullYear(), asOf.getUTCMonth(), asOf.getUTCDate() + 1);
   const formatter = new Intl.DateTimeFormat("en-US", {
     timeZone,
     year: "numeric",

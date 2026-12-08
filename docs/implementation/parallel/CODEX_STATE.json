@@ -3,12 +3,12 @@
     "branch":  "parallel/codex-backend",
     "base_branch":  "codex/transaction-standardization",
     "base_head":  "05aab8c0b83753a122bb8ee63fcfa13f862eb4bb",
-    "latest_commit":  "8aaf5033",
+    "latest_commit":  "351f6b961f9aed010100027980821e3756314a86",
     "checkpoint_in_history":  "c02dd0c3",
-    "current_task":  "F18/F19/PM10 advance application verification continuation",
+    "current_task":  "PM18 accounting reconciliation; guarded F18/F19/PM10 PostgreSQL verification awaits isolated infrastructure",
     "status":  "BACKEND_IN_PROGRESS",
     "implementation":  "BACKEND_IMPLEMENTED",
-    "verification":  "Advance application, schema, and timezone unit tests pass 27/27; 21 guarded PostgreSQL cases skip. API typecheck/build are blocked by missing API dependencies/generated Prisma client in this worktree. PostgreSQL provisioning is blocked because Docker Desktop service is unavailable; no DB was accessed.",
+    "verification":  "Frozen offline pnpm install left the lockfile unchanged; Prisma validate/generate, API typecheck, and API build pass. Focused advance/party/inventory suites pass 49/49; 21 guarded PostgreSQL cases skip. No Docker engine or local PostgreSQL service/listener is available; no database was accessed.",
     "changed_backend_files":  [
                                   "apps/api/prisma/schema.prisma",
                                   "apps/api/prisma/migrations/20261208200000_party_advance_application/migration.sql",
@@ -17,14 +17,15 @@
                                   "apps/api/src/modules/vouchers/vouchers.controller.ts",
                                   "apps/api/src/modules/vouchers/vouchers.service.ts",
                                   "apps/api/src/modules/vouchers/vouchers.service.spec.ts",
+                                  "apps/api/src/modules/parties/parties.service.ts",
+                                  "apps/api/src/modules/parties/parties.service.spec.ts",
                                   "apps/api/src/common/date/company-date-boundary.ts",
                                   "apps/api/src/common/date/company-date-boundary.spec.ts",
                                   "apps/api/src/common/transactions/posting.postgres.spec.ts",
                                   "apps/api/src/modules/inventory/inventory.service.ts (reviewed; unchanged)",
                                   "docs/implementation/parallel/CODEX_STATE.json",
                                   "docs/implementation/parallel/CODEX_LOG.md",
-                                  "apps/api/src/modules/parties/parties.service.ts",
-                                  "apps/api/src/modules/parties/parties.service.spec.ts"
+                                  "docs/implementation/MASTER_BACKLOG.md"
                               ],
     "actual_commands":  {
                             "schema":  "pnpm --filter lekhaly-api exec prisma validate ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â passed",
@@ -38,9 +39,8 @@
     "api_handoff":  "See CODEX_LOG.md; pending controlled frontend integration.",
     "blockers":  [
                      "Configured apps/api/.env database is localhost/lekhaly_accounting, not an isolated test database; PostgreSQL integration was not enabled or run.",
-                     "Configured PostgreSQL integration remains unverified until an isolated test database is available; Docker Desktop engine/service could not be started in this environment.",
-                     "API typecheck/build need dependencies and generated Prisma client restored in this worktree.",
+                     "Configured PostgreSQL integration remains unverified until an isolated test database is available; Docker Desktop engine/service is unavailable and no local PostgreSQL service/listener/psql exists.",
                      "PM12 duplicate matching warns on same-company normalized name/PAN/VAT matches; no merge or blocking behavior is performed."
                  ],
-    "next_executable_task":  "Continue PM01-PM13 and F01-F15 backend acceptance, then FX, inventory, mobile/offline, reporting and security tasks; PostgreSQL verification remains gated on an isolated DB."
+    "next_executable_task":  "Continue PM18 historical mapping and permission audit with source review and executable unit coverage while isolated PostgreSQL is unavailable; resume the 21 guarded PostgreSQL cases after a disposable lekhaly_tx_* database is available, then proceed to F16/F17."
 }

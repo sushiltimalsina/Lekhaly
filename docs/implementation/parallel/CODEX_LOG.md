@@ -2,6 +2,10 @@
 
 ## 2026-12-08 — locked dependency restore and advance handoff check
 
+Latest Codex implementation commit: `351f6b96`.
+
+Date-semantics correction from the PM18 audit: the `asOf` query value is date-only. The helper now preserves that requested accounting date and computes its next midnight in the company timezone; it does not reinterpret UTC midnight as the previous date in western timezones. Verification after this correction: date, voucher-service, and party-service suites pass 39/39; API TypeScript and production build pass.
+
 Restored dependencies with `pnpm install --offline --frozen-lockfile`; the lockfile remained unchanged. Generated Prisma Client 7.2.0 and verified the current API schema. The Docker Desktop engine is unavailable, and this machine has no PostgreSQL service, listener on 5432/5433, or `psql` executable. No isolated database was provisioned and no guarded PostgreSQL scenario was run.
 
 Added an additive `advanceAccountBalances` array to `GET /parties/:id` (`masters.read`) so clients can select among multiple eligible advance accounts. Rows contain `{ accountId, accountCode, accountName, partyRole, controlPurpose, ledgerBalance, availableBalance }`; `availableBalance` is the positive normal-side posted balance for that party/account, floored at zero. The existing aggregate customer/supplier advance fields remain unchanged. `POST /vouchers/advance-applications` accepts `advanceAccountId`; if more than one account has a positive available balance, the client must specify one. The response's `availableAdvanceAfter` is for the selected account.
