@@ -20,3 +20,4 @@
 - Added PAN, VAT, credit days, credit limit, role-compatible receivable/payable control account selection and local duplicate candidate warnings.
 - Extended party activity profiles to display separate trade receivables/payables, customer/supplier advances, unaged opening balances, overdue balances and credit-limit warnings.
 - Verification: `pnpm --filter lekhaly-mobile run typecheck` passed.
+- Implementation commit: `8d51077a`.

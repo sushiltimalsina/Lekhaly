@@ -1,7 +1,7 @@
 {
   "current_task_id": "PM17",
   "current_task_status": "FRONTEND_IMPLEMENTED",
-  "latest_commit": "pending",
+  "latest_commit": "8d51077a",
   "changed_files": [
     "apps/web/src/lib/api/parties.ts",
     "apps/desktop/src/lib/api/parties.ts",
