@@ -552,6 +552,71 @@ run("Transaction posting on PostgreSQL", () => {
     expect((inputVatGl._sum.debit ?? new Prisma.Decimal(0)).sub(inputVatGl._sum.credit ?? new Prisma.Decimal(0)).toFixed(2)).toBe("3.25");
   });
 
+  it("keeps physical stock returns valued at cost and financial-only value adjustments quantity-neutral", async () => {
+    const returnItem = await db.item.create({
+      data: {
+        companyId: user.companyId, name: "Return treatment goods", type: "goods", unit: "each",
+        incomeAccountId: (await db.chartOfAccount.findFirstOrThrow({ where: { companyId: user.companyId, code: "4000" } })).id,
+        expenseAccountId: expenseId
+      }
+    });
+    const purchaseDraft = await vouchers.createDraft(user, {
+      voucherType: "purchase", voucherDate: date, partyId: vendorId,
+      vendorInvoiceNo: `RETURN-TREATMENT-${returnItem.id}`, vendorInvoiceDate: date, paymentMethodId,
+      lines: [
+        { itemId: returnItem.id, accountId: expenseId, qty: 4, debit: 40 },
+        { partyId: vendorId, accountId: payableId, credit: 40 }
+      ]
+    }) as { id: string };
+    await vouchers.post(user, purchaseDraft.id);
+    const originalPurchaseLine = await db.voucherLine.findFirstOrThrow({ where: { voucherId: purchaseDraft.id, itemId: returnItem.id } });
+
+    const saleDraft = await invoices.createDraft(user, {
+      type: "sales", date, partyId: customerId, receivableAccountId: receivableId, paymentMethodId,
+      items: [{ itemId: returnItem.id, qty: 3, rate: 20 }]
+    });
+    await invoices.post(user, saleDraft.id);
+    const originalSale = await invoices.getById(user, saleDraft.id);
+    const physicalSaleReturn = await invoices.createDraft(user, {
+      type: "sales_return", date, partyId: customerId, receivableAccountId: receivableId,
+      originalInvoiceId: saleDraft.id, returnReason: "Physical return to stock", returnStockMode: "physical",
+      items: [{ itemId: returnItem.id, originalLineId: originalSale.items[0].id, qty: 1, rate: 999 }]
+    });
+    await invoices.post(user, physicalSaleReturn.id);
+    const valueAdjustmentReturn = await invoices.createDraft(user, {
+      type: "sales_return", date, partyId: customerId, receivableAccountId: receivableId,
+      originalInvoiceId: saleDraft.id, returnReason: "Value adjustment only", returnStockMode: "financial_only",
+      items: [{ itemId: returnItem.id, originalLineId: originalSale.items[0].id, qty: 1, rate: 999 }]
+    });
+    await invoices.post(user, valueAdjustmentReturn.id);
+
+    const physicalPurchaseReturn = await vouchers.createDraft(user, {
+      voucherType: "purchase_return", voucherDate: date, partyId: vendorId, originalPurchaseId: purchaseDraft.id,
+      returnStockMode: "physical", returnReason: "Physical return to supplier",
+      lines: [{ itemId: returnItem.id, originalLineId: originalPurchaseLine.id, accountId: expenseId, qty: 1 }]
+    }) as { id: string };
+    await vouchers.post(user, physicalPurchaseReturn.id);
+
+    const [stock, purchaseReturnMovement, salePhysicalMovement, saleValueMovement, itemLayers] = await Promise.all([
+      db.stockLedger.aggregate({ where: { companyId: user.companyId, itemId: returnItem.id }, _sum: { qtyIn: true, qtyOut: true, amount: true } }),
+      db.stockLedger.findMany({ where: { voucherId: physicalPurchaseReturn.id, itemId: returnItem.id } }),
+      db.stockLedger.findMany({ where: { voucherId: physicalSaleReturn.id, itemId: returnItem.id } }),
+      db.stockLedger.findMany({ where: { voucherId: valueAdjustmentReturn.id, itemId: returnItem.id } }),
+      db.inventoryLayer.aggregate({ where: { companyId: user.companyId, itemId: returnItem.id }, _sum: { remainingQty: true, totalCost: true } })
+    ]);
+    expect((stock._sum.qtyIn ?? new Prisma.Decimal(0)).sub(stock._sum.qtyOut ?? 0).toFixed(2)).toBe("1.00");
+    expect(purchaseReturnMovement).toHaveLength(1);
+    expect(purchaseReturnMovement[0].qtyOut.toFixed(2)).toBe("1.00");
+    expect(purchaseReturnMovement[0].amount.toFixed(2)).toBe("10.00");
+    expect(salePhysicalMovement).toHaveLength(1);
+    expect(salePhysicalMovement[0].qtyIn.toFixed(2)).toBe("1.00");
+    expect(salePhysicalMovement[0].amount.toFixed(2)).toBe("10.00");
+    expect(saleValueMovement).toHaveLength(0);
+    expect((itemLayers._sum.remainingQty ?? new Prisma.Decimal(0)).toFixed(2)).toBe("1.00");
+    expect((itemLayers._sum.totalCost ?? new Prisma.Decimal(0)).toFixed(2)).toBe("10.00");
+    await Promise.all([purchaseDraft.id, saleDraft.id, physicalSaleReturn.id, valueAdjustmentReturn.id, physicalPurchaseReturn.id].map(assertBalanced));
+  });
+
   it("posts a receipt-backed purchase and dispatch-backed sale without repeating stock movements", async () => {
     const receipt = await inventory.postGoodsReceipt(user, {
       supplierId: vendorId, date, lines: [{ itemId: goodsId, qty: 4, rate: 20 }]

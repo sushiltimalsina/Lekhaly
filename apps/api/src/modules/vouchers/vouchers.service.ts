@@ -7,7 +7,7 @@ import crypto from "crypto";
 import { adToBsDate, resolveAdDate } from "../../common/date/nepali-date";
 import { companyDateExclusiveCutoff } from "../../common/date/company-date-boundary";
 import { InventoryService } from "../inventory/inventory.service";
-import { calculatePurchaseReturn, type PurchaseReturnDetails } from "./purchase-return";
+import { assertPhysicalReturnCarryingValue, calculatePurchaseReturn, type PurchaseReturnDetails } from "./purchase-return";
 import { lockCompanyPosting } from "../../common/transactions/posting-lock";
 import { requireMatchingFulfillment } from "../../common/transactions/fulfilled-quantity";
 import { identitySnapshot, itemSnapshot } from "../../common/transactions/document-snapshot";
@@ -2328,6 +2328,9 @@ export class VouchersService {
               lotNo: scope.lotNo,
               expiryDate: scope.expiryDate
             });
+            if (voucher.voucherType === VoucherType.purchase_return && voucher.returnStockMode === "physical") {
+              assertPhysicalReturnCarryingValue(new Prisma.Decimal(l.credit ?? 0), cost.amount);
+            }
             rate = cost.unitCost;
             amount = cost.amount;
             stockEntries.push({
