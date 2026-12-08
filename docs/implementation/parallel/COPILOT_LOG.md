@@ -130,3 +130,4 @@
 - Updated party-profile, web/desktop party-aging, and mobile party-aging surfaces to consume server-authoritative receivable/payable buckets, undated balances, unaged opening balances, unapplied credits and gross control balances. Invoice due dates are not inferred.
 - Web and desktop party-aging pages now expose separate Receivables/Payables views and CSV/XLSX export controls.
 - Verification: web, desktop and mobile TypeScript passed; web order-print Playwright 2/2 passed; mobile Android Expo bundle export passed and temporary output was removed. Mocked/browser and bundle checks are not live accounting acceptance.
+- Implementation commit: `defaccf0`.
