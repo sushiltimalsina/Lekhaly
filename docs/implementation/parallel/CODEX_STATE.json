@@ -3,11 +3,11 @@
     "branch":  "parallel/codex-backend",
     "base_branch":  "codex/transaction-standardization",
     "base_head":  "05aab8c0b83753a122bb8ee63fcfa13f862eb4bb",
-    "latest_commit":  "03cf95da37ded69ac609de2c76afa907a7277324",
-    "current_task":  "Order create idempotency and invoice-level party aging; continue PM18 and executable backend acceptance",
+    "latest_commit":  "6fce587d",
+    "current_task":  "Order create idempotency acceptance, PM18 historical COA reconciliation, and remaining executable backend acceptance",
     "status":  "BACKEND_IN_PROGRESS",
     "implementation":  "BACKEND_IMPLEMENTED",
-    "verification":  "Full API Jest: 145 passed; 22 guarded PostgreSQL tests skipped (not passed). Focused idempotency/aging/order suites: 36 passed. Reporting export suite after AR/AP export fields: 9 passed. TypeScript and API production build passed after final reporting export changes. PostgreSQL unavailable; no DB accessed.",
+    "verification":  "Fresh full API Jest: 151 passed; 23 guarded PostgreSQL tests skipped (not passed). Focused order idempotency suites: 12 passed. Reporting export suite passed. TypeScript passed. API production build passed after a clean retry. PostgreSQL unavailable; no DB accessed.",
     "api_handoff":  "CODEX_LOG.md documents idempotent POST quotations/sales-orders/purchase-orders; all three now require Idempotency-Key. It documents invoice due-date party aging and separate AR/AP CSV/XLSX details. Advance contracts include per-account advanceAccountBalances. Copilot should send stable operation keys for order creates and consume account-specific balances.",
     "changed_files":  [
                           "apps/api/src/common/idempotency/idempotency.ts and idempotency.spec.ts",
@@ -17,6 +17,8 @@
                           "apps/api/src/modules/purchase-orders/purchase-orders.controller.ts, purchase-orders.service.ts, purchase-orders.service.spec.ts",
                           "apps/api/src/modules/parties/parties.module.ts, parties.service.ts, parties.service.spec.ts",
                           "apps/api/src/modules/reports/reports.module.ts, reports.service.ts, reports.service.spec.ts",
+                          "apps/api/src/common/idempotency/idempotency.spec.ts",
+                          "apps/api/src/modules/quotations/quotations.service.spec.ts",
                           "docs/implementation/parallel/CODEX_LOG.md and CODEX_STATE.json"
                       ],
     "blockers":  [

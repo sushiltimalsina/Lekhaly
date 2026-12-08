@@ -3,6 +3,7 @@
 ## Current checkpoint
 
 - Branch: `parallel/codex-backend`.
+- Latest implementation commit: `6fce587d`.
 - Previous actual HEAD: `f787809c`; latest backend checkpoint before this continuation: `6487cfc5`.
 - Advance application and account-specific balance implementation is preserved. The Codex-owned branch does not contain Copilot source changes.
 - No isolated PostgreSQL database is available. Docker is not available and no local PostgreSQL service or `psql` was found. Do not use `lekhaly_accounting`.
@@ -16,6 +17,22 @@ The following create endpoints require `Idempotency-Key` (trimmed, 1 to 200 char
 - `POST /purchase-orders` (`purchase-order.create`). Body follows `CreatePurchaseOrderSchema`: party, order date, items, and optional status, due/delivery dates, payment/purchase type, terms, and sundries. Returns the created order with items and sundries.
 
 Keys are scoped by company and endpoint action using the existing `ApiIdempotency` table from migration `20260116155707_add_api_idempotency`; no schema migration is needed. Canonical request hashes ignore JSON object key order and normalize dates. Identical retries return the stored response, including after an uncertain network outcome. A changed body with the same key returns HTTP 409. A missing or invalid key returns HTTP 400. The response and created document commit atomically. A PostgreSQL transaction advisory lock serializes requests sharing the tenant/action/key; the existing unique index remains the final guard. A new operation requires a new key. Tenant access and permission checks remain in the existing authenticated controller path.
+
+### Backward-compatibility and Copilot handoff
+
+- This is a deliberate strict contract for create operations: existing clients must send `Idempotency-Key`; calls without a key or with a key longer than 200 characters are no longer accepted.
+- A stable key with the unchanged canonicalized request replays the stored created-document response. Changing JSON object key order or date representation does not change the request hash; changing business fields does.
+- Reuse the same key only for an uncertain retry of the same operation. Generate a new key after confirmation or when the create payload changes.
+- Keys are separate for `quotation.create`, `sales-order.create`, and `purchase-order.create`, scoped by company and authenticated tenant. The key is not interchangeable across endpoint actions or companies.
+- Copilot must not add frontend-only financial posting or offline posting for these create operations. Quotation/order mobile or desktop retries should remain online and use the backend response replay contract.
+- Client integration survey at this checkpoint found web, desktop, and mobile quotation/sales-order/purchase-order POST callers still omit the required header. This is a release integration dependency for Copilot: thread an operation key through each create call, retain it only for a retry of the same payload, and rotate it for a new create. No frontend-owned file was changed.
+
+### Return accounting acceptance
+
+- Sales Return `physical` restores inventory at the source invoice's cost and reverses the matching COGS; `financial_only` and `no_restock` create no stock movement. Purchase Return `financial_only` creates no stock movement; physical returns consume current inventory cost.
+- Physical Purchase Return now fails closed when supplier credit differs from current carrying value, because no approved return variance account/treatment is documented. It does not post an unbalanced or silently forced inventory adjustment.
+- Regression coverage asserts physical sales/purchase return movements at cost and quantity-neutral financial-only value adjustment. The guarded PostgreSQL scenario is authored but all 23 guarded scenarios were skipped in this environment.
+- The UI label `Non-Saleable Return` currently maps to financial-only behavior; it does not model physical custody, quarantine, or inventory disposition. Complete F23 disposition after an approved recoverable-value/write-down policy is available. No zero-value assumption was added.
 
 ## Party aging contract
 
@@ -44,6 +61,8 @@ Keys are scoped by company and endpoint action using the existing `ApiIdempotenc
 - TypeScript: `pnpm --filter lekhaly-api exec tsc -p tsconfig.json --noEmit --incremental false` passed.
 - API production build: `pnpm --filter lekhaly-api build` passed.
 - Earlier advance checkpoint: Prisma validate/generate passed; account-specific advance, effective-date history, and PM18 unit review are recorded in commits `6487cfc5` and `f787809c`.
+- Fresh continuation verification: full API Jest 151 passed, 23 guarded PostgreSQL tests skipped; 27 suites passed and 1 suite skipped. Focused order idempotency suites: 12 passed, including quotation replay/missing-key coverage and separate action namespaces. TypeScript passed. API production build passed on a clean retry after a transient EPERM removing `dist/src/common/idempotency`.
+- This continuation's fresh focused run: 3 suites / 12 tests passed (purchase-return value guard, quotation idempotency replay and idempotency action namespace); API TypeScript passed; production build passed on retry. Guarded posting suite reported 23 skipped, not passed.
 - PostgreSQL migrations and guarded tests were not run. No database was created or accessed; `lekhaly_accounting` was untouched.
 
 ## Remaining work
