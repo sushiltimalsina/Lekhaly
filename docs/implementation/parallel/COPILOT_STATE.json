@@ -1,7 +1,7 @@
 {
   "current_task_id": "F18-F19 advance applications and party duplicate response integration",
   "current_task_status": "FRONTEND_IMPLEMENTED_MOCK_VERIFIED",
-  "latest_commit": "846ab1ee",
+  "latest_commit": "45dd777a",
   "changed_files": [
     "apps/web/src/lib/api/parties.ts",
     "apps/desktop/src/lib/api/parties.ts",
@@ -32,7 +32,8 @@
     "duplicate_verification": "Passed 3 web role-specific tests and 1 desktop Both-role test; server warnings replace advisory candidates without blocking or merging.",
     "advance_application_verification": "Passed mocked tests for customer and supplier role selection, partial invoice and opening-detail allocations, reversal, duplicate-submit guard, unsupported foreign currency, permission denial, over-allocation, and fiscal-lock error display. Mocked tests are not full accounting acceptance.",
     "desktop_advance_application_verification": "Passed 5/5 mocked desktop browser tests for customer/supplier roles, multiple partial invoice/opening/unaged allocations, reversal, pending-submit protection, permission and fiscal-lock/API errors, unsupported currency, and stable Idempotency-Key after an uncertain outcome. A distinct successful operation used a new key. Mocked tests are not full accounting acceptance.",
-    "mobile_advance_application": "Added an online-only party-profile application/history interface using server open balances, opening details, party balances, explicit Idempotency-Key requests, and server reversal. Mobile TypeScript check and Android Expo bundle export passed. No emulator/runtime journey was available; ADB was not found."
+    "mobile_advance_application": "Added an online-only party-profile application/history interface using server open balances, opening details, party balances, explicit Idempotency-Key requests, and server reversal. Mobile TypeScript check and Android Expo bundle export passed. No emulator/runtime journey was available; ADB was not found.",
+    "mobile_reporting_previews": "Added online server-backed mobile previews for stock summary (/inventory/report), inventory valuation (/inventory/valuation), and VAT register (/taxes/reports/vat). Preview rows use backend results; unsupported VAT and inventory-valuation PDF exports are explicitly disabled. No mobile runtime journey was available."
   },
   "api_dependencies": [
     "GET /v1/parties",
@@ -78,7 +79,9 @@
     "desktop_production_build": "PASS",
     "mobile_typecheck": "PASS",
     "mobile_advance_typecheck": "PASS",
-    "mobile_android_bundle_export": "PASS",
+    "mobile_android_bundle_export": "PASS; latest report-preview bundle exported successfully and temporary output was removed",
+    "mobile_reporting_typecheck": "PASS",
+    "mobile_reporting_android_bundle_export": "PASS; Metro bundled Android output successfully; temporary output was removed",
     "mobile_runtime": "NOT RUN; no ADB/emulator tooling available"
   },
   "remaining": [
@@ -99,5 +102,5 @@
     "F34 production Prisma migrator environment",
     "Mobile runtime/emulator journey could not be run because ADB/emulator tooling is unavailable in this environment."
   ],
-  "next_executable_task": "Continue PM01/PM13 acceptance and remaining routed transaction verification."
+  "next_executable_task": "Continue F10-F12 six-document acceptance and F24-F28 mobile transaction workflows."
 }

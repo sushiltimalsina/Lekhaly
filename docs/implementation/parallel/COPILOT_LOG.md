@@ -79,3 +79,12 @@
 - Desktop receipt/payment settlement suite passed 6/6. The first run exposed a test interaction issue: typing into the date input opens the calendar, so the test now commits the date with Enter before clicking the ledger selector. The receipt and payment draft payloads, receipt allocation, and sales HS-code preflight all passed on the successful run.
 - Current checks are mocked frontend acceptance; they do not represent live financial posting acceptance or close the full six-document matrix.
 - Implementation commit: `846ab1ee`.
+
+## 2026-12-08 - Mobile reporting preview continuation
+
+- Added online report previews using the actual server routes and response rows for stock summary (`/inventory/report`), inventory valuation (`/inventory/valuation`), and VAT register (`/taxes/reports/vat`). Query parameters are limited to those accepted by each route; inventory valuation does not show irrelevant date controls.
+- Stock summary displays the server's `closingQty` and `closingAmt`; valuation displays server `totalQty` and `totalValue`; VAT preview displays server-returned taxable and VAT amounts. No report totals or financial calculations are synthesized in the client.
+- Inventory valuation requires the existing inventory-read permission. VAT and inventory valuation PDF export controls are disabled with an explanation because the reviewed backend export contract does not support those report types. An inventory-disabled valuation response is shown as such.
+- Verification: `pnpm --filter lekhaly-mobile run typecheck` passed; `pnpm --filter lekhaly-mobile exec expo export --platform android --output-dir <temporary-directory>` completed and the temporary bundle was removed. `git diff --check` passed.
+- No emulator/runtime or live API report journey was run. Bundle export and typecheck are not full mobile acceptance.
+- Implementation commit: `45dd777a`.
