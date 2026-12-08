@@ -4,6 +4,10 @@
 
 Latest Codex implementation commit: `351f6b96`.
 
+The date-only accounting cutoff correction is committed as `e6537fcd`.
+
+Verification of the final cutoff correction: `pnpm --filter lekhaly-api exec jest --runInBand src/common/date/company-date-boundary.spec.ts src/modules/vouchers/vouchers.service.spec.ts src/modules/parties/parties.service.spec.ts` — 39 passed; API TypeScript check and production build both passed after the correction.
+
 Date-semantics correction from the PM18 audit: the `asOf` query value is date-only. The helper now preserves that requested accounting date and computes its next midnight in the company timezone; it does not reinterpret UTC midnight as the previous date in western timezones. Verification after this correction: date, voucher-service, and party-service suites pass 39/39; API TypeScript and production build pass.
 
 Restored dependencies with `pnpm install --offline --frozen-lockfile`; the lockfile remained unchanged. Generated Prisma Client 7.2.0 and verified the current API schema. The Docker Desktop engine is unavailable, and this machine has no PostgreSQL service, listener on 5432/5433, or `psql` executable. No isolated database was provisioned and no guarded PostgreSQL scenario was run.

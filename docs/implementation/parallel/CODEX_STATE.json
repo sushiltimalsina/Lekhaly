@@ -3,12 +3,12 @@
     "branch":  "parallel/codex-backend",
     "base_branch":  "codex/transaction-standardization",
     "base_head":  "05aab8c0b83753a122bb8ee63fcfa13f862eb4bb",
-    "latest_commit":  "351f6b961f9aed010100027980821e3756314a86",
+    "latest_commit":  "e6537fcd2b048668e15267760e4c8192a908d123",
     "checkpoint_in_history":  "c02dd0c3",
     "current_task":  "PM18 accounting reconciliation; guarded F18/F19/PM10 PostgreSQL verification awaits isolated infrastructure",
     "status":  "BACKEND_IN_PROGRESS",
     "implementation":  "BACKEND_IMPLEMENTED",
-    "verification":  "Frozen offline pnpm install left the lockfile unchanged; Prisma validate/generate, API typecheck, and API build pass. Focused advance/party/inventory suites pass 49/49; 21 guarded PostgreSQL cases skip. No Docker engine or local PostgreSQL service/listener is available; no database was accessed.",
+    "verification":  "Frozen offline pnpm install left the lockfile unchanged; Prisma validate/generate, API typecheck, and API build pass. Latest date/voucher/party suites pass 39/39; broader advance/party/inventory suites passed 49/49 before the final date-only refinement. 21 guarded PostgreSQL cases skip. No Docker engine or local PostgreSQL service/listener is available; no database was accessed.",
     "changed_backend_files":  [
                                   "apps/api/prisma/schema.prisma",
                                   "apps/api/prisma/migrations/20261208200000_party_advance_application/migration.sql",
@@ -36,7 +36,7 @@
                             "source-typecheck":  "pnpm --filter lekhaly-api exec tsc -p tsconfig.json --noEmit --incremental false Ã¢â‚¬â€ passed",
                             "PM12 build":  "pnpm --filter lekhaly-api build — passed"
                         },
-    "api_handoff":  "See CODEX_LOG.md; pending controlled frontend integration.",
+    "api_handoff":  "Advance apply/list/reverse, eligible-document retrieval, and per-account available advance balances are documented in CODEX_LOG.md; backend handoff is ready, with guarded PostgreSQL runtime acceptance still pending.",
     "blockers":  [
                      "Configured apps/api/.env database is localhost/lekhaly_accounting, not an isolated test database; PostgreSQL integration was not enabled or run.",
                      "Configured PostgreSQL integration remains unverified until an isolated test database is available; Docker Desktop engine/service is unavailable and no local PostgreSQL service/listener/psql exists.",
