@@ -86,3 +86,4 @@ Verification:
 
 - `pnpm --filter lekhaly-api exec jest --runInBand src/modules/parties/parties.service.spec.ts src/modules/parties/dto/party.schemas.spec.ts` — 16 passed, including tenant-scope, warning-only, and role-preservation assertions.
 - `pnpm --filter lekhaly-api exec tsc -p tsconfig.json --noEmit --incremental false` — passed.
+- pnpm --filter lekhaly-api build — passed after PM12 create-response change.
