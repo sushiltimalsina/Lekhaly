@@ -1,5 +1,15 @@
 # Codex backend implementation log
 
+## 2026-12-08 — Advance application subledger reconciliation
+
+Latest implementation commit: `2b2c85da`.
+
+Closed a PM10/API-handoff gap: applied advances now reduce eligible invoice balances in `GET /vouchers/open-balances`, party profiles, invoice aging, and opening-balance summaries. Historical aging and summaries include only applications active on the requested company accounting date. Party statement date ranges now use company-local accounting day boundaries. Advance application remains an explicit allocation operation; this does not change receipt/payment FIFO behavior or create cash, bank, revenue, expense, purchase, or VAT postings.
+
+Verification: `pnpm --filter lekhaly-api exec jest --runInBand src/modules/parties/parties.service.spec.ts src/modules/vouchers/vouchers.service.spec.ts src/common/date/company-date-boundary.spec.ts` — 40 passed. `pnpm --filter lekhaly-api exec tsc -p tsconfig.json --noEmit --incremental false` and `pnpm --filter lekhaly-api build` passed. The company-local Los Angeles statement-boundary regression test passed. This is unit/build verification only: 21 guarded PostgreSQL scenarios remain unexecuted because Docker and a local PostgreSQL service are unavailable. No database was accessed.
+
+The existing apply/list/reverse and balance-retrieval contracts below remain current. Integration readiness is code/unit verified and remains pending guarded PostgreSQL runtime evidence.
+
 ## 2026-12-08 — locked dependency restore and advance handoff check
 
 Latest Codex implementation commit: `acb8d36f`.
