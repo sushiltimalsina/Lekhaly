@@ -88,3 +88,10 @@
 - Verification: `pnpm --filter lekhaly-mobile run typecheck` passed; `pnpm --filter lekhaly-mobile exec expo export --platform android --output-dir <temporary-directory>` completed and the temporary bundle was removed. `git diff --check` passed.
 - No emulator/runtime or live API report journey was run. Bundle export and typecheck are not full mobile acceptance.
 - Implementation commit: `45dd777a`.
+
+## 2026-12-08 - Mobile purchase return retry safety
+
+- Fixed purchase-return submission retry behavior: the same serialized request reuses its `Idempotency-Key` after an uncertain response; changed request contents receive a new key, and confirmed operations clear the create key for a later new operation.
+- Added an in-flight guard, explicit connection/permission/error messages, and preserved the original post idempotency key when opening a saved draft after posting fails.
+- Verification: mobile TypeScript check passed; Android Expo export completed and its temporary output was removed. No emulator/runtime or live API journey was run; this is not full mobile acceptance.
+- Implementation commit: `e0ed1967`.
