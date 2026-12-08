@@ -47,7 +47,7 @@ The service checks tenant ownership, party role, active postable advance and tra
 - `pnpm --filter lekhaly-api build` — passed.
 - `pnpm --filter lekhaly-api exec tsc -p tsconfig.json --noEmit --incremental false` — passed, including the skipped PostgreSQL test source.
 - `.env` and `apps/api/.env` both configure localhost database `lekhaly_accounting`. No PostgreSQL test was enabled and no DB connection or migration was attempted because the configured database is not the disposable isolated test DB required by the project guard.
-- Workspace started on `codex/transaction-standardization` at `05aab8c0` (which includes `c02dd0c3` plus two local commits). `git switch -c parallel/codex-backend` failed because Git ref storage is read-only. No changes were stashed, reset or committed. Two pre-existing API migration edits are BOM-only and were left untouched.
+- Workspace started on `codex/transaction-standardization` at `05aab8c0` (which includes `c02dd0c3` plus two local commits). The assigned `parallel/codex-backend` branch was created at that complete checkpoint after the sandbox approved the Git ref write. Commit `7151e419` contains only this backend slice, its tests/migration, and Codex-owned progress files. Two pre-existing API migration edits are BOM-only and were left unstaged and untouched.
 
 ### Next backend work
 

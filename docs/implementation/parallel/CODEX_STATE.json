@@ -1,8 +1,9 @@
 {
   "agent": "Codex backend, accounting and database implementation",
-  "branch": "parallel/codex-backend (not creatable: .git is read-only)",
+  "branch": "parallel/codex-backend",
   "base_branch": "codex/transaction-standardization",
   "base_head": "05aab8c0b83753a122bb8ee63fcfa13f862eb4bb",
+  "latest_commit": "7151e41962d8bac1cb93b27302f858dda5bbcbf9",
   "checkpoint_in_history": "c02dd0c3",
   "current_task": "F18/F19 and PM10 customer/supplier advance application",
   "status": "BACKEND_IN_PROGRESS",
@@ -30,7 +31,6 @@
   "api_handoff": "See CODEX_LOG.md; pending controlled frontend integration.",
   "blockers": [
     "Configured apps/api/.env database is localhost/lekhaly_accounting, not an isolated test database; PostgreSQL integration was not enabled or run.",
-    "Git refs are read-only in this workspace; parallel/codex-backend could not be created and implementation remains uncommitted on the current branch.",
     "Advance application includes posted invoices and opening-detail/unaged balances in base currency; FX application remains executable follow-up work."
   ],
   "next_executable_task": "Run supplier/customer PostgreSQL, race, tenant and reversal verification against a configured disposable isolated database; then continue remaining PM and F backlog backend acceptance."
