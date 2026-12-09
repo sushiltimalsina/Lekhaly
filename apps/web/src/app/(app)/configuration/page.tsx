@@ -122,13 +122,14 @@ function RegistrationEditorWeb({
     }
     setBusy(true);
     try {
-      await updateCompanyRegistration(registration.id, {
+      const updated = await updateCompanyRegistration(registration.id, {
         number: draft.number.trim(),
         name: draft.name?.trim() || null,
         issuingAuthority: draft.issuingAuthority?.trim() || null,
         issuedAt: apiDateTime(draft.issuedAt),
         expiresAt: apiDateTime(draft.expiresAt),
       });
+      setDraft(updated);
       await onSaved();
       setError("");
     } catch (error: any) {

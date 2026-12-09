@@ -421,3 +421,14 @@ Append entries chronologically. Do not rewrite earlier results.
 - Local PostgreSQL at `localhost:5432` is offline; PDF and outbox worker warnings are connection failures. No configured accounting database was accessed. Isolated migration and GL reconciliation remain pending.
 - Focused AccountsService tests pass 7/7; web and desktop typechecks passed. API typecheck remains blocked by existing missing party opening-detail and voucher reversal methods in controllers. Account-purpose migration was not applied in that earlier check.
 - The running API then exposed schema drift: the database stopped at `20261208100000`, while the checked-out code required five later migrations. All five were applied to the local database and Prisma Client was regenerated. API restart and dashboard smoke check remain.
+
+
+## 2026-12-09 - Unified backend/frontend integration and Company Configuration
+
+- Source checkpoints preserved: backend f886ea63 and frontend 9da94752. Integrated on codex/unified-finalization at 5b754f73; main was not changed.
+- Company Configuration is implemented on web and desktop with profile sections, explicit tax classification, normalized additional registrations, existing address selectors, and manual tax-office entry. Legacy municipal and DFTQC fields remain supported.
+- Browser acceptance exposed and fixed stale registration labels after edit. Web mocked CRUD passes create, edit, confirmed removal, pending status, validation and duplicate conflict; desktop passes create/edit/remove.
+- Verification: API Jest 159 passed; 25 guarded DB tests skipped in the no-database run. Prisma validation passed. API/web/desktop/mobile TypeScript passed. API/web/desktop production builds passed. Web Company Configuration E2E 2/2; desktop 1/1.
+- Screenshots: docs/implementation/screenshots/company-configuration-web-before.png, company-configuration-web-after.png, company-configuration-desktop-before.png, company-configuration-desktop-after.png.
+- PostgreSQL is unreachable in this session. Docker Desktop named-pipe access was denied; 127.0.0.1:55432 could not be reached. A guarded attempt failed during connection setup before scenario assertions. Historical 24/24 and migration counts are not current-run evidence.
+- Remaining project scope is open, including PM18, P0 transactions, F20-F23 and F32-F35.

@@ -51,3 +51,20 @@ Status vocabulary: VERIFIED, IMPLEMENTED_UNVERIFIED, NOT_STARTED, NOT_APPLICABLE
 | F18/F19 customer and supplier advance application | Existing opening and posted receipt/payment balances; no new migration yet | Reclassification/application workflow not implemented | No advance-application endpoint | No application flow verified | No application flow verified | NOT_STARTED | Must debit customer advance liability/credit AR, or debit AP/credit supplier advance asset; preserve audit, reversal and GL/subledger reconciliation | N/A | No duplicate revenue/expense/tax | Tenant/permission/idempotency controls required | NOT_STARTED | NOT_STARTED | NOT_STARTED |
 | F16 foreign-currency voucher posting | Document currency/rate fields and additive migration-ready schema | Posting converts foreign amounts and tax lines to base-currency totals | Draft/update/post carry currency/rate | Existing currency fields can be supplied via API | Existing currency fields can be supplied via API | NOT_STARTED | Base-currency double-entry totals required | N/A | N/A | Positive rate and balanced totals | Voucher suite passed 26/26 combined; API/web/desktop typechecks passed | Realized/unrealized FX still pending F17 |
 
+
+
+## Unified branch checks - 2026-12-09 (commit 5b754f73)
+
+| Area | Result | Scope / limitation |
+|---|---|---|
+| Prisma validation | PASS | Explicit disposable test URL; no connection |
+| API Jest without DB guard | 159 passed; 25 skipped; 29/30 suites | Guarded tests skipped |
+| Guarded PostgreSQL attempt | BLOCKED before assertions | Docker pipe denied; 127.0.0.1:55432 unreachable |
+| API/web/desktop/mobile TypeScript | PASS | API/web no-emit build-info redirected to temp |
+| API/web/desktop builds | PASS | Web Tailwind and desktop chunk/import warnings are non-blocking |
+| Web Company Configuration browser tests | PASS 2/2 | Mocked API; normalized CRUD, pending status, validation and duplicate conflict |
+| Desktop Company Configuration browser test | PASS 1/1 | Mocked API; normalized CRUD |
+| Live API persistence, tenant authorization | NOT RUN | Isolated PostgreSQL unavailable |
+| Full 53-group completion and mobile runtime | NOT RUN | These checks do not close project backlog |
+
+Historical PostgreSQL counts remain historical and are not a fresh run on this commit.
