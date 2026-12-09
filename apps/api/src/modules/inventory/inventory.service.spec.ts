@@ -35,6 +35,7 @@ describe("InventoryService", () => {
       },
       serialNumber: {
         findMany: jest.fn(),
+        findFirst: jest.fn(),
         createMany: jest.fn(),
         updateMany: jest.fn()
       },
@@ -202,6 +203,34 @@ describe("InventoryService", () => {
 
     expect(prisma.inventoryTrackedStockMaster.update).toHaveBeenCalledWith({
       where: { id: "tracked-stock-1" }, data: { status: "blocked" }
+    });
+    expect(prisma.stockLedger.create).not.toHaveBeenCalled();
+    expect(prisma.voucher.create).not.toHaveBeenCalled();
+  });
+
+  it("quarantines a serialized item with an auditable status movement and no quantity posting", async () => {
+    const available = {
+      id: "serial-id-1", itemId: "item-1", serialNo: "SN-001", status: "available",
+      warehouseId: "warehouse-1", binId: null
+    };
+    prisma.serialNumber.findFirst.mockResolvedValueOnce(available).mockResolvedValueOnce({ ...available, status: "quarantined" });
+    prisma.serialNumber.updateMany.mockResolvedValue({ count: 1 });
+    prisma.serialNumberMovement = { createMany: jest.fn().mockResolvedValue({ count: 1 }) };
+    prisma.company.findUnique.mockResolvedValue({ timezone: "Asia/Kathmandu" });
+
+    const result = await service.setSerialDisposition(user, "serial-id-1", "quarantined");
+
+    expect(result).toMatchObject({ id: "serial-id-1", status: "quarantined" });
+    expect(prisma.serialNumber.updateMany).toHaveBeenCalledWith({
+      where: { id: "serial-id-1", companyId: "company-1", status: "available" },
+      data: { status: "quarantined" }
+    });
+    expect(prisma.serialNumberMovement.createMany).toHaveBeenCalledWith({
+      data: [expect.objectContaining({
+        companyId: "company-1", itemId: "item-1", serialNumberId: "serial-id-1",
+        movementType: "quarantine", statusFrom: "available", statusTo: "quarantined",
+        stockLedgerId: null, voucherId: null
+      })]
     });
     expect(prisma.stockLedger.create).not.toHaveBeenCalled();
     expect(prisma.voucher.create).not.toHaveBeenCalled();

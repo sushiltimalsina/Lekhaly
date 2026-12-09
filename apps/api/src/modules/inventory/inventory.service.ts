@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable, NotFoundException } from "@nestjs/common";
+import { BadRequestException, ConflictException, Injectable, NotFoundException } from "@nestjs/common";
 import { CoaType, Prisma, SalesOrderStatus, VoucherStatus, VoucherType } from "@prisma/client";
 import { PrismaService } from "../../common/prisma/prisma.service";
 import type { AuthUser } from "../../common/auth/auth.types";
@@ -3548,6 +3548,39 @@ export class InventoryService {
         reopenedByUserId: user.sub,
         reopenedAt: new Date()
       }
+    });
+  }
+
+  async setSerialDisposition(user: AuthUser, id: string, status: "available" | "quarantined") {
+    return this.prisma.$transaction(async (tx) => {
+      await lockCompanyPosting(tx, user.companyId);
+      const serial = await tx.serialNumber.findFirst({
+        where: { id, companyId: user.companyId },
+        select: { id: true, itemId: true, serialNo: true, status: true, warehouseId: true, binId: true }
+      });
+      if (!serial) throw new NotFoundException("Serial number not found");
+      if (serial.status !== "available" && serial.status !== "quarantined") {
+        throw new ConflictException("Only available or quarantined serial numbers can change custody disposition");
+      }
+      if (serial.status === status) return serial;
+      const company = await tx.company.findUnique({ where: { id: user.companyId }, select: { timezone: true } });
+      const changed = await tx.serialNumber.updateMany({
+        where: { id, companyId: user.companyId, status: serial.status },
+        data: { status }
+      });
+      if (changed.count !== 1) throw new ConflictException("Serial disposition changed concurrently");
+      await this.recordSerialMovements(tx, {
+        companyId: user.companyId,
+        itemId: serial.itemId,
+        serials: [serial],
+        movementType: status === "quarantined" ? "quarantine" : "quarantine_release",
+        statusTo: status,
+        movementDate: companyLocalDate(company?.timezone || "UTC")
+      });
+      return tx.serialNumber.findFirst({
+        where: { id, companyId: user.companyId },
+        select: { id: true, itemId: true, serialNo: true, status: true, warehouseId: true, binId: true }
+      });
     });
   }
 

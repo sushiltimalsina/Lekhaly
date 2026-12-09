@@ -19,6 +19,7 @@ import {
   MovementApprovalRequestSchema,
   ReservationQuerySchema,
   SerialMovementQuerySchema,
+  SerialDispositionSchema,
   SerialQuerySchema,
   SalesOrderReservationSchema,
   StockAgingQuerySchema,
@@ -59,6 +60,16 @@ export class InventoryController {
     @Query(new ZodValidationPipe(SerialQuerySchema)) query: any
   ) {
     return this.inventory.listSerialNumbers(user, query);
+  }
+
+  @Post("serials/:id/disposition")
+  @RequirePerm("masters.write")
+  dispositionSerial(
+    @CurrentUser() user: AuthUser,
+    @Param("id") id: string,
+    @Body(new ZodValidationPipe(SerialDispositionSchema)) body: any
+  ) {
+    return this.inventory.setSerialDisposition(user, id, body.status);
   }
 
   @Get("serial-movements")

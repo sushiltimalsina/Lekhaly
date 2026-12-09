@@ -460,5 +460,6 @@ Append entries chronologically. Do not rewrite earlier results.
 
 - Added `POST /inventory/batch-lots/disposition` for an authorized company user to block or release a selected tracked batch/lot scope. It requires `masters.write`, resolves the exact company-owned tracked row, and rejects missing inventory workflow support.
 - A blocked scope remains in the tracked-stock master with its quantity and value unchanged. Refreshes preserve blocked status, including zero-quantity tombstones, and sales invoice/dispatch cost allocation excludes blocked layers. Release restores `expired` or `active` from expiry date using the company-local date.
+- Added `POST /inventory/serials/:id/disposition` with `masters.write` authorization. It supports available-to-quarantined and quarantined-to-available transitions, records a company-local serial movement, rejects incompatible terminal statuses, and never posts stock quantity or GL.
 - This is a custody/saleability status only: it creates no voucher or stock-ledger movement and does not define non-saleable recoverable value. No frontend files or schema/migrations were changed.
-- Verification: inventory service 10/10; API TypeScript check completed without diagnostics. Guarded PostgreSQL runtime verification remains unavailable.
+- Verification: inventory service 11/11; API TypeScript check completed without diagnostics. Guarded PostgreSQL runtime verification remains unavailable.

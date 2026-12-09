@@ -839,7 +839,7 @@ model SerialNumber {
   binId String?
   bin   WarehouseBin? @relation(fields: [binId], references: [id])
 
-  status String @default("available") // available, sold, returned, reserved
+  status String @default("available") // available, sold, returned, reserved, damaged, quarantined
 
   purchaseInvoiceId String?
   purchaseInvoice   Invoice? @relation("SerialNumberPurchase", fields: [purchaseInvoiceId], references: [id])
