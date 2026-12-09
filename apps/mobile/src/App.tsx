@@ -248,6 +248,7 @@ export default function App() {
   const [selectedRecord, setSelectedRecord] = useState<RecordRow | null>(null);
   const [selectedCustomer, setSelectedCustomer] = useState<RecordRow | null>(null);
   const [advanceParty, setAdvanceParty] = useState<RecordRow | null>(null);
+  const [settlementSource, setSettlementSource] = useState<RecordRow | null>(null);
   const [openingBalanceParty, setOpeningBalanceParty] = useState<RecordRow | null>(null);
   const [partyDirectoryOpen, setPartyDirectoryOpen] = useState(false);
   const [reportInitialPartyId, setReportInitialPartyId] = useState("");
@@ -1507,6 +1508,19 @@ export default function App() {
     setAdvanceParty(party);
   };
 
+  const openSettlementAllocation = (source: RecordRow) => {
+    if (!hasPermission("voucher.preview") || !hasPermission("voucher.post")) {
+      Alert.alert("Permission required", "Your role needs voucher preview and posting permissions to allocate settlements.");
+      return;
+    }
+    if (!isOnline || !token) {
+      Alert.alert("Connection required", "Settlement allocation requires a live connection to verify outstanding balances.");
+      return;
+    }
+    setSelectedCustomer(null);
+    setSettlementSource(source);
+  };
+
   const openPartyOpeningBalance = (party: RecordRow) => {
     if (!hasPermission("masters.write")) {
       Alert.alert("Permission required", "Your role does not allow creating or managing party opening balances.");
@@ -1868,8 +1882,12 @@ export default function App() {
         onClose={() => setSelectedCustomer(null)} onOpenInvoice={openInvoice}
         onLedger={() => { const party = selectedCustomer; setSelectedCustomer(null); void openPartyLedger(party); }}
         onAdvanceApplications={() => openPartyAdvanceApplications(selectedCustomer)}
+        onAllocateSettlement={openSettlementAllocation}
         onOpeningBalance={() => openPartyOpeningBalance(selectedCustomer)}
-        canManageOpeningBalance={hasPermission("masters.write")} />}
+        canManageOpeningBalance={hasPermission("masters.write")} canAllocateSettlements={hasPermission("voucher.preview") && hasPermission("voucher.post")} />}
+      {settlementSource && token && <SettlementAllocationSheet source={settlementSource} token={token}
+        baseCurrency={String(company?.baseCurrency || company?.currency || "").toUpperCase()}
+        onClose={() => setSettlementSource(null)} />}
       {advanceParty && token && <AdvanceApplicationsSheet party={advanceParty} token={token}
         online={isOnline} canPost={hasPermission("voucher.post")} canPreview={hasPermission("voucher.preview")}
         baseCurrency={String(company?.baseCurrency || company?.currency || "").toUpperCase()}
@@ -4518,10 +4536,103 @@ function PartyOpeningBalanceSheet({ party, token, baseCurrency, online, canWrite
   </Modal>;
 }
 
-function CustomerActivitySheet({ customer, invoices, vouchers, onClose, onOpenInvoice, onLedger, onAdvanceApplications, onOpeningBalance, canManageOpeningBalance }: {
+function SettlementAllocationSheet({ source, token, baseCurrency, onClose }: {
+  source: RecordRow; token: string; baseCurrency: string; onClose: () => void;
+}) {
+  const [balances, setBalances] = useState<MobileOpenBalance[]>([]);
+  const [sourceRecord, setSourceRecord] = useState<RecordRow>(source);
+  const [targetId, setTargetId] = useState("");
+  const [amount, setAmount] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const attempt = useRef<{ fingerprint: string; key: string } | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    setLoading(true);
+    Promise.all([
+      api<RecordRow>(`/vouchers/${source.id}`, {}, token),
+      api<{ data?: MobileOpenBalance[] }>(`/vouchers/open-balances?partyId=${encodeURIComponent(source.partyId || "")}`, {}, token)
+    ]).then(([record, result]) => {
+      if (!active) return;
+      setSourceRecord(record);
+      setBalances(result.data || []);
+      setError("");
+    }).catch((err) => { if (active) setError(apiMessage(err)); })
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, [source.id, source.partyId, token]);
+
+  const sourceType = sourceRecord.voucherType || source.voucherType;
+  const allowedTargets: Record<string, string[]> = {
+    receipt: ["sales_invoice", "purchase_return"],
+    payment: ["purchase", "sales_return"],
+    sales_return: ["sales_invoice"],
+    purchase_return: ["purchase"]
+  };
+  const availableSource = balances.find((row) => row.id === source.id && row.documentCurrency.toUpperCase() === baseCurrency)?.remainingAmount;
+  const targets = balances.filter((row) => row.id !== source.id && row.documentCurrency.toUpperCase() === baseCurrency &&
+    (row.voucherType === "opening" || allowedTargets[sourceType]?.includes(row.voucherType)));
+  const target = targets.find((row) => row.id === targetId);
+
+  useEffect(() => {
+    if (!target) return;
+    const maximum = Math.min(Number(availableSource || 0), Number(target.remainingAmount));
+    setAmount(maximum > 0 ? maximum.toFixed(2) : "");
+  }, [targetId, availableSource, target?.remainingAmount]);
+
+  async function submit() {
+    if (saving || loading || !target || !availableSource) return;
+    setError("");
+    const value = Number(amount);
+    if (!Number.isFinite(value) || value <= 0 || value > Number(availableSource) || value > Number(target.remainingAmount) || !/^\d+(?:\.\d{1,2})?$/.test(amount)) {
+      setError("Enter a positive amount up to both server-reported remaining balances, with no more than two decimal places.");
+      return;
+    }
+    const body = { targetVoucherId: target.id, amount: value, ...(target.voucherType === "opening" ? { allocationMode: "automatic" } : {}) };
+    const fingerprint = JSON.stringify(body);
+    if (attempt.current?.fingerprint !== fingerprint) attempt.current = { fingerprint, key: Crypto.randomUUID() };
+    setSaving(true);
+    try {
+      await api(`/vouchers/${source.id}/allocations`, {
+        method: "POST", headers: { "Idempotency-Key": attempt.current.key }, body: JSON.stringify(body)
+      }, token);
+      attempt.current = null;
+      Alert.alert("Settlement allocated", `Applied ${money(value)} ${baseCurrency} to ${target.voucherNumber || "the selected open balance"}.`);
+      onClose();
+    } catch (err) {
+      const status = err instanceof Error && "status" in err ? (err as Error & { status?: number }).status : undefined;
+      if (status && status < 500) attempt.current = null;
+      setError(apiMessage(err));
+    } finally { setSaving(false); }
+  }
+
+  return <Modal transparent visible animationType="slide" onRequestClose={onClose}><View style={s.formModal}><View style={s.formSheet}>
+    <View style={s.sheetHandle} />
+    <View style={s.sheetHeading}><View><Text style={s.sheetTitle}>Allocate settlement</Text><Text style={s.sheetSubtitle}>{sourceRecord.voucherNumber || "Posted receipt/payment"} · {sourceType}</Text></View><Pressable accessibilityLabel="Close settlement allocation" onPress={onClose} style={s.closeButton}><Ionicons name="close" size={19} color={C.muted} /></Pressable></View>
+    <ScrollView contentContainerStyle={s.formScroll} keyboardShouldPersistTaps="handled">
+      {loading && <ActivityIndicator color={C.blue} />}
+      <Text style={s.formSection}>AVAILABLE SOURCE BALANCE</Text>
+      <Text style={s.itemChoicePrice}>{availableSource == null ? "No unallocated base-currency balance is available." : `${money(availableSource)} ${baseCurrency}`}</Text>
+      <Text style={[s.formSection, { marginTop: 14 }]}>ELIGIBLE OUTSTANDING DOCUMENT</Text>
+      {targets.map((row) => <Pressable key={`${row.id}:${row.accountId}`} accessibilityRole="radio" accessibilityState={{ selected: targetId === row.id }} onPress={() => setTargetId(row.id)} style={[s.documentLine, targetId === row.id && { borderColor: C.blue, borderWidth: 1 }]}>
+        <View style={s.documentLineCopy}><Text style={s.itemChoiceName}>{row.voucherNumber || (row.voucherType === "opening" ? "Opening balance" : row.voucherType)}</Text><Text style={s.activitySubtitle}>{row.voucherType} · {String(row.voucherDate).slice(0, 10)} · {row.balanceSide === "debit" ? "Receivable" : "Payable"}</Text></View>
+        <Text style={s.activityValue}>{money(row.remainingAmount)}</Text>
+      </Pressable>)}
+      {!loading && !targets.length && <Text style={s.emptyFieldHint}>No eligible base-currency open documents are available for this settlement.</Text>}
+      {target && <Field label={`Allocation amount (maximum ${money(Math.min(Number(availableSource || 0), Number(target.remainingAmount)))})`} value={amount} onChangeText={setAmount} keyboardType="decimal-pad" placeholder="0.00" />}
+      {target?.voucherType === "opening" && <Text style={s.draftHint}>The server applies an opening-balance allocation in due-date FIFO order. This operation only reclassifies receivable/payable balances; it creates no cash, bank, revenue, expense or VAT posting.</Text>}
+      {!!error && <Text accessibilityRole="alert" style={{ color: C.red }}>{error}</Text>}
+      <Pressable accessibilityRole="button" disabled={saving || loading || !target || !availableSource} style={[s.primaryButton, (saving || loading || !target || !availableSource) && s.primaryDisabled]} onPress={() => void submit()}><Text style={{ color: "#fff", fontWeight: "700" }}>{saving ? "Allocating…" : "Allocate settlement"}</Text></Pressable>
+    </ScrollView>
+  </View></View></Modal>;
+}
+
+function CustomerActivitySheet({ customer, invoices, vouchers, onClose, onOpenInvoice, onLedger, onAdvanceApplications, onAllocateSettlement, onOpeningBalance, canManageOpeningBalance, canAllocateSettlements }: {
   customer: RecordRow; invoices: RecordRow[]; vouchers: RecordRow[]; onClose: () => void;
   onOpenInvoice: (invoice: RecordRow) => void; onLedger: () => void; onAdvanceApplications: () => void;
-  onOpeningBalance: () => void; canManageOpeningBalance: boolean;
+  onAllocateSettlement: (voucher: RecordRow) => void; onOpeningBalance: () => void; canManageOpeningBalance: boolean; canAllocateSettlements: boolean;
 }) {
   const isSupplier = customer.type === "supplier";
   const isBoth = customer.type === "both";
@@ -4568,7 +4679,9 @@ function CustomerActivitySheet({ customer, invoices, vouchers, onClose, onOpenIn
     <Text style={[s.formSection, { marginTop: 18 }]}>RECENT RECEIPTS & PAYMENTS</Text>
     {vouchers.length ? vouchers.filter((voucher) => voucher.voucherType === "receipt" || voucher.voucherType === "payment").slice(0, 10).map((voucher, index) => <View key={voucher.id || index} style={s.documentLine}>
       <View style={s.documentLineCopy}><Text style={s.itemChoiceName}>{voucher.voucherType === "receipt" ? "Receipt" : "Payment"} · {voucher.voucherNumber || "Draft"}</Text><Text style={s.activitySubtitle}>{String(voucher.voucherDate || "").slice(0, 10)} · {voucher.status || "draft"}</Text></View>
-      <Text style={s.activityValue}>{money(voucher.totalDebit ?? voucher.amount ?? voucher.lines?.[0]?.debit ?? voucher.lines?.[0]?.credit)}</Text>
+      <View style={{ alignItems: "flex-end", gap: 4 }}><Text style={s.activityValue}>{money(voucher.totalDebit ?? voucher.amount ?? voucher.lines?.[0]?.debit ?? voucher.lines?.[0]?.credit)}</Text>
+        {canAllocateSettlements && voucher.status === "posted" && <Pressable accessibilityRole="button" onPress={() => onAllocateSettlement(voucher)}><Text style={[s.activitySubtitle, { color: C.blue, fontWeight: "700" }]}>Allocate</Text></Pressable>}
+      </View>
     </View>) : <Text style={s.emptyFieldHint}>No recent receipts or payments are available.</Text>}
   </View></View></Modal>;
 }

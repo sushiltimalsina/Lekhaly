@@ -1,7 +1,7 @@
 {
   "phase": "Unified implementation and live verification",
-  "current_task_id": "F26 mobile physical return transaction parity",
-  "current_task_status": "IMPLEMENTED_UNVERIFIED",
+  "current_task_id": "F27 mobile settlement allocation",
+  "current_task_status": "IN_PROGRESS",
   "parent_task_ids": [
     "F01",
     "F02",
@@ -66,7 +66,7 @@
     "F24": "IN_PROGRESS",
     "F25": "IMPLEMENTED_UNVERIFIED",
     "F26": "IMPLEMENTED_UNVERIFIED",
-    "F27": "NOT_STARTED",
+    "F27": "IN_PROGRESS",
     "F28": "IMPLEMENTED_UNVERIFIED",
     "F29": "BLOCKED_POLICY_DECISION",
     "F30": "BLOCKED_EXTERNAL",
@@ -95,7 +95,7 @@
     "PM18": "IN_PROGRESS"
   },
   "last_completed_task": "Company Configuration registration flow now uses the migration/legacy-backed municipal_business and dftqc identifiers, readable labels, explicit post-setup instructions, empty state and confirmed deletion. Web 3/3 and desktop 2/2 browser tests, API registration schema 3/3, and web/desktop TypeScript pass.",
-  "next_executable_task": "Verify mobile Stock Return flows on a device/emulator and live isolated API/database; then continue F27 mobile settlement and remaining executable P0, F20-F23, F32-F35, and PM01-PM18 acceptance. PostgreSQL scenarios require the authorized isolated engine. Stock-item purchase value adjustments and non-saleable valuation/disposition remain blocked pending approved accounting policy.",
+  "next_executable_task": "Complete F27 mobile settlement browser/device acceptance and verify it against isolated PostgreSQL. Continue remaining executable P0, F20-F23, F32-F35, and PM01-PM18 acceptance. PostgreSQL scenarios require the authorized isolated engine. Stock-item purchase value adjustments and non-saleable valuation/disposition remain blocked pending approved accounting policy.",
   "completed_task_ids": [
     "F02",
     "F03",
@@ -176,7 +176,8 @@
     "api_web_and_desktop_typechecks": "passed",
     "purchase_return_value_adjustment": "13/13 focused API tests pass (DTO schema and calculation); full API Jest 165 passed and 24 guarded PostgreSQL tests skipped; API TypeScript, web TypeScript and API production build passed. No PostgreSQL re-run: Docker Desktop engine access was denied and no local listener was available; the prior integrated 24/24 PostgreSQL baseline remains historical, not new evidence for this change.",
     "pm18_coa_purpose_serialization": "Account-purpose update and descendant-reference validation now run under the same company row lock used by posting; account creation takes the lock before resolving inherited purpose. AccountsService tests 8/8, API TypeScript and API production build passed. Concurrency/DB acceptance remains pending an isolated PostgreSQL engine.",
-    "f26_mobile_physical_returns": "Mobile sales and purchase return sheets now offer physical Stock Return and retain financial Value Adjustment. Physical payloads carry warehouse and selected not-yet-returned serial numbers; original batch/lot/expiry metadata is retained. API invoice/purchase voucher detail exposes returnable serial numbers. Mobile TypeScript, API TypeScript and API build passed; invoice/return DTO plus purchase calculator tests 17/17. Live device/database acceptance is pending."
+    "f26_mobile_physical_returns": "Mobile sales and purchase return sheets now offer physical Stock Return and retain financial Value Adjustment. Physical payloads carry warehouse and selected not-yet-returned serial numbers; original batch/lot/expiry metadata is retained. API invoice/purchase voucher detail exposes returnable serial numbers. Mobile TypeScript, API TypeScript and API build passed; invoice/return DTO plus purchase calculator tests 17/17. Live device/database acceptance is pending.",
+    "f27_mobile_settlement": "Added permission-gated allocation of posted receipt/payment balances to eligible posted open documents from the mobile party profile. Uses server-reported source/target remaining balances, base-currency filtering, Idempotency-Key stable for identical retry, and the existing allocation endpoint; opening balance allocations request backend FIFO. Mobile TypeScript passed. Device/API/PostgreSQL acceptance remains pending."
   },
   "latest_commit_reference": "f1e4e1e2",
   "latest_migration_status": "68 migrations applied from empty on isolated loopback PostgreSQL database lekhaly_tx_verify_full (127.0.0.1:55432). The same complete chain and all guarded PostgreSQL tests passed on disposable lekhaly_tx_verify_accept. lekhaly_accounting was never connected.",
@@ -208,6 +209,7 @@
     "Advance applications, opening-detail/unaged allocation and reversal are implemented and pass the guarded PostgreSQL suite; broader F18/F19, PM18 historical and full GL/subledger acceptance remains in progress.",
     "F23 inventory quarantine/expiry handling and F32/F33/F34/F35 implementation slices are integrated; their full task-group acceptance remains in progress.",
     "PM18 audit found that COA purpose/reference validation was outside the posting lock. Account create/update now serialize with voucher posting to preserve historical control-purpose mappings; dedicated concurrent PostgreSQL verification remains pending.",
-    "F26 mobile now has physical sales/purchase return payloads with warehouse and available-serial selection; backend returns only unreturned serials in source detail. Device-level and isolated PostgreSQL acceptance remains pending."
+    "F26 mobile now has physical sales/purchase return payloads with warehouse and available-serial selection; backend returns only unreturned serials in source detail. Device-level and isolated PostgreSQL acceptance remains pending.",
+    "F27 mobile can allocate posted receipts/payments to server-eligible open documents using the existing idempotent settlement API. Only TypeScript has been verified; device and database acceptance remain open."
   ]
 }
