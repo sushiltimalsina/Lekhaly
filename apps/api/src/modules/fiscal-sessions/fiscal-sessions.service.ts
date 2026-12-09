@@ -2,7 +2,7 @@ import { Injectable, NotFoundException, BadRequestException, ForbiddenException,
 import { Prisma, VoucherStatus, VoucherType } from "@prisma/client";
 import { PrismaService } from "../../common/prisma/prisma.service";
 import { AuthUser } from "../../common/auth/auth.types";
-import { adToBsDate, bsFiscalYearRangeFromStart, parseBsDate } from "../../common/date/nepali-date";
+import { adToBsDate, bsFiscalYearRangeFromStart, parseBsDate, normalizeFiscalYearSuffix } from "../../common/date/nepali-date";
 import argon2 from "argon2";
 import * as speakeasy from "speakeasy";
 import { decryptTotpSecret } from "../../common/auth/totp-crypto";
@@ -81,16 +81,16 @@ export class FiscalSessionsService {
           reversalPrefix: dto.reversalPrefix ?? company.reversalPrefix,
 
           invoiceSuffix,
-          purchaseSuffix: dto.purchaseSuffix ?? company.purchaseSuffix,
-          salesReturnSuffix: dto.salesReturnSuffix ?? company.salesReturnSuffix,
-          purchaseReturnSuffix: dto.purchaseReturnSuffix ?? company.purchaseReturnSuffix,
-          orderSuffix: dto.orderSuffix ?? company.orderSuffix,
-          quotationSuffix: dto.quotationSuffix ?? company.quotationSuffix,
-          purchaseOrderSuffix: dto.purchaseOrderSuffix ?? company.purchaseOrderSuffix,
-          receiptSuffix: dto.receiptSuffix ?? company.receiptSuffix,
-          paymentSuffix: dto.paymentSuffix ?? company.paymentSuffix,
-          journalSuffix: dto.journalSuffix ?? company.journalSuffix,
-          reversalSuffix: dto.reversalSuffix ?? company.reversalSuffix,
+          purchaseSuffix: dto.purchaseSuffix ?? normalizeFiscalYearSuffix(company.purchaseSuffix, dto.startDate, endDate),
+          salesReturnSuffix: dto.salesReturnSuffix ?? normalizeFiscalYearSuffix(company.salesReturnSuffix, dto.startDate, endDate),
+          purchaseReturnSuffix: dto.purchaseReturnSuffix ?? normalizeFiscalYearSuffix(company.purchaseReturnSuffix, dto.startDate, endDate),
+          orderSuffix: dto.orderSuffix ?? normalizeFiscalYearSuffix(company.orderSuffix, dto.startDate, endDate),
+          quotationSuffix: dto.quotationSuffix ?? normalizeFiscalYearSuffix(company.quotationSuffix, dto.startDate, endDate),
+          purchaseOrderSuffix: dto.purchaseOrderSuffix ?? normalizeFiscalYearSuffix(company.purchaseOrderSuffix, dto.startDate, endDate),
+          receiptSuffix: dto.receiptSuffix ?? normalizeFiscalYearSuffix(company.receiptSuffix, dto.startDate, endDate),
+          paymentSuffix: dto.paymentSuffix ?? normalizeFiscalYearSuffix(company.paymentSuffix, dto.startDate, endDate),
+          journalSuffix: dto.journalSuffix ?? normalizeFiscalYearSuffix(company.journalSuffix, dto.startDate, endDate),
+          reversalSuffix: dto.reversalSuffix ?? normalizeFiscalYearSuffix(company.reversalSuffix, dto.startDate, endDate),
         },
       });
 
@@ -164,15 +164,17 @@ export class FiscalSessionsService {
           paymentPrefix: currentSession.paymentPrefix,
           journalPrefix: currentSession.journalPrefix,
           invoiceSuffix: `${startBs.slice(2, 4)}/${nextEndBs.slice(2, 4)}`,
-          purchaseSuffix: currentSession.purchaseSuffix,
-          salesReturnSuffix: currentSession.salesReturnSuffix,
-          purchaseReturnSuffix: currentSession.purchaseReturnSuffix,
-          orderSuffix: currentSession.orderSuffix,
-          quotationSuffix: currentSession.quotationSuffix,
-          purchaseOrderSuffix: currentSession.purchaseOrderSuffix,
-          receiptSuffix: currentSession.receiptSuffix,
-          paymentSuffix: currentSession.paymentSuffix,
-          journalSuffix: currentSession.journalSuffix,
+          purchaseSuffix: normalizeFiscalYearSuffix(currentSession.purchaseSuffix, nextStartDate, nextEndDate),
+          salesReturnSuffix: normalizeFiscalYearSuffix(currentSession.salesReturnSuffix, nextStartDate, nextEndDate),
+          purchaseReturnSuffix: normalizeFiscalYearSuffix(currentSession.purchaseReturnSuffix, nextStartDate, nextEndDate),
+          orderSuffix: normalizeFiscalYearSuffix(currentSession.orderSuffix, nextStartDate, nextEndDate),
+          quotationSuffix: normalizeFiscalYearSuffix(currentSession.quotationSuffix, nextStartDate, nextEndDate),
+          purchaseOrderSuffix: normalizeFiscalYearSuffix(currentSession.purchaseOrderSuffix, nextStartDate, nextEndDate),
+          receiptSuffix: normalizeFiscalYearSuffix(currentSession.receiptSuffix, nextStartDate, nextEndDate),
+          paymentSuffix: normalizeFiscalYearSuffix(currentSession.paymentSuffix, nextStartDate, nextEndDate),
+          journalSuffix: normalizeFiscalYearSuffix(currentSession.journalSuffix, nextStartDate, nextEndDate),
+          reversalPrefix: currentSession.reversalPrefix,
+          reversalSuffix: normalizeFiscalYearSuffix(currentSession.reversalSuffix, nextStartDate, nextEndDate),
         },
       });
 
@@ -376,7 +378,7 @@ export class FiscalSessionsService {
     const startBs = adToBsDate(session.startDate);
     const endBs = adToBsDate(session.endDate);
     const fiscalYearStartMonth = parseBsDate(startBs).month;
-    const invoiceSuffix = session.invoiceSuffix || `${startBs.slice(2, 4)}/${endBs.slice(2, 4)}`;
+    const invoiceSuffix = normalizeFiscalYearSuffix(session.invoiceSuffix, session.startDate, session.endDate);
 
     await this.prisma.company.update({
       where: { id: user.companyId },
@@ -448,8 +450,21 @@ export class FiscalSessionsService {
       where: { id: company.activeFiscalSessionId },
     });
     if (!session) return null;
+    const suffix = (value: string | null | undefined) => normalizeFiscalYearSuffix(value, session.startDate, session.endDate);
     return {
       ...session,
+      invoiceSuffix: suffix(session.invoiceSuffix),
+      purchaseSuffix: suffix(session.purchaseSuffix),
+      salesReturnSuffix: suffix(session.salesReturnSuffix),
+      purchaseReturnSuffix: suffix(session.purchaseReturnSuffix),
+      orderSuffix: suffix(session.orderSuffix),
+      quotationSuffix: suffix(session.quotationSuffix),
+      purchaseOrderSuffix: suffix(session.purchaseOrderSuffix),
+      receiptSuffix: suffix(session.receiptSuffix),
+      paymentSuffix: suffix(session.paymentSuffix),
+      journalSuffix: suffix(session.journalSuffix),
+      contraSuffix: suffix(session.contraSuffix),
+      reversalSuffix: suffix(session.reversalSuffix),
       nextInvoiceNumber: Math.max(session.nextInvoiceNumber, company.nextInvoiceNumber),
       nextSalesReturnNumber: Math.max(session.nextSalesReturnNumber, company.nextSalesReturnNumber),
     };

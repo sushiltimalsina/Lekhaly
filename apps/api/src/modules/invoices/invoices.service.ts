@@ -2,7 +2,7 @@ import { BadRequestException, ConflictException, ForbiddenException, Injectable,
 import { Prisma, VoucherStatus, VoucherType } from "@prisma/client";
 import { PrismaService } from "../../common/prisma/prisma.service";
 import type { AuthUser } from "../../common/auth/auth.types";
-import { adToBsDate, resolveAdDate } from "../../common/date/nepali-date";
+import { adToBsDate, normalizeFiscalYearSuffix, resolveAdDate } from "../../common/date/nepali-date";
 import { InventoryService } from "../inventory/inventory.service";
 import crypto from "crypto";
 import {
@@ -1140,9 +1140,9 @@ export class InvoicesService {
       const prefix = isSalesReturn
         ? activeSession?.salesReturnPrefix || numberingCompany.salesReturnPrefix
         : activeSession?.invoicePrefix || numberingCompany.invoicePrefix;
-      const suffix = isSalesReturn
-        ? activeSession?.salesReturnSuffix || numberingCompany.salesReturnSuffix || ""
-        : activeSession?.invoiceSuffix || numberingCompany.invoiceSuffix || "";
+      const suffix = activeSession
+        ? normalizeFiscalYearSuffix(isSalesReturn ? activeSession.salesReturnSuffix : activeSession.invoiceSuffix, activeSession.startDate, activeSession.endDate)
+        : (isSalesReturn ? numberingCompany.salesReturnSuffix : numberingCompany.invoiceSuffix) || "";
       const formattedPrefix = prefix ? (prefix.endsWith("-") ? prefix : `${prefix}-`) : "";
       const formattedSuffix = suffix ? (suffix.startsWith("-") ? suffix : `-${suffix}`) : "";
       const voucherNumber = `${formattedPrefix}${sequence}${formattedSuffix}`;

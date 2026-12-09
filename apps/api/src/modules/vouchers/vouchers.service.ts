@@ -4,7 +4,7 @@ import type { ChartOfAccount, Item, Party, TaxCode } from "@prisma/client";
 import { PrismaService } from "../../common/prisma/prisma.service";
 import type { AuthUser } from "../../common/auth/auth.types";
 import crypto from "crypto";
-import { adToBsDate, resolveAdDate } from "../../common/date/nepali-date";
+import { adToBsDate, normalizeFiscalYearSuffix, resolveAdDate } from "../../common/date/nepali-date";
 import { companyDateExclusiveCutoff } from "../../common/date/company-date-boundary";
 import { returnableSerialNumbers as getReturnableSerialNumbers } from "../../common/transactions/return-allocation";
 import { InventoryService } from "../inventory/inventory.service";
@@ -2121,56 +2121,56 @@ export class VouchersService {
         case VoucherType.sales_invoice:
           sequence = activeSession.nextInvoiceNumber;
           prefix = activeSession.invoicePrefix;
-          suffix = activeSession.invoiceSuffix || "";
+          suffix = normalizeFiscalYearSuffix(activeSession.invoiceSuffix, activeSession.startDate, activeSession.endDate);
           seqUpdate.nextInvoiceNumber = sequence + 1;
           break;
         case VoucherType.purchase:
           sequence = activeSession.nextPurchaseNumber;
           prefix = activeSession.purchasePrefix;
-          suffix = activeSession.purchaseSuffix || "";
+          suffix = normalizeFiscalYearSuffix(activeSession.purchaseSuffix, activeSession.startDate, activeSession.endDate);
           seqUpdate.nextPurchaseNumber = sequence + 1;
           break;
         case VoucherType.purchase_return:
           sequence = activeSession.nextPurchaseReturnNumber;
           prefix = activeSession.purchaseReturnPrefix;
-          suffix = activeSession.purchaseReturnSuffix || "";
+          suffix = normalizeFiscalYearSuffix(activeSession.purchaseReturnSuffix, activeSession.startDate, activeSession.endDate);
           seqUpdate.nextPurchaseReturnNumber = sequence + 1;
           break;
         case VoucherType.receipt:
           sequence = activeSession.nextReceiptNumber;
           prefix = activeSession.receiptPrefix;
-          suffix = activeSession.receiptSuffix || "";
+          suffix = normalizeFiscalYearSuffix(activeSession.receiptSuffix, activeSession.startDate, activeSession.endDate);
           seqUpdate.nextReceiptNumber = sequence + 1;
           break;
         case VoucherType.payment:
           sequence = activeSession.nextPaymentNumber;
           prefix = activeSession.paymentPrefix;
-          suffix = activeSession.paymentSuffix || "";
+          suffix = normalizeFiscalYearSuffix(activeSession.paymentSuffix, activeSession.startDate, activeSession.endDate);
           seqUpdate.nextPaymentNumber = sequence + 1;
           break;
         case VoucherType.contra:
           sequence = activeSession.nextContraNumber;
           prefix = activeSession.contraPrefix;
-          suffix = activeSession.contraSuffix || "";
+          suffix = normalizeFiscalYearSuffix(activeSession.contraSuffix, activeSession.startDate, activeSession.endDate);
           seqUpdate.nextContraNumber = sequence + 1;
           break;
         case VoucherType.journal:
         case VoucherType.opening:
           sequence = activeSession.nextJournalNumber;
           prefix = activeSession.journalPrefix;
-          suffix = activeSession.journalSuffix || "";
+          suffix = normalizeFiscalYearSuffix(activeSession.journalSuffix, activeSession.startDate, activeSession.endDate);
           seqUpdate.nextJournalNumber = sequence + 1;
           break;
         case VoucherType.reversal:
           sequence = activeSession.nextReversalNumber;
           prefix = activeSession.reversalPrefix;
-          suffix = activeSession.reversalSuffix || "";
+          suffix = normalizeFiscalYearSuffix(activeSession.reversalSuffix, activeSession.startDate, activeSession.endDate);
           seqUpdate.nextReversalNumber = sequence + 1;
           break;
         default:
           sequence = activeSession.nextJournalNumber;
           prefix = activeSession.journalPrefix;
-          suffix = activeSession.journalSuffix || "";
+          suffix = normalizeFiscalYearSuffix(activeSession.journalSuffix, activeSession.startDate, activeSession.endDate);
           seqUpdate.nextJournalNumber = sequence + 1;
           break;
       }

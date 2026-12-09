@@ -2,6 +2,7 @@ import { BadRequestException, ConflictException, ForbiddenException, Injectable,
 import { JwtService } from "@nestjs/jwt";
 import type { JwtSignOptions } from "@nestjs/jwt";
 import { PrismaService } from "../../common/prisma/prisma.service";
+import { normalizeFiscalYearSuffix } from "../../common/date/nepali-date";
 import { Prisma } from "@prisma/client";
 import { FiscalSessionsService } from "../fiscal-sessions/fiscal-sessions.service";
 import { CoaSeederService } from "../accounts/coa-seeder.service";
@@ -945,7 +946,7 @@ export class AuthService {
       select: { companyId: true }
     });
     if (!user) throw new UnauthorizedException();
-    return this.prisma.company.findUnique({
+    const company: any = await this.prisma.company.findUnique({
       where: { id: user.companyId },
       select: {
         id: true,
@@ -1036,6 +1037,22 @@ export class AuthService {
         onboardingCompleted: true,
       } as any
     });
+    if (!company) return company;
+    const activePointer = await this.prisma.company.findUnique({ where: { id: user.companyId }, select: { activeFiscalSessionId: true } });
+    const activeSession = activePointer?.activeFiscalSessionId
+      ? await this.prisma.fiscalSession.findUnique({ where: { id: activePointer.activeFiscalSessionId }, select: { startDate: true, endDate: true } })
+      : null;
+    if (!activeSession) return company;
+    const suffix = (value: string | null | undefined) => normalizeFiscalYearSuffix(value, activeSession.startDate, activeSession.endDate);
+    return {
+      ...company,
+      invoiceSuffix: suffix(company.invoiceSuffix), purchaseSuffix: suffix(company.purchaseSuffix),
+      salesReturnSuffix: suffix(company.salesReturnSuffix), purchaseReturnSuffix: suffix(company.purchaseReturnSuffix),
+      orderSuffix: suffix(company.orderSuffix), quotationSuffix: suffix(company.quotationSuffix),
+      purchaseOrderSuffix: suffix(company.purchaseOrderSuffix), receiptSuffix: suffix(company.receiptSuffix),
+      paymentSuffix: suffix(company.paymentSuffix), journalSuffix: suffix(company.journalSuffix),
+      reversalSuffix: suffix(company.reversalSuffix)
+    };
   }
 
   private async companyIdForRegistration(userId: string) {

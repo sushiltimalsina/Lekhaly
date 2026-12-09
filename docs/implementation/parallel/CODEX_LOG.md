@@ -123,3 +123,9 @@ Keys are scoped by company and endpoint action using the existing `ApiIdempotenc
 - Added an explicit existing-reversal guard and a database unique constraint on `Voucher.reversalOfVoucherId`, preventing duplicate reversals under concurrent requests. Invoice detail responses now expose both original/reversal links for permanent navigation. System-generated reversals remain non-voidable through the voucher service.
 - Added a real disposable PostgreSQL acceptance case covering concurrent void requests, exact debit/credit inversion, posted reversal numbering, original void visibility, and one-to-one reversal linkage. `pnpm --filter lekhaly-api exec jest src/common/transactions/posting.postgres.spec.ts --runInBand`: 25/25 passed against `127.0.0.1:55432/lekhaly_tx_verify`; Prisma migrations applied successfully. API TypeScript, desktop TypeScript, and web TypeScript passed.
 - Only the repository's disposable `lekhaly_tx_test_postgres` database was accessed. `lekhaly_accounting` was not accessed or modified. Broader inventory batch/serial, linked settlement, fiscal-lock, report-as-of, and nine-document-type matrix acceptance remains open and is not claimed as verified here.
+
+## Fiscal-year voucher suffix correction — 2026-12-09
+
+- Corrected legacy `80/81` suffix defaults for all voucher series. Active and newly created fiscal sessions now derive suffixes from their BS start/end dates (the current session displays `83/84`), while explicitly customized suffixes remain unchanged.
+- Posting and reversal numbering normalize the legacy default at the backend boundary, and company/session configuration responses expose the derived suffix so purchase, return, receipt, payment, journal, contra, quotation, order, and reversal previews match sales invoices.
+- Disposable PostgreSQL transaction suite rerun: 25/25 passed; API, web, and desktop TypeScript checks passed.
