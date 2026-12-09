@@ -2,7 +2,7 @@
 
 ## Profile fields
 
-GET /v1/auth/company, PATCH /v1/auth/company, and POST /v1/auth/company/complete-onboarding use the existing company profile schema. Complete onboarding adds fiscalYearStartMonth and fiscalYearStartDateBs.
+GET /v1/auth/company requires `masters.read`; PATCH /v1/auth/company requires `masters.write`. The backward-compatible `/auth/company` aliases enforce the same permissions. POST /v1/auth/company/complete-onboarding remains available to the authenticated onboarding user and uses the existing company profile schema. Complete onboarding adds fiscalYearStartMonth and fiscalYearStartDateBs.
 
 - Identity: name, tradeName, legalStructure, ownerName, businessActivity.
 - Contact/address: phone, mobileNumber, email, website, country, address, province, district, localLevel, ward, tole.

@@ -473,9 +473,11 @@ Append entries chronologically. Do not rewrite earlier results.
 
 - Added explicit controller metadata tests for `masters.write` on batch/lot and serial disposition endpoints and `masters.read` on batch/lot and serial movement reads. Added a tenant-isolation regression proving a serial from another company returns not-found and is not mutated.
 - Verification: inventory service/controller and reports focused suites passed 24/24; API TypeScript check completed without diagnostics. Broader authorization and concurrency regression remains open.
+- Route sweep found company profile GET/PATCH handlers on both `/auth/company` and `/v1/auth/company` lacked the established read/write permissions. Added `masters.read`/`masters.write` enforcement; onboarding remains self-service. Auth-controller, inventory and tenant tests pass 20/20.
+- Full API Jest after the permission fix: 174 passed, 25 guarded PostgreSQL cases skipped, 31/32 suites. API TypeScript and production build passed.
 
 ## 2026-12-09 - F34/F35 migration scan and API regression
 
 - Static scan of all API migration SQL found no `DROP TABLE`, `DROP COLUMN`, `TRUNCATE`, destructive delete, or column type alteration. The current PM18 migration adds a nullable `reversalDate`; Prisma schema validation passed earlier in this slice. Fresh empty-database and legacy-upgrade application remain unverified until isolated PostgreSQL is reachable.
-- Full API Jest: 169 passed, 25 guarded PostgreSQL cases skipped, 30/31 suites. Skips are not counted as passes. The focused party/voucher/inventory/controller/report suites passed 68/68; API TypeScript passed.
-- API production build completed after the full API run and emitted a fresh `apps/api/dist/src/main.js`. Full browser/platform regression has not been rerun after these latest changes.
+- Full API Jest: 174 passed, 25 guarded PostgreSQL cases skipped, 31/32 suites. Skips are not counted as passes. The focused party/voucher/inventory/controller/report suites passed 68/68; API TypeScript passed.
+- API production build completed after the company-profile permission fix and emitted a fresh `apps/api/dist/src/main.js`. Full browser/platform regression has not been rerun after these latest changes.

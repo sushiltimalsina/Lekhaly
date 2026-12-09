@@ -1,6 +1,6 @@
 {
     "phase":  "Unified branch integration and finalization",
-    "current_task_id":  "F35",
+    "current_task_id":  "F33",
     "current_task_status":  "IMPLEMENTED_UNVERIFIED",
     "parent_task_ids":  [
                             "F01",
@@ -94,8 +94,8 @@
                               "PM17":  "IMPLEMENTED_UNVERIFIED",
                               "PM18":  "IN_PROGRESS"
                           },
-    "last_completed_task":  "F35 fresh full API Jest regression and F34 static migration safety scan",
-    "next_executable_task":  "Run fresh empty/upgrade migrations and guarded PostgreSQL reconciliation when the isolated DB returns; rerun API production build and cross-platform regression after final implementation slices. Continue PM18 mapping audit and remaining F/PM acceptance.",
+    "last_completed_task":  "F33 company-profile permission enforcement and F35 full API regression (174 passed)",
+    "next_executable_task":  "Continue the broader F33 authorization/tenant matrix, PM18 mapping audit and remaining executable F/PM acceptance; run fresh migrations, guarded PostgreSQL and cross-platform regression when isolated database access returns.",
     "completed_task_ids":  [
                                "F02",
                                "F03",
@@ -172,7 +172,7 @@
                                          "desktop_party_portal":  "3/3 mocked portal tests passed, including CSV content/date range, duplicate warning and credit-limit warning",
                                          "desktop_settlement_and_identity":  "Earlier 14/14 pass; later concurrent run failed with navigation timeouts and shared-artifact collisions, so clean full-suite result is unverified",
                                          "api_web_and_desktop_typechecks":  "passed",
-                                         "api_jest_unified":  "169 passed; 25 guarded PostgreSQL tests skipped; 30/31 suites. Skips are not passes.",
+                                         "api_jest_unified":  "174 passed; 25 guarded PostgreSQL tests skipped; 31/32 suites. Skips are not passes.",
                                          "guarded_postgresql_current":  "Blocked before scenario assertions: 127.0.0.1:55432 unreachable.",
                                          "prisma_validation_current":  "Passed with explicit disposable test URL.",
                                          "typescript_current":  "API, web, desktop and mobile passed.",
@@ -184,16 +184,17 @@
                                          "party_voucher_inventory_focused":  "56/56 across parties.service.spec.ts, vouchers.service.spec.ts and inventory.service.spec.ts after effective reversal dates, expiry and quarantine eligibility changes.",
                                          "reports_party_aging_unit":  "9/9 reports.service.spec.ts including additive party-aging unapplied-credit aggregates and legacy report compatibility.",
                                          "security_inventory_and_reports_focused":  "24/24 across inventory service/controller and reports suites; includes route permission metadata and foreign-tenant serial isolation.",
+                                         "auth_inventory_security_current":  "20/20 across auth controller, inventory controller and inventory service tests; company profile permission routes and serial tenant isolation covered.",
                                          "five_suite_accounting_regression":  "68/68 across parties, vouchers, inventory service/controller and reports suites.",
-                                         "api_jest_full_current":  "169 passed, 25 guarded PostgreSQL cases skipped, 30/31 suites.",
-                                         "api_production_build_current":  "Nest API build completed after the latest changes and emitted apps/api/dist/src/main.js.",
+                                         "api_jest_full_current":  "174 passed, 25 guarded PostgreSQL cases skipped, 31/32 suites.",
+                                         "api_production_build_current":  "Nest API build completed after company-profile permission enforcement and emitted apps/api/dist/src/main.js.",
                                          "prisma_client_current":  "Generated successfully after adding VoucherSettlementAllocation.reversalDate.",
                                          "prisma_validation_current":  "Passed with isolated disposable test DATABASE_URL; no database connection performed.",
                                          "api_typescript_current":  "tsc --noEmit --incremental false -p tsconfig.json completed without diagnostics."
                                      },
-    "latest_commit_reference":  "5e957195",
+    "latest_commit_reference":  "pending",
     "latest_migration_status":  "68 migration directories are present, including 20261209130000_voucher_settlement_reversal_date. Prisma schema validates; migration has not been applied because isolated PostgreSQL is unreachable.",
-    "resumption_instructions":  "Continue on codex/unified-finalization from latest HEAD; F34/F35 evidence and current API build are recorded in 5e957195, F33 permission/tenant tests in b0b1e8ad, F32 aggregates in 8a8814ef; F23 serial quarantine is in fd52349d and batch/lot quarantine in 24dcc6f6; PM18 effective reversal dates in 70864c8e; expiry protection in 74d9630b. Full API Jest is 169 passed/25 guarded DB skipped. Run guarded PostgreSQL when isolated DB access returns. Never access lekhaly_accounting.",
+    "resumption_instructions":  "Continue on codex/unified-finalization from latest HEAD; current F33 change requires masters.read/write on company profile aliases. Prior F34/F35 scan/build evidence in 5e957195, inventory permission/tenant tests in b0b1e8ad, F32 aggregates in 8a8814ef; F23 quarantine commits fd52349d and 24dcc6f6; PM18 reversal dates in 70864c8e; expiry protection in 74d9630b. Full API Jest is 174 passed/25 guarded DB skipped. Rerun production build and PostgreSQL verification when feasible. Never access lekhaly_accounting.",
     "party_master_task_ids":  [
                                   "PM01",
                                   "PM02",
