@@ -135,3 +135,4 @@ Keys are scoped by company and endpoint action using the existing `ApiIdempotenc
 - Numbering changes are now rejected by the API after the first document is issued in that series. The guard covers prefixes, suffixes, and next-sequence values across invoices, purchases, returns, receipts, payments, journals, contra, reversals, and the related numbering series.
 - Web and desktop numbering controls disable issued series and label them “locked”; backend enforcement remains authoritative for direct API callers.
 - API, web, and desktop TypeScript checks passed.
+- Follow-up correction: configuration now uses the active fiscal session's effective sequence (`max(company counter, session counter)`), so a payment or other voucher posted through the session locks its series even when the legacy company counter remains at 1.

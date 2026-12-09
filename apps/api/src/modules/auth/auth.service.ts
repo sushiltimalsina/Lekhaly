@@ -1040,7 +1040,12 @@ export class AuthService {
     if (!company) return company;
     const activePointer = await this.prisma.company.findUnique({ where: { id: user.companyId }, select: { activeFiscalSessionId: true } });
     const activeSession = activePointer?.activeFiscalSessionId
-      ? await this.prisma.fiscalSession.findUnique({ where: { id: activePointer.activeFiscalSessionId }, select: { startDate: true, endDate: true } })
+      ? await this.prisma.fiscalSession.findUnique({ where: { id: activePointer.activeFiscalSessionId }, select: {
+        startDate: true, endDate: true,
+        nextInvoiceNumber: true, nextPurchaseNumber: true, nextSalesReturnNumber: true, nextPurchaseReturnNumber: true,
+        nextOrderNumber: true, nextQuotationNumber: true, nextPurchaseOrderNumber: true, nextReceiptNumber: true,
+        nextPaymentNumber: true, nextJournalNumber: true, nextContraNumber: true, nextReversalNumber: true
+      } })
       : null;
     if (!activeSession) return company;
     const suffix = (value: string | null | undefined) => normalizeFiscalYearSuffix(value, activeSession.startDate, activeSession.endDate);
@@ -1051,7 +1056,19 @@ export class AuthService {
       orderSuffix: suffix(company.orderSuffix), quotationSuffix: suffix(company.quotationSuffix),
       purchaseOrderSuffix: suffix(company.purchaseOrderSuffix), receiptSuffix: suffix(company.receiptSuffix),
       paymentSuffix: suffix(company.paymentSuffix), journalSuffix: suffix(company.journalSuffix),
-      reversalSuffix: suffix(company.reversalSuffix)
+      reversalSuffix: suffix(company.reversalSuffix),
+      nextInvoiceNumber: Math.max(company.nextInvoiceNumber ?? 1, activeSession.nextInvoiceNumber ?? 1),
+      nextPurchaseNumber: Math.max(company.nextPurchaseNumber ?? 1, activeSession.nextPurchaseNumber ?? 1),
+      nextSalesReturnNumber: Math.max(company.nextSalesReturnNumber ?? 1, activeSession.nextSalesReturnNumber ?? 1),
+      nextPurchaseReturnNumber: Math.max(company.nextPurchaseReturnNumber ?? 1, activeSession.nextPurchaseReturnNumber ?? 1),
+      nextOrderNumber: Math.max(company.nextOrderNumber ?? 1, activeSession.nextOrderNumber ?? 1),
+      nextQuotationNumber: Math.max(company.nextQuotationNumber ?? 1, activeSession.nextQuotationNumber ?? 1),
+      nextPurchaseOrderNumber: Math.max(company.nextPurchaseOrderNumber ?? 1, activeSession.nextPurchaseOrderNumber ?? 1),
+      nextReceiptNumber: Math.max(company.nextReceiptNumber ?? 1, activeSession.nextReceiptNumber ?? 1),
+      nextPaymentNumber: Math.max(company.nextPaymentNumber ?? 1, activeSession.nextPaymentNumber ?? 1),
+      nextJournalNumber: Math.max(company.nextJournalNumber ?? 1, activeSession.nextJournalNumber ?? 1),
+      nextContraNumber: Math.max(company.nextContraNumber ?? 1, activeSession.nextContraNumber ?? 1),
+      nextReversalNumber: Math.max(company.nextReversalNumber ?? 1, activeSession.nextReversalNumber ?? 1)
     };
   }
 
