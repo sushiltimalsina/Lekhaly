@@ -432,3 +432,11 @@ Append entries chronologically. Do not rewrite earlier results.
 - Screenshots: docs/implementation/screenshots/company-configuration-web-before.png, company-configuration-web-after.png, company-configuration-desktop-before.png, company-configuration-desktop-after.png.
 - PostgreSQL is unreachable in this session. Docker Desktop named-pipe access was denied; 127.0.0.1:55432 could not be reached. A guarded attempt failed during connection setup before scenario assertions. Historical 24/24 and migration counts are not current-run evidence.
 - Remaining project scope is open, including PM18, P0 transactions, F20-F23 and F32-F35.
+
+
+## 2026-12-09 - Company section order acceptance
+
+- Ordered the five collapsible sections as Company Information, Tax Registration, Business Registration, Registered Address, and Contact Information on web and desktop.
+- Browser suites assert the exact order and still pass: web 2/2, desktop 1/1. Refreshed after screenshots are committed.
+- Web and desktop production builds passed after the section move.
+- Follow-up commit: 17413ca5; Company registration editor fix: 29f7bea6; integration merge: 5b754f73.

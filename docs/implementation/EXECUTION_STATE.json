@@ -177,12 +177,12 @@
                                          "prisma_validation_current":  "Passed with explicit disposable test URL.",
                                          "typescript_current":  "API, web, desktop and mobile passed.",
                                          "production_builds_current":  "API, web and desktop passed.",
-                                         "company_configuration_web":  "Mocked Playwright 2/2; normalized create/edit/delete, pending, validation and duplicate-conflict behavior.",
-                                         "company_configuration_desktop":  "Mocked Playwright 1/1; normalized create/edit/delete."
+                                         "company_configuration_web":  "Mocked Playwright 2/2; exact section order plus normalized create/edit/delete, pending, validation and duplicate conflict.",
+                                         "company_configuration_desktop":  "Mocked Playwright 1/1; exact section order plus normalized create/edit/delete."
                                      },
-    "latest_commit_reference":  "5b754f73",
+    "latest_commit_reference":  "17413ca5",
     "latest_migration_status":  "67 migration directories are present, including the company configuration UI field migration. Historical unified deployment applied the chain, but no fresh migration run could be performed in this session because Docker/PostgreSQL was unreachable.",
-    "resumption_instructions":  "Continue on codex/unified-finalization at 5b754f73. Preserve both agents work. Do not stage node_modules or dist churn. Never access lekhaly_accounting. Rerun guarded PostgreSQL and migration checks only on an authorized disposable database.",
+    "resumption_instructions":  "Continue on codex/unified-finalization at 17413ca5. Integration merge 5b754f73; registration edit fix 29f7bea6. Do not stage dependency/build churn. Never access lekhaly_accounting.",
     "party_master_task_ids":  [
                                   "PM01",
                                   "PM02",
@@ -214,7 +214,7 @@
                                       ],
     "unified_checkpoint":  {
                                "branch":  "codex/unified-finalization",
-                               "commit":  "5b754f73",
+                               "commit":  "17413ca5",
                                "source_commits":  {
                                                       "frontend":  "9da94752",
                                                       "backend":  "f886ea63"
@@ -228,6 +228,8 @@
                                                    "docs/implementation/screenshots/company-configuration-desktop-after.png"
                                                ],
                                "full_project_status":  "IN_PROGRESS",
-                               "never_use_database":  "lekhaly_accounting"
+                               "never_use_database":  "lekhaly_accounting",
+                               "registration_fix_commit":  "29f7bea6",
+                               "integration_commit":  "5b754f73"
                            }
 }

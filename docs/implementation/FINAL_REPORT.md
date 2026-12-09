@@ -6,6 +6,8 @@ This is a progress checkpoint, not project completion or release approval.
 
 - Unified branch: codex/unified-finalization
 - Integration commit: 5b754f73
+- Latest tested section-order commit: 17413ca5
+- Registration editor fix commit: 29f7bea6
 - Preserved source checkpoints: backend f886ea63; frontend 9da94752
 - Main was not changed and no production deployment occurred.
 

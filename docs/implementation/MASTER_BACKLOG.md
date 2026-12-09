@@ -60,7 +60,7 @@ Statuses reflect verified evidence, not presence of a UI or schema field.
 | PM14 | P2 | Impairment and ECL | Approved reporting framework | Approved NFRS 9 methodology, provision matrices, authorized write-off/recovery | BLOCKED_POLICY_DECISION |
 | PM15 | P2 | Related-party reporting | PM07 | Explicit relationship type/effective dates and NAS 24 reporting; no name-based inference | NOT_STARTED |
 | PM16 | P2 | Foreign-currency party balances | F16-F17, PM05 | Transaction/base balances, historical rates and realized/unrealized differences | NOT_STARTED |
-| PM17 | P2 | Mobile party management | PM02-PM08 | Authoritative APIs, roles, registrations, COA defaults and profile with tenant/permission controls | NOT_STARTED |
+| PM17 | P2 | Mobile party management | PM02-PM08 | Authoritative APIs, roles, registrations, COA defaults and profile with tenant/permission controls | IMPLEMENTED_UNVERIFIED |
 | PM18 | P0 gate | Party accounting reconciliation | PM03-PM06, F02-F03 | AR/AP/advances/credits/open invoices reconcile; historical opening balances and accounting-purpose mappings preserved; mapping, role, tenant and duplicate-posting controls pass | IN_PROGRESS; prior isolated PostgreSQL 17/17 covers opening/detail conservation, allocations, duplicate/cross-tenant rejection and GL reconciliation; unit tests verify per-account positive available advances and reject remapping referenced ledgers; new concurrent-application and permission cases are authored but await isolated PostgreSQL execution; full historical-mapping DB audit remains |
 
 ## Current execution checkpoint
