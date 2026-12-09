@@ -9,6 +9,7 @@ const details = {
 };
 const line = (overrides: Record<string, unknown>) => ({
   id: "item-line", accountId: "cost", itemId: "item", partyId: null, qty: dec(3),
+  item: { id: "item", type: "services", trackInventory: false },
   debit: dec(100), credit: dec(0), taxAmount: dec(13), taxCodeId: "tax", serialNumbers: [], ...overrides
 });
 const request = { itemId: "item", originalLineId: "item-line", qty: 1 };
@@ -66,5 +67,37 @@ describe("Source-backed purchase returns", () => {
     await expect(calculatePurchaseReturn(tx, "company", "vendor", date, {
       ...details, supplierCreditNoteNo: null, supplierCreditNoteDate: null
     }, [request])).rejects.toThrow("input VAT");
+  });
+
+  it("supports a monetary service-line adjustment without inventing quantity", async () => {
+    const { tx } = fixture();
+    const result = await calculatePurchaseReturn(tx, "company", "vendor", date, details, [{
+      itemId: "item", originalLineId: "item-line", qty: 0, adjustmentAmount: 25
+    }]);
+    expect(result.lines).toEqual([
+      expect.objectContaining({ originalLineId: "item-line", accountId: "cost", itemId: "item", qty: 0, credit: 25, taxAmount: 3.25 }),
+      expect.objectContaining({ originalLineId: "discount", debit: 0.25 }),
+      expect.objectContaining({ accountId: "ap", partyId: "vendor", debit: 28 })
+    ]);
+  });
+
+  it("rejects a monetary adjustment against an inventory line until valuation treatment is approved", async () => {
+    const { tx } = fixture();
+    const findFirst = (tx.voucher.findFirst as jest.Mock);
+    findFirst.mockResolvedValueOnce({
+      id: "original", partyId: "vendor", voucherDate: date, purchaseReturns: [],
+      lines: [line({ item: { id: "item", type: "goods", trackInventory: true } }),
+        line({ id: "payable", itemId: null, partyId: "vendor", accountId: "ap", taxCodeId: null, debit: dec(0), credit: dec(112) })]
+    });
+    await expect(calculatePurchaseReturn(tx, "company", "vendor", date, details, [{
+      itemId: "item", originalLineId: "item-line", qty: 0, adjustmentAmount: 25
+    }])).rejects.toThrow("inventory valuation treatment is approved");
+  });
+
+  it("caps monetary adjustments at the remaining original service value", async () => {
+    const { tx } = fixture([{ lines: [line({ originalLineId: "item-line", qty: dec(0), credit: dec(80), taxAmount: dec(10.4) })] }]);
+    await expect(calculatePurchaseReturn(tx, "company", "vendor", date, details, [{
+      itemId: "item", originalLineId: "item-line", qty: 0, adjustmentAmount: 21
+    }])).rejects.toThrow("remaining line value 20.00");
   });
 });

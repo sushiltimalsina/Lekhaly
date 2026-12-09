@@ -1,7 +1,7 @@
 {
   "phase": "Unified implementation and live verification",
-  "current_task_id": "Company configuration integration and closeout",
-  "current_task_status": "IN_PROGRESS",
+  "current_task_id": "F23 purchase return monetary value adjustment",
+  "current_task_status": "IMPLEMENTED_UNVERIFIED",
   "parent_task_ids": [
     "F01",
     "F02",
@@ -95,7 +95,7 @@
     "PM18": "IN_PROGRESS"
   },
   "last_completed_task": "Company Configuration registration flow now uses the migration/legacy-backed municipal_business and dftqc identifiers, readable labels, explicit post-setup instructions, empty state and confirmed deletion. Web 3/3 and desktop 2/2 browser tests, API registration schema 3/3, and web/desktop TypeScript pass.",
-  "next_executable_task": "Finish Company Configuration real-database persistence, onboarding recovery, tenant/permission and responsive/theme/accessibility acceptance; capture requested screenshots. Then continue the existing return-accounting and PM18/F23/F01-F35/PM01-PM18 backlog.",
+  "next_executable_task": "Run guarded PostgreSQL purchase-return adjustment regression when the authorized isolated PostgreSQL engine is available; then continue PM18, remaining executable P0 acceptance, F20-F23 inventory/customs, F32 reporting, F33 security, F34 migration safety and F35 regression. Stock-item value adjustments remain blocked pending approved inventory valuation accounting policy.",
   "completed_task_ids": [
     "F02",
     "F03",
@@ -173,9 +173,10 @@
     "web_settlement_validation": "2/2",
     "desktop_party_portal": "3/3 mocked portal tests passed, including CSV content/date range, duplicate warning and credit-limit warning",
     "desktop_settlement_and_identity": "Earlier 14/14 pass; later concurrent run failed with navigation timeouts and shared-artifact collisions, so clean full-suite result is unverified",
-    "api_web_and_desktop_typechecks": "passed"
+    "api_web_and_desktop_typechecks": "passed",
+    "purchase_return_value_adjustment": "13/13 focused API tests pass (DTO schema and calculation); API TypeScript passed; web TypeScript passed; API production build passed. No PostgreSQL re-run: Docker Desktop engine access was denied and no local listener was available; the prior integrated 24/24 PostgreSQL baseline remains historical, not new evidence for this change."
   },
-  "latest_commit_reference": "6bd61313",
+  "latest_commit_reference": "pending scoped commit",
   "latest_migration_status": "68 migrations applied from empty on isolated loopback PostgreSQL database lekhaly_tx_verify_full (127.0.0.1:55432). The same complete chain and all guarded PostgreSQL tests passed on disposable lekhaly_tx_verify_accept. lekhaly_accounting was never connected.",
   "resumption_instructions": "Branch codex/unified-finalization-live; integration commit b2f6c257. Preserve existing uncommitted journal edits and generated outputs. Stage only reviewed implementation, tests and records. Use isolated databases only; never connect to lekhaly_accounting.",
   "party_master_task_ids": [

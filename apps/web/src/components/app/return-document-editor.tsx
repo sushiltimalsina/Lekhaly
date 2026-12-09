@@ -28,6 +28,7 @@ type SourceLine = {
   returnableQty?: string;
   returnedAmount?: string;
   returnableAmount?: string;
+  credit?: string;
   rate?: string;
   amount?: string;
   debit?: string;
@@ -183,7 +184,7 @@ export default function ReturnDocumentEditor({
           setPartyId(original.partyId || original.party?.id || "");
           const draftLines: DraftLine[] = sales ? record.items : record.lines;
           setSelection(Object.fromEntries(draftLines.flatMap((line) => line.originalLineId && line.itemId
-            ? [[line.originalLineId, { qty: String(line.qty), adjustmentAmount: editMode === "financial_only" ? String(line.amount ?? "") : "", warehouseId: line.warehouseId, binId: line.binId, serials: line.serialNumbers ?? [] }]]
+            ? [[line.originalLineId, { qty: String(line.qty), adjustmentAmount: editMode === "financial_only" ? String(line.amount ?? line.credit ?? "") : "", warehouseId: line.warehouseId, binId: line.binId, serials: line.serialNumbers ?? [] }]]
             : [])));
         }
       } catch (err) {
@@ -286,7 +287,10 @@ export default function ReturnDocumentEditor({
         const adjustmentAmount = Number(choice?.adjustmentAmount || 0);
         const qty = Number(choice?.qty || 0);
         if (mode === "financial_only" && !adjustmentAmount) return [];
-        if (mode === "financial_only" && adjustmentAmount > Number(line.returnableAmount ?? line.amount ?? 0)) throw new Error(`Adjustment amount cannot exceed the remaining eligible value for ${lineName(line)}.`);
+        if (!sales && mode === "financial_only" && line.item?.type !== "services") {
+          throw new Error(`Purchase value adjustments are currently supported for service lines only. Inventory valuation treatment for ${lineName(line)} requires an approved accounting policy.`);
+        }
+        if (mode === "financial_only" && adjustmentAmount > Number(line.returnableAmount ?? line.amount ?? line.debit ?? 0)) throw new Error(`Adjustment amount cannot exceed the remaining eligible value for ${lineName(line)}.`);
         if (mode !== "financial_only" && !qty) return [];
         if (mode !== "financial_only" && (!Number.isFinite(qty) || qty <= 0 || qty > Number(line.returnableQty ?? line.qty))) {
           throw new Error(`Enter a valid return quantity for ${lineName(line)}.`);
@@ -497,7 +501,7 @@ export default function ReturnDocumentEditor({
 
         <section className="mb-8 rounded-3xl border bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-950">
           <div className="mb-3 text-sm font-semibold text-slate-800 dark:text-slate-100">{mode === "financial_only" ? "Adjustment Details" : "Items Details"}</div>
-          {mode === "financial_only" && <p className="mb-3 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:border-amber-900/60 dark:bg-amber-950/20 dark:text-amber-200">No stock movement will be posted. Select eligible invoice lines and quantities for the credit adjustment.</p>}
+          {mode === "financial_only" && <p className="mb-3 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:border-amber-900/60 dark:bg-amber-950/20 dark:text-amber-200">No stock movement will be posted. Select an eligible line and enter the monetary credit adjustment.</p>}
           <div className="overflow-hidden rounded-2xl border border-slate-200 bg-slate-50/60 dark:border-slate-800 dark:bg-slate-900/30">
             <div className="overflow-x-auto">
               <table className="min-w-full text-sm">
@@ -607,10 +611,10 @@ function ReturnLine({ line, index, choice, available, rate, warehouse, tracked, 
           `Returned ${Number(line.returnedQty || 0)}`,
           `Available ${available}`,
         ].filter(Boolean).join(" · ")}</div>
-        {mode === "financial_only" && <div className="mt-1 text-xs font-medium text-amber-600 dark:text-amber-300">Available adjustment: <MoneyText value={Number(line.returnableAmount ?? line.amount ?? 0)} /></div>}
+        {mode === "financial_only" && <div className="mt-1 text-xs font-medium text-amber-600 dark:text-amber-300">Available adjustment: <MoneyText value={Number(line.returnableAmount ?? line.amount ?? line.debit ?? 0)} /></div>}
       </td>
       <td className="px-4 py-3 align-top text-center">
-        <Input className="h-11 rounded-2xl bg-white text-center dark:bg-slate-900" type="number" min="0" max={mode === "financial_only" ? Number(line.returnableAmount ?? line.amount ?? 0) : available} step={mode === "financial_only" ? "0.01" : trackingStep(line, tracked)} disabled={mode === "financial_only" ? Number(line.returnableAmount ?? line.amount ?? 0) <= 0 : !available}
+        <Input className="h-11 rounded-2xl bg-white text-center dark:bg-slate-900" type="number" min="0" max={mode === "financial_only" ? Number(line.returnableAmount ?? line.amount ?? line.debit ?? 0) : available} step={mode === "financial_only" ? "0.01" : trackingStep(line, tracked)} disabled={mode === "financial_only" ? Number(line.returnableAmount ?? line.amount ?? line.debit ?? 0) <= 0 : !available}
           value={mode === "financial_only" ? (choice?.adjustmentAmount ?? "") : (choice?.qty ?? "")} aria-label={`${mode === "financial_only" ? "Adjustment amount" : "Return quantity"} for line ${index + 1}`} onChange={(event) => onChange(mode === "financial_only" ? { adjustmentAmount: event.target.value } : { qty: event.target.value })} />
       </td>
       <td className="px-4 py-3 text-center text-xs font-bold text-slate-500">{line.item?.unit || "—"}</td>

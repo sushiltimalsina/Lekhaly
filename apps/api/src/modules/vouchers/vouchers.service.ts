@@ -2573,7 +2573,7 @@ export class VouchersService {
           include: {
             item: { select: { id: true, name: true, hsCode: true, productType: true, size: true, model: true, brand: true, unit: true, type: true, trackInventory: true, isSerialized: true } },
             account: { select: { id: true, name: true } },
-            returnLines: { where: { voucher: { companyId: user.companyId, status: "posted" } }, select: { qty: true } }
+            returnLines: { where: { voucher: { companyId: user.companyId, status: "posted" } }, select: { qty: true, credit: true } }
           },
         },
         party: {
@@ -2615,7 +2615,14 @@ export class VouchersService {
       ...voucher,
       lines: voucher.lines.map(({ returnLines, ...line }) => {
         const returnedQty = returnLines.reduce((sum, entry) => sum.add(entry.qty), new Prisma.Decimal(0));
-        return { ...line, returnedQty, returnableQty: line.qty.sub(returnedQty) };
+        const returnedAmount = returnLines.reduce((sum, entry) => sum.add(entry.credit), new Prisma.Decimal(0));
+        return {
+          ...line,
+          returnedQty,
+          returnableQty: line.qty.sub(returnedQty),
+          returnedAmount,
+          returnableAmount: Prisma.Decimal.max(line.debit.sub(returnedAmount), 0)
+        };
       }),
       sundries
     };

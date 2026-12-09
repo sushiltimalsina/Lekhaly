@@ -10,6 +10,10 @@ export const VoucherLineSchema = z.object({
   debit: z.number().nonnegative().default(0),
   credit: z.number().nonnegative().default(0),
   qty: z.coerce.number().default(0),
+  adjustmentAmount: z.number().finite().positive().max(999999999999.99)
+    .refine((amount) => /^\d+(?:\.\d{1,2})?$/.test(String(amount)), {
+      message: "Use no more than two decimal places."
+    }).optional(),
   taxCodeId: z.string().uuid().optional(),
   taxAmount: z.number().nonnegative().default(0),
   inputVatRecoveryPercent: z.number().min(0).max(100).optional(),
@@ -76,6 +80,14 @@ export const CreateVoucherDraftSchema = VoucherDraftBaseSchema.superRefine((data
   if (forbidsParty.includes(data.voucherType) && data.partyId) {
     ctx.addIssue({ code: "custom", message: "Party is not allowed for this voucher type", path: ["partyId"] });
   }
+  data.lines.forEach((line, index) => {
+    if (line.adjustmentAmount !== undefined && data.voucherType !== "purchase_return") {
+      ctx.addIssue({ code: "custom", message: "Amount-based adjustments only apply to purchase returns", path: ["lines", index, "adjustmentAmount"] });
+    }
+    if (line.adjustmentAmount !== undefined && (data.returnStockMode !== "financial_only" || line.qty !== 0)) {
+      ctx.addIssue({ code: "custom", message: "Amount-based adjustments require financial-only treatment and zero quantity", path: ["lines", index, "qty"] });
+    }
+  });
 });
 
 export const UpdateVoucherDraftSchema = VoucherDraftBaseSchema.partial().extend({
