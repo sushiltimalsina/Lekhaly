@@ -178,7 +178,7 @@
     "pm18_coa_purpose_serialization": "Account-purpose update and descendant-reference validation now run under the same company row lock used by posting; account creation takes the lock before resolving inherited purpose. AccountsService tests 8/8, API TypeScript and API production build passed. Concurrency/DB acceptance remains pending an isolated PostgreSQL engine.",
     "f26_mobile_physical_returns": "Mobile sales and purchase return sheets now offer physical Stock Return and retain financial Value Adjustment. Physical payloads carry warehouse and selected not-yet-returned serial numbers; original batch/lot/expiry metadata is retained. API invoice/purchase voucher detail exposes returnable serial numbers. Mobile TypeScript, API TypeScript and API build passed; invoice/return DTO plus purchase calculator tests 17/17. Live device/database acceptance is pending."
   },
-  "latest_commit_reference": "168d9f36",
+  "latest_commit_reference": "f1e4e1e2",
   "latest_migration_status": "68 migrations applied from empty on isolated loopback PostgreSQL database lekhaly_tx_verify_full (127.0.0.1:55432). The same complete chain and all guarded PostgreSQL tests passed on disposable lekhaly_tx_verify_accept. lekhaly_accounting was never connected.",
   "resumption_instructions": "Branch codex/unified-finalization-live; integration commit b2f6c257. Preserve existing uncommitted journal edits and generated outputs. Stage only reviewed implementation, tests and records. Use isolated databases only; never connect to lekhaly_accounting.",
   "party_master_task_ids": [
