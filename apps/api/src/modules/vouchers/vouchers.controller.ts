@@ -129,10 +129,10 @@ export class VouchersController {
     @CurrentUser() user: AuthUser,
     @Param("id") id: string,
     @Param("allocationId") allocationId: string,
-    @Body(new ZodValidationPipe(ReverseVoucherSettlementAllocationSchema)) body: { reason: string },
+    @Body(new ZodValidationPipe(ReverseVoucherSettlementAllocationSchema)) body: { reason: string; voucherDate?: Date },
     @Headers("Idempotency-Key") idempotencyKey?: string
   ) {
-    return this.vouchers.reverseSettlementAllocation(user, id, allocationId, body.reason, idempotencyKey);
+    return this.vouchers.reverseSettlementAllocation(user, id, allocationId, body.reason, idempotencyKey, body.voucherDate);
   }
 
   @Get(":id/allocations")

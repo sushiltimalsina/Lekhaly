@@ -148,7 +148,11 @@ export class PartiesService {
         ...(allocationCutoff
           ? {
             sourceVoucher: { voucherDate: { lt: allocationCutoff } },
-            OR: [{ reversedAt: null }, { reversedAt: { gte: allocationCutoff } }]
+            OR: [
+              { reversedAt: null },
+              { reversalDate: { gte: allocationCutoff } },
+              { reversalDate: null, reversedAt: { gte: allocationCutoff } }
+            ]
           }
           : { reversedAt: null })
       },
@@ -1115,7 +1119,11 @@ export class PartiesService {
           partyId: id,
           sourceVoucher: { voucherDate: { lt: allocationCutoff } },
           targetVoucher: { status: "posted", voucherDate: { lt: allocationCutoff } },
-          OR: [{ reversedAt: null }, { reversedAt: { gte: allocationCutoff } }]
+          OR: [
+            { reversedAt: null },
+            { reversalDate: { gte: allocationCutoff } },
+            { reversalDate: null, reversedAt: { gte: allocationCutoff } }
+          ]
         },
         select: { sourceVoucherId: true, targetVoucherId: true, openingDetailId: true, amount: true }
       }),
@@ -1537,7 +1545,11 @@ export class PartiesService {
               ...(allocationCutoff
                 ? {
                   sourceVoucher: { voucherDate: { lt: allocationCutoff } },
-                  OR: [{ reversedAt: null }, { reversedAt: { gte: allocationCutoff } }]
+                  OR: [
+                    { reversedAt: null },
+                    { reversalDate: { gte: allocationCutoff } },
+                    { reversalDate: null, reversedAt: { gte: allocationCutoff } }
+                  ]
                 }
                 : { reversedAt: null })
             },

@@ -984,6 +984,7 @@ model VoucherSettlementAllocation {
   amount                     Decimal                       @db.Decimal(14, 2)
   createdAt                  DateTime                      @default(now())
   reversedAt                 DateTime?
+  reversalDate               DateTime?
   reversedByUserId           String?
   reversalReason             String?                       @db.Text
   reassignmentOfAllocationId String?

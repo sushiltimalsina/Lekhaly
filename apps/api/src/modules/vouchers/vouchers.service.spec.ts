@@ -51,7 +51,8 @@ describe("VouchersService", () => {
         update: jest.fn()
       },
       fiscalSession: {
-        update: jest.fn()
+        update: jest.fn(),
+        findFirst: jest.fn()
       },
       inventorySettings: {
         findUnique: jest.fn(),
@@ -386,7 +387,18 @@ describe("VouchersService", () => {
 
   it("reverses settlement allocations with audit details and idempotent persistence", async () => {
     const allocation = { id: "allocation-1", reversedAt: null };
-    const reversed = { id: "allocation-1", reversedAt: new Date("2026-06-01T00:00:00.000Z"), reversalReason: "Incorrect invoice" };
+    const reversed = {
+      id: "allocation-1",
+      reversedAt: new Date("2026-06-01T00:00:00.000Z"),
+      reversalDate: new Date("2026-06-01T00:00:00.000Z"),
+      reversalReason: "Incorrect invoice"
+    };
+    tx.company.findUnique.mockResolvedValue({ timezone: "Asia/Kathmandu", activeFiscalSessionId: "fiscal-1" });
+    tx.fiscalSession.findFirst.mockResolvedValue({
+      id: "fiscal-1", isLocked: false,
+      startDate: new Date("2026-01-01T00:00:00.000Z"),
+      endDate: new Date("2026-12-31T00:00:00.000Z")
+    });
     tx.voucherSettlementAllocation.findFirst
       .mockResolvedValueOnce(allocation)
       .mockResolvedValueOnce(reversed);
@@ -394,14 +406,34 @@ describe("VouchersService", () => {
     tx.apiIdempotency.create.mockResolvedValue({});
 
     const result = await service.reverseSettlementAllocation(
-      user, "receipt-1", allocation.id, "Incorrect invoice", "reverse-allocation-1"
+      user, "receipt-1", allocation.id, "Incorrect invoice", "reverse-allocation-1", new Date("2026-06-01T00:00:00.000Z")
     );
 
     expect(tx.voucherSettlementAllocation.updateMany).toHaveBeenCalledWith(expect.objectContaining({
       where: { id: allocation.id, companyId: user.companyId, sourceVoucherId: "receipt-1", reversedAt: null },
-      data: expect.objectContaining({ reversedByUserId: user.sub, reversalReason: "Incorrect invoice" })
+      data: expect.objectContaining({
+        reversedByUserId: user.sub,
+        reversalReason: "Incorrect invoice",
+        reversalDate: new Date("2026-06-01T00:00:00.000Z")
+      })
     }));
     expect(result).toEqual(reversed);
+  });
+
+  it("does not reverse a settlement allocation into a locked fiscal session", async () => {
+    tx.voucherSettlementAllocation.findFirst.mockResolvedValue({ id: "allocation-1", reversedAt: null });
+    tx.company.findUnique.mockResolvedValue({ timezone: "UTC", activeFiscalSessionId: "fiscal-1" });
+    tx.fiscalSession.findFirst.mockResolvedValue({ id: "fiscal-1", isLocked: true });
+
+    await expect(service.reverseSettlementAllocation(
+      user,
+      "receipt-1",
+      "allocation-1",
+      "Incorrect invoice",
+      "reverse-allocation-locked",
+      new Date("2026-06-01T00:00:00.000Z")
+    )).rejects.toThrow("active unlocked fiscal session");
+    expect(tx.voucherSettlementAllocation.updateMany).not.toHaveBeenCalled();
   });
 
   it("lists remaining opening trade balances but excludes opening advances", async () => {

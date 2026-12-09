@@ -1,6 +1,6 @@
 {
     "phase":  "Unified branch integration and finalization",
-    "current_task_id":  "F23",
+    "current_task_id":  "PM18",
     "current_task_status":  "IMPLEMENTED_UNVERIFIED",
     "parent_task_ids":  [
                             "F01",
@@ -94,8 +94,8 @@
                               "PM17":  "IMPLEMENTED_UNVERIFIED",
                               "PM18":  "IN_PROGRESS"
                           },
-    "last_completed_task":  "F23 expired-layer exclusion from sales invoice and stock dispatch cost consumption",
-    "next_executable_task":  "Continue F23 custody/disposition acceptance without inferring valuation policy; then resume remaining P0, PM18, F20-F23 and F32-F35 requirements. Rerun guarded database scenarios when isolated PostgreSQL is available.",
+    "last_completed_task":  "PM18 accounting-effective settlement reversal dates and F23 expired-stock issue protection",
+    "next_executable_task":  "Apply the new migration and rerun guarded PostgreSQL reconciliation when the isolated endpoint is available; continue PM18 mapping audit and executable F23 disposition/custody work without inferring valuation policy.",
     "completed_task_ids":  [
                                "F02",
                                "F03",
@@ -180,11 +180,15 @@
                                          "company_configuration_web":  "Mocked Playwright 2/2; exact section order plus normalized create/edit/delete, pending, validation and duplicate conflict.",
                                          "company_configuration_desktop":  "Mocked Playwright 1/1; exact section order plus normalized create/edit/delete.",
                                          "inventory_expiry_unit":  "7/7 inventory.service.spec.ts; expired, expiry-day, unexpired and missing-layer behavior.",
-                                         "party_reconciliation_unit_current":  "19/19 parties.service.spec.ts; historical aging, company-local cutoffs, dated/unaged balances and GL/subledger profile reconciliation."
+                                         "party_reconciliation_unit_current":  "19/19 parties.service.spec.ts; historical aging, company-local cutoffs, dated/unaged balances and GL/subledger profile reconciliation.",
+                                         "party_voucher_inventory_focused":  "51/51 across parties.service.spec.ts, vouchers.service.spec.ts and inventory.service.spec.ts after effective reversal dates and expiry eligibility changes.",
+                                         "prisma_client_current":  "Generated successfully after adding VoucherSettlementAllocation.reversalDate.",
+                                         "prisma_validation_current":  "Passed with isolated disposable test DATABASE_URL; no database connection performed.",
+                                         "api_typescript_current":  "tsc --noEmit --incremental false -p tsconfig.json completed without diagnostics."
                                      },
-    "latest_commit_reference":  "74d9630b",
-    "latest_migration_status":  "67 migration directories are present, including the company configuration UI field migration. Historical unified deployment applied the chain, but no fresh migration run could be performed in this session because Docker/PostgreSQL was unreachable.",
-    "resumption_instructions":  "Continue on codex/unified-finalization from the latest HEAD; F23 slice commit 74d9630b. Expired inventory is excluded from sales invoice and dispatch issues. Preserve existing work and never access lekhaly_accounting.",
+    "latest_commit_reference":  "pending",
+    "latest_migration_status":  "68 migration directories are present, including 20261209130000_voucher_settlement_reversal_date. Prisma schema validates; migration has not been applied because isolated PostgreSQL is unreachable.",
+    "resumption_instructions":  "Continue on codex/unified-finalization from latest HEAD. F23 expiry issue protection was committed in 74d9630b; PM18 reversal effective-date and fiscal-session changes are the current uncommitted slice. Preserve all work and never access lekhaly_accounting.",
     "party_master_task_ids":  [
                                   "PM01",
                                   "PM02",

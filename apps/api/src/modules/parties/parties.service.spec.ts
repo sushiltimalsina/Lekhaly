@@ -368,6 +368,15 @@ describe("PartiesService", () => {
         ]
       })
     }));
+    expect(prisma.voucherSettlementAllocation.findMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({
+        OR: [
+          { reversedAt: null },
+          { reversalDate: { gte: new Date("2026-12-08T00:00:00.000Z") } },
+          { reversalDate: null, reversedAt: { gte: new Date("2026-12-08T00:00:00.000Z") } }
+        ]
+      })
+    }));
   });
 
   it("keeps invoices without due dates explicitly undated and honors the company-local as-of cutoff", async () => {

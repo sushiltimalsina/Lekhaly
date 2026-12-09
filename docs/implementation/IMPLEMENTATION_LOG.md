@@ -447,3 +447,11 @@ Append entries chronologically. Do not rewrite earlier results.
 - Expiry-tracked issues fail closed if inventory layers are unavailable. Expired stock remains in custody and valuation; no write-down or disposition account mapping was inferred.
 - Verification: inventory service 7/7; party reconciliation and historical aging 19/19; API TypeScript check completed without diagnostics. Guarded PostgreSQL remains blocked by the unavailable isolated endpoint.
 - F23 remains in progress: quarantine and broader disposition rules still need implementation and acceptance.
+
+## 2026-12-09 - PM18 historical settlement reversal dates
+
+- Added nullable `VoucherSettlementAllocation.reversalDate`; retained `reversedAt` for the operational audit timestamp. New reversals store a caller-supplied accounting date or default to the company-local current date.
+- Settlement reversal now requires an active unlocked fiscal session and rejects dates outside it. Historical party aging and unaged-opening reconciliation use `reversalDate`; legacy rows with no effective date continue using `reversedAt`.
+- Added migration `20261209130000_voucher_settlement_reversal_date` and additive optional `voucherDate` in the reversal API request.
+- Verification: Prisma Client regenerated; Prisma schema validation passed; party, voucher and inventory focused suites passed 51/51; API TypeScript check completed without diagnostics. Migration application and guarded PostgreSQL verification remain pending because the isolated database endpoint is unavailable.
+- PM18 remains in progress pending full mapping audit and guarded database reconciliation.
