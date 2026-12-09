@@ -12,7 +12,7 @@ import { useDateFormat } from "@/lib/date-format";
 import { getDateDisplay } from "@/lib/dates/display";
 import RegisterBackButton from "@/components/app/register-back-button";
 import TransactionDetailTabs, { type TransactionDetailTab } from "@/components/app/transaction-detail-tabs";
-import { ArrowLeft, Printer, MoreVertical, CheckCircle2, Receipt, Store, Calendar, FileText } from "lucide-react";
+import { ArrowLeft, Printer, MoreVertical, Trash2, CheckCircle2, Receipt, Store, Calendar, FileText } from "lucide-react";
 import { Button } from "@lekhaly/ui";
 import { cn } from "@/lib/utils";
 import { SettlementAllocationPanel } from "@/components/app/settlement-allocation-panel";
@@ -170,6 +170,7 @@ export default function PurchaseReturnDetailPage() {
                             </Button>
                             </>
                         )}
+                        {status === "posted" && voucher?.voucherType !== "reversal" && <Button variant="outline" onClick={() => setConfirmVoid(true)} disabled={actionLoading} className="rounded-full border-red-300 bg-red-50 text-red-700 hover:bg-red-100 dark:border-red-900/50 dark:bg-red-950/20 dark:text-red-300"><Trash2 className="mr-2 h-4 w-4" /> Void Return</Button>}
                         <Button variant="ghost" size="icon" className="h-10 w-10 rounded-full border border-transparent hover:border-slate-200 dark:hover:border-slate-800">
                             <MoreVertical className="h-5 w-5" />
                         </Button>

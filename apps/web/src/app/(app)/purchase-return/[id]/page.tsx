@@ -13,7 +13,7 @@ import { useDateFormat } from "@/lib/date-format";
 import { getDateDisplay } from "@/lib/dates/display";
 import RegisterBackButton from "@/components/app/register-back-button";
 import TransactionDetailTabs, { type TransactionDetailTab } from "@/components/app/transaction-detail-tabs";
-import { ArrowLeft, Printer, MoreVertical, CheckCircle2, Receipt, UserRound, Calendar, FileText, Truck, Banknote } from "lucide-react";
+import { ArrowLeft, Printer, MoreVertical, Trash2, CheckCircle2, Receipt, UserRound, Calendar, FileText, Truck, Banknote } from "lucide-react";
 import { Button } from "@lekhaly/ui";
 import { cn } from "@/lib/utils";
 import { SettlementAllocationPanel } from "@/components/app/settlement-allocation-panel";
@@ -30,6 +30,7 @@ export default function PurchaseReturnDetailPage() {
     const [voucher, setVoucher] = React.useState<any>(null);
     const [error, setError] = React.useState<string | null>(null);
     const [confirmPost, setConfirmPost] = React.useState(false);
+    const [confirmVoid, setConfirmVoid] = React.useState(false);
     const [confirmDelete, setConfirmDelete] = React.useState(false);
     const [activeTab, setActiveTab] = React.useState<TransactionDetailTab>("details");
     async function onDeleteDraft() { if (!id) return; setActionLoading(true); try { await deleteVoucherDraft(id); router.push("/purchase-return"); } catch (e: any) { setError(e?.message ?? "Failed to delete draft"); } finally { setActionLoading(false); setConfirmDelete(false); } }
@@ -166,6 +167,7 @@ export default function PurchaseReturnDetailPage() {
                             </Button>
                             </>
                         )}
+                        {status === "posted" && voucher?.voucherType !== "reversal" && <Button variant="outline" onClick={() => setConfirmVoid(true)} disabled={actionLoading} className="rounded-full border-red-300 bg-red-50 text-red-700 hover:bg-red-100 dark:border-red-900/50 dark:bg-red-950/20 dark:text-red-300"><Trash2 className="mr-2 h-4 w-4" /> Void Return</Button>}
                         <Button variant="ghost" size="icon" className="h-10 w-10 rounded-full border border-transparent hover:border-slate-200 dark:hover:border-slate-800">
                             <MoreVertical className="h-5 w-5" />
                         </Button>
@@ -351,6 +353,7 @@ export default function PurchaseReturnDetailPage() {
             </div>
 
             <ConfirmDialog open={confirmPost} title="Post Purchase Return?" description="Posting will finalize the purchase return and update the accounting records." confirmText="Post Return" onConfirm={onPost} onCancel={() => setConfirmPost(false)} loading={actionLoading} />
+            <ConfirmDialog open={confirmVoid} title="Void Purchase Return?" description="Voiding this return will create a reversal and restore its accounting and inventory impact." confirmText="Void Return" variant="danger" onConfirm={onVoid} onCancel={() => setConfirmVoid(false)} loading={actionLoading} />
         </div>
     );
 }
