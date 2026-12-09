@@ -84,6 +84,12 @@ function normalizeList<T>(input: unknown): T[] {
   return obj?.items ?? obj?.data ?? [];
 }
 
+function dateInputToIso(value?: string | null) {
+  if (!value) return null;
+  const date = value.length === 10 ? `${value}T00:00:00.000Z` : value;
+  return new Date(date).toISOString();
+}
+
 function RegistrationEditorWeb({
   registration,
   onSaved,
@@ -121,8 +127,8 @@ function RegistrationEditorWeb({
         number: draft.number.trim(),
         name: draft.name?.trim() || null,
         issuingAuthority: draft.issuingAuthority?.trim() || null,
-        issuedAt: draft.issuedAt || null,
-        expiresAt: draft.expiresAt || null,
+        issuedAt: dateInputToIso(draft.issuedAt),
+        expiresAt: dateInputToIso(draft.expiresAt),
       });
       await onSaved();
       setError("");
@@ -363,8 +369,8 @@ function ConfigurationContent() {
         number: newRegistration.number.trim(),
         name: newRegistration.name?.trim() || null,
         issuingAuthority: newRegistration.issuingAuthority?.trim() || null,
-        issuedAt: newRegistration.issuedAt || null,
-        expiresAt: newRegistration.expiresAt || null,
+        issuedAt: dateInputToIso(newRegistration.issuedAt),
+        expiresAt: dateInputToIso(newRegistration.expiresAt),
       });
       setNewRegistrationType("");
       setNewRegistration({});
@@ -396,8 +402,15 @@ function ConfigurationContent() {
         panNumber: companyForm.panNumber,
         vatNumber: companyForm.vatNumber,
         taxRegistrationStatus: companyForm.taxRegistrationStatus,
-        panRegistrationDate: companyForm.panRegistrationDate || null,
-        vatEffectiveDate: companyForm.vatEffectiveDate || null,
+        registrationDate: dateInputToIso(companyForm.registrationDate),
+        businessRegistrationDate: dateInputToIso(companyForm.businessRegistrationDate),
+        registrationAuthority: companyForm.registrationAuthority || null,
+        companyRegistrationNumber: companyForm.companyRegistrationNumber || null,
+        foreignCountryOfIncorp: companyForm.foreignCountryOfIncorp || null,
+        foreignRegistrationNumber: companyForm.foreignRegistrationNumber || null,
+        foreignTaxIdentifier: companyForm.foreignTaxIdentifier || null,
+        panRegistrationDate: dateInputToIso(companyForm.panRegistrationDate),
+        vatEffectiveDate: dateInputToIso(companyForm.vatEffectiveDate),
         taxOfficeName: companyForm.taxOfficeName || null,
         taxOfficeCode: companyForm.taxOfficeCode || null,
         taxApplicationReference: companyForm.taxApplicationReference || null,
@@ -640,6 +653,15 @@ function ConfigurationContent() {
             <div className="space-y-2"><label htmlFor="company-trade-name" className="text-sm font-medium">Trade Name</label><Input id="company-trade-name" className="h-11" value={companyForm.tradeName ?? ""} onChange={(event) => setCompanyForm({ ...companyForm, tradeName: event.target.value })} /></div>
             <div className="space-y-2"><label htmlFor="company-legal-structure" className="text-sm font-medium">Legal Structure *</label><select id="company-legal-structure" className="h-11 w-full border border-input bg-background px-3 text-sm" value={companyForm.legalStructure ?? ""} onChange={(event) => setCompanyForm({ ...companyForm, legalStructure: event.target.value })}><option value="">Select legal structure</option><option>Sole Proprietorship / Private Firm</option><option>Partnership Firm</option><option>Private Limited Company</option><option>Public Limited Company</option><option>Cooperative</option><option>Non-Profit Organization</option><option>Foreign Company / Branch</option><option>Other</option></select></div>
             <div className="space-y-2"><label htmlFor="company-industry" className="text-sm font-medium">Industry / Business Activity</label><select id="company-industry" className="h-11 w-full border border-input bg-background px-3 text-sm" value={companyForm.industry ?? ""} onChange={(event) => setCompanyForm({ ...companyForm, industry: event.target.value })}><option value="">Select activity</option>{["Retail","Wholesale","Trading & Distribution","Manufacturing","Professional Services","Food & Beverage","Construction","Agriculture","Import & Export","Hospitality","Healthcare","Education","Other"].map((value) => <option key={value}>{value}</option>)}</select></div>
+            {(companyForm.legalStructure ?? "").includes("Foreign") ? <>
+              <div className="space-y-2"><label htmlFor="company-foreign-country" className="text-sm font-medium">Country of Incorporation</label><Input id="company-foreign-country" className="h-11" value={companyForm.foreignCountryOfIncorp ?? ""} onChange={(event) => setCompanyForm({ ...companyForm, foreignCountryOfIncorp: event.target.value })} /></div>
+              <div className="space-y-2"><label htmlFor="company-foreign-registration" className="text-sm font-medium">Foreign Registration Number</label><Input id="company-foreign-registration" className="h-11" value={companyForm.foreignRegistrationNumber ?? ""} onChange={(event) => setCompanyForm({ ...companyForm, foreignRegistrationNumber: event.target.value })} /></div>
+              <div className="space-y-2"><label htmlFor="company-foreign-tax-id" className="text-sm font-medium">Foreign Tax Identifier</label><Input id="company-foreign-tax-id" className="h-11" value={companyForm.foreignTaxIdentifier ?? ""} onChange={(event) => setCompanyForm({ ...companyForm, foreignTaxIdentifier: event.target.value })} /></div>
+            </> : <>
+              <div className="space-y-2"><label htmlFor="company-registration-number" className="text-sm font-medium">Company / Business Registration Number</label><Input id="company-registration-number" className="h-11" value={companyForm.companyRegistrationNumber ?? ""} onChange={(event) => setCompanyForm({ ...companyForm, companyRegistrationNumber: event.target.value })} /></div>
+              <div className="space-y-2"><label htmlFor="company-registration-date" className="text-sm font-medium">Registration Date</label><Input id="company-registration-date" type="date" className="h-11" value={companyForm.registrationDate?.slice(0,10) ?? ""} onChange={(event) => setCompanyForm({ ...companyForm, registrationDate: event.target.value || null })} /></div>
+              <div className="space-y-2"><label htmlFor="company-registration-authority" className="text-sm font-medium">Registration Authority</label><Input id="company-registration-authority" className="h-11" value={companyForm.registrationAuthority ?? ""} onChange={(event) => setCompanyForm({ ...companyForm, registrationAuthority: event.target.value })} /></div>
+            </>}
             <div className="space-y-2">
               <label htmlFor="company-owner-name" className="text-sm font-medium">
                 {(companyForm.legalStructure ?? "").startsWith("Sole") ? "Proprietor / Authorized Representative" :
@@ -815,8 +837,15 @@ function ConfigurationContent() {
               vatNumber: companyForm.vatNumber,
               taxRegistrationStatus: companyForm.taxRegistrationStatus,
               tradeName: companyForm.tradeName, legalStructure: companyForm.legalStructure, industry: companyForm.industry, businessActivity: companyForm.industry, website: companyForm.website || null,
-              panRegistrationDate: companyForm.panRegistrationDate || null,
-              vatEffectiveDate: companyForm.vatEffectiveDate || null,
+              registrationDate: dateInputToIso(companyForm.registrationDate),
+              businessRegistrationDate: dateInputToIso(companyForm.businessRegistrationDate),
+              registrationAuthority: companyForm.registrationAuthority || null,
+              companyRegistrationNumber: companyForm.companyRegistrationNumber || null,
+              foreignCountryOfIncorp: companyForm.foreignCountryOfIncorp || null,
+              foreignRegistrationNumber: companyForm.foreignRegistrationNumber || null,
+              foreignTaxIdentifier: companyForm.foreignTaxIdentifier || null,
+              panRegistrationDate: dateInputToIso(companyForm.panRegistrationDate),
+              vatEffectiveDate: dateInputToIso(companyForm.vatEffectiveDate),
               taxOfficeName: companyForm.taxOfficeName || null,
               taxOfficeCode: companyForm.taxOfficeCode || null,
               taxApplicationReference: companyForm.taxApplicationReference || null,

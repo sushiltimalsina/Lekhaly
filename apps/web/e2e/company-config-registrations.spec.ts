@@ -50,10 +50,16 @@ test("company tax status and additional registration CRUD use normalized API", a
   await expect(page.getByRole("radio", { name: "Pending" })).toHaveAttribute("aria-checked", "true");
   await page.getByRole("button", { name: "+ Add Registration" }).click();
   await page.getByLabel("Registration Type").selectOption("dftqc_license");
-  await page.getByLabel("Registration Number").fill("DFTQC-22");
+  await page.getByLabel("Registration Number", { exact: true }).fill("DFTQC-22");
   await page.getByLabel("Issuing Authority").fill("DFTQC");
+  await page.getByLabel("Issue Date").fill("2026-01-15");
   await page.getByRole("button", { name: "Add Registration", exact: true }).click();
   await expect(page.getByRole("button", { name: /DFTQC-22/ })).toBeVisible();
+  expect(addedRegistration?.issuedAt).toBe("2026-01-15T00:00:00.000Z");
+  await expect(page.getByLabel("Company / Business Registration Number")).toBeVisible();
+  await page.getByLabel("Legal Structure *").selectOption({ label: "Foreign Company / Branch" });
+  await expect(page.getByLabel("Country of Incorporation")).toBeVisible();
+  await expect(page.getByLabel("Foreign Registration Number")).toBeVisible();
 });
 
 test("company registration permission, conflict and validation errors are explicit", async ({ page }) => {
@@ -71,7 +77,36 @@ test("company registration permission, conflict and validation errors are explic
   await page.getByLabel("Registration Type").selectOption("municipal_registration");
   await page.getByRole("button", { name: "Add Registration", exact: true }).click();
   await expect(page.getByText("Select a registration type and enter its registration number.")).toBeVisible();
-  await page.getByLabel("Registration Number").fill("MUN-100");
+  await page.getByLabel("Registration Number", { exact: true }).fill("MUN-100");
   await page.getByRole("button", { name: "Add Registration", exact: true }).click();
   await expect(page.getByText("A registration with this type and number already exists.")).toBeVisible();
+});
+
+test("company registration can be edited and removed through the normalized API", async ({ page }) => {
+  let registrations = [{ id: "registration-edit-1", type: "municipal_registration", number: "MUN-100", issuingAuthority: "Kathmandu" }];
+  await page.route("**/v1/auth/company/registrations**", async (route) => {
+    const method = route.request().method();
+    if (method === "GET") return route.fulfill({ json: registrations });
+    if (method === "PATCH") {
+      const updated = { ...registrations[0], ...route.request().postDataJSON() };
+      registrations = [updated];
+      return route.fulfill({ json: updated });
+    }
+    if (method === "DELETE") {
+      registrations = [];
+      return route.fulfill({ json: { id: "registration-edit-1", deleted: true } });
+    }
+    return route.fulfill({ status: 405, json: { message: "Unsupported method" } });
+  });
+  const companyLoaded = page.waitForResponse((response) => new URL(response.url()).pathname === "/v1/auth/company");
+  await page.goto("/configuration");
+  await companyLoaded;
+  await page.getByRole("button", { name: /Company Information/ }).click();
+  await page.getByRole("button", { name: "+ Add Registration" }).click();
+  await page.getByRole("button", { name: /MUN-100/ }).click();
+  await page.getByLabel("Registration Number", { exact: true }).last().fill("MUN-101");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByRole("button", { name: /MUN-101/ })).toBeVisible();
+  await page.getByRole("button", { name: "Remove", exact: true }).click();
+  await expect(page.getByRole("button", { name: /MUN-101/ })).toHaveCount(0);
 });
