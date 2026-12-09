@@ -1788,6 +1788,7 @@ export class InvoicesService {
             id: true, voucherNumber: true, postedAt: true, status: true, reversalOfVoucherId: true,
             referenceNo: true,
             party: { select: { id: true, name: true } },
+            lines: { include: { account: { select: { id: true, name: true, code: true } }, party: { select: { id: true, name: true } } } },
             reversalOfVoucher: { select: { id: true, voucherNumber: true, voucherDate: true, status: true } },
             reversals: { select: { id: true, voucherNumber: true, voucherDate: true, status: true, createdAt: true } }
           },

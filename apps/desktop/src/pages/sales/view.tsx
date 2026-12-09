@@ -179,7 +179,7 @@ export default function SalesDetailPage() {
                     </div>
                 </div>
 
-                <TransactionDetailTabs active={activeTab} onChange={setActiveTab} detailsLabel="Invoice Details" ledgerLines={invoice?.lines ?? []} createdAt={invoice?.createdAt} status={status} />
+                <TransactionDetailTabs active={activeTab} onChange={setActiveTab} detailsLabel="Invoice Details" ledgerLines={invoice?.voucher?.lines ?? []} createdAt={invoice?.createdAt} status={status} />
                 {error ? (
                     <div className="mb-6 rounded-xl border border-red-600/30 bg-red-600/10 px-4 py-3 text-sm text-red-700 animate-in fade-in slide-in-from-top-2">
                         {error}
