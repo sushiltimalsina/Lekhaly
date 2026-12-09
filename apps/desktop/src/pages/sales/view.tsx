@@ -11,6 +11,7 @@ import { openTransactionPrint } from "@/lib/api/pdf";
 import { useDateFormat } from "@/lib/date-format";
 import { getDateDisplay, getDateLabel } from "@/lib/dates/display";
 import RegisterBackButton from "@/components/app/register-back-button";
+import TransactionDetailTabs, { type TransactionDetailTab } from "@/components/app/transaction-detail-tabs";
 import { ArrowLeft, Printer, MoreVertical, Trash2, CheckCircle2, Receipt, UserRound, Calendar, FileText, Download } from "lucide-react";
 import { Button } from "@lekhaly/ui";
 import { cn } from "@/lib/utils";
@@ -30,6 +31,7 @@ export default function SalesDetailPage() {
 
     const [confirmPost, setConfirmPost] = React.useState(false);
     const [confirmVoid, setConfirmVoid] = React.useState(false);
+    const [activeTab, setActiveTab] = React.useState<TransactionDetailTab>("details");
 
     async function load() {
         if (!id) return;
@@ -177,6 +179,7 @@ export default function SalesDetailPage() {
                     </div>
                 </div>
 
+                <TransactionDetailTabs active={activeTab} onChange={setActiveTab} detailsLabel="Invoice Details" />
                 {error ? (
                     <div className="mb-6 rounded-xl border border-red-600/30 bg-red-600/10 px-4 py-3 text-sm text-red-700 animate-in fade-in slide-in-from-top-2">
                         {error}

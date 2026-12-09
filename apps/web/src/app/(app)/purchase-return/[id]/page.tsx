@@ -12,6 +12,7 @@ import { openTransactionPrint } from "@/lib/api/pdf";
 import { useDateFormat } from "@/lib/date-format";
 import { getDateDisplay } from "@/lib/dates/display";
 import RegisterBackButton from "@/components/app/register-back-button";
+import TransactionDetailTabs, { type TransactionDetailTab } from "@/components/app/transaction-detail-tabs";
 import { ArrowLeft, Printer, MoreVertical, CheckCircle2, Receipt, UserRound, Calendar, FileText, Truck, Banknote } from "lucide-react";
 import { Button } from "@lekhaly/ui";
 import { cn } from "@/lib/utils";
@@ -30,6 +31,7 @@ export default function PurchaseReturnDetailPage() {
     const [error, setError] = React.useState<string | null>(null);
     const [confirmPost, setConfirmPost] = React.useState(false);
     const [confirmDelete, setConfirmDelete] = React.useState(false);
+    const [activeTab, setActiveTab] = React.useState<TransactionDetailTab>("details");
     async function onDeleteDraft() { if (!id) return; setActionLoading(true); try { await deleteVoucherDraft(id); router.push("/purchase-return"); } catch (e: any) { setError(e?.message ?? "Failed to delete draft"); } finally { setActionLoading(false); setConfirmDelete(false); } }
 
     async function load() {
@@ -170,6 +172,7 @@ export default function PurchaseReturnDetailPage() {
                     </div>
                 </div>
 
+                <TransactionDetailTabs active={activeTab} onChange={setActiveTab} detailsLabel="Return Details" />
                 {error ? <div className="mb-6 rounded-xl border border-red-600/30 bg-red-600/10 px-4 py-3 text-sm text-red-700">{error}</div> : null}
                 <ConfirmDialog open={confirmDelete} title="Delete draft?" description="This permanently deletes the draft return." confirmText="Delete Draft" variant="danger" onConfirm={onDeleteDraft} onCancel={() => setConfirmDelete(false)} loading={actionLoading} />
 
