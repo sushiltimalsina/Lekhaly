@@ -30,6 +30,7 @@ export default function QuotationsListPage() {
         from: null as Date | null,
         to: null as Date | null,
     });
+    const filterBarInitialized = React.useRef(false);
 
     React.useEffect(() => {
         const unsubscribe = subscribeSettings((next) => setSettings(next));
@@ -50,7 +51,15 @@ export default function QuotationsListPage() {
                 to: filters.to || undefined,
                 take: 100
             });
-            const list = Array.isArray(res) ? res : res?.items ?? res?.data ?? [];
+            const list = Array.isArray(res)
+                ? res
+                : Array.isArray(res?.items)
+                    ? res.items
+                    : Array.isArray(res?.data)
+                        ? res.data
+                        : Array.isArray(res?.data?.data)
+                            ? res.data.data
+                            : [];
             setData(list);
         } catch (e: any) {
             setError(e?.message ?? "Failed to load sales quotations");
@@ -73,7 +82,7 @@ export default function QuotationsListPage() {
             options: [
                 { value: "draft", label: "Draft" },
                 { value: "sent", label: "Sent" },
-                { value: "void", label: "Declined" },
+                { value: "declined", label: "Declined" },
             ]
         }
     ];
@@ -103,6 +112,10 @@ export default function QuotationsListPage() {
     const [expandedItems, setExpandedItems] = React.useState<Record<string, boolean>>({});
 
     const handleFilterChange = (newFilters: any) => {
+        if (!filterBarInitialized.current) {
+            filterBarInitialized.current = true;
+            return;
+        }
         setFilters(prev => ({
             ...prev,
             status: newFilters.status?.[0] || prev.status,
