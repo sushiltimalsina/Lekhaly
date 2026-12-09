@@ -47,8 +47,6 @@ export default function QuotationsListPage() {
 
                 q: filters.q || undefined,
                 status: filters.status === "all" ? undefined : filters.status as any,
-                from: filters.from || undefined,
-                to: filters.to || undefined,
                 take: 100
             });
             const list = Array.isArray(res)
