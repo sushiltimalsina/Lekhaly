@@ -437,3 +437,8 @@ Append entries chronologically. Do not rewrite earlier results.
 - Date inputs for company tax dates and normalized registration issue/expiry dates now serialize date-only values as ISO datetimes required by the API schemas.
 - Verification: web TypeScript passed; desktop TypeScript passed; web registration browser suite 3/3 passed; desktop registration browser suite 2/2 passed. Tests include create/edit/delete, conflict/validation behavior, ISO date serialization, local field visibility and foreign conditional fields. Playwright execution required an authorized local server/test process because the restricted sandbox denied child-process creation.
 - Remaining Company Configuration acceptance: five-section collapsible layout, onboarding recovery flow, legacy municipal/DFTQC compatibility, actual persistence and tenant/permission checks, theme/responsive/accessibility review, and requested screenshots. Broader F01-F35/PM01-PM18 acceptance remains in progress.
+
+## 2026-12-09 — Company Configuration sections
+
+- Added independently collapsible Tax Registration, Business Registration, Registered Address and Contact Information sections under the existing Company Information accordion in both web and desktop clients. The existing two-column field styling and save workflow remain in use.
+- Verification: web and desktop TypeScript passed; web browser acceptance passed 3/3; desktop browser acceptance passed 2/2. Browser coverage exercises collapse/reopen along with registration CRUD, field visibility and date conversion. Browser tests are mocked; live database persistence, tenant and permission acceptance remain open.

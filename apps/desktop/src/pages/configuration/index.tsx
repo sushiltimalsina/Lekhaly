@@ -56,6 +56,12 @@ function dateInputToIso(value?: string | null) {
   return new Date(date).toISOString();
 }
 
+function CompanySectionHeader({ title, expanded, onToggle }: { title: string; expanded: boolean; onToggle: () => void }) {
+  return <button type="button" className="flex w-full items-center justify-between rounded-lg px-4 py-3 text-left" onClick={onToggle} aria-expanded={expanded}>
+    <span className="text-sm font-semibold">{title}</span>{expanded ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
+  </button>;
+}
+
 function RegistrationEditorDesktop({
   registration,
   onSaved,
@@ -273,6 +279,10 @@ export default function ConfigurationPage() {
   const [registrationBusy, setRegistrationBusy] = React.useState(false);
   const [additionalTaxExpanded, setAdditionalTaxExpanded] = React.useState(false);
   const [additionalRegistrationsExpanded, setAdditionalRegistrationsExpanded] = React.useState(false);
+  const [taxSectionExpanded, setTaxSectionExpanded] = React.useState(true);
+  const [businessRegistrationExpanded, setBusinessRegistrationExpanded] = React.useState(true);
+  const [addressSectionExpanded, setAddressSectionExpanded] = React.useState(true);
+  const [contactSectionExpanded, setContactSectionExpanded] = React.useState(true);
   const [newRegistrationType, setNewRegistrationType] = React.useState("");
   const [newRegistration, setNewRegistration] = React.useState<Partial<CompanyRegistrationInput>>({});
   const [expandedRegistrationId, setExpandedRegistrationId] = React.useState<string | null>(null);
@@ -849,6 +859,9 @@ export default function ConfigurationPage() {
             <div className="space-y-2"><label htmlFor="company-trade-name" className="text-sm font-medium">Trade Name</label><Input id="company-trade-name" className="h-11" value={companyForm.tradeName ?? ""} onChange={(event) => setCompanyForm({ ...companyForm, tradeName: event.target.value })} /></div>
             <div className="space-y-2"><label htmlFor="company-legal-structure" className="text-sm font-medium">Legal Structure *</label><select id="company-legal-structure" className="h-11 w-full border border-input bg-background px-3 text-sm" value={companyForm.legalStructure ?? ""} onChange={(event) => setCompanyForm({ ...companyForm, legalStructure: event.target.value })}><option value="">Select legal structure</option><option>Sole Proprietorship / Private Firm</option><option>Partnership Firm</option><option>Private Limited Company</option><option>Public Limited Company</option><option>Cooperative</option><option>Non-Profit Organization</option><option>Foreign Company / Branch</option><option>Other</option></select></div>
             <div className="space-y-2"><label htmlFor="company-industry" className="text-sm font-medium">Industry / Business Activity</label><select id="company-industry" className="h-11 w-full border border-input bg-background px-3 text-sm" value={companyForm.industry ?? ""} onChange={(event) => setCompanyForm({ ...companyForm, industry: event.target.value })}><option value="">Select activity</option>{["Retail","Wholesale","Trading & Distribution","Manufacturing","Professional Services","Food & Beverage","Construction","Agriculture","Import & Export","Hospitality","Healthcare","Education","Other"].map((value) => <option key={value}>{value}</option>)}</select></div>
+            <div className="space-y-2 sm:col-span-2"><label htmlFor="company-owner-name" className="text-sm font-medium">{(companyForm.legalStructure ?? "").startsWith("Sole") ? "Proprietor / Authorized Representative" : (companyForm.legalStructure ?? "").includes("Foreign") ? "Authorized Representative" : "Authorized Representative / Director"}{!company?.onboardingCompleted && <span className="text-destructive"> *</span>}</label><Input id="company-owner-name" className="h-11" required={!company?.onboardingCompleted} value={companyForm.ownerName ?? ""} onChange={(event) => setCompanyForm({ ...companyForm, ownerName: event.target.value })} /></div>
+            <div className="sm:col-span-2 rounded-xl border"><CompanySectionHeader title="Business Registration" expanded={businessRegistrationExpanded} onToggle={() => setBusinessRegistrationExpanded((open) => !open)} />
+            {businessRegistrationExpanded && <div className="grid gap-4 border-t p-4 sm:grid-cols-2">
             {(companyForm.legalStructure ?? "").includes("Foreign") ? <>
               <label className="space-y-2 text-sm font-medium">Country of Incorporation<Input id="company-foreign-country" className="h-11" value={companyForm.foreignCountryOfIncorp ?? ""} onChange={(event) => setCompanyForm({ ...companyForm, foreignCountryOfIncorp: event.target.value })} /></label>
               <label className="space-y-2 text-sm font-medium">Foreign Registration Number<Input id="company-foreign-registration" className="h-11" value={companyForm.foreignRegistrationNumber ?? ""} onChange={(event) => setCompanyForm({ ...companyForm, foreignRegistrationNumber: event.target.value })} /></label>
@@ -858,14 +871,10 @@ export default function ConfigurationPage() {
               <label className="space-y-2 text-sm font-medium">Registration Date<Input id="company-registration-date" type="date" className="h-11" value={companyForm.registrationDate?.slice(0,10) ?? ""} onChange={(event) => setCompanyForm({ ...companyForm, registrationDate: event.target.value || null })} /></label>
               <label className="space-y-2 text-sm font-medium">Registration Authority<Input id="company-registration-authority" className="h-11" value={companyForm.registrationAuthority ?? ""} onChange={(event) => setCompanyForm({ ...companyForm, registrationAuthority: event.target.value })} /></label>
             </>}
-            <div className="space-y-2">
-              <label htmlFor="company-owner-name" className="text-sm font-medium">
-                {(companyForm.legalStructure ?? "").startsWith("Sole") ? "Proprietor / Authorized Representative" :
-                  (companyForm.legalStructure ?? "").includes("Foreign") ? "Authorized Representative" : "Authorized Representative / Director"}
-                {!company?.onboardingCompleted && <span className="text-destructive"> *</span>}
-              </label>
-              <Input id="company-owner-name" className="h-11" required={!company?.onboardingCompleted} value={companyForm.ownerName ?? ""} onChange={(event) => setCompanyForm({ ...companyForm, ownerName: event.target.value })} />
+            </div>}
             </div>
+            <div className="sm:col-span-2 rounded-xl border"><CompanySectionHeader title="Contact Information" expanded={contactSectionExpanded} onToggle={() => setContactSectionExpanded((open) => !open)} />
+            {contactSectionExpanded && <div className="grid gap-4 border-t p-4 sm:grid-cols-2">
             <div className="space-y-2">
               <label htmlFor="company-phone" className="text-sm font-medium">Phone</label>
               <Input id="company-phone" className="h-11" value={companyForm.phone ?? ""} onChange={(event) => setCompanyForm({ ...companyForm, phone: event.target.value })} />
@@ -882,6 +891,10 @@ export default function ConfigurationPage() {
               <label htmlFor="company-website" className="text-sm font-medium">Website</label>
               <Input id="company-website" className="h-11" type="url" placeholder="https://example.com" value={companyForm.website ?? ""} onChange={(event) => setCompanyForm({ ...companyForm, website: event.target.value })} />
             </div>
+            </div>}
+            </div>
+            <div className="sm:col-span-2 rounded-xl border"><CompanySectionHeader title="Tax Registration" expanded={taxSectionExpanded} onToggle={() => setTaxSectionExpanded((open) => !open)} />
+            {taxSectionExpanded && <div className="grid gap-4 border-t p-4 sm:grid-cols-2">
             <div className="space-y-3 sm:col-span-2">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <label className="text-sm font-medium">Tax Registration</label>
@@ -909,6 +922,8 @@ export default function ConfigurationPage() {
                 <label className="space-y-1 text-xs font-medium sm:col-span-2">Registration Application Reference<Input value={companyForm.taxApplicationReference ?? ""} onChange={(event) => setCompanyForm((current: any) => ({ ...current, taxApplicationReference: event.target.value }))} /></label>
                 <p className="text-xs text-muted-foreground sm:col-span-2">Official tax-office master data is not verified in this interface. The fields above use manual entry.</p>
               </div>}
+            </div>
+            </div>}
             </div>
             <div className="sm:col-span-2 rounded-xl border">
               <div className="flex items-center justify-between px-4 py-3">
@@ -938,6 +953,8 @@ export default function ConfigurationPage() {
                 </div>)}
               </div>}
             </div>
+            <div className="sm:col-span-2 rounded-xl border"><CompanySectionHeader title="Registered Address" expanded={addressSectionExpanded} onToggle={() => setAddressSectionExpanded((open) => !open)} />
+            {addressSectionExpanded && <div className="grid gap-4 border-t p-4 sm:grid-cols-2">
             <div className="sm:col-span-2 border-t border-border pt-5 mt-1">
               <h3 className="text-sm font-semibold">Address</h3>
             </div>
@@ -976,6 +993,8 @@ export default function ConfigurationPage() {
             <div className="space-y-2">
               <label htmlFor="company-address" className="text-sm font-medium">Address Line / Landmark</label>
               <Input id="company-address" className="h-11" value={companyForm.address ?? ""} onChange={(event) => setCompanyForm({ ...companyForm, address: event.target.value })} />
+            </div>
+            </div>}
             </div>
             <div className="space-y-4 border-t border-border pt-5 mt-1 sm:col-span-2">
               <div>

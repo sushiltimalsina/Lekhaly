@@ -25,18 +25,18 @@ test.beforeEach(async ({ page }) => {
 });
 
 test("company tax status and additional registration CRUD use normalized API", async ({ page }) => {
-  let addedRegistration: Record<string, unknown> | null = null;
+  let addedRegistrationPayload: Record<string, unknown> = {};
   await page.route("**/v1/auth/company/registrations", async (route) => {
     if (route.request().method() === "GET") {
       await route.fulfill({ json: [
         { id: "registration-1", type: "municipal_registration", number: "MUN-100", issuingAuthority: "Kathmandu" },
-        ...(addedRegistration ? [addedRegistration] : [])
+        ...(Object.keys(addedRegistrationPayload).length ? [addedRegistrationPayload] : [])
       ] });
       return;
     }
     if (route.request().method() === "POST") {
-      addedRegistration = { id: "registration-2", ...route.request().postDataJSON() };
-      await route.fulfill({ status: 201, json: addedRegistration });
+      addedRegistrationPayload = { id: "registration-2", ...route.request().postDataJSON() };
+      await route.fulfill({ status: 201, json: addedRegistrationPayload });
       return;
     }
   });
@@ -44,6 +44,15 @@ test("company tax status and additional registration CRUD use normalized API", a
   await page.goto("/configuration");
   await companyLoaded;
   await page.getByRole("button", { name: /Company Information/ }).click();
+  await page.getByRole("button", { name: /Contact Information/ }).click();
+  await expect(page.getByLabel("Company Email")).toHaveCount(0);
+  await page.getByRole("button", { name: /Contact Information/ }).click();
+  await page.getByRole("button", { name: /^Tax Registration$/ }).click();
+  await expect(page.getByRole("radio", { name: "Pending" })).toHaveCount(0);
+  await page.getByRole("button", { name: /^Tax Registration$/ }).click();
+  await page.getByRole("button", { name: /Business Registration/ }).click();
+  await expect(page.getByLabel("Company / Business Registration Number")).toHaveCount(0);
+  await page.getByRole("button", { name: /Business Registration/ }).click();
   await expect(page.getByText("Additional Registrations")).toBeVisible();
   await page.getByRole("radio", { name: "VAT Registered" }).click();
   await page.getByRole("radio", { name: "Pending" }).click();
@@ -55,7 +64,7 @@ test("company tax status and additional registration CRUD use normalized API", a
   await page.getByLabel("Issue Date").fill("2026-01-15");
   await page.getByRole("button", { name: "Add Registration", exact: true }).click();
   await expect(page.getByRole("button", { name: /DFTQC-22/ })).toBeVisible();
-  expect(addedRegistration?.issuedAt).toBe("2026-01-15T00:00:00.000Z");
+  expect(addedRegistrationPayload.issuedAt).toBe("2026-01-15T00:00:00.000Z");
   await expect(page.getByLabel("Company / Business Registration Number")).toBeVisible();
   await page.getByLabel("Legal Structure *").selectOption({ label: "Foreign Company / Branch" });
   await expect(page.getByLabel("Country of Incorporation")).toBeVisible();

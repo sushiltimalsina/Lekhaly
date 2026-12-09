@@ -3,7 +3,7 @@ import { expect, test } from "@playwright/test";
 test("desktop company configuration retrieves and adds normalized registrations", async ({ page }) => {
   test.setTimeout(90_000);
   await page.addInitScript(() => localStorage.setItem("lekhaly_token", "desktop-placeholder"));
-  let addedRegistration: Record<string, unknown> | null = null;
+  let addedRegistrationPayload: Record<string, unknown> = {};
   await page.route("**/v1/**", (route) => {
     const path = new URL(route.request().url()).pathname;
     if (["/v1/units", "/v1/item-groups", "/v1/bill-sundries", "/v1/payment-methods", "/v1/sale-types", "/v1/purchase-types", "/v1/fiscal-sessions", "/v1/warehouses"].includes(path)) {
@@ -22,11 +22,11 @@ test("desktop company configuration retrieves and adds normalized registrations"
   await page.route("**/v1/auth/company/registrations", async (route) => {
     if (route.request().method() === "GET") return route.fulfill({ json: [
       { id: "reg-1", type: "municipal_registration", number: "MUN-1", issuingAuthority: "Municipality" },
-      ...(addedRegistration ? [addedRegistration] : [])
+      ...(Object.keys(addedRegistrationPayload).length ? [addedRegistrationPayload] : [])
     ] });
     if (route.request().method() === "POST") {
-      addedRegistration = { id: "reg-2", ...route.request().postDataJSON() };
-      return route.fulfill({ status: 201, json: addedRegistration });
+      addedRegistrationPayload = { id: "reg-2", ...route.request().postDataJSON() };
+      return route.fulfill({ status: 201, json: addedRegistrationPayload });
     }
   });
 
@@ -35,6 +35,12 @@ test("desktop company configuration retrieves and adds normalized registrations"
   await companyLoaded;
   await expect(page.getByText("Company Information")).toBeVisible();
   await page.getByRole("button", { name: /Company Information/ }).click();
+  await page.getByRole("button", { name: /Contact Information/ }).click();
+  await expect(page.getByLabel("Company Email")).toHaveCount(0);
+  await page.getByRole("button", { name: /Contact Information/ }).click();
+  await page.getByRole("button", { name: /Registered Address/ }).click();
+  await expect(page.getByLabel("Province")).toHaveCount(0);
+  await page.getByRole("button", { name: /Registered Address/ }).click();
   await expect(page.getByText("Additional Registrations")).toBeVisible();
   await page.getByRole("button", { name: "+ Add Registration" }).click();
   await page.getByLabel("Registration Type").selectOption("industry_registration");
@@ -42,7 +48,7 @@ test("desktop company configuration retrieves and adds normalized registrations"
   await page.getByLabel("Issue Date").fill("2026-01-15");
   await page.getByRole("button", { name: "Add Registration", exact: true }).click();
   await expect(page.getByText(/IND-100/)).toBeVisible();
-  expect(addedRegistration?.issuedAt).toBe("2026-01-15T00:00:00.000Z");
+  expect(addedRegistrationPayload.issuedAt).toBe("2026-01-15T00:00:00.000Z");
   await expect(page.getByLabel("Company / Business Registration Number")).toBeVisible();
 });
 
