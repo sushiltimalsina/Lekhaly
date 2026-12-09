@@ -94,8 +94,8 @@
     "PM17": "NOT_STARTED",
     "PM18": "IN_PROGRESS"
   },
-  "last_completed_task": "Company Configuration now exposes primary and foreign registration data with ISO date serialization and five collapsible sections; web 3/3 and desktop 2/2 mocked browser acceptance and both client TypeScript checks pass. Integrated baseline remains b2f6c257 plus checkpoint 24910fea.",
-  "next_executable_task": "Complete Company Configuration onboarding recovery and legacy registration persistence/permission acceptance; capture visual evidence; then continue PM18 and F23 accounting reconciliation without claiming mocked persistence as live verification.",
+  "last_completed_task": "Company Configuration registration flow now uses the migration/legacy-backed municipal_business and dftqc identifiers, readable labels, explicit post-setup instructions, empty state and confirmed deletion. Web 3/3 and desktop 2/2 browser tests, API registration schema 3/3, and web/desktop TypeScript pass.",
+  "next_executable_task": "Finish Company Configuration real-database persistence, onboarding recovery, tenant/permission and responsive/theme/accessibility acceptance; capture requested screenshots. Then continue the existing return-accounting and PM18/F23/F01-F35/PM01-PM18 backlog.",
   "completed_task_ids": [
     "F02",
     "F03",
@@ -166,7 +166,7 @@
     "fresh_migrations": "All 68 migrations applied successfully from empty to lekhaly_tx_verify_full on 127.0.0.1:55432.",
     "prisma_api": "Prisma validation and generation passed; API TypeScript and production build passed.",
     "platform_typechecks": "Web, desktop and mobile TypeScript passed.",
-    "company_configuration_browser": "Web 3/3 and desktop 2/2 mocked browser scenarios passed on 2026-12-09, including registration create/edit/delete, conflict/validation, ISO date serialization, local/foreign fields and independent collapse/reopen for tax, business registration, address and contact sections. Web and desktop TypeScript passed. Live database persistence and tenant/permission acceptance remain unverified.",
+    "company_configuration_browser": "Mocked browser: web 3/3 and desktop 2/2 on 2026-12-09. Covers registration create/edit/confirmed delete, conflict/validation, empty state, backend-aligned municipal_business/dftqc IDs, local/foreign fields, ISO date serialization, and independent collapsible sections. API registration schema spec 3/3; web and desktop TypeScript pass. Live persistence, tenant and permission checks remain unverified.",
     "party_voucher_unit": "Earlier 45/45 focused API unit tests; superseded by 182/182 full API Jest run.",
     "web_party_portal": "1/1 mocked routed directory/profile/edit/statement/opening, CSV download, duplicate warning and credit-limit warning journey; separate authenticated live-API journey 1/1",
     "web_cold_start": "Party directory browser test passed 1/1 from a cold Next.js start; timeout allows 120 seconds for first compilation (initial measured run: 54.9 seconds)",
@@ -175,7 +175,7 @@
     "desktop_settlement_and_identity": "Earlier 14/14 pass; later concurrent run failed with navigation timeouts and shared-artifact collisions, so clean full-suite result is unverified",
     "api_web_and_desktop_typechecks": "passed"
   },
-  "latest_commit_reference": "24910fea",
+  "latest_commit_reference": "6bd61313",
   "latest_migration_status": "68 migrations applied from empty on isolated loopback PostgreSQL database lekhaly_tx_verify_full (127.0.0.1:55432). The same complete chain and all guarded PostgreSQL tests passed on disposable lekhaly_tx_verify_accept. lekhaly_accounting was never connected.",
   "resumption_instructions": "Branch codex/unified-finalization-live; integration commit b2f6c257. Preserve existing uncommitted journal edits and generated outputs. Stage only reviewed implementation, tests and records. Use isolated databases only; never connect to lekhaly_accounting.",
   "party_master_task_ids": [

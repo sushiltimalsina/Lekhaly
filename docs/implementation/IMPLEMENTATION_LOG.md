@@ -442,3 +442,8 @@ Append entries chronologically. Do not rewrite earlier results.
 
 - Added independently collapsible Tax Registration, Business Registration, Registered Address and Contact Information sections under the existing Company Information accordion in both web and desktop clients. The existing two-column field styling and save workflow remain in use.
 - Verification: web and desktop TypeScript passed; web browser acceptance passed 3/3; desktop browser acceptance passed 2/2. Browser coverage exercises collapse/reopen along with registration CRUD, field visibility and date conversion. Browser tests are mocked; live database persistence, tenant and permission acceptance remain open.
+
+## 2026-12-09 — Company registration compatibility and removal safety
+
+- Matched the web and desktop registration selectors to the established normalized/legacy identifiers `municipal_business` and `dftqc`. The migration backfills the same types, and company updates synchronize legacy `localRegistrationNumber` / `dftqcNumber` fields against those records. This avoids creating parallel category records. Added readable labels, a no-registrations empty state, explicit post-setup instructions, and confirmation before deleting a persisted registration.
+- Verification: API registration schema tests 3/3; web browser tests 3/3; desktop browser tests 2/2; web and desktop TypeScript passed. Browser checks are mocked and do not prove persistence. Isolated PostgreSQL migration and existing registration CRUD tests had passed at the integrated baseline, but this UI change has not been exercised against a live API/database.

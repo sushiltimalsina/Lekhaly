@@ -21,7 +21,7 @@ test("desktop company configuration retrieves and adds normalized registrations"
   } }));
   await page.route("**/v1/auth/company/registrations", async (route) => {
     if (route.request().method() === "GET") return route.fulfill({ json: [
-      { id: "reg-1", type: "municipal_registration", number: "MUN-1", issuingAuthority: "Municipality" },
+      { id: "reg-1", type: "municipal_business", number: "MUN-1", issuingAuthority: "Municipality" },
       ...(Object.keys(addedRegistrationPayload).length ? [addedRegistrationPayload] : [])
     ] });
     if (route.request().method() === "POST") {
@@ -54,7 +54,7 @@ test("desktop company configuration retrieves and adds normalized registrations"
 
 test("desktop normalized company registration can be edited and removed", async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem("lekhaly_token", "desktop-placeholder"));
-  let registrations = [{ id: "desktop-registration-1", type: "municipal_registration", number: "MUN-D-1", issuingAuthority: "Municipality" }];
+  let registrations = [{ id: "desktop-registration-1", type: "municipal_business", number: "MUN-D-1", issuingAuthority: "Municipality" }];
   await page.route("**/v1/**", (route) => {
     const path = new URL(route.request().url()).pathname;
     if (["/v1/units", "/v1/item-groups", "/v1/bill-sundries", "/v1/payment-methods", "/v1/sale-types", "/v1/purchase-types", "/v1/fiscal-sessions", "/v1/warehouses"].includes(path)) return route.fulfill({ json: [] });
@@ -91,5 +91,7 @@ test("desktop normalized company registration can be edited and removed", async 
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page.getByRole("button", { name: /MUN-D-2/ })).toBeVisible();
   await page.getByRole("button", { name: "Remove", exact: true }).click();
+  await expect(page.getByText("Remove company registration")).toBeVisible();
+  await page.getByRole("button", { name: "Remove", exact: true }).last().click();
   await expect(page.getByRole("button", { name: /MUN-D-2/ })).toHaveCount(0);
 });

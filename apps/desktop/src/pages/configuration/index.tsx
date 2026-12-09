@@ -62,6 +62,17 @@ function CompanySectionHeader({ title, expanded, onToggle }: { title: string; ex
   </button>;
 }
 
+function companyRegistrationTypeLabel(type: string) {
+  return ({
+    municipal_business: "Municipal Business Registration",
+    industry_registration: "Industry Registration",
+    dftqc: "DFTQC License",
+    exim_code: "EXIM Code",
+    excise_license: "Excise Registration / License",
+    social_security_fund: "Social Security Fund",
+  } as Record<string, string>)[type] ?? type.replace(/_/g, " ");
+}
+
 function RegistrationEditorDesktop({
   registration,
   onSaved,
@@ -75,6 +86,7 @@ function RegistrationEditorDesktop({
 }) {
   const [draft, setDraft] = React.useState<CompanyRegistration>({ ...registration });
   const [busy, setBusy] = React.useState(false);
+  const [confirmDeleteOpen, setConfirmDeleteOpen] = React.useState(false);
   const handleError = (error: any) => setError(error?.status === 409
     ? "A registration with this type and number already exists."
     : error?.status === 404
@@ -104,17 +116,21 @@ function RegistrationEditorDesktop({
     try {
       await deleteCompanyRegistration(registration.id);
       await onDeleted();
+      setConfirmDeleteOpen(false);
       setError("");
     } catch (error: any) { handleError(error); } finally { setBusy(false); }
   };
-  return <div className="grid gap-3 border-t p-3 sm:grid-cols-2">
+  return <>
+  <div className="grid gap-3 border-t p-3 sm:grid-cols-2">
     {draft.type === "other_registration" && <label className="space-y-1 text-xs font-medium">Custom Name<Input value={draft.name ?? ""} onChange={(event) => setDraft((current) => ({ ...current, name: event.target.value }))} /></label>}
     <label className="space-y-1 text-xs font-medium">Registration Number<Input value={draft.number} onChange={(event) => setDraft((current) => ({ ...current, number: event.target.value }))} /></label>
     <label className="space-y-1 text-xs font-medium">Issuing Authority<Input value={draft.issuingAuthority ?? ""} onChange={(event) => setDraft((current) => ({ ...current, issuingAuthority: event.target.value }))} /></label>
     <label className="space-y-1 text-xs font-medium">Issue Date<Input type="date" value={draft.issuedAt?.slice(0,10) ?? ""} onChange={(event) => setDraft((current) => ({ ...current, issuedAt: event.target.value || null }))} /></label>
     <label className="space-y-1 text-xs font-medium">Expiry Date<Input type="date" value={draft.expiresAt?.slice(0,10) ?? ""} onChange={(event) => setDraft((current) => ({ ...current, expiresAt: event.target.value || null }))} /></label>
-    <div className="flex justify-end gap-2 sm:col-span-2"><Button type="button" variant="outline" size="sm" onClick={() => void remove()} disabled={busy}>Remove</Button><Button type="button" size="sm" onClick={() => void save()} disabled={busy}>{busy ? "Saving..." : "Save"}</Button></div>
-  </div>;
+    <div className="flex justify-end gap-2 sm:col-span-2"><Button type="button" variant="outline" size="sm" onClick={() => setConfirmDeleteOpen(true)} disabled={busy}>Remove</Button><Button type="button" size="sm" onClick={() => void save()} disabled={busy}>{busy ? "Saving..." : "Save"}</Button></div>
+  </div>
+  <ConfirmDialog open={confirmDeleteOpen} title="Remove company registration" description={`Remove ${registration.name || companyRegistrationTypeLabel(registration.type)} (${registration.number})?`} variant="danger" confirmText="Remove" onConfirm={() => void remove()} onCancel={() => setConfirmDeleteOpen(false)} loading={busy} />
+  </>;
 }
 
 function NumberingRow({
@@ -934,9 +950,10 @@ export default function ConfigurationPage() {
               </div>
               {additionalRegistrationsExpanded && <div className="space-y-3 border-t p-4">
                 {registrationsError && <p role="alert" className="rounded-lg border border-red-200 p-2 text-xs text-red-700">{registrationsError}</p>}
+                {registrations.length === 0 && <p className="rounded-lg border border-dashed px-3 py-2 text-xs text-muted-foreground">No additional registrations added.</p>}
                 {company?.onboardingCompleted ? <>
                   <div className="grid gap-3 sm:grid-cols-2">
-                    <label className="space-y-1 text-xs font-medium">Registration Type<select className="h-10 w-full border border-input bg-background px-3 text-sm" value={newRegistrationType} onChange={(event) => setNewRegistrationType(event.target.value)}><option value="">Select registration</option><option value="municipal_registration">Municipal Registration</option><option value="industry_registration">Industry Registration</option><option value="dftqc_license">DFTQC License</option><option value="exim_code">EXIM Code</option><option value="excise_license">Excise License</option><option value="social_security_fund">Social Security Fund</option><option value="other_registration">Other Registration</option></select></label>
+                    <label className="space-y-1 text-xs font-medium">Registration Type<select className="h-10 w-full border border-input bg-background px-3 text-sm" value={newRegistrationType} onChange={(event) => setNewRegistrationType(event.target.value)}><option value="">Select registration</option><option value="municipal_business">Municipal Business Registration</option><option value="industry_registration">Industry Registration</option><option value="dftqc">DFTQC License</option><option value="exim_code">EXIM Code</option><option value="excise_license">Excise Registration / License</option><option value="social_security_fund">Social Security Fund</option><option value="other_registration">Other Registration</option></select></label>
                     {newRegistrationType === "other_registration" && <label className="space-y-1 text-xs font-medium">Custom Name<Input value={newRegistration.name ?? ""} onChange={(event) => setNewRegistration((current) => ({ ...current, name: event.target.value }))} /></label>}
                     <label className="space-y-1 text-xs font-medium">Registration Number<Input value={newRegistration.number ?? ""} onChange={(event) => setNewRegistration((current) => ({ ...current, number: event.target.value }))} /></label>
                     <label className="space-y-1 text-xs font-medium">Issuing Authority<Input value={newRegistration.issuingAuthority ?? ""} onChange={(event) => setNewRegistration((current) => ({ ...current, issuingAuthority: event.target.value }))} /></label>
@@ -944,10 +961,10 @@ export default function ConfigurationPage() {
                     <label className="space-y-1 text-xs font-medium">Expiry Date<Input type="date" value={newRegistration.expiresAt?.slice(0,10) ?? ""} onChange={(event) => setNewRegistration((current) => ({ ...current, expiresAt: event.target.value || undefined }))} /></label>
                   </div>
                   <div className="flex justify-end"><Button type="button" size="sm" onClick={() => void addRegistration()} disabled={registrationBusy}>{registrationBusy ? "Saving..." : "Add Registration"}</Button></div>
-                </> : <p className="text-xs text-muted-foreground">Complete company creation before creating normalized registrations.</p>}
+                </> : <p className="text-xs text-muted-foreground">Complete company setup first. The company is created once; afterward, return to Configuration → Company Information → Additional Registrations to add these records.</p>}
                 {registrations.map((registration) => <div key={registration.id} className="rounded-lg border">
                   <button type="button" className="flex w-full items-center justify-between px-3 py-2 text-left" onClick={() => setExpandedRegistrationId(expandedRegistrationId === registration.id ? null : registration.id)}>
-                    <span className="text-sm font-medium">{registration.name || registration.type.replace(/_/g, " ")} — {registration.number}</span>{expandedRegistrationId === registration.id ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
+                    <span className="text-sm font-medium">{registration.name || companyRegistrationTypeLabel(registration.type)} — {registration.number}</span>{expandedRegistrationId === registration.id ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
                   </button>
                   {expandedRegistrationId === registration.id && <RegistrationEditorDesktop registration={registration} onSaved={refreshRegistrations} onDeleted={refreshRegistrations} setError={setRegistrationsError} />}
                 </div>)}
