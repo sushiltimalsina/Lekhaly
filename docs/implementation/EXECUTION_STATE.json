@@ -186,9 +186,9 @@
                                          "prisma_validation_current":  "Passed with isolated disposable test DATABASE_URL; no database connection performed.",
                                          "api_typescript_current":  "tsc --noEmit --incremental false -p tsconfig.json completed without diagnostics."
                                      },
-    "latest_commit_reference":  "pending",
+    "latest_commit_reference":  "fd52349d",
     "latest_migration_status":  "68 migration directories are present, including 20261209130000_voucher_settlement_reversal_date. Prisma schema validates; migration has not been applied because isolated PostgreSQL is unreachable.",
-    "resumption_instructions":  "Continue on codex/unified-finalization from latest HEAD; F23 blocked batch/lot quarantine API is committed in 24dcc6f6; current F23 slice adds serial quarantine. PM18 effective reversal dates are in 70864c8e; expiry issue protection is in 74d9630b. API contract: docs/implementation/INVENTORY_DISPOSITION_HANDOFF.md. Apply migration 20261209130000_voucher_settlement_reversal_date and run guarded PostgreSQL verification when the isolated database returns. Never access lekhaly_accounting.",
+    "resumption_instructions":  "Continue on codex/unified-finalization from latest HEAD; F23 serial quarantine is in fd52349d and batch/lot quarantine in 24dcc6f6. PM18 effective reversal dates are in 70864c8e; expiry issue protection is in 74d9630b. API contract: docs/implementation/INVENTORY_DISPOSITION_HANDOFF.md. Apply migration 20261209130000_voucher_settlement_reversal_date and run guarded PostgreSQL verification when the isolated database returns. Never access lekhaly_accounting.",
     "party_master_task_ids":  [
                                   "PM01",
                                   "PM02",
