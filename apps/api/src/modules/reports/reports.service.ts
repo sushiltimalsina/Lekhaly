@@ -429,7 +429,18 @@ export class ReportsService {
         undated: results.reduce((total, row) => total.add(row.aging[side].totals.undated), zero())
       },
       unagedOpeningBalance: results.reduce((total, row) => total.add(row.aging[side].unagedOpeningBalance), zero()),
-      controlBalance: results.reduce((total, row) => total.add(row.aging[side].controlBalance), zero())
+      controlBalance: results.reduce((total, row) => total.add(row.aging[side].controlBalance), zero()),
+      unappliedCredits: results.flatMap(({ party, aging }) => (aging[side].unappliedCredits ?? []).map((credit) => ({
+        partyId: party.id,
+        partyName: party.name,
+        ...credit
+      }))),
+      unappliedCreditTotal: results.reduce((total, row) => {
+        const sideResult = row.aging[side];
+        const creditTotal = sideResult.unappliedCreditTotal
+          ?? (sideResult.unappliedCredits ?? []).reduce((sum, credit) => sum.add(credit.outstanding), zero());
+        return total.add(creditTotal);
+      }, zero())
     });
     const rows = results.map(({ party, aging }) => {
       const legacyBuckets = {

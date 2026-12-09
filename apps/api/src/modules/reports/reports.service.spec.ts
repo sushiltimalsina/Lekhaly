@@ -172,7 +172,9 @@ describe("ReportsService export", () => {
       documents: [],
       totals: { current: new Prisma.Decimal(0), "1_30": new Prisma.Decimal(0), "31_60": new Prisma.Decimal(0), "61_90": new Prisma.Decimal(0), over_90: new Prisma.Decimal(0), undated: new Prisma.Decimal(0) },
       unagedOpeningBalance: new Prisma.Decimal(0),
-      controlBalance: new Prisma.Decimal(0)
+      controlBalance: new Prisma.Decimal(0),
+      unappliedCredits: [] as Array<{ id: string; reference: string; outstanding: Prisma.Decimal }>,
+      unappliedCreditTotal: new Prisma.Decimal(0)
     });
     prisma.party.findMany.mockResolvedValue([{ id: "party-1", name: "Alpha" }, { id: "party-2", name: "Beta" }]);
     partyAging.aging.mockImplementation(async (_user, id) => {
@@ -183,6 +185,8 @@ describe("ReportsService export", () => {
         payable.totals["31_60"] = new Prisma.Decimal(50);
         receivable.controlBalance = new Prisma.Decimal(100);
         payable.controlBalance = new Prisma.Decimal(50);
+        receivable.unappliedCredits = [{ id: "credit-1", reference: "SR-1", outstanding: new Prisma.Decimal(25) }];
+        receivable.unappliedCreditTotal = new Prisma.Decimal(25);
       } else {
         receivable.totals.over_90 = new Prisma.Decimal(200);
         receivable.controlBalance = new Prisma.Decimal(200);
@@ -199,6 +203,10 @@ describe("ReportsService export", () => {
     expect(alpha?.buckets["31-60"].toString()).toBe("-50");
     expect(beta?.buckets["91+"].toString()).toBe("200");
     expect(result.receivable.totals.over_90.toString()).toBe("200");
+    expect(result.receivable.unappliedCreditTotal.toString()).toBe("25");
+    expect(result.receivable.unappliedCredits).toEqual([
+      { partyId: "party-1", partyName: "Alpha", id: "credit-1", reference: "SR-1", outstanding: new Prisma.Decimal(25) }
+    ]);
     expect(result.payable.totals["31_60"].toString()).toBe("50");
     expect(partyAging.aging).toHaveBeenCalledTimes(2);
   });

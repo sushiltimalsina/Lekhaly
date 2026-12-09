@@ -463,3 +463,8 @@ Append entries chronologically. Do not rewrite earlier results.
 - Added `POST /inventory/serials/:id/disposition` with `masters.write` authorization. It supports available-to-quarantined and quarantined-to-available transitions, records a company-local serial movement, rejects incompatible terminal statuses, and never posts stock quantity or GL.
 - This is a custody/saleability status only: it creates no voucher or stock-ledger movement and does not define non-saleable recoverable value. No frontend files or schema/migrations were changed.
 - Verification: inventory service 11/11; API TypeScript check completed without diagnostics. Guarded PostgreSQL runtime verification remains unavailable.
+
+## 2026-12-09 - F32 party-aging report aggregates
+
+- Extended `GET /reports/party-aging` receivable/payable aggregate objects additively with per-party unapplied-credit details and total unapplied-credit amounts. Existing rows, legacy net buckets, gross AR/AP control balances, unaged openings, and CSV/XLSX exports remain compatible.
+- Verification: reports service 9/9; API TypeScript check completed without diagnostics. PostgreSQL report-to-GL reconciliation remains pending.
