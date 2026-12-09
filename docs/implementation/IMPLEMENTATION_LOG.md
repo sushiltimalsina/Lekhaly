@@ -386,12 +386,12 @@ Append entries chronologically. Do not rewrite earlier results.
 - Regression: the existing desktop receipt/payment draft and posting/allocation suite plus sales HS guard passed 4/4 after the picker change.
 - Exact next task: complete the conditional header and draft/post matrix across sales/purchase invoices, sales/purchase returns, receipts and payments, including PAN/VAT registration and VAT-evidence conditions plus due-date policy. Then proceed through live-API settlement, F12/F13 reconciliation and F01/F15 safety checks. F01 remains unfinished; preserve all 35 parent IDs and do not access the configured accounting database.
 
-## F10 draft/post conditional validation continuation � 2026-12-07
+## F10 draft/post conditional validation continuation — 2026-12-07
 - Moved posting-only payment-method validation out of payload builders in web/desktop sales editors and web/routed desktop purchase invoice editors; drafts can be persisted without a payment method. Purchase invoice and alternative evidence fields remain conditional and are checked before posting. Routed desktop purchase page now omits invoice-only VAT and supplier invoice data for alternative evidence.
 - Verification: web/desktop pnpm exec tsc --noEmit passed; web identity/HS/draft suite 7/7 (includes sales and alternative-evidence purchase drafts); desktop identity/HS/draft suite 8/8; combined desktop identity and receipt/payment settlement regression 12/12. Initial desktop test assertions were corrected to match actual success labels and the route mock; a later assertion clarified that a supplier-invoice draft defaults invoice date to entry date, so the verified conditional draft case uses alternative evidence.
 - Scope remains partial F10/F11: six form header/draft matrix for returns and receipt/payment vouchers, return reasons, due-date conditions, and live-API flow remain open. F01 remains unfinished; all 35 F groups and PM01-PM18 remain tracked.
 
-## F10 web purchase draft/post continuation � 2026-12-07
+## F10 web purchase draft/post continuation — 2026-12-07
 - Added Chromium coverage for web purchase invoices saved without posting-only payment method and alternative-evidence reference. Save persists the draft; post blocks at missing payment method and no extra draft is created.
 - Verification: web identity/HS/draft suite 7/7; desktop identity/HS/draft suite 8/8; combined desktop identity and settlement regression 12/12; web and desktop TypeScript checks passed on the source changes. F10 remains IN_PROGRESS: return and receipt/payment form validation plus remaining due-date and conditional-field matrix is unfinished.
 - Exact next task: audit and implement the remaining mandatory/conditional header and draft/post matrix for sales/purchase returns and receipts/payments, then live-API settlement, F12/F13, F01/F15, and P0 Party Master reconciliation.
@@ -475,3 +475,12 @@ Append entries chronologically. Do not rewrite earlier results.
 
 - Extracted the case-insensitive returnable-serial filter shared by invoice and purchase voucher detail responses. The backend omits serials already returned while preserving the original serial casing/order for the mobile selector.
 - Verification: common transaction rules suite 24/24; API TypeScript and API production build passed. Live inventory serial status and return-posting acceptance remains a guarded PostgreSQL/device task.
+
+## 2026-12-09 — Docker-enabled PostgreSQL verification
+
+- Accessed the healthy PostgreSQL 16 test container `lekhaly_tx_test_postgres` through Docker Desktop. Workspace `.env` resolves to `lekhaly_accounting`; it was not modified or used. Prisma and Jest commands received a process-scoped URL for `127.0.0.1:55432/lekhaly_tx_codex_verify` using the container's dedicated `lekhaly_tx_test` role.
+- Left the pre-existing `lekhaly_tx_verify` untouched after migration status showed a stale failed `20261209100000_company_profile_configuration` record and partial schema. Created a separate empty disposable database and applied all 68 migrations successfully.
+- Guarded PostgreSQL suite: 24/24 passed, zero skipped. Full API Jest: 31/31 suites and 190/190 tests passed, with guarded database scenarios enabled. Coverage includes landed cost across receipts, sales/purchase returns, six transaction forms, settlement allocations, advances/reversal, tenant and permission checks, and reconciliation.
+- Prisma schema validation and client generation, API TypeScript `--noEmit`, and API production build passed using the same process-scoped disposable URL.
+- The first full-suite invocation used an incorrect pnpm argument form and found no tests; reran with `pnpm exec jest --runInBand`, which passed. No assertion was weakened. Docker-required database access is now available for continued verification.
+- F27 review found the mobile settlement selector included opening balances on the opposite AR/AP side; the server rejected invalid direction, but the UI offered an ineligible choice. Added source-side filtering for receipt/sales-return versus payment/purchase-return allocations. `pnpm typecheck` in `apps/mobile` passed, and the guarded PostgreSQL suite was rerun: 24/24 passed. No `adb` executable is installed, so live device acceptance remains open.

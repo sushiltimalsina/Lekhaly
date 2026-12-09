@@ -4571,8 +4571,12 @@ function SettlementAllocationSheet({ source, token, baseCurrency, onClose }: {
     sales_return: ["sales_invoice"],
     purchase_return: ["purchase"]
   };
+  const requiredTargetSide = sourceType === "receipt" || sourceType === "sales_return"
+    ? "debit"
+    : sourceType === "payment" || sourceType === "purchase_return" ? "credit" : "";
   const availableSource = balances.find((row) => row.id === source.id && row.documentCurrency.toUpperCase() === baseCurrency)?.remainingAmount;
   const targets = balances.filter((row) => row.id !== source.id && row.documentCurrency.toUpperCase() === baseCurrency &&
+    row.balanceSide === requiredTargetSide &&
     (row.voucherType === "opening" || allowedTargets[sourceType]?.includes(row.voucherType)));
   const target = targets.find((row) => row.id === targetId);
 
