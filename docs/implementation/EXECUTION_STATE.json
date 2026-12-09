@@ -174,7 +174,7 @@
     "desktop_party_portal": "3/3 mocked portal tests passed, including CSV content/date range, duplicate warning and credit-limit warning",
     "desktop_settlement_and_identity": "Earlier 14/14 pass; later concurrent run failed with navigation timeouts and shared-artifact collisions, so clean full-suite result is unverified",
     "api_web_and_desktop_typechecks": "passed",
-    "purchase_return_value_adjustment": "13/13 focused API tests pass (DTO schema and calculation); API TypeScript passed; web TypeScript passed; API production build passed. No PostgreSQL re-run: Docker Desktop engine access was denied and no local listener was available; the prior integrated 24/24 PostgreSQL baseline remains historical, not new evidence for this change."
+    "purchase_return_value_adjustment": "13/13 focused API tests pass (DTO schema and calculation); full API Jest 165 passed and 24 guarded PostgreSQL tests skipped; API TypeScript, web TypeScript and API production build passed. No PostgreSQL re-run: Docker Desktop engine access was denied and no local listener was available; the prior integrated 24/24 PostgreSQL baseline remains historical, not new evidence for this change."
   },
   "latest_commit_reference": "632a3496",
   "latest_migration_status": "68 migrations applied from empty on isolated loopback PostgreSQL database lekhaly_tx_verify_full (127.0.0.1:55432). The same complete chain and all guarded PostgreSQL tests passed on disposable lekhaly_tx_verify_accept. lekhaly_accounting was never connected.",
