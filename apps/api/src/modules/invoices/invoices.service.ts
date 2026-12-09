@@ -1296,6 +1296,7 @@ export class InvoicesService {
               lotNo: scope.lotNo,
               expiryDate: scope.expiryDate,
               excludeExpired: itemRecord?.tracksExpiry === true || Boolean(scope.expiryDate),
+              excludeBlocked: itemRecord?.tracksBatch === true || itemRecord?.tracksLot === true || itemRecord?.tracksExpiry === true,
               movementDate: invoice.date
             });
             stockLedgerData.push({
@@ -1396,6 +1397,7 @@ export class InvoicesService {
               lotNo: scope.lotNo,
               expiryDate: scope.expiryDate,
               excludeExpired: itemRecord?.tracksExpiry === true || Boolean(scope.expiryDate),
+              excludeBlocked: itemRecord?.tracksBatch === true || itemRecord?.tracksLot === true || itemRecord?.tracksExpiry === true,
               movementDate: invoice.date
             });
             finalRate = Number(cost.unitCost.toString());

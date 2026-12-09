@@ -44,7 +44,8 @@ describe("InventoryService", () => {
       },
       landedCostAllocation: { aggregate: jest.fn() },
       company: { findUnique: jest.fn(), findFirst: jest.fn() },
-      $transaction: jest.fn()
+      $transaction: jest.fn(),
+      $queryRaw: jest.fn()
     };
     prisma.$transaction.mockImplementation((cb: any) => cb(prisma));
     prisma.inventorySettings.findUnique.mockResolvedValue({
@@ -116,7 +117,7 @@ describe("InventoryService", () => {
       costingMethod: "fifo",
       excludeExpired: true,
       movementDate: new Date("2026-12-09T00:00:00.000Z")
-    })).rejects.toThrow("Insufficient unexpired stock layers");
+    })).rejects.toThrow("Insufficient unexpired, non-quarantined stock layers");
     expect(prisma.inventoryLayer.update).toHaveBeenCalledTimes(1);
 
     prisma.inventoryLayer.findMany.mockResolvedValue([]);
@@ -126,7 +127,84 @@ describe("InventoryService", () => {
       qty: new Prisma.Decimal(1),
       excludeExpired: true,
       movementDate: new Date("2026-12-09T00:00:00.000Z")
-    })).rejects.toThrow("Cannot verify expiry eligibility without inventory layers");
+    })).rejects.toThrow("Cannot verify expiry and quarantine eligibility without inventory layers");
+  });
+
+  it("does not consume a quarantined batch/lot layer", async () => {
+    prisma.inventoryLayer = {
+      findMany: jest.fn().mockResolvedValue([{
+        id: "layer-quarantined", warehouseId: "warehouse-1", binId: null, batchNo: "B-1", lotNo: null,
+        expiryDate: null, remainingQty: new Prisma.Decimal(5), unitCost: new Prisma.Decimal(20)
+      }]),
+      update: jest.fn().mockResolvedValue({})
+    };
+    prisma.inventoryTrackedStockMaster = {
+      findMany: jest.fn().mockResolvedValue([{
+        warehouseId: "warehouse-1", binId: null, batchNo: "B-1", lotNo: null, expiryDate: null
+      }])
+    };
+
+    await expect(service.consumeInventoryCost(prisma, {
+      companyId: "company-1",
+      itemId: "item-1",
+      qty: new Prisma.Decimal(1),
+      excludeBlocked: true
+    })).rejects.toThrow("Insufficient unexpired, non-quarantined stock layers");
+    expect(prisma.inventoryLayer.update).not.toHaveBeenCalled();
+  });
+
+  it("preserves quarantine when tracked stock masters refresh from inventory layers", async () => {
+    const layer = {
+      warehouseId: "warehouse-1", binId: null, batchNo: "B-1", lotNo: null,
+      expiryDate: new Date("2026-12-10T00:00:00.000Z"), expiryDateBs: null,
+      _min: { receivedDate: new Date("2026-12-01T00:00:00.000Z") },
+      _max: { updatedAt: new Date("2026-12-08T00:00:00.000Z") },
+      _sum: { remainingQty: new Prisma.Decimal(5), totalCost: new Prisma.Decimal(100) },
+      _avg: { unitCost: new Prisma.Decimal(20) }
+    };
+    prisma.inventoryLayer = { groupBy: jest.fn().mockResolvedValue([layer]) };
+    prisma.inventoryTrackedStockMaster = {
+      findMany: jest.fn().mockResolvedValue([{ ...layer, status: "blocked" }]),
+      deleteMany: jest.fn().mockResolvedValue({ count: 1 }),
+      createMany: jest.fn().mockResolvedValue({ count: 1 })
+    };
+    prisma.company.findUnique.mockResolvedValue({ timezone: "UTC" });
+
+    await (service as any).refreshTrackedStockMaster(prisma, "company-1", "item-1");
+
+    expect(prisma.inventoryTrackedStockMaster.createMany).toHaveBeenCalledWith({
+      data: [expect.objectContaining({ status: "blocked", currentQty: new Prisma.Decimal(5), value: new Prisma.Decimal(100) })]
+    });
+  });
+
+  it("quarantines a selected tracked batch without posting an inventory or GL movement", async () => {
+    const expiryDate = new Date("2026-12-10T00:00:00.000Z");
+    prisma.inventoryLayer = { groupBy: jest.fn().mockResolvedValue([{
+      warehouseId: "warehouse-1", binId: null, batchNo: "B-1", lotNo: null,
+      expiryDate, expiryDateBs: null,
+      _min: { receivedDate: new Date("2026-12-01T00:00:00.000Z") },
+      _max: { updatedAt: new Date("2026-12-08T00:00:00.000Z") },
+      _sum: { remainingQty: new Prisma.Decimal(5), totalCost: new Prisma.Decimal(100) },
+      _avg: { unitCost: new Prisma.Decimal(20) }
+    }]) };
+    prisma.inventoryTrackedStockMaster = {
+      findMany: jest.fn().mockResolvedValue([]),
+      findFirst: jest.fn().mockResolvedValue({ id: "tracked-stock-1", currentQty: new Prisma.Decimal(5), expiryDate }),
+      deleteMany: jest.fn().mockResolvedValue({ count: 0 }),
+      createMany: jest.fn().mockResolvedValue({ count: 1 }),
+      update: jest.fn().mockResolvedValue({ id: "tracked-stock-1", status: "blocked" })
+    };
+
+    await service.setBatchLotDisposition(user, {
+      itemId: "item-1", warehouseId: "warehouse-1", binId: null,
+      batchNo: "B-1", lotNo: null, expiryDate, status: "blocked"
+    });
+
+    expect(prisma.inventoryTrackedStockMaster.update).toHaveBeenCalledWith({
+      where: { id: "tracked-stock-1" }, data: { status: "blocked" }
+    });
+    expect(prisma.stockLedger.create).not.toHaveBeenCalled();
+    expect(prisma.voucher.create).not.toHaveBeenCalled();
   });
 
   it("rejects landed cost allocations above the unallocated expense balance", async () => {

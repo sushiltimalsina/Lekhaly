@@ -6,6 +6,7 @@ import type { AuthUser } from "../../common/auth/auth.types";
 import {
   InventoryAlertsQuerySchema,
   BatchLotMasterQuerySchema,
+  BatchLotDispositionSchema,
   GoodsReceiptQuerySchema,
   GoodsReceiptSchema,
   InventoryPeriodCloseQuerySchema,
@@ -183,6 +184,15 @@ export class InventoryController {
     @Query(new ZodValidationPipe(BatchLotMasterQuerySchema)) query: any
   ) {
     return this.inventory.listBatchLotMaster(user, query);
+  }
+
+  @Post("batch-lots/disposition")
+  @RequirePerm("masters.write")
+  dispositionBatchLot(
+    @CurrentUser() user: AuthUser,
+    @Body(new ZodValidationPipe(BatchLotDispositionSchema)) body: any
+  ) {
+    return this.inventory.setBatchLotDisposition(user, body);
   }
 
   @Get("reorder-suggestions")

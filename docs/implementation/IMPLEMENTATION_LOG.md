@@ -455,3 +455,10 @@ Append entries chronologically. Do not rewrite earlier results.
 - Added migration `20261209130000_voucher_settlement_reversal_date` and additive optional `voucherDate` in the reversal API request.
 - Verification: Prisma Client regenerated; Prisma schema validation passed; party, voucher and inventory focused suites passed 51/51; API TypeScript check completed without diagnostics. Migration application and guarded PostgreSQL verification remain pending because the isolated database endpoint is unavailable.
 - PM18 remains in progress pending full mapping audit and guarded database reconciliation.
+
+## 2026-12-09 - F23 batch/lot quarantine custody
+
+- Added `POST /inventory/batch-lots/disposition` for an authorized company user to block or release a selected tracked batch/lot scope. It requires `masters.write`, resolves the exact company-owned tracked row, and rejects missing inventory workflow support.
+- A blocked scope remains in the tracked-stock master with its quantity and value unchanged. Refreshes preserve blocked status, including zero-quantity tombstones, and sales invoice/dispatch cost allocation excludes blocked layers. Release restores `expired` or `active` from expiry date using the company-local date.
+- This is a custody/saleability status only: it creates no voucher or stock-ledger movement and does not define non-saleable recoverable value. No frontend files or schema/migrations were changed.
+- Verification: inventory service 10/10; API TypeScript check completed without diagnostics. Guarded PostgreSQL runtime verification remains unavailable.

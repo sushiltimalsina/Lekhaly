@@ -1,6 +1,6 @@
 {
     "phase":  "Unified branch integration and finalization",
-    "current_task_id":  "PM18",
+    "current_task_id":  "F23",
     "current_task_status":  "IMPLEMENTED_UNVERIFIED",
     "parent_task_ids":  [
                             "F01",
@@ -94,8 +94,8 @@
                               "PM17":  "IMPLEMENTED_UNVERIFIED",
                               "PM18":  "IN_PROGRESS"
                           },
-    "last_completed_task":  "PM18 accounting-effective settlement reversal dates and F23 expired-stock issue protection",
-    "next_executable_task":  "Apply the new migration and rerun guarded PostgreSQL reconciliation when the isolated endpoint is available; continue PM18 mapping audit and executable F23 disposition/custody work without inferring valuation policy.",
+    "last_completed_task":  "F23 batch/lot quarantine custody API and sale/dispatch exclusion",
+    "next_executable_task":  "Run guarded PostgreSQL tests for quarantine and migration 20261209130000_voucher_settlement_reversal_date when the isolated endpoint is available; continue PM18 mapping audit and remaining executable F23/F32/F33 requirements without inferring valuation policy.",
     "completed_task_ids":  [
                                "F02",
                                "F03",
@@ -179,16 +179,16 @@
                                          "production_builds_current":  "API, web and desktop passed.",
                                          "company_configuration_web":  "Mocked Playwright 2/2; exact section order plus normalized create/edit/delete, pending, validation and duplicate conflict.",
                                          "company_configuration_desktop":  "Mocked Playwright 1/1; exact section order plus normalized create/edit/delete.",
-                                         "inventory_expiry_unit":  "7/7 inventory.service.spec.ts; expired, expiry-day, unexpired and missing-layer behavior.",
+                                         "inventory_expiry_unit":  "10/10 inventory.service.spec.ts; expiry eligibility, quarantine persistence, custody-only disposition, and landed-cost unit cases.",
                                          "party_reconciliation_unit_current":  "19/19 parties.service.spec.ts; historical aging, company-local cutoffs, dated/unaged balances and GL/subledger profile reconciliation.",
                                          "party_voucher_inventory_focused":  "51/51 across parties.service.spec.ts, vouchers.service.spec.ts and inventory.service.spec.ts after effective reversal dates and expiry eligibility changes.",
                                          "prisma_client_current":  "Generated successfully after adding VoucherSettlementAllocation.reversalDate.",
                                          "prisma_validation_current":  "Passed with isolated disposable test DATABASE_URL; no database connection performed.",
                                          "api_typescript_current":  "tsc --noEmit --incremental false -p tsconfig.json completed without diagnostics."
                                      },
-    "latest_commit_reference":  "70864c8e",
+    "latest_commit_reference":  "pending",
     "latest_migration_status":  "68 migration directories are present, including 20261209130000_voucher_settlement_reversal_date. Prisma schema validates; migration has not been applied because isolated PostgreSQL is unreachable.",
-    "resumption_instructions":  "Continue on codex/unified-finalization from latest HEAD. F23 expiry issue protection is committed in 74d9630b; PM18 effective reversal dates and fiscal-session validation are committed in 70864c8e. Apply migration 20261209130000_voucher_settlement_reversal_date and run guarded PostgreSQL verification when the isolated database returns. Never access lekhaly_accounting.",
+    "resumption_instructions":  "Continue on codex/unified-finalization from latest HEAD. F23 expiry issue protection is committed in 74d9630b; PM18 effective reversal dates and fiscal-session validation are committed in 70864c8e. Current uncommitted F23 work adds blocked batch/lot custody status. Apply migration 20261209130000_voucher_settlement_reversal_date and run guarded PostgreSQL verification when the isolated database returns. Never access lekhaly_accounting.",
     "party_master_task_ids":  [
                                   "PM01",
                                   "PM02",
