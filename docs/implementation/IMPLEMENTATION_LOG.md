@@ -468,3 +468,8 @@ Append entries chronologically. Do not rewrite earlier results.
 
 - Extended `GET /reports/party-aging` receivable/payable aggregate objects additively with per-party unapplied-credit details and total unapplied-credit amounts. Existing rows, legacy net buckets, gross AR/AP control balances, unaged openings, and CSV/XLSX exports remain compatible.
 - Verification: reports service 9/9; API TypeScript check completed without diagnostics. PostgreSQL report-to-GL reconciliation remains pending.
+
+## 2026-12-09 - F33 inventory disposition authorization
+
+- Added explicit controller metadata tests for `masters.write` on batch/lot and serial disposition endpoints and `masters.read` on batch/lot and serial movement reads. Added a tenant-isolation regression proving a serial from another company returns not-found and is not mutated.
+- Verification: inventory service/controller and reports focused suites passed 24/24; API TypeScript check completed without diagnostics. Broader authorization and concurrency regression remains open.

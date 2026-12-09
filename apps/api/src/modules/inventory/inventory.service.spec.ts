@@ -236,6 +236,17 @@ describe("InventoryService", () => {
     expect(prisma.voucher.create).not.toHaveBeenCalled();
   });
 
+  it("does not reveal or mutate a serial owned by another company", async () => {
+    prisma.serialNumber.findFirst.mockResolvedValue(null);
+
+    await expect(service.setSerialDisposition(user, "foreign-serial-id", "quarantined"))
+      .rejects.toThrow("Serial number not found");
+    expect(prisma.serialNumber.findFirst).toHaveBeenCalledWith(expect.objectContaining({
+      where: { id: "foreign-serial-id", companyId: "company-1" }
+    }));
+    expect(prisma.serialNumber.updateMany).not.toHaveBeenCalled();
+  });
+
   it("rejects landed cost allocations above the unallocated expense balance", async () => {
     prisma.voucher.findFirst
       .mockResolvedValueOnce({ id: "expense-1", voucherNumber: "EX-1", lines: [{ debit: new Prisma.Decimal(100) }] })
