@@ -1690,7 +1690,7 @@ export class InvoicesService {
         items: {
           include: {
             item: { select: { id: true, name: true, hsCode: true, productType: true, size: true, model: true, brand: true, unit: true, type: true, trackInventory: true, isSerialized: true } },
-            returnLines: { where: { invoice: { companyId: user.companyId, status: "posted" } }, select: { qty: true, amount: true } },
+            returnLines: { where: { invoice: { companyId: user.companyId, status: "posted" } }, select: { qty: true, amount: true, serialNumbers: true } },
             taxes: { include: { taxCode: true } }
           }
         },
@@ -1703,21 +1703,27 @@ export class InvoicesService {
       invoiceNumber: invoice.invoiceNo || invoice.voucher?.voucherNumber || null,
       referenceNo: invoice.referenceNo || invoice.voucher?.referenceNo || null,
       partyName: invoice.party?.name || invoice.voucher?.party?.name || null,
-      items: invoice.items.map(({ returnLines, ...it }) => ({
-        ...it,
-        returnedQty: sumDecimals(returnLines, (line) => line.qty),
-        returnableQty: it.qty.sub(sumDecimals(returnLines, (line) => line.qty)),
-        returnedAmount: sumDecimals(returnLines, (line) => line.amount),
-        returnableAmount: Prisma.Decimal.max(it.amount.sub(sumDecimals(returnLines, (line) => line.amount)), new Prisma.Decimal(0)),
-        itemName: it.item?.name ?? undefined,
-        hsCode: it.item?.hsCode ?? undefined,
-        taxBreakdown: it.taxes?.map((t: any) => ({
-          taxCodeId: t.taxCodeId,
-          name: t.taxCode?.name,
-          rate: t.taxCode?.rate,
-          taxAmount: t.taxAmount
-        }))
-      }))
+      items: invoice.items.map(({ returnLines, ...it }) => {
+        const returnedSerialNumbers = returnLines.flatMap((line) => line.serialNumbers ?? []);
+        const returnedSerialSet = new Set(returnedSerialNumbers.map((serial) => serial.toLowerCase()));
+        return {
+          ...it,
+          returnedQty: sumDecimals(returnLines, (line) => line.qty),
+          returnableQty: it.qty.sub(sumDecimals(returnLines, (line) => line.qty)),
+          returnedAmount: sumDecimals(returnLines, (line) => line.amount),
+          returnableAmount: Prisma.Decimal.max(it.amount.sub(sumDecimals(returnLines, (line) => line.amount)), new Prisma.Decimal(0)),
+          returnedSerialNumbers,
+          returnableSerialNumbers: it.serialNumbers.filter((serial) => !returnedSerialSet.has(serial.toLowerCase())),
+          itemName: it.item?.name ?? undefined,
+          hsCode: it.item?.hsCode ?? undefined,
+          taxBreakdown: it.taxes?.map((t: any) => ({
+            taxCodeId: t.taxCodeId,
+            name: t.taxCode?.name,
+            rate: t.taxCode?.rate,
+            taxAmount: t.taxAmount
+          }))
+        };
+      })
     };
   }
 

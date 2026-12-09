@@ -118,8 +118,8 @@ type InvoiceDraftInput = {
   receivableAccountId: string;
   originalInvoiceId?: string;
   returnReason?: string;
-  returnStockMode?: "financial_only";
-  items: Array<{ itemId: string; description: string; qty: number; rate: number; taxCodeIds?: string[]; originalLineId?: string }>;
+  returnStockMode?: "financial_only" | "physical";
+  items: Array<{ itemId: string; description: string; qty: number; rate: number; taxCodeIds?: string[]; originalLineId?: string; warehouseId?: string; serialNumbers?: string[] }>;
   sundries?: Array<{ billSundryId: string; name: string; type: "less"; amount: number }>;
   memo?: string;
   additionalNote?: string;
@@ -1837,11 +1837,12 @@ export default function App() {
         onStockTransfer={() => { setActionOpen(false); setInventoryAction("transfer"); }} />
       {saleDocumentType === "sales_return" && saleOpen && token
         ? <SalesReturnSheet token={token} saving={savingSale} calendar={preferences.calendar} language={preferences.language}
-          devanagariDigits={preferences.devanagariDigits} onClose={() => setSaleOpen(false)} onSave={createSaleDraft} />
+          devanagariDigits={preferences.devanagariDigits} warehouses={warehouses} onClose={() => setSaleOpen(false)} onSave={createSaleDraft} />
         : <SaleSheet visible={saleOpen} documentType="sales" calendar={preferences.calendar} language={preferences.language} devanagariDigits={preferences.devanagariDigits} palette={{ ...C }}
           onClose={() => setSaleOpen(false)} catalog={saleCatalog} parties={partyList} items={itemList} online={isOnline} saving={savingSale} onSave={createSaleDraft} />}
       {purchaseReturnOpen && token && <PurchaseReturnSheet token={token} saving={savingTransaction}
         calendar={preferences.calendar} language={preferences.language} devanagariDigits={preferences.devanagariDigits}
+        warehouses={warehouses}
         onClose={() => setPurchaseReturnOpen(false)} onSave={savePurchaseReturn} />}
       <TransactionSheet visible={transactionOpen} onClose={() => setTransactionOpen(false)} kind={transactionKind}
         calendar={preferences.calendar} language={preferences.language} devanagariDigits={preferences.devanagariDigits} palette={{ ...C }} catalog={saleCatalog} parties={partyList} online={isOnline} saving={savingTransaction}
@@ -3105,12 +3106,13 @@ function InventoryMovementSheet({ visible, kind, calendar, language, devanagariD
   </ScrollView></View></KeyboardAvoidingView></View></Modal>;
 }
 
-function SalesReturnSheet({ token, saving, calendar, language, devanagariDigits, onClose, onSave }: {
+function SalesReturnSheet({ token, saving, calendar, language, devanagariDigits, warehouses, onClose, onSave }: {
   token: string;
   saving: boolean;
   calendar: AppPreferences["calendar"];
   language: AppPreferences["language"];
   devanagariDigits: boolean;
+  warehouses: RecordRow[];
   onClose: () => void;
   onSave: (draft: InvoiceDraftInput) => void;
 }) {
@@ -3118,6 +3120,9 @@ function SalesReturnSheet({ token, saving, calendar, language, devanagariDigits,
   const [options, setOptions] = useState<RecordRow[]>([]);
   const [invoice, setInvoice] = useState<RecordRow | null>(null);
   const [quantities, setQuantities] = useState<Record<string, string>>({});
+  const [warehouseIds, setWarehouseIds] = useState<Record<string, string>>({});
+  const [selectedSerials, setSelectedSerials] = useState<Record<string, string[]>>({});
+  const [mode, setMode] = useState<"financial_only" | "physical">("financial_only");
   const [reason, setReason] = useState("");
   const [date, setDate] = useState(localIsoDate());
   const [error, setError] = useState("");
@@ -3139,7 +3144,7 @@ function SalesReturnSheet({ token, saving, calendar, language, devanagariDigits,
     setLoading(true);
     setError("");
     setInvoice(null);
-    setQuantities({});
+    setQuantities({}); setWarehouseIds({}); setSelectedSerials({});
     try {
       setInvoice(await api<RecordRow>(`/invoices/${originalId}`, {}, token));
     } catch (err) {
@@ -3165,7 +3170,17 @@ function SalesReturnSheet({ token, saving, calendar, language, devanagariDigits,
         setError(`Check the available quantity for ${line.description || line.itemName || "the selected item"}.`);
         return;
       }
-      items.push({ originalLineId: line.id, itemId: line.itemId, description: line.description ?? "", qty, rate: Number(line.rate) });
+      const tracked = mode === "physical" && line.item?.type !== "services" && line.item?.trackInventory !== false;
+      const warehouseId = warehouseIds[line.id] || line.warehouseId || "";
+      if (tracked && warehouses.length > 0 && !warehouseId) {
+        setError(`Choose the warehouse for ${line.description || line.itemName || "the selected item"}.`); return;
+      }
+      const serialNumbers = selectedSerials[line.id] || [];
+      if (tracked && line.item?.isSerialized && (!Number.isInteger(qty) || serialNumbers.length !== qty)) {
+        setError(`Select exactly ${qty} available serial numbers for ${line.description || line.itemName || "the selected item"}.`); return;
+      }
+      items.push({ originalLineId: line.id, itemId: line.itemId, description: line.description ?? "", qty, rate: Number(line.rate),
+        ...(tracked ? { warehouseId: warehouseId || undefined, serialNumbers } : {}) });
     }
     if (!items.length) {
       setError("Enter a quantity on at least one original invoice line.");
@@ -3173,7 +3188,7 @@ function SalesReturnSheet({ token, saving, calendar, language, devanagariDigits,
     }
     void onSave({
       type: "sales_return", partyId: invoice.partyId, receivableAccountId: invoice.receivableAccountId,
-      originalInvoiceId: invoice.id, returnReason: reason, returnStockMode: "financial_only", date, items
+      originalInvoiceId: invoice.id, returnReason: reason, returnStockMode: mode, date, items
     });
   }
 
@@ -3182,10 +3197,12 @@ function SalesReturnSheet({ token, saving, calendar, language, devanagariDigits,
       <View style={s.formSheet}>
         <View style={s.sheetHandle} />
         <View style={s.sheetHeading}><View><Text style={s.sheetTitle}>Sales return</Text>
-          <Text style={s.sheetSubtitle}>Create a financial credit against a posted invoice.</Text></View>
+          <Text style={s.sheetSubtitle}>{mode === "physical" ? "Return eligible goods to saleable inventory." : "Create a financial credit against a posted invoice."}</Text></View>
           <Pressable accessibilityLabel="Close sales return" onPress={onClose} style={s.closeButton}><Ionicons name="close" size={19} color={C.muted} /></Pressable>
         </View>
         <ScrollView contentContainerStyle={s.formScroll} keyboardShouldPersistTaps="handled">
+          <Text style={s.formSection}>RETURN TREATMENT</Text>
+          <View style={s.choiceRail}>{([["financial_only", "Value Adjustment"], ["physical", "Stock Return"]] as const).map(([value, label]) => <Pressable key={value} accessibilityRole="radio" accessibilityState={{ selected: mode === value }} onPress={() => setMode(value)} style={[s.choiceChip, mode === value && s.choiceChipActive]}><Text style={[s.choiceText, mode === value && s.choiceTextActive]}>{label}</Text></Pressable>)}</View>
           <CalendarDatePicker value={date} calendar={calendar} language={language} devanagariDigits={devanagariDigits}
             palette={{ ...C }} onChange={setDate} label="Return date" />
           <Field label="Original invoice" value={query} onChangeText={setQuery} placeholder="Search by invoice number" />
@@ -3204,12 +3221,29 @@ function SalesReturnSheet({ token, saving, calendar, language, devanagariDigits,
               <Text style={s.itemChoicePrice}>{line.returnableQty ?? line.qty} available · {money(line.rate)} per unit</Text>
               <Field label="Return quantity" value={quantities[line.id] ?? ""} keyboardType="decimal-pad" placeholder="0"
                 onChangeText={(qty) => setQuantities((previous) => ({ ...previous, [line.id]: qty }))} />
+              {mode === "physical" && line.item?.type !== "services" && line.item?.trackInventory !== false && <>
+                {warehouses.length > 0 && <>
+                <Text style={s.formSection}>RETURN WAREHOUSE</Text>
+                <View style={s.choiceRail}>{warehouses.map((warehouse) => <Pressable key={warehouse.id} accessibilityRole="radio" accessibilityState={{ selected: (warehouseIds[line.id] || line.warehouseId) === warehouse.id }} onPress={() => setWarehouseIds((previous) => ({ ...previous, [line.id]: warehouse.id }))} style={[s.choiceChip, (warehouseIds[line.id] || line.warehouseId) === warehouse.id && s.choiceChipActive]}><Text style={[s.choiceText, (warehouseIds[line.id] || line.warehouseId) === warehouse.id && s.choiceTextActive]}>{warehouse.name}</Text></Pressable>)}</View>
+                </>}
+                {(line.batchNo || line.lotNo || line.expiryDateBs || line.expiryDate) && <Text style={s.itemChoicePrice}>{[line.batchNo && `Batch ${line.batchNo}`, line.lotNo && `Lot ${line.lotNo}`, (line.expiryDateBs || line.expiryDate) && `Expiry ${line.expiryDateBs || String(line.expiryDate).slice(0, 10)}`].filter(Boolean).join(" · ")}</Text>}
+                {line.item?.isSerialized && <>
+                  <Text style={s.formSection}>SELECT SERIAL NUMBERS TO RETURN</Text>
+                  <View style={s.choiceRail}>{(line.returnableSerialNumbers || []).map((serial: string) => {
+                    const selected = (selectedSerials[line.id] || []).includes(serial);
+                    return <Pressable key={serial} accessibilityRole="checkbox" accessibilityState={{ checked: selected }} onPress={() => setSelectedSerials((previous) => {
+                      const current = previous[line.id] || [];
+                      return { ...previous, [line.id]: selected ? current.filter((value) => value !== serial) : [...current, serial] };
+                    })} style={[s.choiceChip, selected && s.choiceChipActive]}><Text style={[s.choiceText, selected && s.choiceTextActive]}>{serial}</Text></Pressable>;
+                  })}</View>
+                </>}
+              </>}
             </View>)}
             <Field label="Return reason" value={reason} onChangeText={setReason} placeholder="Reason for the adjustment" />
           </>}
           {!!error && <Text accessibilityRole="alert" style={{ color: C.red }}>{error}</Text>}
           <Pressable accessibilityRole="button" style={s.primaryButton} disabled={!invoice || loading || saving} onPress={save}>
-            <Text style={{ color: "#fff", fontWeight: "700" }}>{saving ? "Saving…" : "Save return draft"}</Text>
+            <Text style={{ color: "#fff", fontWeight: "700" }}>{saving ? "Saving…" : mode === "physical" ? "Save Stock Return" : "Save Value Adjustment"}</Text>
           </Pressable>
         </ScrollView>
       </View>
@@ -3217,12 +3251,13 @@ function SalesReturnSheet({ token, saving, calendar, language, devanagariDigits,
   </Modal>;
 }
 
-function PurchaseReturnSheet({ token, saving, calendar, language, devanagariDigits, onClose, onSave }: {
+function PurchaseReturnSheet({ token, saving, calendar, language, devanagariDigits, warehouses, onClose, onSave }: {
   token: string;
   saving: boolean;
   calendar: AppPreferences["calendar"];
   language: AppPreferences["language"];
   devanagariDigits: boolean;
+  warehouses: RecordRow[];
   onClose: () => void;
   onSave: (payload: RecordRow) => void;
 }) {
@@ -3230,6 +3265,9 @@ function PurchaseReturnSheet({ token, saving, calendar, language, devanagariDigi
   const [options, setOptions] = useState<RecordRow[]>([]);
   const [purchase, setPurchase] = useState<RecordRow | null>(null);
   const [quantities, setQuantities] = useState<Record<string, string>>({});
+  const [warehouseIds, setWarehouseIds] = useState<Record<string, string>>({});
+  const [selectedSerials, setSelectedSerials] = useState<Record<string, string[]>>({});
+  const [mode, setMode] = useState<"financial_only" | "physical">("financial_only");
   const [reason, setReason] = useState("");
   const [creditNo, setCreditNo] = useState("");
   const [creditDate, setCreditDate] = useState(localIsoDate());
@@ -3253,7 +3291,7 @@ function PurchaseReturnSheet({ token, saving, calendar, language, devanagariDigi
   ));
 
   async function select(id: string) {
-    setLoading(true); setError(""); setPurchase(null); setQuantities({});
+    setLoading(true); setError(""); setPurchase(null); setQuantities({}); setWarehouseIds({}); setSelectedSerials({});
     try { setPurchase(await api<RecordRow>(`/vouchers/${id}`, {}, token)); }
     catch (err) { setError(apiMessage(err)); }
     finally { setLoading(false); }
@@ -3273,7 +3311,17 @@ function PurchaseReturnSheet({ token, saving, calendar, language, devanagariDigi
       if (!Number.isFinite(qty) || qty <= 0 || qty > Number(line.returnableQty ?? line.qty)) {
         setError(`Check the available quantity for ${line.description || line.item?.name || "the selected item"}.`); return;
       }
-      lines.push({ originalLineId: line.id, itemId: line.itemId, qty });
+      const tracked = mode === "physical" && line.item?.type !== "services" && line.item?.trackInventory !== false;
+      const warehouseId = warehouseIds[line.id] || line.warehouseId || "";
+      if (tracked && warehouses.length > 0 && !warehouseId) {
+        setError(`Choose the warehouse for ${line.description || line.item?.name || "the selected item"}.`); return;
+      }
+      const serialNumbers = selectedSerials[line.id] || [];
+      if (tracked && line.item?.isSerialized && (!Number.isInteger(qty) || serialNumbers.length !== qty)) {
+        setError(`Select exactly ${qty} available serial numbers for ${line.description || line.item?.name || "the selected item"}.`); return;
+      }
+      lines.push({ originalLineId: line.id, itemId: line.itemId, qty,
+        ...(tracked ? { warehouseId: warehouseId || undefined, serialNumbers } : {}) });
     }
     if (!lines.length) { setError("Enter a quantity on at least one original purchase line."); return; }
     if (requiresCreditNote && !creditNo.trim()) {
@@ -3281,7 +3329,7 @@ function PurchaseReturnSheet({ token, saving, calendar, language, devanagariDigi
     }
     onSave({
       voucherType: "purchase_return", partyId: purchase.partyId, originalPurchaseId: purchase.id,
-      returnReason: reason.trim(), returnStockMode: "financial_only", voucherDate: new Date(`${date}T12:00:00.000Z`).toISOString(),
+      returnReason: reason.trim(), returnStockMode: mode, voucherDate: new Date(`${date}T12:00:00.000Z`).toISOString(),
       voucherDateBs: bsDateForAd(date), lines,
       ...(requiresCreditNote ? { supplierCreditNoteNo: creditNo.trim(), supplierCreditNoteDate: new Date(`${creditDate}T12:00:00.000Z`).toISOString() } : {})
     });
@@ -3290,9 +3338,13 @@ function PurchaseReturnSheet({ token, saving, calendar, language, devanagariDigi
   return <Modal transparent visible animationType="slide" onRequestClose={onClose}>
     <View style={s.formModal}><KeyboardAvoidingView style={s.formKeyboard} behavior={Platform.OS === "ios" ? "padding" : undefined}>
       <View style={s.formSheet}><View style={s.sheetHandle} />
-        <View style={s.sheetHeading}><View><Text style={s.sheetTitle}>Purchase return</Text><Text style={s.sheetSubtitle}>Create a financial supplier credit against a posted purchase.</Text></View>
+        <View style={s.sheetHeading}><View><Text style={s.sheetTitle}>Purchase return</Text><Text style={s.sheetSubtitle}>{mode === "physical" ? "Return eligible goods to the supplier from current stock." : "Create a financial supplier credit against a posted purchase."}</Text></View>
           <Pressable accessibilityLabel="Close purchase return" onPress={onClose} style={s.closeButton}><Ionicons name="close" size={19} color={C.muted} /></Pressable></View>
         <ScrollView contentContainerStyle={s.formScroll} keyboardShouldPersistTaps="handled">
+          <Text style={s.formSection}>RETURN TREATMENT</Text>
+          <View style={s.choiceRail}>
+            {([["financial_only", "Value Adjustment"], ["physical", "Stock Return"]] as const).map(([value, label]) => <Pressable key={value} accessibilityRole="radio" accessibilityState={{ selected: mode === value }} onPress={() => setMode(value)} style={[s.choiceChip, mode === value && s.choiceChipActive]}><Text style={[s.choiceText, mode === value && s.choiceTextActive]}>{label}</Text></Pressable>)}
+          </View>
           <CalendarDatePicker value={date} calendar={calendar} language={language} devanagariDigits={devanagariDigits} palette={{ ...C }} onChange={setDate} label="Return date" />
           <Field label="Original purchase" value={query} onChangeText={setQuery} placeholder="Search by purchase number, supplier, or memo" />
           {loading && <ActivityIndicator color={C.blue} />}
@@ -3307,6 +3359,23 @@ function PurchaseReturnSheet({ token, saving, calendar, language, devanagariDigi
               <Text style={s.itemChoiceName}>{line.description || line.item?.name || "Item"}</Text>
               <Text style={s.itemChoicePrice}>{line.returnableQty ?? line.qty} available</Text>
               <Field label="Return quantity" value={quantities[line.id] ?? ""} keyboardType="decimal-pad" placeholder="0" onChangeText={(qty) => setQuantities((previous) => ({ ...previous, [line.id]: qty }))} />
+              {mode === "physical" && line.item?.type !== "services" && line.item?.trackInventory !== false && <>
+                {warehouses.length > 0 && <>
+                <Text style={s.formSection}>RETURN WAREHOUSE</Text>
+                <View style={s.choiceRail}>{warehouses.map((warehouse) => <Pressable key={warehouse.id} accessibilityRole="radio" accessibilityState={{ selected: (warehouseIds[line.id] || line.warehouseId) === warehouse.id }} onPress={() => setWarehouseIds((previous) => ({ ...previous, [line.id]: warehouse.id }))} style={[s.choiceChip, (warehouseIds[line.id] || line.warehouseId) === warehouse.id && s.choiceChipActive]}><Text style={[s.choiceText, (warehouseIds[line.id] || line.warehouseId) === warehouse.id && s.choiceTextActive]}>{warehouse.name}</Text></Pressable>)}</View>
+                </>}
+                {(line.batchNo || line.lotNo || line.expiryDateBs || line.expiryDate) && <Text style={s.itemChoicePrice}>{[line.batchNo && `Batch ${line.batchNo}`, line.lotNo && `Lot ${line.lotNo}`, (line.expiryDateBs || line.expiryDate) && `Expiry ${line.expiryDateBs || String(line.expiryDate).slice(0, 10)}`].filter(Boolean).join(" · ")}</Text>}
+                {line.item?.isSerialized && <>
+                  <Text style={s.formSection}>SELECT SERIAL NUMBERS TO RETURN</Text>
+                  <View style={s.choiceRail}>{(line.returnableSerialNumbers || []).map((serial: string) => {
+                    const selected = (selectedSerials[line.id] || []).includes(serial);
+                    return <Pressable key={serial} accessibilityRole="checkbox" accessibilityState={{ checked: selected }} onPress={() => setSelectedSerials((previous) => {
+                      const current = previous[line.id] || [];
+                      return { ...previous, [line.id]: selected ? current.filter((value) => value !== serial) : [...current, serial] };
+                    })} style={[s.choiceChip, selected && s.choiceChipActive]}><Text style={[s.choiceText, selected && s.choiceTextActive]}>{serial}</Text></Pressable>;
+                  })}</View>
+                </>}
+              </>}
             </View>)}
             <Field label="Return reason" value={reason} onChangeText={setReason} placeholder="Reason for the supplier credit" />
             {requiresCreditNote && <>
@@ -3315,7 +3384,7 @@ function PurchaseReturnSheet({ token, saving, calendar, language, devanagariDigi
             </>}
           </>}
           {!!error && <Text accessibilityRole="alert" style={{ color: C.red }}>{error}</Text>}
-          <Pressable accessibilityRole="button" style={s.primaryButton} disabled={!purchase || loading || saving} onPress={save}><Text style={{ color: "#fff", fontWeight: "700" }}>{saving ? "Saving…" : "Save purchase return"}</Text></Pressable>
+          <Pressable accessibilityRole="button" style={s.primaryButton} disabled={!purchase || loading || saving} onPress={save}><Text style={{ color: "#fff", fontWeight: "700" }}>{saving ? "Saving…" : mode === "physical" ? "Save Stock Return" : "Save Value Adjustment"}</Text></Pressable>
         </ScrollView>
       </View>
     </KeyboardAvoidingView></View>
