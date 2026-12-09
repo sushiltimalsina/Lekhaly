@@ -49,6 +49,15 @@ export default function VouchersListPage() {
   const [loading, setLoading] = React.useState(true);
   const [vouchers, setVouchers] = React.useState<any[]>([]);
   const [selectedIds, setSelectedIds] = React.useState<string[]>([]);
+  const detailPathForVoucher = (voucher: any) => {
+    switch (voucher.voucherType) {
+      case "sales_invoice": return voucher.invoice?.id ? `/sales/${voucher.invoice.id}` : `/vouchers/view/${voucher.id}`;
+      case "sales_return": return voucher.invoice?.id ? `/sales-return/${voucher.invoice.id}` : `/vouchers/view/${voucher.id}`;
+      case "purchase": return `/purchase/${voucher.id}`;
+      case "purchase_return": return `/purchase-return/${voucher.id}`;
+      default: return `/vouchers/view/${voucher.id}`;
+    }
+  };
   const [selectionMode, setSelectionMode] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
 
@@ -251,7 +260,7 @@ export default function VouchersListPage() {
                     return (
                       <tr
                         key={v.id}
-                        onClick={() => navigate(`/vouchers/view/${v.id}`)}
+                        onClick={() => navigate(detailPathForVoucher(v))}
                         className="group cursor-pointer hover:bg-indigo-50/20 dark:hover:bg-indigo-900/10 transition-colors"
                       >
                         {selectionMode && <td className={`px-6 ${py} whitespace-nowrap`} onClick={(event) => event.stopPropagation()}><input type="checkbox" aria-label={`Select ${v.voucherNumber || v.id}`} checked={selectedIds.includes(v.id)} onChange={(event) => setSelectedIds((current) => event.target.checked ? [...current, v.id] : current.filter((id) => id !== v.id))} /></td>}
