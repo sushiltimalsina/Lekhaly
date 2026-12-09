@@ -37,8 +37,8 @@ Statuses reflect verified evidence, not presence of a UI or schema field.
 | F31 | P3 | CBMS | Official spec/approval | Integrate only documented APIs | Status/retry UI | No unauthorized live submission | Contract tests | BLOCKED_EXTERNAL | Official docs, authorization, credentials |
 | F32 | P3 | Reporting reconciliation | F02-F23 | Open balance/ledger reports | Reconciliation UI | Party aging aggregates separate AR/AP balances, unaged opening amounts, control totals, and unapplied credits while preserving prior fields | Reports service unit tests 9/9; PostgreSQL report/GL reconciliation pending | IN_PROGRESS | `reports.service.ts`; no GL/subledger equality claim without fresh PostgreSQL verification |
 | F33 | P3 | Security verification | All flows | Tenant/permission/concurrency audit | Permission states | Quarantine routes enforce masters.write; tracked serial/batch reads enforce masters.read; foreign-company serial IDs return not-found without mutation | Focused security metadata and tenant tests 4/4 | IN_PROGRESS | Broader flow-wide authorization/concurrency matrix still pending |
-| F34 | P3 | Builds/migrations | All changes | Production build, drift checks | Web/desktop/mobile build | N/A | Build + migration | NOT_STARTED | Workspace scripts |
-| F35 | P3 | Final regression/audit | All tasks | End-to-end | All platforms | All dimensions | Full suite | NOT_STARTED | After task completion |
+| F34 | P3 | Builds/migrations | All changes | Production build, drift checks | Web/desktop/mobile build | N/A | Static migration audit found no destructive SQL in current chain; fresh empty/upgrade apply is blocked on isolated PostgreSQL | IN_PROGRESS | Latest migration 20261209130000_voucher_settlement_reversal_date is additive and nullable |
+| F35 | P3 | Final regression/audit | All tasks | End-to-end | All platforms | All dimensions | API Jest 169 passed, 25 guarded PostgreSQL tests skipped (30/31 suites); cross-platform and database regression pending | IN_PROGRESS | Skipped DB scenarios are not counted as passes |
 
 ## Party Master and Subledger backlog (additional to the 35 F parent groups)
 

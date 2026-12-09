@@ -1,6 +1,6 @@
 {
     "phase":  "Unified branch integration and finalization",
-    "current_task_id":  "F33",
+    "current_task_id":  "F35",
     "current_task_status":  "IMPLEMENTED_UNVERIFIED",
     "parent_task_ids":  [
                             "F01",
@@ -73,8 +73,8 @@
                               "F31":  "BLOCKED_EXTERNAL",
                               "F32":  "IN_PROGRESS",
                               "F33":  "IN_PROGRESS",
-                              "F34":  "NOT_STARTED",
-                              "F35":  "NOT_STARTED",
+                              "F34":  "IN_PROGRESS",
+                              "F35":  "IN_PROGRESS",
                               "PM01":  "IN_PROGRESS",
                               "PM02":  "IN_PROGRESS",
                               "PM03":  "IN_PROGRESS",
@@ -94,8 +94,8 @@
                               "PM17":  "IMPLEMENTED_UNVERIFIED",
                               "PM18":  "IN_PROGRESS"
                           },
-    "last_completed_task":  "F33 inventory disposition route authorization and serial tenant-isolation tests",
-    "next_executable_task":  "Continue the F33 permission/tenant/concurrency matrix and F34 migration safety; run PostgreSQL report-to-GL and disposition verification when isolated DB access returns. Continue PM18 mapping audit.",
+    "last_completed_task":  "F35 fresh full API Jest regression and F34 static migration safety scan",
+    "next_executable_task":  "Run fresh empty/upgrade migrations and guarded PostgreSQL reconciliation when the isolated DB returns; rerun API production build and cross-platform regression after final implementation slices. Continue PM18 mapping audit and remaining F/PM acceptance.",
     "completed_task_ids":  [
                                "F02",
                                "F03",
@@ -172,7 +172,7 @@
                                          "desktop_party_portal":  "3/3 mocked portal tests passed, including CSV content/date range, duplicate warning and credit-limit warning",
                                          "desktop_settlement_and_identity":  "Earlier 14/14 pass; later concurrent run failed with navigation timeouts and shared-artifact collisions, so clean full-suite result is unverified",
                                          "api_web_and_desktop_typechecks":  "passed",
-                                         "api_jest_unified":  "159 passed; 25 skipped; 29/30 suites. Guarded DB tests skipped because the database guard was disabled.",
+                                         "api_jest_unified":  "169 passed; 25 guarded PostgreSQL tests skipped; 30/31 suites. Skips are not passes.",
                                          "guarded_postgresql_current":  "Blocked before scenario assertions: 127.0.0.1:55432 unreachable.",
                                          "prisma_validation_current":  "Passed with explicit disposable test URL.",
                                          "typescript_current":  "API, web, desktop and mobile passed.",
@@ -185,13 +185,14 @@
                                          "reports_party_aging_unit":  "9/9 reports.service.spec.ts including additive party-aging unapplied-credit aggregates and legacy report compatibility.",
                                          "security_inventory_and_reports_focused":  "24/24 across inventory service/controller and reports suites; includes route permission metadata and foreign-tenant serial isolation.",
                                          "five_suite_accounting_regression":  "68/68 across parties, vouchers, inventory service/controller and reports suites.",
+                                         "api_jest_full_current":  "169 passed, 25 guarded PostgreSQL cases skipped, 30/31 suites.",
                                          "prisma_client_current":  "Generated successfully after adding VoucherSettlementAllocation.reversalDate.",
                                          "prisma_validation_current":  "Passed with isolated disposable test DATABASE_URL; no database connection performed.",
                                          "api_typescript_current":  "tsc --noEmit --incremental false -p tsconfig.json completed without diagnostics."
                                      },
-    "latest_commit_reference":  "b0b1e8ad",
+    "latest_commit_reference":  "pending",
     "latest_migration_status":  "68 migration directories are present, including 20261209130000_voucher_settlement_reversal_date. Prisma schema validates; migration has not been applied because isolated PostgreSQL is unreachable.",
-    "resumption_instructions":  "Continue on codex/unified-finalization from latest HEAD; F33 inventory permission/tenant tests are in b0b1e8ad; F32 party-aging credit aggregates are in 8a8814ef; F23 serial quarantine is in fd52349d and batch/lot quarantine in 24dcc6f6; PM18 effective reversal dates are in 70864c8e; expiry protection is in 74d9630b. Run guarded PostgreSQL verification when isolated DB access returns, including migration 20261209130000_voucher_settlement_reversal_date. Never access lekhaly_accounting.",
+    "resumption_instructions":  "Continue on codex/unified-finalization from latest HEAD; F33 permission/tenant tests are in b0b1e8ad; F32 aggregates are in 8a8814ef; F23 serial quarantine is in fd52349d and batch/lot quarantine in 24dcc6f6; PM18 effective reversal dates are in 70864c8e; expiry protection is in 74d9630b. Full API Jest is 169 passed/25 guarded DB skipped. Rebuild and run guarded PostgreSQL after isolated DB access returns. Never access lekhaly_accounting.",
     "party_master_task_ids":  [
                                   "PM01",
                                   "PM02",
