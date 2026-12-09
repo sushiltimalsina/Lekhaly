@@ -44,6 +44,9 @@ test("desktop company configuration retrieves and adds normalized registrations"
   await page.getByRole("button", { name: /Company Configuration/ }).click();
   await expect(page.getByText("Company Information", { exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "Additional Registrations" })).toBeVisible();
+  await expect(await page.locator("details > summary").allTextContents()).toEqual([
+    "Company Information", "Tax Registration", "Business Registration", "Registered Address", "Contact Information",
+  ]);
   await page.screenshot({ path: path.resolve(process.cwd(), "../../docs/implementation/screenshots/company-configuration-desktop-after.png"), fullPage: true });
   await page.getByRole("button", { name: "+ Add Registration" }).click();
   await page.getByLabel("Registration Type").selectOption("industry_registration");

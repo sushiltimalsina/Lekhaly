@@ -865,27 +865,7 @@ export default function ConfigurationPage() {
               </div>
               {!company?.onboardingCompleted && !taxStatusClassified && <p className="text-xs text-amber-700 sm:col-span-2">Choose a tax registration status before completing company setup.</p>}
             </details>
-            <details open className="sm:col-span-2 rounded-xl border">
-              <summary className="cursor-pointer px-4 py-3 text-sm font-semibold">Contact Information</summary>
-              <div className="grid gap-4 border-t p-4 sm:grid-cols-2">
-            <div className="space-y-2">
-              <label htmlFor="company-phone" className="text-sm font-medium">Phone</label>
-              <Input id="company-phone" className="h-11" value={companyForm.phone ?? ""} onChange={(event) => setCompanyForm({ ...companyForm, phone: event.target.value })} />
-            </div>
-            <div className="space-y-2">
-              <label htmlFor="company-email" className="text-sm font-medium">Company Email{!company?.onboardingCompleted && <span className="text-destructive"> *</span>}</label>
-              <Input id="company-email" className="h-11" type="email" required={!company?.onboardingCompleted} value={companyForm.email ?? ""} onChange={(event) => setCompanyForm({ ...companyForm, email: event.target.value })} />
-            </div>
-            <div className="space-y-2">
-              <label htmlFor="company-mobile-number" className="text-sm font-medium">Mobile Number</label>
-              <Input id="company-mobile-number" className="h-11" type="tel" value={companyForm.mobileNumber ?? ""} onChange={(event) => setCompanyForm({ ...companyForm, mobileNumber: event.target.value })} />
-            </div>
-            <div className="space-y-2">
-              <label htmlFor="company-website" className="text-sm font-medium">Website</label>
-              <Input id="company-website" className="h-11" type="url" placeholder="https://example.com" value={companyForm.website ?? ""} onChange={(event) => setCompanyForm({ ...companyForm, website: event.target.value })} />
-            </div>
-              </div>
-            </details>
+
             <details open className="sm:col-span-2 rounded-xl border">
               <summary className="cursor-pointer px-4 py-3 text-sm font-semibold">Tax Registration</summary>
               <div className="grid gap-4 border-t p-4 sm:grid-cols-2">
@@ -1004,6 +984,27 @@ export default function ConfigurationPage() {
             <div className="space-y-2">
               <label htmlFor="company-address" className="text-sm font-medium">Address Line / Landmark</label>
               <Input id="company-address" className="h-11" value={companyForm.address ?? ""} onChange={(event) => setCompanyForm({ ...companyForm, address: event.target.value })} />
+            </div>
+              </div>
+            </details>
+<details open className="sm:col-span-2 rounded-xl border">
+              <summary className="cursor-pointer px-4 py-3 text-sm font-semibold">Contact Information</summary>
+              <div className="grid gap-4 border-t p-4 sm:grid-cols-2">
+            <div className="space-y-2">
+              <label htmlFor="company-phone" className="text-sm font-medium">Phone</label>
+              <Input id="company-phone" className="h-11" value={companyForm.phone ?? ""} onChange={(event) => setCompanyForm({ ...companyForm, phone: event.target.value })} />
+            </div>
+            <div className="space-y-2">
+              <label htmlFor="company-email" className="text-sm font-medium">Company Email{!company?.onboardingCompleted && <span className="text-destructive"> *</span>}</label>
+              <Input id="company-email" className="h-11" type="email" required={!company?.onboardingCompleted} value={companyForm.email ?? ""} onChange={(event) => setCompanyForm({ ...companyForm, email: event.target.value })} />
+            </div>
+            <div className="space-y-2">
+              <label htmlFor="company-mobile-number" className="text-sm font-medium">Mobile Number</label>
+              <Input id="company-mobile-number" className="h-11" type="tel" value={companyForm.mobileNumber ?? ""} onChange={(event) => setCompanyForm({ ...companyForm, mobileNumber: event.target.value })} />
+            </div>
+            <div className="space-y-2">
+              <label htmlFor="company-website" className="text-sm font-medium">Website</label>
+              <Input id="company-website" className="h-11" type="url" placeholder="https://example.com" value={companyForm.website ?? ""} onChange={(event) => setCompanyForm({ ...companyForm, website: event.target.value })} />
             </div>
               </div>
             </details>

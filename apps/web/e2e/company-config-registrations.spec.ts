@@ -55,6 +55,9 @@ test("company tax status and additional registration CRUD use normalized API", a
   await page.screenshot({ path: path.resolve(process.cwd(), "../../docs/implementation/screenshots/company-configuration-web-before.png"), fullPage: true });
   await page.getByRole("button", { name: /Company Configuration/ }).click();
   await expect(page.getByRole("button", { name: "Additional Registrations" })).toBeVisible();
+  await expect(await page.locator("details > summary").allTextContents()).toEqual([
+    "Company Information", "Tax Registration", "Business Registration", "Registered Address", "Contact Information",
+  ]);
   await page.screenshot({ path: path.resolve(process.cwd(), "../../docs/implementation/screenshots/company-configuration-web-after.png"), fullPage: true });
   await page.getByRole("radio", { name: "Pending" }).click();
   await expect(page.getByRole("radio", { name: "Pending" })).toHaveAttribute("aria-checked", "true");
