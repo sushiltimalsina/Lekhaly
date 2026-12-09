@@ -157,12 +157,13 @@ function NumberingRow({
   const formattedPrefix = p ? (p.endsWith("-") ? p : `${p}-`) : "";
   const formattedSuffix = s ? (s.startsWith("-") ? s : `-${s}`) : "";
   const preview = `${formattedPrefix}${seq || 1}${formattedSuffix}`;
+  const locked = (seq ?? 1) > 1;
 
 
   return (
     <div className="space-y-2">
       <div className="flex items-center justify-between">
-        <label className="text-[10px] font-extrabold uppercase tracking-tight text-muted-foreground/80">{label}</label>
+        <label className="text-[10px] font-extrabold uppercase tracking-tight text-muted-foreground/80">{label}{locked ? " (locked)" : ""}</label>
         <span className="text-[10px] font-mono bg-indigo-50 dark:bg-indigo-950/30 text-indigo-600 dark:text-indigo-400 px-1.5 py-0.5 rounded-md font-bold">
           {preview}
         </span>
@@ -171,6 +172,7 @@ function NumberingRow({
         <div className="col-span-2">
           <Input
             value={prefix || ""}
+            disabled={locked}
             placeholder="PRE"
             onChange={e => onPrefixChange(e.target.value)}
             onBlur={onSave}
@@ -181,6 +183,7 @@ function NumberingRow({
           <Input
             type="number"
             value={seq || 1}
+            disabled={locked}
             onChange={e => onSeqChange(parseInt(e.target.value) || 1)}
             onBlur={onSave}
             className="h-9 rounded-xl font-mono text-xs text-center"
@@ -189,6 +192,7 @@ function NumberingRow({
         <div className="col-span-2">
           <Input
             value={suffix || ""}
+            disabled={locked}
             placeholder="SUF"
             onChange={e => onSuffixChange(e.target.value)}
             onBlur={onSave}

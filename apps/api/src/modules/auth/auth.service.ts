@@ -1233,6 +1233,32 @@ export class AuthService {
     });
 
     return this.prisma.$transaction(async (tx) => {
+      const activeSession = company.activeFiscalSessionId
+        ? await tx.fiscalSession.findUnique({ where: { id: company.activeFiscalSessionId } })
+        : null;
+      const issued = (companyValue: number, sessionValue?: number | null) => companyValue > 1 || (sessionValue ?? 1) > 1;
+      const series = [
+        ["invoice", "invoicePrefix", "invoiceSuffix", "nextInvoiceNumber"],
+        ["purchase", "purchasePrefix", "purchaseSuffix", "nextPurchaseNumber"],
+        ["sales return", "salesReturnPrefix", "salesReturnSuffix", "nextSalesReturnNumber"],
+        ["purchase return", "purchaseReturnPrefix", "purchaseReturnSuffix", "nextPurchaseReturnNumber"],
+        ["receipt", "receiptPrefix", "receiptSuffix", "nextReceiptNumber"],
+        ["payment", "paymentPrefix", "paymentSuffix", "nextPaymentNumber"],
+        ["journal", "journalPrefix", "journalSuffix", "nextJournalNumber"],
+        ["contra", "contraPrefix", "contraSuffix", "nextContraNumber"],
+        ["reversal", "reversalPrefix", "reversalSuffix", "nextReversalNumber"]
+      ] as const;
+      for (const [label, prefixKey, suffixKey, nextKey] of series) {
+        const companyNext = Number((company as any)[nextKey] ?? 1);
+        const sessionNext = activeSession ? Number((activeSession as any)[nextKey] ?? 1) : 1;
+        if (!issued(companyNext, sessionNext)) continue;
+        const prefixChanged = (dto as any)[prefixKey] !== undefined && (dto as any)[prefixKey] !== (company as any)[prefixKey];
+        const suffixChanged = (dto as any)[suffixKey] !== undefined && (dto as any)[suffixKey] !== (company as any)[suffixKey];
+        const nextChanged = (dto as any)[nextKey] !== undefined && Number((dto as any)[nextKey]) !== companyNext;
+        if (prefixChanged || suffixChanged || nextChanged) {
+          throw new BadRequestException(`The ${label} numbering series is locked after its first issued document`);
+        }
+      }
       const updated = await tx.company.update({
       where: { id: user.companyId },
       data: {

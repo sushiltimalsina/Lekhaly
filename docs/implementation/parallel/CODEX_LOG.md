@@ -129,3 +129,9 @@ Keys are scoped by company and endpoint action using the existing `ApiIdempotenc
 - Corrected legacy `80/81` suffix defaults for all voucher series. Active and newly created fiscal sessions now derive suffixes from their BS start/end dates (the current session displays `83/84`), while explicitly customized suffixes remain unchanged.
 - Posting and reversal numbering normalize the legacy default at the backend boundary, and company/session configuration responses expose the derived suffix so purchase, return, receipt, payment, journal, contra, quotation, order, and reversal previews match sales invoices.
 - Disposable PostgreSQL transaction suite rerun: 25/25 passed; API, web, and desktop TypeScript checks passed.
+
+## Voucher numbering series lock — 2026-12-09
+
+- Numbering changes are now rejected by the API after the first document is issued in that series. The guard covers prefixes, suffixes, and next-sequence values across invoices, purchases, returns, receipts, payments, journals, contra, reversals, and the related numbering series.
+- Web and desktop numbering controls disable issued series and label them “locked”; backend enforcement remains authoritative for direct API callers.
+- API, web, and desktop TypeScript checks passed.
