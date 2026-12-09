@@ -374,6 +374,7 @@ export default function App() {
                 <Route path="/journals" element={<JournalsListPage />} />
                 <Route path="/journals/create" element={<JournalCreatePage />} />
                 <Route path="/contras/create" element={<ContraCreatePage />} />
+                <Route path="/contras" element={<VouchersListPage />} />
 
                 {/* Configuration & Settings */}
                 <Route path="/coa" element={<CoaPage />} />

@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import { Link } from "react-router-dom";
-import { useNavigate, useSearchParams } from "react-router-dom";
+import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import {
   Search,
   Filter,
@@ -13,7 +13,9 @@ import {
   Wallet,
   ShoppingCart,
   History,
-  Info
+  Info,
+  RotateCw,
+  BookOpen
 } from "lucide-react";
 import PageHeader from "@/components/app/page-header";
 import StatusBadge, { DocStatus } from "@/components/app/status-badge";
@@ -26,20 +28,21 @@ import { Button } from "@lekhaly/ui";
 import AdvancedFilterBar from "@/components/app/advanced-filter-bar";
 
 const VOUCHER_TYPE_METADATA: Record<string, { label: string; icon: any; color: string }> = {
-  sales_invoice: { label: "Sales Invoice", icon: FileText, color: "text-blue-600 bg-blue-50 dark:bg-blue-900/20" },
-  sales_return: { label: "Sales Return", icon: History, color: "text-indigo-600 bg-indigo-50 dark:bg-indigo-900/20" },
+  sales_invoice: { label: "Sales Invoice", icon: FileText, color: "text-emerald-600 bg-emerald-50 dark:bg-emerald-900/20" },
+  sales_return: { label: "Sales Return", icon: History, color: "text-red-600 bg-red-50 dark:bg-red-900/20" },
   purchase: { label: "Purchase", icon: ShoppingCart, color: "text-orange-600 bg-orange-50 dark:bg-orange-900/20" },
-  purchase_return: { label: "Purchase Return", icon: History, color: "text-rose-600 bg-rose-50 dark:bg-rose-900/20" },
+  purchase_return: { label: "Purchase Return", icon: RotateCw, color: "text-blue-600 bg-blue-50 dark:bg-blue-900/20" },
   receipt: { label: "Receipt", icon: Wallet, color: "text-emerald-600 bg-emerald-50 dark:bg-emerald-900/20" },
-  payment: { label: "Payment", icon: Wallet, color: "text-rose-600 bg-rose-50 dark:bg-rose-900/20" },
-  journal: { label: "Journal", icon: ArrowRightLeft, color: "text-slate-600 bg-slate-50 dark:bg-slate-900/20" },
+  payment: { label: "Payment", icon: Wallet, color: "text-orange-600 bg-orange-50 dark:bg-orange-900/20" },
+  journal: { label: "Journal", icon: BookOpen, color: "text-indigo-600 bg-indigo-50 dark:bg-indigo-900/20" },
   opening: { label: "Opening", icon: Info, color: "text-violet-600 bg-violet-50 dark:bg-violet-900/20" },
   reversal: { label: "Reversal", icon: History, color: "text-red-600 bg-red-50 dark:bg-red-900/20" },
-  contra: { label: "Contra", icon: ArrowRightLeft, color: "text-cyan-600 bg-cyan-50 dark:bg-cyan-900/20" },
+  contra: { label: "Contra", icon: ArrowRightLeft, color: "text-blue-600 bg-blue-50 dark:bg-blue-900/20" },
 };
 
 export default function VouchersListPage() {
   const navigate = useNavigate();
+  const location = useLocation();
   const [searchParams] = useSearchParams();
   const { dateFormat } = useDateFormat();
 
@@ -63,8 +66,11 @@ export default function VouchersListPage() {
   const [pageSize, setPageSize] = React.useState(50);
   const [totalRecords, setTotalRecords] = React.useState(0);
 
-  /* Density State */
-  const [compactMode, setCompactMode] = React.useState(false);
+  const isContraList = filters.type === "contra" || location.pathname === "/contras";
+  const [addMenuOpen, setAddMenuOpen] = React.useState(false);
+  React.useEffect(() => { const close = () => setAddMenuOpen(false); document.addEventListener("click", close); return () => document.removeEventListener("click", close); }, []);
+  const resetVoucherFilters = () => setFilters({ q: "", type: isContraList ? "contra" : "all", status: "all", from: null, to: null });
+  const toggleDraftFilter = () => setFilters((current) => ({ ...current, status: current.status === "draft" ? "all" : "draft" }));
 
   /* Summary Metrics */
   const metrics = React.useMemo(() => {
@@ -85,7 +91,7 @@ export default function VouchersListPage() {
     try {
       const res = await listVouchers({
         q: filters.q || undefined,
-        type: filters.type === "all" ? undefined : (filters.type as VoucherType),
+        type: isContraList ? "contra" : (filters.type === "all" ? undefined : (filters.type as VoucherType)),
         status: filters.status === "all" ? undefined : (filters.status as any),
         from: filters.from || undefined,
         to: filters.to || undefined,
@@ -121,11 +127,11 @@ export default function VouchersListPage() {
       load();
     }, 300);
     return () => clearTimeout(timer);
-  }, [filters, page, pageSize]); // Add page to dependency
+  }, [filters, page, pageSize, isContraList]); // Add page to dependency
 
   // ... (Keep existing filterOptions) ...
   const filterOptions = [
-    {
+    ...(!isContraList ? [{
       key: "type",
       label: "Category",
       multiple: false,
@@ -133,7 +139,7 @@ export default function VouchersListPage() {
         { value: "all", label: "All Types" },
         ...Object.entries(VOUCHER_TYPE_METADATA).map(([val, meta]) => ({ value: val, label: meta.label }))
       ]
-    },
+    }] : []),
     {
       key: "status",
       label: "Status",
@@ -160,53 +166,36 @@ export default function VouchersListPage() {
     <div className="space-y-6 pb-20">
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <PageHeader
-          title="Vouchers"
-          description="View and manage all financial transactions and vouchers."
+          className="relative z-[100] w-full"
+          title={isContraList ? "Contra Vouchers" : "Vouchers"}
+          description={isContraList ? "Track cash transfers between company accounts." : "View and manage all financial transactions and vouchers."}
+          showBack
+          backHref={isContraList ? "/vouchers" : "/dashboard"}
+          backClassName={isContraList ? "border-cyan-500/70 bg-cyan-950/20 text-cyan-300 hover:border-cyan-400 hover:bg-cyan-950/40 hover:text-cyan-200" : "border-blue-500/70 bg-blue-950/20 text-blue-300 hover:border-blue-400 hover:bg-blue-950/40 hover:text-blue-200"}
+          actions={<div className="relative" onClick={(event) => event.stopPropagation()}><Button onClick={isContraList ? () => navigate("/contras/create") : () => setAddMenuOpen((open) => !open)} className={cn("rounded-2xl text-white px-8 h-11", isContraList ? "bg-cyan-600 hover:bg-cyan-700" : "bg-[#172554] hover:bg-[#1e3a8a]")}><Plus className="mr-2 h-4 w-4" />{isContraList ? "New Contra" : "Add Voucher"}</Button>{!isContraList && addMenuOpen && <div className="absolute right-0 top-full z-50 mt-2 max-h-72 w-56 overflow-y-auto rounded-2xl border border-blue-900/60 bg-slate-950 p-2 shadow-2xl">{[["/sales/create","Sales Invoice"],["/purchase/create","Purchase Invoice"],["/sales-return/create","Sales Return"],["/purchase-return/create","Purchase Return"],["/receipts/create","Receipt"],["/payments/create","Payment"],["/journals/create","Journal"],["/contras/create","Contra"]].map(([href,label]) => <Link key={href} to={href} className={cn("block rounded-xl px-3 py-2 text-sm hover:bg-blue-900/50", label === "Sales Invoice" || label === "Receipt" ? "text-emerald-400" : label === "Purchase Invoice" || label === "Payment" ? "text-orange-400" : label === "Sales Return" ? "text-red-400" : label === "Purchase Return" ? "text-blue-400" : label === "Journal" ? "text-indigo-400" : "text-blue-300")}>{label}</Link>)}</div>}</div>}
         />
-        <div className="flex items-center gap-2">
-          <Button
-            variant={compactMode ? "secondary" : "ghost"}
-            size="sm"
-            onClick={() => setCompactMode(!compactMode)}
-            className="rounded-xl h-9 px-3 text-xs font-bold uppercase tracking-wider hidden md:flex"
-          >
-            {compactMode ? "Comfortable" : "Compact"}
-          </Button>
-          <div className="h-4 w-px bg-slate-200 dark:bg-slate-800 mx-2 hidden md:block" />
-          <div className="flex items-center gap-2 bg-slate-100 dark:bg-slate-800 p-1 rounded-xl">
-            <span className="text-[10px] font-black uppercase tracking-widest text-slate-500 px-2">Total Records:</span>
-            <span className="text-xs font-bold text-slate-900 dark:text-white bg-white dark:bg-slate-700 px-2 py-0.5 rounded-lg shadow-sm">{totalRecords}</span>
-          </div>
-        </div>
       </div>
 
       {/* Summary Cards */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        <div className="bg-white dark:bg-slate-900/50 p-5 rounded-2xl border border-slate-100 dark:border-slate-800 shadow-sm flex items-center justify-between">
+        <button type="button" onClick={resetVoucherFilters} className="text-left bg-white dark:bg-slate-900/50 p-5 rounded-2xl border border-slate-100 dark:border-slate-800 shadow-sm flex items-center justify-between hover:border-indigo-400 transition-colors">
           <div className="flex flex-col">
-            <span className="text-[10px] uppercase font-black tracking-widest text-slate-400">Total Volume (View)</span>
-            <span className="text-xl font-black text-slate-900 dark:text-white mt-1"><MoneyText value={metrics.totalDebit} /></span>
+            <span className="text-[10px] uppercase font-black tracking-widest text-slate-400">{isContraList ? "Total Contra Volume" : "Total Volume (View)"}</span>
+            <span className="text-xl font-black text-slate-900 dark:text-white mt-1"><MoneyText value={metrics.totalDebit} /></span><span className="text-[10px] font-bold uppercase tracking-widest text-slate-400 mt-2">Total Records: {totalRecords}</span>
           </div>
-          <div className="h-10 w-10 rounded-xl bg-indigo-50 dark:bg-indigo-900/20 flex items-center justify-center text-indigo-600">
+          <div className="h-10 w-10 rounded-xl bg-blue-950/60 flex items-center justify-center text-blue-300">
             <Wallet className="h-5 w-5" />
           </div>
-        </div>
-        <div className="bg-white dark:bg-slate-900/50 p-5 rounded-2xl border border-slate-100 dark:border-slate-800 shadow-sm flex items-center justify-between">
+        </button>
+        <button type="button" onClick={toggleDraftFilter} className={cn("text-left bg-white dark:bg-slate-900/50 p-5 rounded-2xl border shadow-sm flex items-center justify-between transition-colors", filters.status === "draft" ? "border-blue-500 ring-1 ring-blue-500/30" : "border-slate-100 dark:border-slate-800 hover:border-blue-400")}>
           <div className="flex flex-col">
             <span className="text-[10px] uppercase font-black tracking-widest text-slate-400">Pending Drafts</span>
             <span className="text-xl font-black text-slate-900 dark:text-white mt-1">{metrics.draftCount}</span>
           </div>
-          <div className="h-10 w-10 rounded-xl bg-orange-50 dark:bg-orange-900/20 flex items-center justify-center text-orange-600">
+          <div className="h-10 w-10 rounded-xl bg-blue-950/60 flex items-center justify-center text-blue-300">
             <FileText className="h-5 w-5" />
           </div>
-        </div>
-        <div className="bg-gradient-to-br from-indigo-600 to-indigo-700 text-white p-5 rounded-2xl shadow-lg shadow-indigo-500/20 flex flex-col justify-center">
-          <span className="text-[10px] uppercase font-black tracking-widest text-indigo-200">System Status</span>
-          <div className="flex items-center gap-2 mt-2">
-            <div className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse" />
-            <span className="font-bold text-sm">Ledger Synced</span>
-          </div>
-        </div>
+        </button>
       </div>
 
       <AdvancedFilterBar
@@ -215,7 +204,7 @@ export default function VouchersListPage() {
         onFilterChange={handleFilterChange}
         filterOptions={filterOptions}
       />
-      <div className="flex items-center justify-between rounded-xl border bg-card px-4 py-3 text-sm"><span>{selectionMode ? `${selectedIds.length} selected` : "Draft actions"}</span>{selectionMode ? <Button variant="outline" disabled={!canDeleteSelected} onClick={() => void removeSelectedDrafts()} className="text-red-600">Delete Selected Drafts</Button> : <Button variant="outline" onClick={() => setSelectionMode(true)} className="text-red-600">Delete Drafts</Button>}</div>
+      {filters.status === "draft" && <div className="flex items-center justify-between rounded-xl border bg-card px-4 py-3 text-sm"><span>{selectionMode ? `${selectedIds.length} selected` : "Draft actions"}</span>{selectionMode ? <Button variant="outline" disabled={!canDeleteSelected} onClick={() => void removeSelectedDrafts()} className="text-red-600">Delete Selected Drafts</Button> : <Button variant="outline" onClick={() => setSelectionMode(true)} className="text-red-600">Delete Drafts</Button>}</div>}
 
       {/* Content */}
       <div className="overflow-hidden rounded-[28px] border border-slate-200 bg-white shadow-xl shadow-slate-200/40 dark:border-slate-800 dark:bg-slate-950 dark:shadow-none flex flex-col">
@@ -231,17 +220,16 @@ export default function VouchersListPage() {
         ) : vouchers.length > 0 ? (
           <>
             <div className="overflow-x-auto min-h-[400px]">
-              {/* Adjusted padding based on compactMode */}
               <table className="w-full text-sm text-left">
                 <thead>
                   <tr className="border-b border-slate-100 dark:border-slate-800 bg-slate-50/30 dark:bg-slate-900/30">
-                    {selectionMode && <th className={cn("px-6 font-black text-slate-400 uppercase tracking-widest text-[10px]", compactMode ? "py-3" : "py-4")}><input type="checkbox" aria-label="Select all visible vouchers" checked={vouchers.length > 0 && vouchers.every((row) => selectedIds.includes(row.id))} onChange={(event) => setSelectedIds(event.target.checked ? vouchers.map((row) => row.id) : [])} /></th>}<th className={cn("px-6 font-black text-slate-400 uppercase tracking-widest text-[10px]", compactMode ? "py-3" : "py-4")}>Date Identity</th>
-                    <th className={cn("px-6 font-black text-slate-400 uppercase tracking-widest text-[10px]", compactMode ? "py-3" : "py-4")}>Voucher Reference</th>
-                    <th className={cn("px-6 font-black text-slate-400 uppercase tracking-widest text-[10px]", compactMode ? "py-3" : "py-4")}>Category</th>
-                    <th className={cn("px-6 font-black text-slate-400 uppercase tracking-widest text-[10px]", compactMode ? "py-3" : "py-4")}>Party Context</th>
-                    <th className={cn("px-6 font-black text-slate-400 uppercase tracking-widest text-[10px] text-right", compactMode ? "py-3" : "py-4")}>Amount</th>
-                    <th className={cn("px-6 font-black text-slate-400 uppercase tracking-widest text-[10px] text-center", compactMode ? "py-3" : "py-4")}>Status</th>
-                    <th className={cn("px-6 w-10", compactMode ? "py-3" : "py-4")}></th>
+                    {selectionMode && <th className="px-6 py-4 font-black text-slate-400 uppercase tracking-widest text-[10px]"><input type="checkbox" aria-label="Select all visible vouchers" checked={vouchers.length > 0 && vouchers.every((row) => selectedIds.includes(row.id))} onChange={(event) => setSelectedIds(event.target.checked ? vouchers.map((row) => row.id) : [])} /></th>}<th className="px-6 py-4 font-black text-slate-400 uppercase tracking-widest text-[10px]">Date Identity</th>
+                    <th className="px-6 py-4 font-black text-slate-400 uppercase tracking-widest text-[10px]">Voucher Reference</th>
+                    {!isContraList && <th className="px-6 py-4 font-black text-slate-400 uppercase tracking-widest text-[10px]">Category</th>}
+                    <th className="px-6 py-4 font-black text-slate-400 uppercase tracking-widest text-[10px]">{isContraList ? "Debit / Credit Accounts" : "Party Context"}</th>
+                    <th className="px-6 py-4 font-black text-slate-400 uppercase tracking-widest text-[10px] text-right">Amount</th>
+                    <th className="px-6 py-4 font-black text-slate-400 uppercase tracking-widest text-[10px] text-center">Status</th>
+                    <th className="px-6 w-10 py-4"></th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-50 dark:divide-slate-800/50">
@@ -252,13 +240,18 @@ export default function VouchersListPage() {
 
                     const totalDebit = v.lines?.reduce((sum: number, line: any) => sum + Number(line.debit || 0), 0) || 0;
                     const totalCredit = v.lines?.reduce((sum: number, line: any) => sum + Number(line.credit || 0), 0) || 0;
+                    const debitAccount = v.lines?.find((line: any) => Number(line.debit || 0) > 0)?.account?.name || v.lines?.find((line: any) => Number(line.debit || 0) > 0)?.accountName;
+                    const creditAccount = v.lines?.find((line: any) => Number(line.credit || 0) > 0)?.account?.name || v.lines?.find((line: any) => Number(line.credit || 0) > 0)?.accountName;
+                    const partyContext = isContraList
+                      ? [debitAccount, creditAccount].filter(Boolean).join(" → ") || "Contra Entry"
+                      : v.party?.name || v.partyName || "General Entry";
 
-                    const py = compactMode ? "py-2.5" : "py-5";
+                    const py = "py-5";
 
                     return (
                       <tr
                         key={v.id}
-                        onClick={() => navigate(`/vouchers/${v.id}`)}
+                        onClick={() => navigate(`/vouchers/view/${v.id}`)}
                         className="group cursor-pointer hover:bg-indigo-50/20 dark:hover:bg-indigo-900/10 transition-colors"
                       >
                         {selectionMode && <td className={`px-6 ${py} whitespace-nowrap`} onClick={(event) => event.stopPropagation()}><input type="checkbox" aria-label={`Select ${v.voucherNumber || v.id}`} checked={selectedIds.includes(v.id)} onChange={(event) => setSelectedIds((current) => event.target.checked ? [...current, v.id] : current.filter((id) => id !== v.id))} /></td>}
@@ -278,16 +271,16 @@ export default function VouchersListPage() {
                             )}
                           </div>
                         </td>
-                        <td className={`px-6 ${py} whitespace-nowrap`}>
+                        {!isContraList && <td className={`px-6 ${py} whitespace-nowrap`}>
                           <div className={cn("inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[10px] font-black uppercase tracking-wider shadow-sm", meta.color)}>
                             <Icon className="h-3 w-3" />
                             {meta.label}
                           </div>
-                        </td>
+                        </td>}
                         <td className={`px-6 ${py}`}>
                           <div className="flex flex-col max-w-[200px]">
                             <span className="truncate font-bold text-slate-700 dark:text-slate-200">
-                              {v.party?.name || v.partyName || "General Entry"}
+                              {partyContext}
                             </span>
                             <span className="truncate text-[11px] text-slate-400 italic font-medium">
                               {v.memo || "No memo linked"}
@@ -373,7 +366,7 @@ export default function VouchersListPage() {
               <p className="text-xs text-slate-500 font-medium leading-relaxed">No transactions match your current filter parameters. Try expanding your date range or clearing category filters.</p>
             </div>
             <Button
-              onClick={() => setFilters({ q: "", type: "all", status: "all", from: null, to: null })}
+              onClick={resetVoucherFilters}
               variant="outline"
               className="rounded-2xl h-10 px-6 font-black text-[10px] uppercase tracking-widest border-2"
             >

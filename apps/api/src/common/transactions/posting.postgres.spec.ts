@@ -1828,4 +1828,39 @@ run("Transaction posting on PostgreSQL", () => {
       await app.close();
     }
   });
+
+  it("voids a posted sales invoice exactly once and offsets its ledger in PostgreSQL", async () => {
+    const draft = await invoices.createDraft(user, {
+      type: "sales", date, partyId: customerId, receivableAccountId: receivableId, paymentMethodId,
+      items: [{ itemId, qty: 1, rate: 25 }]
+    });
+    const posted = await invoices.post(user, draft.id);
+    if (!posted.voucherId) throw new Error("Posted invoice is missing its voucher ID");
+    const originalId = posted.voucherId;
+    const originalLines = await db.voucherLine.findMany({ where: { voucherId: originalId }, orderBy: { lineNo: "asc" } });
+    const attempts = await Promise.allSettled([invoices.void(user, posted.id), invoices.void(user, posted.id)]);
+    expect(attempts.filter((result) => result.status === "fulfilled")).toHaveLength(1);
+    expect(attempts.filter((result) => result.status === "rejected")).toHaveLength(1);
+
+    const original = await db.voucher.findUniqueOrThrow({ where: { id: originalId } });
+    const reversal = await db.voucher.findUniqueOrThrow({ where: { reversalOfVoucherId: originalId }, include: { lines: true } });
+    expect(original.status).toBe("void");
+    expect(reversal.status).toBe("posted");
+    expect(reversal.voucherType).toBe("reversal");
+    expect(reversal.voucherNumber).toMatch(/^REV-\d+-80\/81$/);
+    expect(reversal.lines).toHaveLength(originalLines.length);
+    for (const line of originalLines) {
+      const inverse = reversal.lines.find((candidate) => candidate.lineNo === line.lineNo);
+      expect(inverse).toBeTruthy();
+      expect(inverse!.accountId).toBe(line.accountId);
+      expect(inverse!.debit.toFixed(2)).toBe(line.credit.toFixed(2));
+      expect(inverse!.credit.toFixed(2)).toBe(line.debit.toFixed(2));
+    }
+    const ledger = await db.voucherLine.groupBy({
+      by: ["accountId"], where: { voucherId: { in: [originalId, reversal.id] } }, _sum: { debit: true, credit: true }
+    });
+    expect(ledger.every((row) => (row._sum.debit ?? new Prisma.Decimal(0)).equals(row._sum.credit ?? 0))).toBe(true);
+    expect(await db.voucher.count({ where: { reversalOfVoucherId: originalId } })).toBe(1);
+    expect(await db.voucher.count({ where: { id: originalId, status: "void" } })).toBe(1);
+  });
 });

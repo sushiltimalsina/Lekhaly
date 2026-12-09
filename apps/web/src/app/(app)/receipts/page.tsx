@@ -21,6 +21,8 @@ import { getDateDisplay } from "@/lib/dates/display";
 import { cn } from "@/lib/utils";
 import { Button } from "@lekhaly/ui";
 import AdvancedFilterBar from "@/components/app/advanced-filter-bar";
+import DraftBulkActions from "@/components/app/draft-bulk-actions";
+import { deleteVoucherDraft } from "@/lib/api/vouchers";
 
 export default function ReceiptsListPage() {
     const router = useRouter();
@@ -153,33 +155,19 @@ export default function ReceiptsListPage() {
         <div className="space-y-6 pb-20">
             <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
                 <PageHeader
+                    className="relative w-full"
                     title="Money Receipts"
                     description="Monitor and manage all incoming payments and customer collections."
+                    showBack
+                    backHref="/vouchers"
+                    backClassName="border-emerald-500/70 bg-emerald-950/20 text-emerald-300 hover:border-emerald-400 hover:bg-emerald-950/40 hover:text-emerald-200"
                     actions={
-                        <Button
-                            onClick={() => router.push("/receipts/create")}
-                            className="rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white shadow-lg shadow-emerald-500/20 px-8 h-11 transition-all active:scale-95 border-none"
-                        >
-                            <Plus className="mr-2 h-4 w-4" />
-                            New Receipt
-                        </Button>
+                        <div className="flex flex-col items-end gap-2">
+                            <Button onClick={() => router.push("/receipts/create")} className="rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white shadow-lg shadow-emerald-500/20 px-8 h-11 transition-all active:scale-95 border-none"><Plus className="mr-2 h-4 w-4" />New Receipt</Button>
+                            <span className="flex items-center gap-2 text-emerald-300 text-xs font-bold"><span className="h-2 w-2 rounded-full bg-emerald-400" />Collections Synced</span>
+                        </div>
                     }
                 />
-                <div className="flex items-center gap-2">
-                    <Button
-                        variant={compactMode ? "secondary" : "ghost"}
-                        size="sm"
-                        onClick={() => setCompactMode(!compactMode)}
-                        className="rounded-xl h-9 px-3 text-xs font-bold uppercase tracking-wider hidden md:flex"
-                    >
-                        {compactMode ? "Comfortable" : "Compact"}
-                    </Button>
-                    <div className="h-4 w-px bg-slate-200 dark:bg-slate-800 mx-2 hidden md:block" />
-                    <div className="flex items-center gap-2 bg-slate-100 dark:bg-slate-800 p-1 rounded-xl">
-                        <span className="text-[10px] font-black uppercase tracking-widest text-slate-500 px-2">Total Records:</span>
-                        <span className="text-xs font-bold text-slate-900 dark:text-white bg-white dark:bg-slate-700 px-2 py-0.5 rounded-lg shadow-sm">{totalRecords}</span>
-                    </div>
-                </div>
             </div>
 
             {/* Summary Cards */}
@@ -188,25 +176,25 @@ export default function ReceiptsListPage() {
                     <div className="flex flex-col">
                         <span className="text-[10px] uppercase font-black tracking-widest text-slate-400">Total Collections</span>
                         <span className="text-xl font-black text-slate-900 dark:text-white mt-1"><MoneyText value={metrics.totalAmount} /></span>
+                        <span className="text-[10px] font-bold uppercase tracking-widest text-slate-400 mt-2">Total Records: {totalRecords}</span>
                     </div>
                     <div className="h-10 w-10 rounded-xl bg-emerald-50 dark:bg-emerald-900/20 flex items-center justify-center text-emerald-600">
                         <Wallet className="h-5 w-5" />
                     </div>
                 </div>
-                <div className="bg-white dark:bg-slate-900/50 p-5 rounded-2xl border border-slate-100 dark:border-slate-800 shadow-sm flex items-center justify-between">
+                <button type="button" onClick={() => setFilters(prev => ({ ...prev, status: prev.status === "draft" ? "all" : "draft" }))} className={cn("text-left bg-white dark:bg-slate-900/50 p-5 rounded-2xl border shadow-sm flex items-center justify-between transition-colors", filters.status === "draft" ? "border-emerald-500 ring-1 ring-emerald-500/30" : "border-slate-100 dark:border-slate-800 hover:border-emerald-400")}>
                     <div className="flex flex-col">
                         <span className="text-[10px] uppercase font-black tracking-widest text-slate-400">Pending Drafts</span>
                         <span className="text-xl font-black text-slate-900 dark:text-white mt-1">{metrics.draftCount}</span>
                     </div>
-                    <div className="h-10 w-10 rounded-xl bg-orange-50 dark:bg-orange-900/20 flex items-center justify-center text-orange-600">
+                    <div className="h-10 w-10 rounded-xl bg-emerald-50 dark:bg-emerald-900/20 flex items-center justify-center text-emerald-600">
                         <FileText className="h-5 w-5" />
                     </div>
-                </div>
-                <div className="bg-gradient-to-br from-emerald-600 to-emerald-700 text-white p-5 rounded-2xl shadow-lg shadow-emerald-500/20 flex flex-col justify-center">
-                    <span className="text-[10px] uppercase font-black tracking-widest text-emerald-200">System Status</span>
-                    <div className="flex items-center gap-2 mt-2">
+                </button>
+                <div className="hidden bg-emerald-600/10 border border-emerald-300/40 text-emerald-700 dark:text-emerald-300 px-4 py-3 rounded-xl flex items-center justify-between gap-3 self-center">
+                    <div className="flex items-center gap-2">
                         <div className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse" />
-                        <span className="font-bold text-sm">Collections Synced</span>
+                        <span className="font-bold text-xs">Collections Synced</span>
                     </div>
                 </div>
             </div>
@@ -219,6 +207,7 @@ export default function ReceiptsListPage() {
                 onVisibleColumnsChange={setVisibleColumns}
                 className="border-emerald-100 dark:border-emerald-800/50"
             />
+            {filters.status === "draft" && <DraftBulkActions rows={filteredVouchers} onDelete={async (ids) => { await Promise.all(ids.map((id) => deleteVoucherDraft(id))); await load(); }} />}
 
             <div className="overflow-hidden rounded-[28px] border border-slate-200 bg-white shadow-xl shadow-slate-200/40 dark:border-slate-800 dark:bg-slate-950 dark:shadow-none">
                 {loading && filteredVouchers.length === 0 ? (
@@ -253,7 +242,7 @@ export default function ReceiptsListPage() {
                                     const totalAmount = v.amount || v.lines?.reduce((sum: number, line: any) => sum + Number(line.credit || 0), 0) || 0;
 
                                     // Extract payer name or ledger accounts
-                                    const firstAccount = v.party?.name || v.lines?.[0]?.account?.name || v.voucherNumber || v.voucherNo || `RCPT-${v.id.slice(0, 6)}`;
+                                    const firstAccount = v.party?.name || v.lines?.find((line: any) => line.party?.name)?.party?.name || v.lines?.[0]?.account?.name || v.voucherNumber || v.voucherNo || `RCPT-${v.id.slice(0, 6)}`;
                                     const totalEntries = v.lines?.length || 0;
 
                                     const py = compactMode ? "py-2.5" : "py-5";

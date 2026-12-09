@@ -150,35 +150,15 @@ export default function PaymentsListPage() {
 
   return (
     <div className="space-y-6 pb-20">
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+      <div className="relative flex flex-col md:flex-row md:items-center justify-between gap-4">
         <PageHeader
           title="Outgoing Payments"
           description="Track all vendor payments, expense settlements, and business disbursements."
-          actions={
-            <Button
-              onClick={() => navigate("/payments/create")}
-              className="rounded-2xl bg-rose-600 hover:bg-rose-700 text-white shadow-lg shadow-rose-500/20 px-8 h-11 transition-all active:scale-95 border-none"
-            >
-              <Plus className="mr-2 h-4 w-4" />
-              New Payment
-            </Button>
-          }
+          showBack
+          backHref="/dashboard"
         />
-        <div className="flex items-center gap-2">
-          <Button
-            variant={compactMode ? "secondary" : "ghost"}
-            size="sm"
-            onClick={() => setCompactMode(!compactMode)}
-            className="rounded-xl h-9 px-3 text-xs font-bold uppercase tracking-wider hidden md:flex"
-          >
-            {compactMode ? "Comfortable" : "Compact"}
-          </Button>
-          <div className="h-4 w-px bg-slate-200 dark:bg-slate-800 mx-2 hidden md:block" />
-          <div className="flex items-center gap-2 bg-slate-100 dark:bg-slate-800 p-1 rounded-xl">
-            <span className="text-[10px] font-black uppercase tracking-widest text-slate-500 px-2">Total Records:</span>
-            <span className="text-xs font-bold text-slate-900 dark:text-white bg-white dark:bg-slate-700 px-2 py-0.5 rounded-lg shadow-sm">{totalRecords}</span>
-          </div>
-        </div>
+        <div className="md:absolute md:right-0 md:top-16 flex items-center gap-2 text-orange-300 text-xs font-bold"><span className="h-2 w-2 rounded-full bg-emerald-400" />Payments Synced</div>
+        <Button onClick={() => navigate("/payments/create")} className="md:absolute md:right-0 md:bottom-1 rounded-2xl bg-orange-600 hover:bg-orange-700 text-white shadow-lg shadow-orange-500/20 px-8 h-11 transition-all active:scale-95 border-none"><Plus className="mr-2 h-4 w-4" />New Payment</Button>
       </div>
 
       {/* Summary Cards */}
@@ -187,12 +167,13 @@ export default function PaymentsListPage() {
           <div className="flex flex-col">
             <span className="text-[10px] uppercase font-black tracking-widest text-slate-400">Total Outflows</span>
             <span className="text-xl font-black text-slate-900 dark:text-white mt-1"><MoneyText value={metrics.totalAmount} /></span>
+            <span className="text-[10px] font-bold uppercase tracking-widest text-slate-400 mt-2">Total Records: {totalRecords}</span>
           </div>
-          <div className="h-10 w-10 rounded-xl bg-rose-50 dark:bg-rose-900/20 flex items-center justify-center text-rose-600">
+          <div className="h-10 w-10 rounded-xl bg-orange-50 dark:bg-orange-900/20 flex items-center justify-center text-orange-600">
             <CreditCard className="h-5 w-5" />
           </div>
         </div>
-        <div className="bg-white dark:bg-slate-900/50 p-5 rounded-2xl border border-slate-100 dark:border-slate-800 shadow-sm flex items-center justify-between">
+        <button type="button" onClick={() => setFilters((prev) => ({ ...prev, status: prev.status === "draft" ? "all" : "draft" }))} className="text-left bg-white dark:bg-slate-900/50 p-5 rounded-2xl border border-slate-100 dark:border-slate-800 shadow-sm flex items-center justify-between hover:border-orange-300 dark:hover:border-orange-700 transition-colors">
           <div className="flex flex-col">
             <span className="text-[10px] uppercase font-black tracking-widest text-slate-400">Pending Drafts</span>
             <span className="text-xl font-black text-slate-900 dark:text-white mt-1">{metrics.draftCount}</span>
@@ -200,13 +181,13 @@ export default function PaymentsListPage() {
           <div className="h-10 w-10 rounded-xl bg-orange-50 dark:bg-orange-900/20 flex items-center justify-center text-orange-600">
             <FileText className="h-5 w-5" />
           </div>
-        </div>
-        <div className="bg-gradient-to-br from-rose-600 to-rose-700 text-white p-5 rounded-2xl shadow-lg shadow-rose-500/20 flex flex-col justify-center">
-          <span className="text-[10px] uppercase font-black tracking-widest text-rose-200">System Status</span>
-          <div className="flex items-center gap-2 mt-2">
+        </button>
+        <div className="hidden bg-orange-600/10 dark:bg-orange-500/10 border border-orange-300/40 dark:border-orange-700/40 text-orange-700 dark:text-orange-300 px-4 py-3 rounded-xl flex flex-col items-center justify-center gap-2 self-center min-h-0">
+          <div className="flex items-center gap-2">
             <div className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse" />
-            <span className="font-bold text-sm">Payments Synced</span>
+            <span className="font-bold text-xs">Payments Synced</span>
           </div>
+          <Button variant={compactMode ? "secondary" : "outline"} size="sm" onClick={() => setCompactMode(!compactMode)} className="rounded-lg h-7 px-2.5 text-[9px] font-black uppercase tracking-wider">{compactMode ? "Comfortable" : "Compact"}</Button>
         </div>
       </div>
 
@@ -216,16 +197,16 @@ export default function PaymentsListPage() {
         filterOptions={filterOptions}
         columnOptions={columnOptions}
         onVisibleColumnsChange={setVisibleColumns}
-        className="border-rose-100 dark:border-rose-800/50"
+        className="border-orange-100 dark:border-orange-800/50"
       />
-      <DraftBulkActions rows={filteredVouchers} onDelete={async (ids) => { await Promise.all(ids.map((id) => deleteVoucherDraft(id))); await load(); }} />
+      {filters.status === "draft" && <DraftBulkActions rows={filteredVouchers} onDelete={async (ids) => { await Promise.all(ids.map((id) => deleteVoucherDraft(id))); await load(); }} />}
 
       <div className="overflow-hidden rounded-[28px] border border-slate-200 bg-white shadow-xl shadow-slate-200/40 dark:border-slate-800 dark:bg-slate-950 dark:shadow-none">
         {loading && filteredVouchers.length === 0 ? (
           <div className="flex flex-col items-center justify-center py-24 space-y-4">
             <div className="relative h-12 w-12">
               <div className="absolute inset-0 rounded-full border-4 border-slate-100 dark:border-slate-900/30"></div>
-              <div className="absolute inset-0 rounded-full border-4 border-rose-600 border-t-transparent animate-spin"></div>
+              <div className="absolute inset-0 rounded-full border-4 border-orange-600 border-t-transparent animate-spin"></div>
             </div>
             <p className="text-sm font-medium text-slate-500 animate-pulse uppercase tracking-widest text-[10px] font-black">Syncing Payments...</p>
           </div>
@@ -253,7 +234,7 @@ export default function PaymentsListPage() {
                   const totalAmount = v.amount || v.lines?.reduce((sum: number, line: any) => sum + Number(line.debit || 0), 0) || 0;
 
                   // Extract payee name or ledger accounts
-                  const firstAccount = v.party?.name || v.lines?.[0]?.account?.name || v.voucherNumber || v.voucherNo || `PAY-${v.id.slice(0, 6)}`;
+                  const firstAccount = v.party?.name || v.lines?.find((line: any) => line.party?.name)?.party?.name || v.lines?.[0]?.account?.name || v.voucherNumber || v.voucherNo || `PAY-${v.id.slice(0, 6)}`;
                   const totalEntries = v.lines?.length || 0;
 
                   const py = compactMode ? "py-2.5" : "py-5";
@@ -261,7 +242,7 @@ export default function PaymentsListPage() {
 
                   return (
                     <React.Fragment key={v.id}>
-                      <tr className="group hover:bg-rose-50/20 dark:hover:bg-rose-900/10 transition-colors">
+                      <tr className="group hover:bg-orange-50/20 dark:hover:bg-orange-900/10 transition-colors">
                         {visibleColumns.includes("sno") && (
                           <td className={`px-6 ${py} whitespace-nowrap font-bold text-slate-500`}>
                             {sNo}
@@ -283,7 +264,7 @@ export default function PaymentsListPage() {
                           <td className={`px-6 ${py} whitespace-nowrap`}>
                             <span
                               onClick={() => navigate(`/payments/create?id=${v.id}`)}
-                              className="font-black text-slate-900 dark:text-white hover:text-rose-600 transition-colors cursor-pointer"
+                              className="font-black text-slate-900 dark:text-white hover:text-orange-600 transition-colors cursor-pointer"
                             >
                               {v.voucherNumber || v.voucherNo || `DRAFT-${v.id.slice(0, 4)}`}
                             </span>
@@ -298,7 +279,7 @@ export default function PaymentsListPage() {
                             }}
                           >
                             <div className="flex flex-col max-w-[250px]">
-                              <span className="truncate font-bold text-slate-900 dark:text-white group-hover:text-rose-600 transition-colors" title={firstAccount}>
+                                <span className="truncate font-bold text-slate-900 dark:text-white group-hover:text-orange-600 transition-colors" title={firstAccount}>
                                 {firstAccount}
                               </span>
                               {totalEntries > 0 && (
@@ -311,7 +292,7 @@ export default function PaymentsListPage() {
                         )}
                         {visibleColumns.includes("amount") && (
                           <td className={`px-6 ${py} whitespace-nowrap text-right`}>
-                            <span className="font-bold text-rose-600 dark:text-rose-400 tabular-nums text-sm">
+                            <span className="font-bold text-orange-600 dark:text-orange-400 tabular-nums text-sm">
                               <MoneyText value={totalAmount} />
                             </span>
                           </td>

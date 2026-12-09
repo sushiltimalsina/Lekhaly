@@ -844,6 +844,7 @@ export class AuthService {
             receiptPrefix: "RV",
             paymentPrefix: "PV",
             journalPrefix: "JV",
+            reversalPrefix: "REV",
             invoiceSuffix: "80/81",
             purchaseSuffix: "80/81",
             salesReturnSuffix: "80/81",
@@ -854,6 +855,7 @@ export class AuthService {
             receiptSuffix: "80/81",
             paymentSuffix: "80/81",
             journalSuffix: "80/81",
+            reversalSuffix: "80/81",
             nextInvoiceNumber: 1,
             onboardingCompleted: false,
           }
@@ -962,6 +964,7 @@ export class AuthService {
         receiptPrefix: true,
         paymentPrefix: true,
         journalPrefix: true,
+        reversalPrefix: true,
         invoiceSuffix: true,
         purchaseSuffix: true,
         salesReturnSuffix: true,
@@ -972,6 +975,7 @@ export class AuthService {
         receiptSuffix: true,
         paymentSuffix: true,
         journalSuffix: true,
+        reversalSuffix: true,
         nextInvoiceNumber: true,
         nextPurchaseNumber: true,
         nextSalesReturnNumber: true,
@@ -1123,6 +1127,7 @@ export class AuthService {
     receiptPrefix?: string;
     paymentPrefix?: string;
     journalPrefix?: string;
+    reversalPrefix?: string;
     invoiceSuffix?: string;
     purchaseSuffix?: string;
     salesReturnSuffix?: string;
@@ -1133,6 +1138,7 @@ export class AuthService {
     receiptSuffix?: string;
     paymentSuffix?: string;
     journalSuffix?: string;
+    reversalSuffix?: string;
     nextInvoiceNumber?: number;
     nextPurchaseNumber?: number;
     nextSalesReturnNumber?: number;
@@ -1143,6 +1149,7 @@ export class AuthService {
     nextReceiptNumber?: number;
     nextPaymentNumber?: number;
     nextJournalNumber?: number;
+    nextReversalNumber?: number;
     lockDate?: string | null;
     creditLimitAmount?: number;
     printLogo?: boolean;
@@ -1227,6 +1234,7 @@ export class AuthService {
         receiptPrefix: dto.receiptPrefix ?? undefined,
         paymentPrefix: dto.paymentPrefix ?? undefined,
         journalPrefix: dto.journalPrefix ?? undefined,
+        reversalPrefix: dto.reversalPrefix ?? undefined,
         invoiceSuffix: dto.invoiceSuffix ?? undefined,
         purchaseSuffix: dto.purchaseSuffix ?? undefined,
         salesReturnSuffix: dto.salesReturnSuffix ?? undefined,
@@ -1237,6 +1245,7 @@ export class AuthService {
         receiptSuffix: dto.receiptSuffix ?? undefined,
         paymentSuffix: dto.paymentSuffix ?? undefined,
         journalSuffix: dto.journalSuffix ?? undefined,
+        reversalSuffix: dto.reversalSuffix ?? undefined,
         nextInvoiceNumber: dto.nextInvoiceNumber ?? undefined,
         nextPurchaseNumber: dto.nextPurchaseNumber ?? undefined,
         nextSalesReturnNumber: dto.nextSalesReturnNumber ?? undefined,
@@ -1247,6 +1256,7 @@ export class AuthService {
         nextReceiptNumber: dto.nextReceiptNumber ?? undefined,
         nextPaymentNumber: dto.nextPaymentNumber ?? undefined,
         nextJournalNumber: dto.nextJournalNumber ?? undefined,
+        nextReversalNumber: dto.nextReversalNumber ?? undefined,
         lockDate: dto.lockDate !== undefined ? (dto.lockDate ? new Date(dto.lockDate) : null) : undefined,
         creditLimitAmount: dto.creditLimitAmount ?? undefined,
         printLogo: dto.printLogo ?? undefined,
@@ -1309,6 +1319,7 @@ export class AuthService {
         receiptPrefix: true,
         paymentPrefix: true,
         journalPrefix: true,
+        reversalPrefix: true,
         invoiceSuffix: true,
         purchaseSuffix: true,
         salesReturnSuffix: true,
@@ -1319,6 +1330,7 @@ export class AuthService {
         receiptSuffix: true,
         paymentSuffix: true,
         journalSuffix: true,
+        reversalSuffix: true,
         nextInvoiceNumber: true,
         nextPurchaseNumber: true,
         nextSalesReturnNumber: true,
@@ -1329,6 +1341,7 @@ export class AuthService {
         nextReceiptNumber: true,
         nextPaymentNumber: true,
         nextJournalNumber: true,
+        nextReversalNumber: true,
         lockDate: true,
         creditLimitAmount: true,
         printLogo: true,

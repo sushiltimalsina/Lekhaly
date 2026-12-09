@@ -485,3 +485,10 @@ Append entries chronologically. Do not rewrite earlier results.
 - The first full-suite invocation used an incorrect pnpm argument form and found no tests; reran with `pnpm exec jest --runInBand`, which passed. No assertion was weakened. Docker-required database access is now available for continued verification.
 - F27 review found the mobile settlement selector included opening balances on the opposite AR/AP side; the server rejected invalid direction, but the UI offered an ineligible choice. Added source-side filtering for receipt/sales-return versus payment/purchase-return allocations. `pnpm typecheck` in `apps/mobile` passed, and the guarded PostgreSQL suite was rerun: 24/24 passed. No `adb` executable is installed, so live device acceptance remains open.
 - Implementation commit: `8fac9dfa` (`fix mobile settlement target direction`).
+## 2026-12-09 — Sales Invoice reversal PostgreSQL acceptance
+
+- Preserved the posted Sales Invoice void workflow with numbered fiscal-session reversals, inverse ledger lines, inventory-layer/serial restoration, and permanent original/reversal links.
+- Added explicit duplicate reversal detection and a database uniqueness constraint on `Voucher.reversalOfVoucherId`; system-generated reversal vouchers remain protected from independent voiding.
+- Real disposable PostgreSQL verification (`lekhaly_tx_test_postgres`, database `lekhaly_tx_verify` only): guarded transaction suite passed 25/25, including concurrent void requests and exact debit/credit inversion. API, desktop, and web TypeScript checks passed. `lekhaly_accounting` was not accessed.
+- Broader nine-document reversal matrix and linked inventory/settlement/fiscal-lock/report acceptance remain open and are not claimed complete.
+

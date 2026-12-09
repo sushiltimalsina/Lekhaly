@@ -262,6 +262,17 @@ export function VoucherNumbering({
               onSuffixChange={v => setCompanyForm({...companyForm, journalSuffix: v})}
               onSave={handleSaveAll}
             />
+            {/* Reversal Voucher */}
+            <NumberingRow
+              label="Reversal Voucher"
+              prefix={companyForm.reversalPrefix}
+              seq={companyForm.nextReversalNumber}
+              suffix={companyForm.reversalSuffix}
+              onPrefixChange={v => setCompanyForm({...companyForm, reversalPrefix: v.toUpperCase()})}
+              onSeqChange={v => setCompanyForm({...companyForm, nextReversalNumber: v})}
+              onSuffixChange={v => setCompanyForm({...companyForm, reversalSuffix: v})}
+              onSave={handleSaveAll}
+            />
             {/* Quotation */}
             <NumberingRow 
               label="Quotation" 

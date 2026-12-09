@@ -17,6 +17,7 @@ type PageHeaderProps = {
   backHref?: string;
   backLabel?: string;
   onBack?: () => void;
+  backClassName?: string;
 };
 
 const detailRoots = new Set([
@@ -51,6 +52,7 @@ function getFallbackHref(pathname: string) {
 function getRegistryLabel(pathname: string, backHref?: string) {
   const target = backHref || getFallbackHref(pathname);
   const map: Record<string, string> = {
+    "/dashboard": "Dashboard",
     "/sales": "Sales Register",
     "/purchase": "Purchase Register",
     "/sales-return": "Sales Returns",
@@ -58,7 +60,7 @@ function getRegistryLabel(pathname: string, backHref?: string) {
     "/sales-orders": "Sales Orders",
     "/purchase-orders": "Purchase Orders",
     "/quotations": "Quotations",
-    "/vouchers": "Vouchers",
+    "/vouchers": "View All Vouchers",
     "/items": "Items",
     "/receipts": "Receipts",
     "/payments": "Payments",
@@ -85,10 +87,12 @@ function BackButton({
   onBack,
   onRegistry,
   registryLabel,
+  backClassName,
 }: {
   onBack: () => void;
   onRegistry: () => void;
   registryLabel: string;
+  backClassName?: string;
 }) {
   const t = useTranslation();
   const [open, setOpen] = React.useState(false);
@@ -108,15 +112,15 @@ function BackButton({
   return (
     <div
       ref={ref}
-      className="relative -mt-3.5 mb-14 inline-flex"
-      onMouseEnter={() => setOpen(true)}
+      className={cn("relative inline-flex transition-[margin] duration-200 ease-out", open ? "mb-14" : "mb-0")}
       onMouseLeave={() => setOpen(false)}
     >
       {/* Main back button - Direct click goes back in history */}
       <button
         type="button"
         onClick={onBack}
-        className="inline-flex h-9 items-center gap-2 rounded-full border border-slate-200 bg-white pl-3.5 pr-4 text-xs font-bold text-slate-800 shadow-sm transition-all hover:border-orange-500 hover:bg-orange-50 hover:text-orange-600 dark:border-zinc-700 dark:bg-zinc-900 dark:text-slate-200 dark:hover:border-orange-500 dark:hover:bg-orange-950/40 dark:hover:text-orange-400"
+        onMouseEnter={() => setOpen(true)}
+        className={cn("inline-flex h-9 items-center gap-2 rounded-full border pl-3.5 pr-4 text-xs font-bold shadow-sm transition-all", backClassName || "border-slate-200 bg-white text-slate-800 hover:border-orange-500 hover:bg-orange-50 hover:text-orange-600 dark:border-zinc-700 dark:bg-zinc-900 dark:text-slate-200 dark:hover:border-orange-500 dark:hover:bg-orange-950/40 dark:hover:text-orange-400")}
       >
         <ArrowLeft className="h-3.5 w-3.5" />
         {t("Back")}
@@ -133,10 +137,10 @@ function BackButton({
           <button
             type="button"
             onClick={() => { setOpen(false); onRegistry(); }}
-            className="flex w-full items-center gap-2.5 rounded-xl px-3.5 py-2 text-left text-xs font-bold text-slate-700 transition-colors hover:bg-orange-50 hover:text-orange-600 dark:text-slate-200 dark:hover:bg-orange-950/40 dark:hover:text-orange-400"
+            className={cn("flex w-full items-center gap-2.5 rounded-xl px-3.5 py-2 text-left text-xs font-bold transition-colors", backClassName || "text-slate-700 hover:bg-orange-50 hover:text-orange-600 dark:text-slate-200 dark:hover:bg-orange-950/40 dark:hover:text-orange-400")}
           >
-            <List className="h-4 w-4 shrink-0 text-orange-500 dark:text-orange-400" />
-            <span>{t("Back to")} {t(registryLabel)}</span>
+            <List className="h-4 w-4 shrink-0" />
+            <span>{registryLabel === "View All Vouchers" ? registryLabel : `${t("Back to")} ${t(registryLabel)}`}</span>
           </button>
         </div>
       </div>
@@ -144,7 +148,7 @@ function BackButton({
   );
 }
 
-export default function PageHeader({ title, description, actions, breadcrumb, className, icon: Icon, showBack, backHref, backLabel = "Back", onBack }: PageHeaderProps) {
+export default function PageHeader({ title, description, actions, breadcrumb, className, icon: Icon, showBack, backHref, backLabel = "Back", onBack, backClassName }: PageHeaderProps) {
   const t = useTranslation();
   const router = useRouter();
   const pathname = usePathname();
@@ -191,6 +195,7 @@ export default function PageHeader({ title, description, actions, breadcrumb, cl
           onBack={handleBack}
           onRegistry={handleRegistry}
           registryLabel={registryLabel}
+          backClassName={backClassName}
         />
       )}
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">

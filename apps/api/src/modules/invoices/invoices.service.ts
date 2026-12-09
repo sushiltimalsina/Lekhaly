@@ -1610,12 +1610,117 @@ export class InvoicesService {
         throw new ForbiddenException("Only posted invoices can be voided");
       }
       const voucherId = invoice.voucherId;
+      const existingReversal = await tx.voucher.findFirst({
+        where: { companyId: user.companyId, reversalOfVoucherId: voucherId },
+        select: { id: true, voucherNumber: true }
+      });
+      if (existingReversal) {
+        throw new ConflictException(`Invoice is already voided by reversal ${existingReversal.voucherNumber || existingReversal.id}`);
+      }
       const linkedReturn = await tx.invoice.findFirst({
         where: { companyId: user.companyId, originalInvoiceId: invoice.id, status: "posted" }, select: { id: true }
       });
       if (linkedReturn) throw new ConflictException("Reverse the linked sales returns before voiding the original sale");
-      const stockMovement = await tx.stockLedger.findFirst({ where: { voucherId }, select: { id: true } });
-      if (stockMovement) throw new ConflictException("Voiding a document with stock movements requires an inventory reversal");
+
+      const company = await tx.company.findUnique({ where: { id: user.companyId } });
+      if (!company) throw new NotFoundException("Company not found");
+      const reversalDate = new Date();
+      const session = await tx.fiscalSession.findFirst({
+        where: { companyId: user.companyId, startDate: { lte: reversalDate }, endDate: { gte: reversalDate } },
+        orderBy: { startDate: "desc" }
+      });
+      if (!session || session.isLocked) throw new BadRequestException("An active unlocked fiscal session is required for reversal");
+
+      const sequence = session.nextReversalNumber;
+      const prefix = session.reversalPrefix || "REV";
+      const suffix = session.reversalSuffix ? (session.reversalSuffix.startsWith("-") ? session.reversalSuffix : `-${session.reversalSuffix}`) : "";
+      const voucherNumber = `${prefix.endsWith("-") ? prefix : `${prefix}-`}${sequence}${suffix}`;
+      const originalVoucher = await tx.voucher.findUnique({ where: { id: voucherId }, include: { lines: true } });
+      if (!originalVoucher) throw new NotFoundException("Invoice voucher not found");
+
+      const reversal = await tx.voucher.create({
+        data: {
+          companyId: user.companyId,
+          voucherType: VoucherType.reversal,
+          status: VoucherStatus.posted,
+          voucherNumber,
+          voucherDate: reversalDate,
+          partyId: originalVoucher.partyId,
+          memo: `Reversal of ${originalVoucher.voucherNumber || invoice.invoiceNo || invoice.id}`,
+          postedAt: reversalDate,
+          postedByUserId: user.sub,
+          fiscalSessionId: session.id,
+          reversalOfVoucherId: voucherId,
+          documentCurrency: company.baseCurrency,
+          documentExchangeRate: new Prisma.Decimal(1),
+          lines: {
+            create: originalVoucher.lines.map((line, index) => ({
+              companyId: user.companyId,
+              lineNo: index + 1,
+              accountId: line.accountId,
+              partyId: line.partyId,
+              itemId: line.itemId,
+              description: `Reverse: ${line.description || "Invoice entry"}`,
+              debit: line.credit,
+              credit: line.debit,
+              taxCodeId: line.taxCodeId,
+              taxAmount: line.taxAmount
+            }))
+          }
+        }
+      });
+
+      const stockMovements = await tx.stockLedger.findMany({ where: { companyId: user.companyId, voucherId } });
+      for (const movement of stockMovements) {
+        const qtyIn = new Prisma.Decimal(movement.qtyOut ?? 0);
+        const qtyOut = new Prisma.Decimal(movement.qtyIn ?? 0);
+        const inverse = await tx.stockLedger.create({
+          data: {
+            companyId: user.companyId,
+            itemId: movement.itemId,
+            date: new Date(),
+            voucherId: reversal.id,
+            sourceDocumentType: "reversal",
+            sourceDocumentId: invoice.id,
+            sourceDocumentLineId: movement.sourceDocumentLineId,
+            warehouseId: movement.warehouseId,
+            binId: movement.binId,
+            qtyIn,
+            qtyOut,
+            rate: movement.rate,
+            amount: movement.amount,
+            batchNo: movement.batchNo,
+            lotNo: movement.lotNo,
+            expiryDate: movement.expiryDate,
+            expiryDateBs: movement.expiryDateBs
+          }
+        });
+        if (qtyIn.gt(0)) {
+          await this.inventory.receiveInventoryLayer(tx, {
+            companyId: user.companyId,
+            itemId: movement.itemId,
+            qty: qtyIn,
+            unitCost: qtyIn.gt(0) ? new Prisma.Decimal(movement.amount).div(qtyIn) : new Prisma.Decimal(0),
+            date: inverse.date,
+            sourceLedgerId: inverse.id,
+            sourceVoucherId: reversal.id,
+            sourceType: "reversal",
+            warehouseId: movement.warehouseId,
+            binId: movement.binId,
+            batchNo: movement.batchNo,
+            lotNo: movement.lotNo,
+            expiryDate: movement.expiryDate,
+            expiryDateBs: movement.expiryDateBs
+          });
+        }
+      }
+
+      await tx.serialNumber.updateMany({
+        where: { companyId: user.companyId, salesInvoiceId: invoice.id, status: "sold" },
+        data: { status: "available", salesInvoiceId: null }
+      });
+
+      await tx.fiscalSession.update({ where: { id: session.id }, data: { nextReversalNumber: { increment: 1 } } });
       await tx.voucher.update({
         where: { id: voucherId },
         data: { status: VoucherStatus.void, voidedAt: new Date(), voidedByUserId: user.sub }
@@ -1680,9 +1785,11 @@ export class InvoicesService {
         originalInvoice: { select: { id: true, invoiceNo: true, date: true, dateBs: true } },
         voucher: {
           select: {
-            voucherNumber: true, postedAt: true,
+            id: true, voucherNumber: true, postedAt: true, status: true, reversalOfVoucherId: true,
             referenceNo: true,
             party: { select: { id: true, name: true } },
+            reversalOfVoucher: { select: { id: true, voucherNumber: true, voucherDate: true, status: true } },
+            reversals: { select: { id: true, voucherNumber: true, voucherDate: true, status: true, createdAt: true } }
           },
         },
         paymentMethod: { select: { id: true, name: true } },
@@ -1703,6 +1810,8 @@ export class InvoicesService {
       invoiceNumber: invoice.invoiceNo || invoice.voucher?.voucherNumber || null,
       referenceNo: invoice.referenceNo || invoice.voucher?.referenceNo || null,
       partyName: invoice.party?.name || invoice.voucher?.party?.name || null,
+      reversalOfVoucher: invoice.voucher?.reversalOfVoucher ?? null,
+      reversals: invoice.voucher?.reversals ?? [],
       items: invoice.items.map(({ returnLines, ...it }) => {
         const returnedSerialNumbers = returnLines.flatMap((line) => line.serialNumbers ?? []);
         return {

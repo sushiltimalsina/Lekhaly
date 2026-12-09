@@ -81,7 +81,7 @@ export default function SalesDetailPage() {
     }
 
     async function onVoid() {
-        if (!id || status !== "draft") return;
+        if (!id || status !== "posted") return;
         setActionLoading(true);
         try {
             await voidInvoice(id);
@@ -178,6 +178,7 @@ export default function SalesDetailPage() {
                                 Post Invoice
                             </Button>
                         )}
+                        {status === "posted" && <Button variant="outline" onClick={() => setConfirmVoid(true)} disabled={actionLoading} className="rounded-full border-red-300 bg-red-50 text-red-700 hover:bg-red-100 dark:border-red-900/50 dark:bg-red-950/20 dark:text-red-300"><Trash2 className="mr-2 h-4 w-4" /> Void Invoice</Button>}
                         <Button variant="ghost" size="icon" className="h-10 w-10 rounded-full border border-transparent hover:border-slate-200 dark:hover:border-slate-800">
                             <MoreVertical className="h-5 w-5" />
                         </Button>
@@ -431,6 +432,18 @@ export default function SalesDetailPage() {
                     variant="danger"
                     onConfirm={onDeleteDraft}
                     onCancel={() => setConfirmDelete(false)}
+                    loading={actionLoading}
+                />
+            )}
+            {status === "posted" && (
+                <ConfirmDialog
+                    open={confirmVoid}
+                    title="Void Invoice?"
+                    description="Voiding creates a numbered reversal for the invoice accounting and inventory impact, then marks the invoice void."
+                    confirmText="Void Invoice"
+                    variant="danger"
+                    onConfirm={onVoid}
+                    onCancel={() => setConfirmVoid(false)}
                     loading={actionLoading}
                 />
             )}

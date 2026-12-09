@@ -1356,9 +1356,9 @@ export class VouchersService {
         tx.chartOfAccount.findFirst({ where: { id: selectedAdvance[0], companyId: user.companyId } })
       ]);
       if (!advanceAccount) throw new BadRequestException("Advance account is unavailable");
-      const sequence = session.nextJournalNumber;
-      const prefix = session.journalPrefix || "";
-      const suffix = session.journalSuffix ? (session.journalSuffix.startsWith("-") ? session.journalSuffix : `-${session.journalSuffix}`) : "";
+      const sequence = session.nextReversalNumber;
+      const prefix = session.reversalPrefix || "REV";
+      const suffix = session.reversalSuffix ? (session.reversalSuffix.startsWith("-") ? session.reversalSuffix : `-${session.reversalSuffix}`) : "";
       const voucherNumber = `${prefix ? (prefix.endsWith("-") ? prefix : `${prefix}-`) : ""}${sequence}${suffix}`;
       const voucher = await tx.voucher.create({
         data: {
@@ -1401,7 +1401,7 @@ export class VouchersService {
           controlAccountId: entry.controlAccountId, openingDetailId: entry.openingDetailId, amount: entry.amount
         }))
       });
-      await tx.fiscalSession.update({ where: { id: session.id }, data: { nextJournalNumber: { increment: 1 } } });
+      await tx.fiscalSession.update({ where: { id: session.id }, data: { nextReversalNumber: { increment: 1 } } });
       const result = { id: voucher.id, applicationVoucher: voucher, allocations: applications, availableAdvanceAfter: selectedAdvance[1].sub(total) };
       const json = this.toJsonSafe(result);
       await this.storeIdempotency(user, action, idempotencyKey, repeated?.kind === "new" ? repeated.requestHash : null, json, tx);
@@ -1437,12 +1437,12 @@ export class VouchersService {
       }
       const company = await tx.company.findUnique({ where: { id: user.companyId } });
       if (!company) throw new NotFoundException("Company not found");
-      const companyWithSession = await tx.company.findUnique({
-        where: { id: user.companyId }, include: { fiscalSessions: { where: { id: company.activeFiscalSessionId ?? undefined } } }
-      });
-      const session = companyWithSession?.fiscalSessions[0];
-      if (!session || session.isLocked) throw new BadRequestException("An active unlocked fiscal session is required for reversal");
       const voucherDate = reversalDate ?? new Date();
+      const session = await tx.fiscalSession.findFirst({
+        where: { companyId: user.companyId, startDate: { lte: voucherDate }, endDate: { gte: voucherDate } },
+        orderBy: { startDate: "desc" }
+      });
+      if (!session || session.isLocked) throw new BadRequestException("An active unlocked fiscal session is required for reversal");
       if (voucherDate < session.startDate || voucherDate > session.endDate) throw new BadRequestException("Reversal date is outside the active fiscal session");
       this.ensureVoucherDate(company, voucherDate);
       const sequence = session.nextJournalNumber;
@@ -2156,7 +2156,17 @@ export class VouchersService {
           break;
         case VoucherType.journal:
         case VoucherType.opening:
+          sequence = activeSession.nextJournalNumber;
+          prefix = activeSession.journalPrefix;
+          suffix = activeSession.journalSuffix || "";
+          seqUpdate.nextJournalNumber = sequence + 1;
+          break;
         case VoucherType.reversal:
+          sequence = activeSession.nextReversalNumber;
+          prefix = activeSession.reversalPrefix;
+          suffix = activeSession.reversalSuffix || "";
+          seqUpdate.nextReversalNumber = sequence + 1;
+          break;
         default:
           sequence = activeSession.nextJournalNumber;
           prefix = activeSession.journalPrefix;
@@ -2499,6 +2509,9 @@ export class VouchersService {
       });
       if (!voucher) throw new NotFoundException("Voucher not found");
       if (voucher.status !== VoucherStatus.posted) throw new ForbiddenException("Only posted vouchers can be voided");
+      if (voucher.voucherType === VoucherType.reversal || voucher.reversalOfVoucherId) {
+        throw new ForbiddenException("System-generated reversal vouchers cannot be voided independently");
+      }
       const linkedInvoice = await tx.invoice.findFirst({ where: { voucherId, companyId: user.companyId }, select: { id: true } });
       if (linkedInvoice) throw new ConflictException("Void the sales document through the invoice workflow");
       const linkedReturn = await tx.voucher.findFirst({
@@ -2511,16 +2524,27 @@ export class VouchersService {
       const company = await tx.company.findUnique({ where: { id: user.companyId } });
       if (!company) throw new BadRequestException("Company not found");
       this.ensureVoucherDate(company, voucher.voucherDate);
+      const reversalDate = new Date();
+      const session = await tx.fiscalSession.findFirst({
+        where: { companyId: voucher.companyId, startDate: { lte: reversalDate }, endDate: { gte: reversalDate } },
+        orderBy: { startDate: "desc" }
+      });
+      if (!session || session.isLocked) throw new BadRequestException("An active unlocked fiscal session is required for reversal");
+      const reversalSequence = session.nextReversalNumber;
+      const reversalPrefix = session.reversalPrefix || "REV";
+      const reversalSuffix = session.reversalSuffix ? (session.reversalSuffix.startsWith("-") ? session.reversalSuffix : `-${session.reversalSuffix}`) : "";
+      const reversalNumber = `${reversalPrefix.endsWith("-") ? reversalPrefix : `${reversalPrefix}-`}${reversalSequence}${reversalSuffix}`;
 
       const reversal = await tx.voucher.create({
         data: {
           companyId: voucher.companyId,
           voucherType: VoucherType.reversal,
           status: VoucherStatus.posted,
-          voucherDate: new Date(),
+          voucherNumber: reversalNumber,
+          voucherDate: reversalDate,
           partyId: voucher.partyId,
           memo: `Reversal of ${voucher.voucherNumber || voucher.id}`,
-          postedAt: new Date(),
+          postedAt: reversalDate,
           postedByUserId: user.sub,
           reversalOfVoucherId: voucher.id,
           lines: {
@@ -2539,6 +2563,7 @@ export class VouchersService {
           }
         }
       });
+      await tx.fiscalSession.update({ where: { id: session.id }, data: { nextReversalNumber: { increment: 1 } } });
 
       await tx.voucher.update({
         where: { id: voucher.id },
@@ -2581,6 +2606,8 @@ export class VouchersService {
           select: { id: true, name: true, address: true, panNumber: true, vatNumber: true }
         },
         originalPurchase: { select: { id: true, voucherNumber: true, vendorInvoiceNo: true, vendorInvoiceDate: true, voucherDate: true } }
+        ,reversalOfVoucher: { select: { id: true, voucherNumber: true, voucherDate: true, status: true, voidedAt: true, voidedByUserId: true, memo: true } }
+        ,reversals: { select: { id: true, voucherNumber: true, voucherDate: true, status: true, memo: true, createdAt: true } }
       }
     });
     if (!voucher) throw new NotFoundException("Voucher not found");

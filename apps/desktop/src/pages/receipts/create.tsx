@@ -77,7 +77,7 @@ function ReceiptsBackButton({ navigate }: { navigate: ReturnType<typeof useNavig
   return (
     <div
       ref={ref}
-      className="relative -mt-3.5 mb-14 inline-flex"
+      className={cn("relative inline-flex transition-[margin] duration-200 ease-out", open ? "mb-14" : "mb-0")}
       onMouseEnter={() => setOpen(true)}
       onMouseLeave={() => setOpen(false)}
     >
@@ -367,6 +367,7 @@ export default function ReceiptCreatePage() {
                         </div>
                     </div>
                     <div className="flex items-center gap-3">
+                        <Button variant="outline" size="sm" onClick={onPrint} className="rounded-xl border-emerald-300 text-emerald-600 hover:bg-emerald-50 dark:border-emerald-800 dark:text-emerald-400 h-9 px-4 gap-2"><Printer className="h-4 w-4" /> Print</Button>
                         <Button
                             variant="outline"
                             size="sm"
@@ -403,7 +404,7 @@ export default function ReceiptCreatePage() {
                     <div className="space-y-6">
                         <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm dark:border-slate-800 dark:bg-slate-900/50 backdrop-blur-sm">
                             <div className="flex flex-wrap gap-12">
-                                <div className="w-[280px]">
+                                <div className="order-3 ml-auto w-[280px]">
                                     <DualDateInput
                                         ref={dateRef}
                                         label="Voucher Date"
@@ -416,7 +417,7 @@ export default function ReceiptCreatePage() {
                                         Press <kbd className="px-1 py-0.5 rounded bg-slate-100 dark:bg-slate-800 border text-[8px] not-italic font-sans">Enter</kbd> for today
                                     </div>
                                 </div>
-                                <div className="w-[180px] space-y-2">
+                                <div className="order-1 w-[180px] space-y-2">
                                     <label className="text-[10px] font-black uppercase tracking-[0.15em] text-slate-400 dark:text-slate-500">Vch No.</label>
                                     <Input
                                         value={form.voucherNo === "NEW" ? nextReceiptPreview : form.voucherNo}
@@ -424,7 +425,7 @@ export default function ReceiptCreatePage() {
                                         className="h-10 rounded-xl bg-slate-50 border-slate-200 font-mono font-bold text-emerald-600 dark:bg-slate-950 dark:border-slate-800 text-center"
                                     />
                                 </div>
-                                <div className="w-[220px] space-y-2">
+                                <div className="order-2 w-[220px] space-y-2">
                                     <label className="text-[10px] font-black uppercase tracking-[0.15em] text-slate-400 dark:text-slate-500">Reference No.</label>
                                     <Input
                                         ref={referenceNoRef}
@@ -491,7 +492,7 @@ export default function ReceiptCreatePage() {
                                                         className={cn(
                                                             "w-full h-9 rounded-lg text-[10px] font-black transition-all transform active:scale-90 flex items-center justify-center border-2 outline-none focus:ring-2 focus:ring-offset-1",
                                                             line.type === "dr"
-                                                                ? "bg-blue-600 border-blue-500 text-white shadow-sm focus:ring-blue-500"
+                                                                ? "bg-emerald-600 border-emerald-500 text-white shadow-sm focus:ring-emerald-500"
                                                                 : "bg-rose-600 border-rose-500 text-white shadow-sm focus:ring-rose-500"
                                                         )}
                                                     >
@@ -550,7 +551,7 @@ export default function ReceiptCreatePage() {
                                                         className={cn(
                                                             "h-9 rounded-xl text-right font-black transition-all border-2",
                                                             line.type === "dr"
-                                                                ? "bg-white border-blue-100 focus:border-blue-500 dark:bg-slate-950 dark:border-blue-900/30"
+                                                                ? "bg-white border-emerald-100 focus:border-emerald-500 dark:bg-slate-950 dark:border-emerald-900/30"
                                                                 : "bg-slate-50/50 border-transparent text-transparent dark:bg-slate-900/50"
                                                         )}
                                                     />
@@ -633,7 +634,7 @@ export default function ReceiptCreatePage() {
                                                             safeFocus(memoRef.current);
                                                         }
                                                     }}
-                                                    className="h-10 rounded-xl border-dashed border-emerald-200 text-emerald-500 hover:text-white hover:bg-emerald-600 hover:border-emerald-600 dark:border-emerald-900/50 transition-all font-bold px-6"
+                                                    className="h-10 rounded-xl border-dashed border-amber-300 text-amber-600 hover:text-white hover:bg-amber-500 hover:border-amber-500 dark:border-amber-900/50 transition-all font-bold px-6"
                                                 >
                                                     <Plus className="mr-2 h-4 w-4" />
                                                     Add New Row
@@ -681,7 +682,7 @@ export default function ReceiptCreatePage() {
                     <div className="flex flex-wrap items-center gap-8">
                         <div className="flex flex-col">
                             <span className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-1">Total In</span>
-                            <div className="text-xl font-black text-blue-600 dark:text-blue-400">
+                            <div className="text-xl font-black text-emerald-600 dark:text-emerald-400">
                                 <MoneyText value={totals.dr} />
                             </div>
                         </div>
@@ -741,14 +742,6 @@ export default function ReceiptCreatePage() {
                             <Send className="mr-2 h-4 w-4" />
                             {sending ? "Posting..." : "Post Receipt"}
                         </Button>
-                        <Button
-                            variant="outline"
-                            onClick={onPrint}
-                            className="flex-1 md:flex-none rounded-2xl h-12 px-6 font-bold text-xs uppercase tracking-widest border-2 hover:bg-slate-50 dark:hover:bg-slate-800 transition-all active:scale-95"
-                        >
-                            <Printer className="mr-2 h-4 w-4" />
-                            Print
-                        </Button>
                     </div>
                 </div>
             </div>
@@ -782,18 +775,19 @@ export default function ReceiptCreatePage() {
                                 <p className="text-[10px] font-black uppercase tracking-widest">No entries yet</p>
                             </div>
                         ) : (
-                            recentVouchers.map((v) => (
-                                <div key={v.id} onClick={() => navigate(`/vouchers/${v.id}`)} className="p-5 rounded-3xl border border-white bg-white shadow-sm hover:border-emerald-200 hover:shadow-xl hover:-translate-y-1 cursor-pointer transition-all duration-300 dark:bg-slate-800/50 dark:border-slate-700/50 dark:hover:border-emerald-500/50 dark:hover:bg-slate-800 group">
+                            recentVouchers.map((v: any) => (
+                                <div key={v.id} onClick={() => navigate(`/vouchers/view/${v.id}`)} className="p-5 rounded-3xl border border-white bg-white shadow-sm hover:border-emerald-200 hover:shadow-xl hover:-translate-y-1 cursor-pointer transition-all duration-300 dark:bg-slate-800/50 dark:border-slate-700/50 dark:hover:border-emerald-500/50 dark:hover:bg-slate-800 group">
                                     <div className="flex justify-between items-start mb-3">
                                         <div className="flex flex-col">
-                                            <span className="text-[10px] font-black text-emerald-600 bg-emerald-50 dark:bg-emerald-900/40 px-2.5 py-1 rounded-lg w-max mb-2 uppercase tracking-tight">#{v.voucherNo}</span>
-                                            <span className="text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-tighter">{v.voucherDateBs}</span>
+                                            <span className="text-[10px] font-black text-emerald-600 bg-emerald-50 dark:bg-emerald-900/40 px-2.5 py-1 rounded-lg w-max mb-2 uppercase tracking-tight">#{v.voucherNumber || v.voucherNo || "DRAFT"}</span>
+                                            <span className="text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-tighter">{v.voucherDateBs || v.voucherDate}</span>
+                                            <span className="text-[10px] font-semibold text-slate-500 dark:text-slate-400 mt-1">{v.party?.name || v.lines?.find((line: any) => line.party?.name)?.party?.name || v.lines?.[0]?.account?.name || "No account selected"}</span>
                                         </div>
                                         <div className="text-sm font-black text-slate-900 dark:text-slate-100">
-                                            <MoneyText value={v.amount} />
+                                            <MoneyText value={v.amount || v.lines?.reduce((sum: number, line: any) => sum + Number(line.debit || 0), 0) || 0} />
                                         </div>
                                     </div>
-                                    <div className="text-[11px] text-slate-500 dark:text-slate-400 line-clamp-2 italic border-t border-slate-50/50 dark:border-slate-700 pt-3">{v.memo || "No description provided"}</div>
+                                    <div className="text-[11px] text-slate-500 dark:text-slate-400 line-clamp-2 italic border-t border-slate-50/50 dark:border-slate-700 pt-3">{v.memo || v.additionalNote || "No description provided"}</div>
                                 </div>
                             ))
                         )}

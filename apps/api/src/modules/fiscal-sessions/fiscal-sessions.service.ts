@@ -78,6 +78,7 @@ export class FiscalSessionsService {
           receiptPrefix: dto.receiptPrefix ?? company.receiptPrefix,
           paymentPrefix: dto.paymentPrefix ?? company.paymentPrefix,
           journalPrefix: dto.journalPrefix ?? company.journalPrefix,
+          reversalPrefix: dto.reversalPrefix ?? company.reversalPrefix,
 
           invoiceSuffix,
           purchaseSuffix: dto.purchaseSuffix ?? company.purchaseSuffix,
@@ -89,6 +90,7 @@ export class FiscalSessionsService {
           receiptSuffix: dto.receiptSuffix ?? company.receiptSuffix,
           paymentSuffix: dto.paymentSuffix ?? company.paymentSuffix,
           journalSuffix: dto.journalSuffix ?? company.journalSuffix,
+          reversalSuffix: dto.reversalSuffix ?? company.reversalSuffix,
         },
       });
 

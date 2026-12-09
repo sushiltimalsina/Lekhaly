@@ -4,7 +4,7 @@
     "base_branch":  "codex/transaction-standardization",
     "base_head":  "05aab8c0b83753a122bb8ee63fcfa13f862eb4bb",
     "latest_commit":  "853ba786",
-    "current_task":  "Final backend acceptance checkpoint; company profile responses include taxRegistrationStatus",
+    "current_task":  "Sales Invoice reversal PostgreSQL acceptance and safeguards",
     "status":  "BACKEND_IN_PROGRESS",
     "implementation":  "BACKEND_IMPLEMENTED",
     "verification":  "Fresh disposable DB lekhaly_tx_codex_final: all 66 migrations applied from empty. Guarded PostgreSQL: 24/24 passed; full API Jest: 182/182 passed across 30 suites, zero skipped guarded tests. Focused company-profile status regression passed; API TypeScript and production build passed (build retry succeeded after initial Windows EPERM on generated dist). Prior Prisma validate/generate passed. PM18 mapping rejection/party-GL checks passed. Only disposable loopback DBs accessed; lekhaly_accounting was never accessed.",
@@ -35,5 +35,5 @@
                                    "F01", "F04-F08", "F10-F13", "F16-F17", "F20-F35",
                                    "PM01-PM09", "PM11-PM18"
                                ],
-    "next_executable_task":  "Complete PM18 historical AR/AP/advance and account-mapping reconciliation; continue remaining P0 and F10-F13 acceptance, F22/F23 custody/disposition, F32/F33 security/reconciliation, and final F34/F35 regression. Keep valuation and FX treatments blocked pending decisions."
+    "next_executable_task":  "Extend the disposable PostgreSQL reversal matrix across inventory batches/serials, linked settlements, fiscal locks, reports-as-of, and Purchase Invoice/Sales Return/Purchase Return/Cash Payment/Bank Payment/Cash Receipt/Bank Receipt/Contra/Journal workflows. Keep valuation and FX treatments blocked pending decisions."
 }

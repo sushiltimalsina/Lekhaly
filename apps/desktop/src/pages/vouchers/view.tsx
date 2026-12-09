@@ -14,13 +14,14 @@ import {
     Clock,
     User,
     AlertCircle,
-    MoreVertical,
     Plus,
-    ArrowRight
+    ArrowRight,
+    Pencil
 } from "lucide-react";
 import PageHeader from "@/components/app/page-header";
 import StatusBadge, { DocStatus } from "@/components/app/status-badge";
-import { MoneyText } from "@/components/app/money";
+import { MoneyText, formatMoney } from "@/components/app/money";
+import { getCurrencySettings, subscribeUi } from "@/lib/store/ui";
 import ConfirmDialog from "@/components/app/confirm-dialog";
 import {
     getVoucher,
@@ -37,12 +38,17 @@ import { useDateFormat } from "@/lib/date-format";
 import { getDateDisplay, getDateLabel } from "@/lib/dates/display";
 import { cn } from "@/lib/utils";
 import { Button } from "@lekhaly/ui";
-import {
-    DropdownMenu,
-    DropdownMenuContent,
-    DropdownMenuItem,
-    DropdownMenuTrigger
-} from "@lekhaly/ui";
+
+function lineDebitValue(line: any) {
+    if (Number(line?.debit) > 0) return Number(line.debit);
+    if (Number(line?.debitAmount) > 0) return Number(line.debitAmount);
+    return line?.debitCredit === "debit" ? Number(line?.amount || 0) : 0;
+}
+function lineCreditValue(line: any) {
+    if (Number(line?.credit) > 0) return Number(line.credit);
+    if (Number(line?.creditAmount) > 0) return Number(line.creditAmount);
+    return line?.debitCredit === "credit" ? Number(line?.amount || 0) : 0;
+}
 
 export default function VoucherDetailPage() {
     const params = useParams();
@@ -56,6 +62,14 @@ export default function VoucherDetailPage() {
     const [preview, setPreview] = React.useState<any>(null);
     const [attachments, setAttachments] = React.useState<any[]>([]);
     const [error, setError] = React.useState<string | null>(null);
+    const [backOpen, setBackOpen] = React.useState(false);
+    const [currencySettings, setCurrencySettings] = React.useState({ currencySymbol: "रु.", numberFormat: "en-IN" });
+
+    React.useEffect(() => {
+        const current = getCurrencySettings();
+        setCurrencySettings({ currencySymbol: current.currencySymbol, numberFormat: current.numberFormat });
+        return subscribeUi((next) => setCurrencySettings({ currencySymbol: next.currencySymbol, numberFormat: next.numberFormat }));
+    }, []);
 
     const [confirmPost, setConfirmPost] = React.useState(false);
     const [confirmVoid, setConfirmVoid] = React.useState(false);
@@ -96,14 +110,18 @@ export default function VoucherDetailPage() {
 
     const status: DocStatus = (voucher?.status ?? "draft") as DocStatus;
     const voucherDate = getDateDisplay({ ad: voucher?.voucherDate, bs: voucher?.voucherDateBs, format: dateFormat });
+    const createdDate = getDateDisplay({ ad: voucher?.createdAt, format: dateFormat });
+    const typeTone = ({ sales_invoice: "emerald", purchase: "orange", sales_return: "red", purchase_return: "blue", receipt: "emerald", payment: "orange", journal: "indigo", contra: "blue" } as Record<string, string>)[voucher?.voucherType] || "indigo";
+    const typeToneClasses: Record<string, string> = { emerald: "text-emerald-600 bg-emerald-50 dark:bg-emerald-900/20 border-emerald-200 dark:border-emerald-800/50", orange: "text-orange-600 bg-orange-50 dark:bg-orange-900/20 border-orange-200 dark:border-orange-800/50", red: "text-red-600 bg-red-50 dark:bg-red-900/20 border-red-200 dark:border-red-800/50", blue: "text-blue-600 bg-blue-50 dark:bg-blue-900/20 border-blue-200 dark:border-blue-800/50", indigo: "text-indigo-600 bg-indigo-50 dark:bg-indigo-900/20 border-indigo-200 dark:border-indigo-800/50" };
+    const postToneClasses: Record<string, string> = { emerald: "bg-emerald-600 hover:bg-emerald-700 shadow-emerald-500/20", orange: "bg-orange-600 hover:bg-orange-700 shadow-orange-500/20", red: "bg-red-600 hover:bg-red-700 shadow-red-500/20", blue: "bg-blue-600 hover:bg-blue-700 shadow-blue-500/20", indigo: "bg-indigo-600 hover:bg-indigo-700 shadow-indigo-500/20" };
 
     const totals = React.useMemo(() => {
         const lines: any[] = voucher?.lines ?? preview?.lines ?? [];
         let dr = 0;
         let cr = 0;
         for (const l of lines) {
-            dr += Number(l.debit ?? 0);
-            cr += Number(l.credit ?? 0);
+            dr += lineDebitValue(l);
+            cr += lineCreditValue(l);
         }
         return { dr, cr, balanced: Math.abs(dr - cr) < 0.001 };
     }, [voucher, preview]);
@@ -155,6 +173,30 @@ export default function VoucherDetailPage() {
         } finally {
             setActionLoading(false);
         }
+    }
+
+    function exportRows() {
+        return (voucher?.lines ?? preview?.lines ?? []).map((l: any) => ({
+            Account: l.account?.name || l.accountName || l.accountId || "",
+            Party: l.party?.name || l.partyName || "",
+            Description: l.description || "",
+            Debit: Number(l.debit || 0),
+            Credit: Number(l.credit || 0),
+        }));
+    }
+
+    function downloadExport(kind: "excel" | "csv") {
+        const rows = exportRows();
+        const headers = Object.keys(rows[0] || { Account: "", Party: "", Description: "", Debit: 0, Credit: 0 });
+        const escape = (value: unknown) => `"${String(value ?? "").replace(/"/g, '""')}"`;
+        const csv = [headers.join(","), ...rows.map((row: any) => headers.map((header) => escape(row[header])).join(","))].join("\r\n");
+        const blob = new Blob([csv], { type: kind === "csv" ? "text/csv;charset=utf-8" : "application/vnd.ms-excel;charset=utf-8" });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = `${voucher?.voucherNumber || "voucher"}.${kind === "csv" ? "csv" : "xls"}`;
+        link.click();
+        URL.revokeObjectURL(url);
     }
 
     async function openAttachment(attId: string) {
@@ -221,13 +263,10 @@ export default function VoucherDetailPage() {
             {/* Header Section */}
             <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
                 <div className="space-y-1">
-                    <button
-                        onClick={() => navigate("/vouchers")}
-                        className="flex items-center gap-1.5 text-xs font-bold text-slate-400 hover:text-indigo-600 transition-colors uppercase tracking-widest mb-1"
-                    >
-                        <ChevronLeft className="h-3.5 w-3.5" />
-                        Back to Vouchers
-                    </button>
+                    <div className={cn("relative inline-flex mb-2 transition-[margin] duration-200 ease-out", backOpen && "mb-14")} onMouseLeave={() => setBackOpen(false)}>
+                        <button type="button" onMouseEnter={() => setBackOpen(true)} onClick={() => navigate("/vouchers")} className="inline-flex items-center gap-2 rounded-full border border-slate-700 px-4 py-2 text-xs font-bold text-slate-300 transition-colors uppercase tracking-widest hover:border-indigo-500 hover:bg-indigo-950/30 hover:text-indigo-300"><ChevronLeft className="h-3.5 w-3.5" />Back</button>
+                        <div className={cn("absolute left-0 top-full z-50 pt-2 transition-opacity", backOpen ? "pointer-events-auto opacity-100" : "pointer-events-none opacity-0")}><button type="button" onClick={() => navigate("/vouchers")} className="whitespace-nowrap rounded-xl border border-slate-700 bg-slate-950 px-4 py-2 text-xs font-bold uppercase tracking-widest text-slate-300 shadow-xl hover:border-indigo-500 hover:bg-indigo-950/30 hover:text-indigo-300">Back to Vouchers</button></div>
+                    </div>
                     <div className="flex items-center gap-3">
                         <h1 className="text-2xl font-black text-slate-900 dark:text-white sm:text-3xl">
                             {voucher?.voucherNumber || "DRAFT-" + voucher.id.slice(0, 4)}
@@ -235,63 +274,37 @@ export default function VoucherDetailPage() {
                         <StatusBadge status={status} className="h-6 px-3" />
                     </div>
                     <p className="text-sm text-slate-500 flex items-center gap-4">
-                        <span className="flex items-center gap-1"><Clock className="h-3.5 w-3.5" /> Created {new Date(voucher.createdAt).toLocaleDateString()}</span>
+                        <span className="flex items-center gap-1"><Clock className="h-3.5 w-3.5" /> Created {createdDate.primary} {new Date(voucher.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</span>
                         {voucher.postedByUser && <span className="flex items-center gap-1"><User className="h-3.5 w-3.5" /> Posted by {voucher.postedByUser.name}</span>}
                     </p>
                 </div>
 
-                <div className="flex items-center gap-2">
-                    <Button
-                        variant="outline"
-                        onClick={onPdf}
-                        disabled={actionLoading}
-                        className="rounded-2xl h-11 border-2 font-bold text-xs uppercase tracking-widest px-6"
-                    >
-                        <Printer className="mr-2 h-4 w-4" />
-                        Print PDF
-                    </Button>
-
+                <div className="flex flex-wrap items-center justify-end gap-2 max-w-full">
+                    <div className="contents">
                     {status === "draft" && (
                         <Button
-                            onClick={() => setConfirmPost(true)}
+                            variant="outline"
+                            onClick={() => navigate(`/${voucher.voucherType}s/create?id=${id}&edit=1`)}
                             disabled={actionLoading}
-                            className="rounded-2xl h-11 bg-indigo-600 text-white font-black text-xs uppercase tracking-widest px-8 shadow-lg shadow-indigo-500/20 hover:bg-indigo-700 hover:scale-105 active:scale-95 transition-all"
+                            className="rounded-2xl h-11 border-2 border-indigo-200 text-indigo-700 dark:border-indigo-800 dark:text-indigo-300 font-black text-xs uppercase tracking-widest px-6 hover:bg-indigo-50 dark:hover:bg-indigo-950/30"
                         >
-                            <CheckCircle2 className="mr-2 h-4 w-4" />
-                            Post Voucher
+                            <Pencil className="mr-2 h-4 w-4" /> Edit Draft
                         </Button>
                     )}
 
-                    {status !== "void" && (
-                        <DropdownMenu>
-                            <DropdownMenuTrigger asChild>
-                                <Button variant="ghost" className="h-11 w-11 p-0 rounded-2xl border-2">
-                                    <MoreVertical className="h-4 w-4" />
-                                </Button>
-                            </DropdownMenuTrigger>
-                            <DropdownMenuContent align="end" className="rounded-2xl p-2 min-w-[160px]">
-                                {status === "posted" && (
-                                    <DropdownMenuItem
-                                        onClick={() => setConfirmVoid(true)}
-                                        className="flex items-center gap-2 text-rose-600 focus:text-rose-600 focus:bg-rose-50 rounded-xl px-3 py-2.5 font-bold text-xs uppercase tracking-widest"
-                                    >
-                                        <Trash2 className="h-4 w-4" />
-                                        Void Voucher
-                                    </DropdownMenuItem>
-                                )}
-                                {/* Add edit action if draft */}
-                                {status === "draft" && <>
-                                    <DropdownMenuItem
-                                        onClick={() => navigate(`/${voucher.voucherType}s/create?id=${id}&edit=1`)}
-                                        className="flex items-center gap-2 text-slate-700 rounded-xl px-3 py-2.5 font-bold text-xs uppercase tracking-widest"
-                                    >
-                                        Edit Draft
-                                    </DropdownMenuItem>
-                                    <DropdownMenuItem onClick={async () => { if (window.confirm("Delete this draft?")) { await deleteVoucherDraft(id!); navigate("/vouchers"); } }} className="text-red-600">Delete Draft</DropdownMenuItem>
-                                </>}
-                            </DropdownMenuContent>
-                        </DropdownMenu>
-                    )}
+                    {status === "draft" && <Button variant="outline" onClick={async () => { if (window.confirm("Delete this draft?")) { await deleteVoucherDraft(id!); navigate("/vouchers"); } }} disabled={actionLoading} className="rounded-2xl h-11 border-2 border-rose-200 text-rose-600 font-black text-xs uppercase tracking-widest px-4"> <Trash2 className="mr-2 h-4 w-4" /> Delete Draft</Button>}
+                    </div>
+
+                    {status === "posted" && voucher?.voucherType !== "reversal" && <Button variant="outline" onClick={() => setConfirmVoid(true)} disabled={actionLoading} className="rounded-2xl h-11 border-2 border-rose-200 text-rose-600 font-black text-xs uppercase tracking-widest px-5"><Trash2 className="mr-2 h-4 w-4" /> Void Voucher</Button>}
+                    <div className="relative group">
+                        <Button variant="outline" disabled={actionLoading} className="rounded-2xl h-11 border-2 font-bold text-xs uppercase tracking-widest px-6"><Download className="mr-2 h-4 w-4" /> Export</Button>
+                        <div className="pointer-events-none absolute right-0 top-full z-50 mt-2 w-40 rounded-xl border border-slate-700 bg-slate-950 p-1 opacity-0 shadow-2xl transition-opacity group-hover:pointer-events-auto group-hover:opacity-100">
+                            <button type="button" onClick={onPdf} className="block w-full rounded-lg px-3 py-2 text-left text-xs font-bold uppercase tracking-wider text-slate-200 hover:bg-slate-800">PDF</button>
+                            <button type="button" onClick={() => downloadExport("excel")} className="block w-full rounded-lg px-3 py-2 text-left text-xs font-bold uppercase tracking-wider text-slate-200 hover:bg-slate-800">Excel</button>
+                            <button type="button" onClick={() => downloadExport("csv")} className="block w-full rounded-lg px-3 py-2 text-left text-xs font-bold uppercase tracking-wider text-slate-200 hover:bg-slate-800">CSV</button>
+                        </div>
+                    </div>
+                    <Button variant="outline" onClick={() => window.print()} disabled={actionLoading} className="rounded-2xl h-11 border-2 font-bold text-xs uppercase tracking-widest px-6"><Printer className="mr-2 h-4 w-4" /> Print</Button>
                 </div>
             </div>
 
@@ -308,7 +321,7 @@ export default function VoucherDetailPage() {
                     {/* Summary Card */}
                     <div className="rounded-[32px] border border-slate-200 bg-white p-6 shadow-sm dark:border-slate-800 dark:bg-slate-950">
                         <div className="grid grid-cols-2 md:grid-cols-4 gap-6">
-                            <VoucherField label="Voucher Type" value={voucher.voucherType} isType />
+                            <VoucherField label="Voucher Type" value={voucher.voucherType} isType toneClass={typeToneClasses[typeTone]} />
                             <VoucherField label="Voucher Date" value={voucherDate.primary} subLabel={voucherDate.secondary} />
                             <VoucherField label="Reference No." value={voucher.referenceNo || "—"} />
                             <VoucherField label="Party / Entity" value={voucher.party?.name || voucher.partyName || "General"} />
@@ -339,10 +352,10 @@ export default function VoucherDetailPage() {
                             <table className="w-full text-sm text-left">
                                 <thead>
                                     <tr className="border-b border-slate-100 dark:border-slate-800">
-                                        <th className="px-6 py-4 font-bold text-slate-400 uppercase tracking-widest text-[10px]">Account / Party</th>
-                                        <th className="px-6 py-4 font-bold text-slate-400 uppercase tracking-widest text-[10px]">Description</th>
-                                        <th className="px-6 py-4 font-bold text-slate-400 uppercase tracking-widest text-[10px] text-right">Debit</th>
-                                        <th className="px-6 py-4 font-bold text-slate-400 uppercase tracking-widest text-[10px] text-right">Credit</th>
+                                        <th className="w-[34%] px-6 py-4 font-bold text-slate-400 uppercase tracking-widest text-[10px]">Account / Party</th>
+                                        <th className="w-[20%] px-6 py-4 font-bold text-slate-400 uppercase tracking-widest text-[10px] text-right">Debit ({currencySettings.currencySymbol})</th>
+                                        <th className="w-[20%] px-6 py-4 font-bold text-slate-400 uppercase tracking-widest text-[10px] text-right">Credit ({currencySettings.currencySymbol})</th>
+                                        <th className="w-[26%] px-6 py-4 text-right font-bold text-slate-400 uppercase tracking-widest text-[10px]">Note</th>
                                     </tr>
                                 </thead>
                                 <tbody className="divide-y divide-slate-50 dark:divide-slate-800/50">
@@ -350,40 +363,36 @@ export default function VoucherDetailPage() {
                                         <tr key={idx} className="hover:bg-slate-50/50 dark:hover:bg-slate-900/20 transition-colors">
                                             <td className="px-6 py-5">
                                                 <div className="flex flex-col">
-                                                    <span className="font-bold text-slate-800 dark:text-slate-100">{l.account?.name || l.accountName || l.accountId}</span>
+                                                    <button type="button" onClick={() => { const partyId = l.partyId || l.party?.id; const accountId = l.accountId || l.account?.id; if (partyId) navigate(`/reports/ledger?partyId=${encodeURIComponent(partyId)}`); else if (accountId) navigate(`/reports/ledger?accountId=${encodeURIComponent(accountId)}`); }} className="text-left font-bold text-slate-800 dark:text-slate-100 hover:text-indigo-600 transition-colors">{l.account?.name || l.accountName || l.accountId}</button>
                                                     {l.partyName && <span className="text-[11px] text-slate-400 font-medium italic">{l.partyName}</span>}
                                                 </div>
                                             </td>
-                                            <td className="px-6 py-5">
-                                                <p className="text-slate-600 dark:text-slate-400 max-w-[240px] truncate">{l.description || "—"}</p>
+                                            <td className="px-6 py-5 text-right tabular-nums">
+                                                {lineDebitValue(l) > 0 && <span className="font-black text-emerald-500">{formatMoney(lineDebitValue(l), { currency: "", symbol: currencySettings.currencySymbol, format: currencySettings.numberFormat })}</span>}
                                             </td>
                                             <td className="px-6 py-5 text-right tabular-nums">
-                                                {Number(l.debit) > 0 ? (
-                                                    <span className="font-black text-slate-900 dark:text-white"><MoneyText value={l.debit} /></span>
-                                                ) : <span className="text-slate-200 dark:text-slate-800">—</span>}
+                                                {lineCreditValue(l) > 0 && <span className="font-black text-red-500">{formatMoney(lineCreditValue(l), { currency: "", symbol: currencySettings.currencySymbol, format: currencySettings.numberFormat })}</span>}
                                             </td>
-                                            <td className="px-6 py-5 text-right tabular-nums">
-                                                {Number(l.credit) > 0 ? (
-                                                    <span className="font-black text-slate-900 dark:text-white"><MoneyText value={l.credit} /></span>
-                                                ) : <span className="text-slate-200 dark:text-slate-800">—</span>}
-                                            </td>
+                                            <td className="px-6 py-5 text-right"><p className="text-slate-600 dark:text-slate-400 max-w-[240px] truncate ml-auto">{l.note || l.shortNote || l.shortNarration || l.narration || l.description || voucher.memo || ""}</p></td>
                                         </tr>
                                     ))}
                                 </tbody>
                                 <tfoot className="bg-slate-50/50 dark:bg-slate-900/20 border-t border-slate-200 dark:border-slate-800">
                                     <tr>
-                                        <td colSpan={2} className="px-6 py-5 font-black text-xs uppercase tracking-widest text-slate-500">Totals</td>
-                                        <td className="px-6 py-5 text-right font-black text-slate-900 dark:text-white text-base underline underline-offset-4 decoration-slate-200 tabular-nums">
+                                        <td className="px-6 py-5 font-black text-xs uppercase tracking-widest text-slate-500">Totals</td>
+                                        <td className="px-6 py-5 text-right font-black text-emerald-500 text-base underline underline-offset-4 decoration-emerald-200 tabular-nums">
                                             <MoneyText value={totals.dr} />
                                         </td>
-                                        <td className="px-6 py-5 text-right font-black text-slate-900 dark:text-white text-base underline underline-offset-4 decoration-slate-200 tabular-nums">
+                                        <td className="px-6 py-5 text-right font-black text-red-500 text-base underline underline-offset-4 decoration-red-200 tabular-nums">
                                             <MoneyText value={totals.cr} />
                                         </td>
+                                        <td className="px-6 py-5" />
                                     </tr>
                                 </tfoot>
                             </table>
                         </div>
                     </div>
+                    {status === "draft" && <div className="flex justify-end"><Button onClick={() => setConfirmPost(true)} disabled={actionLoading} className={cn("rounded-2xl h-11 text-white font-black text-xs uppercase tracking-widest px-8 shadow-lg", postToneClasses[typeTone])}><CheckCircle2 className="mr-2 h-4 w-4" /> Post Voucher</Button></div>}
                 </div>
 
                 {/* Sidebar Space */}
@@ -452,7 +461,7 @@ export default function VoucherDetailPage() {
                             <ContextItem
                                 icon={Clock}
                                 label="System Entry"
-                                value={new Date(voucher.createdAt).toLocaleString()}
+                                value={`${createdDate.primary} ${new Date(voucher.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`}
                             />
                             <ContextItem
                                 icon={User}
@@ -494,13 +503,13 @@ export default function VoucherDetailPage() {
     );
 }
 
-function VoucherField({ label, value, subLabel, isType = false }: { label: string; value: string; subLabel?: string; isType?: boolean }) {
+function VoucherField({ label, value, subLabel, isType = false, toneClass }: { label: string; value: string; subLabel?: string; isType?: boolean; toneClass?: string }) {
     return (
         <div className="space-y-1">
             <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest">{label}</span>
             <div className="flex flex-col">
                 {isType ? (
-                    <span className="font-black text-indigo-600 bg-indigo-50 dark:bg-indigo-900/20 px-2 py-0.5 rounded-lg text-xs uppercase tracking-widest inline-block w-fit mt-1 border border-indigo-100 dark:border-indigo-800/50">
+                    <span className={cn("font-black px-2 py-0.5 rounded-lg text-xs uppercase tracking-widest inline-block w-fit mt-1 border", toneClass || "text-indigo-600 bg-indigo-50 border-indigo-100")}>
                         {value.replace("_", " ")}
                     </span>
                 ) : (

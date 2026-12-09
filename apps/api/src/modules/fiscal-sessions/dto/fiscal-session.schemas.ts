@@ -17,6 +17,7 @@ export const CreateFiscalSessionSchema = z.object({
   receiptPrefix: z.string().optional(),
   paymentPrefix: z.string().optional(),
   journalPrefix: z.string().optional(),
+  reversalPrefix: z.string().optional(),
 
   invoiceSuffix: z.string().optional(),
   purchaseSuffix: z.string().optional(),
@@ -28,6 +29,7 @@ export const CreateFiscalSessionSchema = z.object({
   receiptSuffix: z.string().optional(),
   paymentSuffix: z.string().optional(),
   journalSuffix: z.string().optional(),
+  reversalSuffix: z.string().optional(),
 });
 
 export const LockFiscalSessionSchema = z.object({

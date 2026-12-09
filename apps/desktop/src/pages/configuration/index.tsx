@@ -2006,6 +2006,18 @@ export default function ConfigurationPage() {
                   onSave={() => saveCompanySettings({ journalPrefix: companyForm.journalPrefix, nextJournalNumber: companyForm.nextJournalNumber, journalSuffix: companyForm.journalSuffix })}
                 />
 
+                {/* Reversal Voucher */}
+                <NumberingRow
+                  label="Reversal Voucher"
+                  prefix={companyForm.reversalPrefix}
+                  seq={companyForm.nextReversalNumber}
+                  suffix={companyForm.reversalSuffix}
+                  onPrefixChange={v => setCompanyForm({...companyForm, reversalPrefix: v.toUpperCase()})}
+                  onSeqChange={v => setCompanyForm({...companyForm, nextReversalNumber: v})}
+                  onSuffixChange={v => setCompanyForm({...companyForm, reversalSuffix: v})}
+                  onSave={() => saveCompanySettings({ reversalPrefix: companyForm.reversalPrefix, nextReversalNumber: companyForm.nextReversalNumber, reversalSuffix: companyForm.reversalSuffix })}
+                />
+
                 {/* Quotation */}
                 <NumberingRow
                   label="Quotation"

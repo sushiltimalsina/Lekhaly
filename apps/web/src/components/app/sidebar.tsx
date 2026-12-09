@@ -123,6 +123,11 @@ const navData: NavItem[] = [
           { label: "Add (Create)", href: "/contras/create", icon: Plus },
           { label: "List", href: "/vouchers?type=contra", icon: List },
         ]
+      },
+      {
+        label: "See All Vouchers",
+        href: "/vouchers",
+        icon: List
       }
     ]
   },
