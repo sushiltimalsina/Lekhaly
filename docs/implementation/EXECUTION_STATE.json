@@ -182,9 +182,9 @@
                                          "inventory_expiry_unit":  "7/7 inventory.service.spec.ts; expired, expiry-day, unexpired and missing-layer behavior.",
                                          "party_reconciliation_unit_current":  "19/19 parties.service.spec.ts; historical aging, company-local cutoffs, dated/unaged balances and GL/subledger profile reconciliation."
                                      },
-    "latest_commit_reference":  "484e8524",
+    "latest_commit_reference":  "74d9630b",
     "latest_migration_status":  "67 migration directories are present, including the company configuration UI field migration. Historical unified deployment applied the chain, but no fresh migration run could be performed in this session because Docker/PostgreSQL was unreachable.",
-    "resumption_instructions":  "Continue on codex/unified-finalization at 484e8524. F23 partially implemented: expired inventory is excluded from sales invoice and dispatch issues. Preserve existing work and never access lekhaly_accounting.",
+    "resumption_instructions":  "Continue on codex/unified-finalization from the latest HEAD; F23 slice commit 74d9630b. Expired inventory is excluded from sales invoice and dispatch issues. Preserve existing work and never access lekhaly_accounting.",
     "party_master_task_ids":  [
                                   "PM01",
                                   "PM02",
