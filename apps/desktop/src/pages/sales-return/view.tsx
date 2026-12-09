@@ -6,7 +6,7 @@ import PageHeader from "@/components/app/page-header";
 import StatusBadge, { DocStatus } from "@/components/app/status-badge";
 import { MoneyText } from "@/components/app/money";
 import ConfirmDialog from "@/components/app/confirm-dialog";
-import { getInvoice, postInvoice, voidInvoice } from "@/lib/api/invoices";
+import { getInvoice, postInvoice, voidInvoice, deleteInvoiceDraft } from "@/lib/api/invoices";
 import { openTransactionPrint } from "@/lib/api/pdf";
 import { useDateFormat } from "@/lib/date-format";
 import { getDateDisplay } from "@/lib/dates/display";
@@ -154,9 +154,13 @@ export default function SalesReturnDetailPage() {
                             <Printer className="mr-2 h-4 w-4" /> Print
                         </Button>
                         {status === "draft" && (
+                            <>
+                            <Button variant="outline" onClick={() => navigate(`/sales-return/create?id=${id}&edit=1`)}>Edit Draft</Button>
+                            <Button variant="outline" onClick={async () => { if (window.confirm("Delete this draft?")) { await deleteInvoiceDraft(id!); navigate("/sales-return"); } }} className="text-red-600">Delete Draft</Button>
                             <Button onClick={() => setConfirmPost(true)} disabled={actionLoading} className="rounded-full bg-slate-900 text-white hover:bg-slate-800 px-6 shadow-lg shadow-slate-200 dark:shadow-none">
                                 <CheckCircle2 className="mr-2 h-4 w-4" /> Post Return
                             </Button>
+                            </>
                         )}
                         <Button variant="ghost" size="icon" className="h-10 w-10 rounded-full border border-transparent hover:border-slate-200 dark:hover:border-slate-800">
                             <MoreVertical className="h-5 w-5" />

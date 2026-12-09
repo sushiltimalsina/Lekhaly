@@ -38,6 +38,12 @@ export class VouchersController {
     return this.vouchers.updateDraft(user, id, body);
   }
 
+  @Delete(":id/draft")
+  @RequirePerm("voucher.draft.edit")
+  deleteDraft(@CurrentUser() user: AuthUser, @Param("id") id: string) {
+    return this.vouchers.deleteDraft(user, id);
+  }
+
   @Get(":id")
   @RequirePerm("voucher.preview")
   getById(@CurrentUser() user: AuthUser, @Param("id") id: string) {

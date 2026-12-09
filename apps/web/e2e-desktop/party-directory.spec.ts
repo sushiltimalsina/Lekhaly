@@ -249,7 +249,13 @@ test("desktop vendor creation can assign both commercial roles and their control
   }] }));
   await page.route("**/v1/parties", async (route) => {
     createdParty = route.request().postDataJSON();
-    await route.fulfill({ status: 201, json: { id: "new-party", ...createdParty } });
+    await route.fulfill({ status: 201, json: {
+      id: "new-party", ...createdParty,
+      duplicateWarnings: [{
+        id: "server-match", name: "Server-authoritative vendor", type: "supplier",
+        panNumber: null, vatNumber: "123456789", isActive: true, reasons: ["VAT"]
+      }]
+    } });
   });
 
   await page.goto("/vendors/new");
@@ -261,6 +267,9 @@ test("desktop vendor creation can assign both commercial roles and their control
   await page.getByRole("button", { name: "CREATE VENDOR" }).click();
 
   await expect(page.getByText("Vendor created successfully.")).toBeVisible();
+  await expect(page.getByText(/Server-authoritative vendor/)).toBeVisible();
+  await expect(page.getByText(/Dual Role Supplier \(supplier\) — matches name/)).toHaveCount(0);
+  await expect(page.getByText(/no records were blocked or merged/i)).toBeVisible();
   expect(createdParty).toMatchObject({
     name: "Dual Role Supplier",
     type: "both",

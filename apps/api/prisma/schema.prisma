@@ -159,6 +159,9 @@ model Company {
   mobileNumber              String?
   email                     String?
   ownerName                 String?
+  tradeName                 String?
+  website                   String?
+  country                   String?
   legalStructure            String?
   businessActivity          String?
   businessRegistrationDate  DateTime?

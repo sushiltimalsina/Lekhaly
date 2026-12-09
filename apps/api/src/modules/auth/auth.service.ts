@@ -990,6 +990,9 @@ export class AuthService {
         mobileNumber: true,
         email: true,
         ownerName: true,
+        tradeName: true,
+        website: true,
+        country: true,
         legalStructure: true,
         businessActivity: true,
         businessRegistrationDate: true,
@@ -1140,6 +1143,9 @@ export class AuthService {
     mobileNumber?: string | null;
     email?: string | null;
     ownerName?: string | null;
+    tradeName?: string | null;
+    website?: string | null;
+    country?: string | null;
     legalStructure?: string | null;
     businessActivity?: string | null;
     businessRegistrationDate?: string | null;
@@ -1228,6 +1234,9 @@ export class AuthService {
         mobileNumber: dto.mobileNumber !== undefined ? dto.mobileNumber : undefined,
         email: dto.email !== undefined ? dto.email : undefined,
         ownerName: dto.ownerName !== undefined ? dto.ownerName : undefined,
+        tradeName: dto.tradeName !== undefined ? dto.tradeName : undefined,
+        website: dto.website !== undefined ? dto.website : undefined,
+        country: dto.country !== undefined ? dto.country : undefined,
         legalStructure: dto.legalStructure !== undefined ? dto.legalStructure : undefined,
         businessActivity: dto.businessActivity !== undefined ? dto.businessActivity : undefined,
         businessRegistrationDate: dto.businessRegistrationDate !== undefined ? (dto.businessRegistrationDate ? new Date(dto.businessRegistrationDate) : null) : undefined,
@@ -1299,6 +1308,9 @@ export class AuthService {
         mobileNumber: true,
         email: true,
         ownerName: true,
+        tradeName: true,
+        website: true,
+        country: true,
         legalStructure: true,
         businessActivity: true,
         businessRegistrationDate: true,

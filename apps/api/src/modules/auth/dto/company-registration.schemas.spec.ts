@@ -1,4 +1,18 @@
-import { CompanyRegistrationCreateSchema, CompanyRegistrationUpdateSchema } from "./auth.schemas";
+import { CompanyRegistrationCreateSchema, CompanyRegistrationUpdateSchema, CompanySchema } from "./auth.schemas";
+
+describe("company profile fields", () => {
+  it("accepts supported profile fields and rejects non-HTTP website schemes", () => {
+    expect(CompanySchema.parse({
+      taxRegistrationStatus: "pending",
+      tradeName: "Lekhaly Trading",
+      website: "https://example.test",
+      country: "Nepal",
+      businessActivity: "Retail",
+      businessRegistrationDate: "2026-01-01T00:00:00.000Z"
+    })).toMatchObject({ taxRegistrationStatus: "pending", tradeName: "Lekhaly Trading", country: "Nepal" });
+    expect(CompanySchema.safeParse({ website: "javascript:alert(1)" }).success).toBe(false);
+  });
+});
 
 describe("company registration schemas", () => {
   it("accepts registration categories as validated identifiers without imposing an office master list", () => {

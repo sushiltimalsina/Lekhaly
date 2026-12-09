@@ -83,11 +83,12 @@ export type SalesOrderRecord = {
     items?: SalesOrderLine[];
 };
 
-export async function createSalesOrder(input: SalesOrderInput) {
+export async function createSalesOrder(input: SalesOrderInput, idempotencyKey?: string) {
     return apiRequest<any>({
         method: "POST",
         path: "/sales-orders",
         body: input,
+        headers: idempotencyKey ? { "Idempotency-Key": idempotencyKey } : undefined,
     });
 }
 
@@ -119,6 +120,10 @@ export async function listSalesOrders(params?: {
         path: "/sales-orders",
         query: params as any,
     });
+}
+
+export async function deleteSalesOrderDraft(id: string) {
+    return apiRequest<any>({ method: "DELETE", path: `/sales-orders/${id}/draft` });
 }
 
 export async function cancelSalesOrder(id: string) {

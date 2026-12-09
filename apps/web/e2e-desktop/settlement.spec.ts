@@ -1,5 +1,30 @@
 import { expect, test } from "@playwright/test";
 
+for (const kind of ["receipt", "payment"] as const) {
+  test(`desktop ${kind} draft rejects balanced amounts with no ledger assignment`, async ({ page }) => {
+    await page.addInitScript(() => localStorage.setItem("lekhaly_token", "playwright-placeholder"));
+    await page.route("**/v1/auth/company", (route) => route.fulfill({ json: { id: "company-1", name: "E2E Company", onboardingCompleted: true } }));
+    await page.route("**/v1/accounts**", (route) => route.fulfill({ json: [] }));
+    await page.route("**/v1/parties**", (route) => route.fulfill({ json: [] }));
+    await page.route("**/v1/vouchers?**", (route) => route.fulfill({ json: { items: [] } }));
+    let draftRequests = 0;
+    await page.route("**/v1/vouchers/draft", async (route) => {
+      draftRequests += 1;
+      await route.fulfill({ status: 201, json: { id: `${kind}-draft`, status: "draft" } });
+    });
+
+    await page.goto(`/${kind}s/create`, { waitUntil: "domcontentloaded" });
+    const amounts = page.locator("tbody input[type=number]:enabled");
+    await amounts.nth(0).fill("100");
+    await amounts.nth(1).fill("100");
+    await page.getByPlaceholder("YYYY-MM-DD").first().fill("2026-12-07");
+    await page.getByPlaceholder("YYYY-MM-DD").first().press("Enter");
+    await page.getByRole("button", { name: "Save Draft" }).click();
+    await expect(page.getByText(/Line 1: Select an account or party\./)).toBeVisible();
+    expect(draftRequests).toBe(0);
+  });
+}
+
 test("desktop receipt editor sends a balanced customer settlement draft", async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem("lekhaly_token", "playwright-placeholder"));
   await page.route("**/v1/auth/company", (route) => route.fulfill({ json: { id: "company-1", name: "E2E Company", onboardingCompleted: true } }));
@@ -23,6 +48,8 @@ test("desktop receipt editor sends a balanced customer settlement draft", async 
   } }));
 
   await page.goto("/receipts/create", { waitUntil: "domcontentloaded" });
+  await page.getByPlaceholder("YYYY-MM-DD").first().fill("2026-12-07");
+  await page.getByPlaceholder("YYYY-MM-DD").first().press("Enter");
   const accountSelectors = page.getByRole("button", { name: "Search Ledger..." });
   await accountSelectors.nth(0).click();
   await page.getByPlaceholder("Type to search…").fill("Cash in Hand");
@@ -64,6 +91,8 @@ test("desktop payment editor sends a balanced supplier settlement draft", async 
   });
 
   await page.goto("/payments/create", { waitUntil: "domcontentloaded" });
+  await page.getByPlaceholder("YYYY-MM-DD").first().fill("2026-12-07");
+  await page.getByPlaceholder("YYYY-MM-DD").first().press("Enter");
   const ledgerSelectors = page.getByRole("button", { name: "Search Ledger..." });
   await ledgerSelectors.first().click();
   await page.getByPlaceholder("Type to search…").fill("Acme Supplier");
@@ -136,6 +165,10 @@ test("desktop posts a receipt and allocates it to an open sales invoice", async 
   });
   let allocated = false;
   await page.route("**/v1/vouchers/receipt-1/allocations", async (route) => {
+    if (route.request().method() === "GET") {
+      await route.fulfill({ json: [] });
+      return;
+    }
     expect(route.request().postDataJSON()).toMatchObject({ targetVoucherId: "sales-voucher-1", amount: 40 });
     allocated = true;
     await route.fulfill({ status: 201, json: { id: "allocation-1", amount: "40.00" } });
@@ -161,6 +194,10 @@ test("desktop posts a receipt and allocates it to an open sales invoice", async 
   await page.route("**/v1/vouchers/purchase-1/attachments", (route) => route.fulfill({ json: [] }));
   let supplierAllocated = false;
   await page.route("**/v1/vouchers/payment-1/allocations", async (route) => {
+    if (route.request().method() === "GET") {
+      await route.fulfill({ json: [] });
+      return;
+    }
     expect(route.request().postDataJSON()).toMatchObject({ targetVoucherId: "purchase-1", amount: 60 });
     supplierAllocated = true;
     await route.fulfill({ status: 201, json: { id: "allocation-2", amount: "60.00" } });

@@ -5,7 +5,7 @@ export const InvoiceItemSchema = z.object({
   originalLineId: z.string().uuid().optional(),
   itemId: z.string().uuid().optional(),
   description: z.string().trim().max(255).optional(),
-  qty: z.number().nonnegative(),
+  qty: z.number().nonnegative().default(0),
   rate: z.number().nonnegative(),
   adjustmentAmount: z.number().positive().refine((amount) => Math.round(amount * 100) === amount * 100, "Adjustment amount supports at most two decimal places").optional(),
   taxCodeId: z.string().uuid().optional(),

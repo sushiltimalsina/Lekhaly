@@ -175,11 +175,13 @@ run("Transaction posting on PostgreSQL", () => {
   it("creates, updates, scopes and deletes normalized company registrations", async () => {
     const auth = new AuthService(db, {} as JwtService, {} as any, {} as any, {} as any);
     const updatedCompany = await auth.updateCompany(user.sub, {
-      panVat: "LEGACY-PAN-VAT-200", taxRegistrationStatus: "vat_registered", vatNumber: "123456789"
+      panVat: "LEGACY-PAN-VAT-200", taxRegistrationStatus: "vat_registered", vatNumber: "123456789",
+      tradeName: "Checkpoint Trading", website: "https://example.invalid", country: "Nepal"
     });
-    expect(updatedCompany).toMatchObject({ taxRegistrationStatus: "vat_registered", vatNumber: "123456789" });
+    expect(updatedCompany).toMatchObject({ taxRegistrationStatus: "vat_registered", vatNumber: "123456789", tradeName: "Checkpoint Trading", website: "https://example.invalid", country: "Nepal" });
     expect(await auth.getCompany(user.sub)).toMatchObject({
-      panVatNumber: "LEGACY-PAN-VAT-200", taxRegistrationStatus: "vat_registered", vatNumber: "123456789"
+      panVatNumber: "LEGACY-PAN-VAT-200", taxRegistrationStatus: "vat_registered", vatNumber: "123456789",
+      tradeName: "Checkpoint Trading", website: "https://example.invalid", country: "Nepal"
     });
     const otherCompany = await db.company.create({ data: { name: "Registration isolation company" } });
     const otherUser = await db.user.create({ data: {
@@ -287,6 +289,22 @@ run("Transaction posting on PostgreSQL", () => {
     expect(statement.receivable?.closingBalance.toFixed(2)).toBe("130.00");
     expect(statement.payable?.closingBalance.toFixed(2)).toBe("0.00");
     expect(statement.movements).toHaveLength(1);
+  });
+
+  it("deletes only company-owned invoice drafts", async () => {
+    const draft = await invoices.createDraft(user, {
+      type: "sales", date, partyId: customerId, paymentMethodId,
+      items: [{ itemId, qty: 1, rate: 25 }]
+    });
+    expect(await invoices.deleteDraft(user, draft.id)).toEqual({ id: draft.id, deleted: true });
+    expect(await db.invoice.findFirst({ where: { id: draft.id, companyId: user.companyId } })).toBeNull();
+
+    const postedDraft = await invoices.createDraft(user, {
+      type: "sales", date, partyId: customerId, paymentMethodId,
+      items: [{ itemId, qty: 1, rate: 25 }]
+    });
+    await invoices.post(user, postedDraft.id);
+    await expect(invoices.deleteDraft(user, postedDraft.id)).rejects.toThrow("Only draft invoices can be deleted");
   });
 
   it("capitalizes a landed cost once and reconciles the inventory layer to balanced GL", async () => {

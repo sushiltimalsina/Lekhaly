@@ -64,11 +64,12 @@ export type PurchaseOrderRecord = {
     updatedAt: string;
 };
 
-export async function createPurchaseOrder(input: PurchaseOrderInput) {
+export async function createPurchaseOrder(input: PurchaseOrderInput, idempotencyKey?: string) {
     return apiRequest<any>({
         method: "POST",
         path: "/purchase-orders",
         body: input,
+        headers: idempotencyKey ? { "Idempotency-Key": idempotencyKey } : undefined,
     });
 }
 
@@ -100,6 +101,10 @@ export async function listPurchaseOrders(params?: {
         path: "/purchase-orders",
         query: params as any,
     });
+}
+
+export async function deletePurchaseOrderDraft(id: string) {
+    return apiRequest<any>({ method: "DELETE", path: `/purchase-orders/${id}/draft` });
 }
 
 export async function cancelPurchaseOrder(id: string) {

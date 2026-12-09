@@ -26,6 +26,7 @@ import { listBillSundries, type BillSundryRecord } from "@/lib/api/bill-sundries
 import { useUiState } from "@/lib/store/ui";
 import { useExcelPaste } from "@/hooks/use-excel-paste";
 import { useNextVoucherNumber } from "@/hooks/use-next-voucher-number";
+import { getCompany } from "@/lib/api/auth";
 import { createPurchaseOrder, updatePurchaseOrder, getPurchaseOrder, convertToPurchase, type PurchaseOrderInput } from "@/lib/api/purchase-orders";
 
 import {
@@ -83,7 +84,6 @@ const PurchaseAccentContext = React.createContext(purchaseAccent.invoice);
 function datePart(value?: string | Date | null) {
     return typeof value === "string" ? value.split("T")[0] : value?.toISOString().slice(0, 10) ?? "";
 }
-
 function assertImportedGoodsHs(lines: Array<{ itemId?: string }>, items: ItemRecord[]) {
     const missingIndex = lines.findIndex((line) => {
         const item = items.find((candidate) => candidate.id === line.itemId);
@@ -486,6 +486,8 @@ function PurchaseDocumentContent({ mode }: { mode: PurchaseDocumentMode }) {
     const [sundryOptions, setSundryOptions] = React.useState<BillSundryRecord[]>([]);
     const [paymentMethods, setPaymentMethods] = React.useState<any[]>([]);
     const [purchaseTypes, setPurchaseTypes] = React.useState<any[]>([]);
+    const [companyTaxStatus, setCompanyTaxStatus] = React.useState<string>("unknown");
+    const [companyVatNumber, setCompanyVatNumber] = React.useState<string>("");
     const [inventorySettings, setInventorySettings] = React.useState<InventorySettings | null>(null);
     const [warehouses, setWarehouses] = React.useState<Warehouse[]>([]);
 
@@ -593,6 +595,7 @@ function PurchaseDocumentContent({ mode }: { mode: PurchaseDocumentMode }) {
     const [linkedInvoice, setLinkedInvoice] = React.useState<{ id: string; status: string } | null>(null);
     const [converting, setConverting] = React.useState(false);
     const orderRequest = React.useRef(false);
+    const orderCreateKey = React.useRef<{ fingerprint: string; key: string } | null>(null);
     const [voucherStatus, setVoucherStatus] = React.useState<string | null>(null);
     const [fromOrder, setFromOrder] = React.useState(false);
 
@@ -631,10 +634,11 @@ function PurchaseDocumentContent({ mode }: { mode: PurchaseDocumentMode }) {
             listBillSundries({ take: 100 }),
             listPaymentMethods({ isActive: true }),
             listPurchaseTypes({ isActive: true }),
+            getCompany(),
             getInventorySettings(),
             listWarehouses({ isActive: true })
         ])
-            .then(([p, a, i, s, pm, pt, inv, wh]) => {
+            .then(([p, a, i, s, pm, pt, companyInfo, inv, wh]) => {
                 if (!alive) return;
                 setParties(normalizeList<PartyRecord>(p));
                 setAccounts(normalizeList<AccountRecord>(a));
@@ -643,6 +647,8 @@ function PurchaseDocumentContent({ mode }: { mode: PurchaseDocumentMode }) {
                 setSundryOptions(opts);
                 setPaymentMethods(normalizeList<any>(pm));
                 setPurchaseTypes(normalizeList<any>(pt));
+                setCompanyTaxStatus(companyInfo?.taxRegistrationStatus ?? "unknown");
+                setCompanyVatNumber(String(companyInfo?.vatNumber ?? ""));
                 setInventorySettings(inv as InventorySettings);
                 setWarehouses(normalizeList<Warehouse>(wh));
 
@@ -1248,7 +1254,23 @@ function PurchaseDocumentContent({ mode }: { mode: PurchaseDocumentMode }) {
                 items,
                 sundries,
             };
-            const saved = orderId ? await updatePurchaseOrder(orderId, payload) : await createPurchaseOrder(payload);
+            let saved: any;
+            if (orderId) {
+                saved = await updatePurchaseOrder(orderId, payload);
+            } else {
+                const fingerprint = JSON.stringify(payload);
+                if (orderCreateKey.current?.fingerprint !== fingerprint) {
+                    orderCreateKey.current = { fingerprint, key: crypto.randomUUID() };
+                }
+                try {
+                    saved = await createPurchaseOrder(payload, orderCreateKey.current.key);
+                } catch (err: any) {
+                    if (err?.status === 409) throw new Error("Idempotency conflict: this key was reused for a changed purchase order. Start a new operation.");
+                    if (err?.status === 400) throw new Error(err.message || "A valid Idempotency-Key is required.");
+                    throw err;
+                }
+                orderCreateKey.current = null;
+            }
             if (!saved?.id) throw new Error("The saved order could not be opened.");
             setVoucherStatus(saved.status);
             setForm(current => ({ ...current, referenceNo: saved.orderNo ?? current.referenceNo }));
@@ -1600,7 +1622,7 @@ function PurchaseDocumentContent({ mode }: { mode: PurchaseDocumentMode }) {
                                             placeholder="Select purchase typeÃ¢â‚¬Â¦"
                                             valueId={form.purchaseTypeId}
                                             onChange={(id, opt) => setForm((f) => ({ ...f, purchaseTypeId: id, purchaseType: opt?.name }))}
-                                            options={purchaseTypes}
+                                            options={purchaseTypes.filter((type) => (companyTaxStatus === "vat_registered" || Boolean(companyVatNumber.trim())) || !/vat|import|export/i.test(String(type.name ?? "")))}
                                             className="mt-2"
                                             buttonClassName={cn(
                                                 "h-11 rounded-2xl bg-white dark:bg-zinc-900 border-slate-200 dark:border-zinc-700",

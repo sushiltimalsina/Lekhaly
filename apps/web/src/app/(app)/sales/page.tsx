@@ -4,7 +4,7 @@ import * as React from "react";
 import PageHeader from "@/components/app/page-header";
 import { Button } from "@lekhaly/ui";
 import { MoneyText } from "@/components/app/money";
-import { listInvoices } from "@/lib/api/invoices";
+import { listInvoices, deleteInvoiceDraft } from "@/lib/api/invoices";
 import StatusBadge, { DocStatus } from "@/components/app/status-badge";
 import { useDateFormat } from "@/lib/date-format";
 import { getDateDisplay } from "@/lib/dates/display";
@@ -22,6 +22,8 @@ export default function SalesListPage() {
     const [loading, setLoading] = React.useState(true);
     const [data, setData] = React.useState<any[]>([]);
     const [error, setError] = React.useState<string | null>(null);
+    const [selectionMode, setSelectionMode] = React.useState(false);
+    const [selectedIds, setSelectedIds] = React.useState<string[]>([]);
 
     const [filters, setFilters] = React.useState({
         q: "",
@@ -106,6 +108,9 @@ export default function SalesListPage() {
     };
 
     const isVisible = (key: string) => visibleColumns.includes(key);
+    const selectedRows = data.filter((row) => selectedIds.includes(row.id));
+    const canDeleteSelected = selectedRows.length > 0 && selectedRows.every((row) => row.status === "draft");
+    const deleteSelected = async () => { if (!canDeleteSelected || !window.confirm(`Delete ${selectedRows.length} selected draft(s)?`)) return; await Promise.all(selectedRows.map((row) => deleteInvoiceDraft(row.id))); setSelectedIds([]); setSelectionMode(false); await load(); };
 
     return (
         <div className="space-y-6">
@@ -138,6 +143,7 @@ export default function SalesListPage() {
                 onVisibleColumnsChange={setVisibleColumns}
                 className="border-emerald-100 dark:border-emerald-900/50"
             />
+            <div className="flex items-center justify-between rounded-xl border bg-card px-4 py-3 text-sm"><span>{selectionMode ? `${selectedIds.length} selected` : "Draft actions"}</span>{selectionMode ? <Button variant="outline" disabled={!canDeleteSelected} onClick={() => void deleteSelected()} className="text-red-600">Delete Selected Drafts</Button> : <Button variant="outline" onClick={() => setSelectionMode(true)} className="text-red-600">Delete Drafts</Button>}</div>
 
             <div className="overflow-hidden rounded-[28px] border border-slate-200 bg-white shadow-xl shadow-slate-200/40 dark:border-zinc-800 dark:bg-zinc-950 dark:shadow-none">
                 {loading && data.length === 0 ? (
@@ -153,7 +159,7 @@ export default function SalesListPage() {
                         <table className="w-full text-sm text-left">
                             <thead>
                                 <tr className="border-b border-slate-100 dark:border-slate-800 bg-slate-50/30 dark:bg-slate-900/30">
-                                    {isVisible("date") && <th className="px-6 py-4 font-black text-slate-400 uppercase tracking-widest text-[10px]">Invoice Date</th>}
+                                    {selectionMode && <th className="px-6 py-4"><input type="checkbox" checked={data.length > 0 && data.every((row) => selectedIds.includes(row.id))} onChange={(event) => setSelectedIds(event.target.checked ? data.map((row) => row.id) : [])} /></th>}{isVisible("date") && <th className="px-6 py-4 font-black text-slate-400 uppercase tracking-widest text-[10px]">Invoice Date</th>}
                                     {isVisible("invoiceNo") && <th className="px-6 py-4 font-black text-slate-400 uppercase tracking-widest text-[10px]">Invoice No</th>}
                                     {isVisible("refNo") && <th className="px-6 py-4 font-black text-slate-400 uppercase tracking-widest text-[10px]">Reference No</th>}
                                     {isVisible("party") && <th className="px-6 py-4 font-black text-slate-400 uppercase tracking-widest text-[10px]">Customer Name</th>}
@@ -199,7 +205,7 @@ export default function SalesListPage() {
                                             onClick={() => router.push(`/sales/${item.id}`)}
                                             className="group cursor-pointer hover:bg-emerald-50/20 dark:hover:bg-emerald-900/10 transition-colors"
                                         >
-                                            {isVisible("date") && (
+                                            {selectionMode && <td className="px-6 py-5" onClick={(event) => event.stopPropagation()}><input type="checkbox" checked={selectedIds.includes(item.id)} onChange={(event) => setSelectedIds((current) => event.target.checked ? [...current, item.id] : current.filter((id) => id !== item.id))} /></td>}{isVisible("date") && (
                                                 <td className="px-6 py-5 whitespace-nowrap">
                                                     <div className="flex flex-col">
                                                         <span className="font-bold text-slate-800 dark:text-slate-100">{dateInfo.primary}</span>

@@ -981,6 +981,17 @@ export class VouchersService {
     });
   }
 
+  async deleteDraft(user: AuthUser, voucherId: string) {
+    return this.prisma.$transaction(async (tx) => {
+      await lockCompanyPosting(tx, user.companyId);
+      const voucher = await tx.voucher.findFirst({ where: { id: voucherId, companyId: user.companyId }, select: { id: true, status: true } });
+      if (!voucher) throw new NotFoundException("Voucher not found");
+      if (voucher.status !== VoucherStatus.draft) throw new ForbiddenException("Only draft vouchers can be deleted");
+      await tx.voucher.delete({ where: { id: voucher.id } });
+      return { id: voucher.id, deleted: true };
+    });
+  }
+
   async preview(user: AuthUser, voucherId: string) {
     const voucher = await this.prisma.voucher.findFirst({
       where: { id: voucherId, companyId: user.companyId },

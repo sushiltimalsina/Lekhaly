@@ -7,7 +7,7 @@ import PageHeader from "@/components/app/page-header";
 import StatusBadge, { DocStatus } from "@/components/app/status-badge";
 import { MoneyText } from "@/components/app/money";
 import ConfirmDialog from "@/components/app/confirm-dialog";
-import { getVoucher, postVoucher, voidVoucher } from "@/lib/api/vouchers";
+import { getVoucher, postVoucher, voidVoucher, deleteVoucherDraft } from "@/lib/api/vouchers";
 import { openTransactionPrint } from "@/lib/api/pdf";
 import { useDateFormat } from "@/lib/date-format";
 import { getDateDisplay } from "@/lib/dates/display";
@@ -29,6 +29,8 @@ export default function PurchaseReturnDetailPage() {
     const [voucher, setVoucher] = React.useState<any>(null);
     const [error, setError] = React.useState<string | null>(null);
     const [confirmPost, setConfirmPost] = React.useState(false);
+    const [confirmDelete, setConfirmDelete] = React.useState(false);
+    async function onDeleteDraft() { if (!id) return; setActionLoading(true); try { await deleteVoucherDraft(id); router.push("/purchase-return"); } catch (e: any) { setError(e?.message ?? "Failed to delete draft"); } finally { setActionLoading(false); setConfirmDelete(false); } }
 
     async function load() {
         if (!id) return;
@@ -154,9 +156,13 @@ export default function PurchaseReturnDetailPage() {
                             <Printer className="mr-2 h-4 w-4" /> Print
                         </Button>
                         {status === "draft" && (
+                            <>
+                            <Button variant="outline" onClick={() => router.push(`/purchase-return/create?id=${id}`)} disabled={actionLoading} className="rounded-full">Edit Draft</Button>
+                            <Button variant="outline" onClick={() => setConfirmDelete(true)} disabled={actionLoading} className="rounded-full text-red-600">Delete Draft</Button>
                             <Button onClick={() => setConfirmPost(true)} disabled={actionLoading} className="rounded-full bg-slate-900 text-white hover:bg-slate-800 px-6 shadow-lg shadow-slate-200 dark:shadow-none">
                                 <CheckCircle2 className="mr-2 h-4 w-4" /> Post Return
                             </Button>
+                            </>
                         )}
                         <Button variant="ghost" size="icon" className="h-10 w-10 rounded-full border border-transparent hover:border-slate-200 dark:hover:border-slate-800">
                             <MoreVertical className="h-5 w-5" />
@@ -165,6 +171,7 @@ export default function PurchaseReturnDetailPage() {
                 </div>
 
                 {error ? <div className="mb-6 rounded-xl border border-red-600/30 bg-red-600/10 px-4 py-3 text-sm text-red-700">{error}</div> : null}
+                <ConfirmDialog open={confirmDelete} title="Delete draft?" description="This permanently deletes the draft return." confirmText="Delete Draft" variant="danger" onConfirm={onDeleteDraft} onCancel={() => setConfirmDelete(false)} loading={actionLoading} />
 
                 {status === "posted" && voucher?.partyId && <SettlementAllocationPanel
                     partyId={voucher.partyId} targetVoucherId={voucher.id} targetType="purchase_return"

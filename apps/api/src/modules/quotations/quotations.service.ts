@@ -222,6 +222,17 @@ export class QuotationsService {
         });
     }
 
+    async deleteDraft(user: AuthUser, id: string) {
+        return this.prisma.$transaction(async (tx) => {
+            const quotation = await tx.quotation.findFirst({ where: { id, companyId: user.companyId }, select: { status: true } });
+            if (!quotation) throw new NotFoundException("Quotation not found");
+            if (quotation.status !== QuotationStatus.draft) throw new BadRequestException("Only draft quotations can be deleted");
+            await tx.quotationItem.deleteMany({ where: { quotationId: id } });
+            await tx.quotationSundry.deleteMany({ where: { quotationId: id } });
+            return tx.quotation.delete({ where: { id } });
+        });
+    }
+
     async convertToSalesOrder(user: AuthUser, id: string) {
         const quotation = await this.prisma.quotation.findFirst({
             where: { id, companyId: user.companyId },

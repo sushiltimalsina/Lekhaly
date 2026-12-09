@@ -231,6 +231,17 @@ export class PurchaseOrdersService {
         });
     }
 
+    async deleteDraft(user: AuthUser, id: string) {
+        return this.prisma.$transaction(async (tx) => {
+            const order = await tx.purchaseOrder.findFirst({ where: { id, companyId: user.companyId }, select: { status: true, invoice: { select: { id: true } } } });
+            if (!order) throw new NotFoundException("Purchase order not found");
+            if (order.status !== PurchaseOrderStatus.draft || order.invoice) throw new BadRequestException("Only unlinked draft purchase orders can be deleted");
+            await tx.purchaseOrderItem.deleteMany({ where: { orderId: id } });
+            await tx.purchaseOrderSundry.deleteMany({ where: { orderId: id } });
+            return tx.purchaseOrder.delete({ where: { id } });
+        });
+    }
+
     async list(user: AuthUser, filters: any) {
         const where: Prisma.PurchaseOrderWhereInput = { companyId: user.companyId };
         if (filters.status) where.status = filters.status;

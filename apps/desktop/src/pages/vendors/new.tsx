@@ -15,6 +15,8 @@ export default function NewVendorPage() {
     const [error, setError] = React.useState<string | null>(null);
     const [success, setSuccess] = React.useState<string | null>(null);
     const [duplicateWarnings, setDuplicateWarnings] = React.useState<PartyDuplicateWarning[]>([]);
+    const [authoritativeDuplicateWarnings, setAuthoritativeDuplicateWarnings] = React.useState<PartyDuplicateWarning[] | null>(null);
+    const [created, setCreated] = React.useState(false);
 
     const [form, setForm] = React.useState({
         name: "",
@@ -61,7 +63,7 @@ export default function NewVendorPage() {
         setSaving(true);
         setError(null);
         try {
-            await createParty({
+            const result = await createParty({
                 name: form.name.trim(),
                 type: form.type,
                 receivableAccountId: form.receivableAccountId || undefined,
@@ -75,7 +77,13 @@ export default function NewVendorPage() {
                 creditDays: form.creditDays ? Number(form.creditDays) : undefined,
                 creditLimit: form.creditLimit ? Number(form.creditLimit) : undefined,
             });
+            const serverWarnings = Array.isArray(result.duplicateWarnings) ? result.duplicateWarnings : [];
+            setAuthoritativeDuplicateWarnings(serverWarnings);
             setSuccess("Vendor created successfully.");
+            if (serverWarnings.length > 0) {
+                setCreated(true);
+                return;
+            }
             setTimeout(() => navigate(form.type === "customer" ? "/customers" : "/vendors"), 1000);
         } catch (err: any) {
             setError(err?.message ?? "Failed to create vendor.");
@@ -83,6 +91,7 @@ export default function NewVendorPage() {
             setSaving(false);
         }
     };
+    const visibleDuplicateWarnings = authoritativeDuplicateWarnings ?? duplicateWarnings;
 
     return (
         <div className="space-y-10">
@@ -112,13 +121,14 @@ export default function NewVendorPage() {
                     </div>
 
                     <div className="grid gap-8">
-                        {duplicateWarnings.length > 0 && (
+                        {visibleDuplicateWarnings.length > 0 && (
                             <div role="status" className="rounded-2xl border border-amber-500/40 bg-amber-500/5 p-4 text-sm">
                                 <div className="font-bold text-amber-700">Possible duplicate party</div>
-                                <ul className="mt-1 list-inside list-disc text-muted-foreground">{duplicateWarnings.map((warning) => <li key={warning.id}>{warning.name} ({warning.type}) — matches {warning.reasons.join(", ")}</li>)}</ul>
+                                <ul className="mt-1 list-inside list-disc text-muted-foreground">{visibleDuplicateWarnings.map((warning) => <li key={warning.id}>{warning.name} ({warning.type}) — matches {warning.reasons.join(", ")}</li>)}</ul>
                                 <div className="mt-1 text-xs">You can continue, but review the existing records to avoid duplicate registration.</div>
                             </div>
                         )}
+                        {created && <div role="status" className="rounded-2xl border border-green-600/30 bg-green-600/5 p-4 text-sm">The party has been created. Duplicate matches are advisory only; no records were blocked or merged. <button type="button" className="ml-2 underline" onClick={() => navigate(form.type === "customer" ? "/customers" : "/vendors")}>Continue</button></div>}
                         <label className="space-y-2 text-sm"><span className="text-xs font-bold text-slate-500 uppercase tracking-wider ml-1">Party role</span><select value={form.type} onChange={(e) => update("type", e.target.value)} className="h-14 w-full rounded-2xl border bg-slate-50 px-3 dark:bg-slate-900"><option value="customer">Customer</option><option value="supplier">Supplier</option><option value="both">Customer and supplier</option></select></label>
                         {(form.type === "customer" || form.type === "both") && <label className="space-y-2 text-sm"><span className="text-xs font-bold text-slate-500 uppercase tracking-wider ml-1">Trade receivable account</span><select value={form.receivableAccountId} onChange={(e) => update("receivableAccountId", e.target.value)} className="h-14 w-full rounded-2xl border bg-slate-50 px-3 dark:bg-slate-900"><option value="">Use company default</option>{controlAccounts.filter((a) => a.controlPurpose === "trade_receivable").map((a) => <option key={a.id} value={a.id}>{a.code} â€” {a.name}</option>)}</select></label>}
                         {(form.type === "supplier" || form.type === "both") && <label className="space-y-2 text-sm"><span className="text-xs font-bold text-slate-500 uppercase tracking-wider ml-1">Trade payable account</span><select value={form.payableAccountId} onChange={(e) => update("payableAccountId", e.target.value)} className="h-14 w-full rounded-2xl border bg-slate-50 px-3 dark:bg-slate-900"><option value="">Use company default</option>{controlAccounts.filter((a) => a.controlPurpose === "trade_payable").map((a) => <option key={a.id} value={a.id}>{a.code} â€” {a.name}</option>)}</select></label>}
@@ -217,7 +227,7 @@ export default function NewVendorPage() {
                             </Link>
                             <button
                                 type="submit"
-                                disabled={saving}
+                                disabled={saving || created}
                                 className="flex-1 sm:flex-initial h-14 px-10 rounded-2xl bg-indigo-600 text-white shadow-xl shadow-indigo-200 dark:shadow-none flex items-center justify-center gap-2 font-bold text-sm hover:bg-indigo-700 transition-all active:scale-95 disabled:opacity-70 font-mono"
                             >
                                 {saving ? (

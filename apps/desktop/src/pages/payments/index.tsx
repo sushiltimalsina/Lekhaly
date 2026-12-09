@@ -15,7 +15,8 @@ import {
 import PageHeader from "@/components/app/page-header";
 import StatusBadge, { DocStatus } from "@/components/app/status-badge";
 import { MoneyText } from "@/components/app/money";
-import { listVouchers } from "@/lib/api/vouchers";
+import { listVouchers, deleteVoucherDraft } from "@/lib/api/vouchers";
+import DraftBulkActions from "@/components/app/draft-bulk-actions";
 import { getSettings, subscribeSettings } from "@/lib/store/settings";
 import { getDateDisplay } from "@/lib/dates/display";
 import { cn } from "@/lib/utils";
@@ -217,6 +218,7 @@ export default function PaymentsListPage() {
         onVisibleColumnsChange={setVisibleColumns}
         className="border-rose-100 dark:border-rose-800/50"
       />
+      <DraftBulkActions rows={filteredVouchers} onDelete={async (ids) => { await Promise.all(ids.map((id) => deleteVoucherDraft(id))); await load(); }} />
 
       <div className="overflow-hidden rounded-[28px] border border-slate-200 bg-white shadow-xl shadow-slate-200/40 dark:border-slate-800 dark:bg-slate-950 dark:shadow-none">
         {loading && filteredVouchers.length === 0 ? (

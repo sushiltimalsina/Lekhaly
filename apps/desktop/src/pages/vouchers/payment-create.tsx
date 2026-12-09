@@ -1,4 +1,5 @@
 // apps/desktop/src/pages/vouchers/payment-create.tsx
+import { validateBalancedVoucherDraft } from "@lekhaly/core";
 import * as React from "react";
 import PageHeader from "@/components/app/page-header";
 import { DualDateInput } from "@/components/app/dual-date-input";
@@ -114,6 +115,11 @@ export default function PaymentCreatePage() {
     };
 
     const onSave = async () => {
+        const validationError = validateBalancedVoucherDraft(form.date, lines, "Payment");
+        if (validationError) {
+            setError(validationError);
+            return;
+        }
         if (!totals.balanced) {
             setError("Payment must be balanced.");
             return;

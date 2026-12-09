@@ -916,6 +916,22 @@ export class InvoicesService {
     }
   }
 
+  async deleteDraft(user: AuthUser, invoiceId: string) {
+    return this.prisma.$transaction(async (tx) => {
+      await lockCompanyPosting(tx, user.companyId);
+      const invoice = await tx.invoice.findFirst({
+        where: { id: invoiceId, companyId: user.companyId },
+        select: { id: true, status: true, voucherId: true }
+      });
+      if (!invoice) {
+        throw new NotFoundException("Invoice not found");
+      }
+      if (invoice.status !== "draft" || invoice.voucherId) throw new ForbiddenException("Only draft invoices can be deleted");
+      await tx.invoice.delete({ where: { id: invoice.id } });
+      return { id: invoice.id, deleted: true };
+    });
+  }
+
   async post(user: AuthUser, invoiceId: string) {
     return this.prisma.$transaction(async (tx) => {
       await lockCompanyPosting(tx, user.companyId);

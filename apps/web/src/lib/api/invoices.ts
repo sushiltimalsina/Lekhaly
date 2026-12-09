@@ -6,6 +6,7 @@ export type InvoiceItemInput = {
   itemId: string;
   description?: string;
   qty: number;
+  adjustmentAmount?: number;
   rate: number;
   taxCodeId?: string;
   taxCodeIds?: string[];
@@ -75,6 +76,10 @@ export async function postInvoice(id: string) {
     method: "POST",
     path: `/invoices/${id}/post`,
   });
+}
+
+export async function deleteInvoiceDraft(id: string) {
+  return apiRequest<any>({ method: "DELETE", path: `/invoices/${id}/draft` });
 }
 
 export async function voidInvoice(id: string) {

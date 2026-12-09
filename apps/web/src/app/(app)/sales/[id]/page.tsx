@@ -7,7 +7,7 @@ import PageHeader from "@/components/app/page-header";
 import StatusBadge, { DocStatus } from "@/components/app/status-badge";
 import { MoneyText } from "@/components/app/money";
 import ConfirmDialog from "@/components/app/confirm-dialog";
-import { getInvoice, postInvoice, voidInvoice } from "@/lib/api/invoices";
+import { deleteInvoiceDraft, getInvoice, postInvoice, voidInvoice } from "@/lib/api/invoices";
 import { openTransactionPrint } from "@/lib/api/pdf";
 import { useDateFormat } from "@/lib/date-format";
 import { getDateDisplay, getDateLabel } from "@/lib/dates/display";
@@ -31,6 +31,7 @@ export default function SalesDetailPage() {
 
     const [confirmPost, setConfirmPost] = React.useState(false);
     const [confirmVoid, setConfirmVoid] = React.useState(false);
+    const [confirmDelete, setConfirmDelete] = React.useState(false);
 
     async function load() {
         if (!id) return;
@@ -90,6 +91,20 @@ export default function SalesDetailPage() {
             setError(e?.message ?? "Failed to void invoice");
         } finally {
             setActionLoading(false);
+        }
+    }
+
+    async function onDeleteDraft() {
+        if (!id || status !== "draft") return;
+        setActionLoading(true);
+        try {
+            await deleteInvoiceDraft(id);
+            router.push("/sales");
+        } catch (e: any) {
+            setError(e?.message ?? "Failed to delete draft");
+        } finally {
+            setActionLoading(false);
+            setConfirmDelete(false);
         }
     }
 
@@ -386,11 +401,11 @@ export default function SalesDetailPage() {
                         {status === "draft" && (
                             <Button
                                 variant="outline"
-                                onClick={() => setConfirmVoid(true)}
+                                onClick={() => setConfirmDelete(true)}
                                 className="w-full rounded-2xl h-12 border-red-100/50 text-red-600 hover:bg-red-50 hover:border-red-200 transition-all font-semibold dark:border-red-900/20 dark:hover:bg-red-900/10"
                             >
                                 <Trash2 className="mr-2 h-4 w-4" />
-                                Void Invoice
+                                Delete Draft
                             </Button>
                         )}
                     </div>
@@ -409,13 +424,13 @@ export default function SalesDetailPage() {
 
             {status === "draft" && (
                 <ConfirmDialog
-                    open={confirmVoid}
-                    title="Void Invoice?"
-                    description="Voiding will revert the accounting impact. This action is irreversible."
-                    confirmText="Void Invoice"
+                    open={confirmDelete}
+                    title="Delete Draft?"
+                    description="This permanently deletes the draft invoice. Posted invoices cannot be deleted."
+                    confirmText="Delete Draft"
                     variant="danger"
-                    onConfirm={onVoid}
-                    onCancel={() => setConfirmVoid(false)}
+                    onConfirm={onDeleteDraft}
+                    onCancel={() => setConfirmDelete(false)}
                     loading={actionLoading}
                 />
             )}

@@ -5,6 +5,7 @@ import { apiRequest } from "./client";
 export type PartyRecord = {
   id: string;
   name: string;
+  baseCurrency?: string | null;
   type?: "customer" | "supplier" | "both";
   email?: string | null;
   phone?: string | null;
@@ -29,6 +30,15 @@ export type PartyRecord = {
   supplierAdvanceBalance?: number | string;
   unagedOpeningReceivableBalance?: number | string;
   unagedOpeningPayableBalance?: number | string;
+  advanceAccountBalances?: Array<{
+    accountId: string;
+    accountCode: string;
+    accountName: string;
+    partyRole: "customer" | "supplier";
+    controlPurpose: string;
+    ledgerBalance: number | string;
+    availableBalance: number | string;
+  }>;
   netFinancialExposure?: number | string;
   financialPosition?: "net_debit" | "net_credit" | "net_zero";
   overdueReceivable?: number | string;
@@ -68,6 +78,10 @@ export type PartyDuplicateWarning = {
   reasons: string[];
 };
 
+export type PartyCreateResponse = PartyRecord & {
+  duplicateWarnings?: PartyDuplicateWarning[];
+};
+
 export async function listParties(params?: { type?: string; q?: string; skip?: number; take?: number; includeBalance?: boolean; financialPosition?: "net_debit" | "net_credit" | "net_zero"; asOf?: string }) {
   const safeParams = params?.take && params.take > 100 ? { ...params, take: 100 } : params;
   return apiRequest<PartyRecord[]>({
@@ -93,7 +107,7 @@ export async function createParty(input: {
   receivableAccountId?: string;
   payableAccountId?: string;
 }) {
-  return apiRequest<PartyRecord>({
+  return apiRequest<PartyCreateResponse>({
     method: "POST",
     path: "/parties",
     body: input,
