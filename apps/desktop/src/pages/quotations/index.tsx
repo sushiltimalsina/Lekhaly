@@ -72,7 +72,7 @@ export default function QuotationsListPage() {
             label: "Quotation Status",
             options: [
                 { value: "draft", label: "Draft" },
-                { value: "posted", label: "Sent" },
+                { value: "sent", label: "Sent" },
                 { value: "void", label: "Declined" },
             ]
         }
@@ -180,7 +180,7 @@ export default function QuotationsListPage() {
                             </thead>
                             <tbody className="divide-y divide-slate-50 dark:divide-slate-800/50">
                                 {data.map((item) => {
-                                    const dateInfo = getDateDisplay({ ad: item.quotationDate, bs: item.quotationDateBs, format: calendarFmt });
+                                    const dateInfo = getDateDisplay({ ad: item.date, bs: item.dateBs, format: calendarFmt });
                                     const items = item.items || [];
                                     const firstItem = items[0];
                                     const itemSummary = items.length > 1
