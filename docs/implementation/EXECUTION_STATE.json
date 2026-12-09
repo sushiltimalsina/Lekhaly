@@ -187,9 +187,9 @@
                                          "prisma_validation_current":  "Passed with isolated disposable test DATABASE_URL; no database connection performed.",
                                          "api_typescript_current":  "tsc --noEmit --incremental false -p tsconfig.json completed without diagnostics."
                                      },
-    "latest_commit_reference":  "pending",
+    "latest_commit_reference":  "8a8814ef",
     "latest_migration_status":  "68 migration directories are present, including 20261209130000_voucher_settlement_reversal_date. Prisma schema validates; migration has not been applied because isolated PostgreSQL is unreachable.",
-    "resumption_instructions":  "Continue on codex/unified-finalization from latest HEAD; F23 serial quarantine is in fd52349d, batch/lot quarantine in 24dcc6f6, PM18 effective reversal dates in 70864c8e, and expiry issue protection in 74d9630b. Current uncommitted F32 slice adds party-aging aggregate unapplied credits. Apply migration 20261209130000_voucher_settlement_reversal_date and run guarded PostgreSQL verification when isolated DB access returns. Never access lekhaly_accounting.",
+    "resumption_instructions":  "Continue on codex/unified-finalization from latest HEAD; F32 party-aging credit aggregates are in 8a8814ef; F23 serial quarantine is in fd52349d and batch/lot quarantine in 24dcc6f6; PM18 effective reversal dates are in 70864c8e; expiry protection is in 74d9630b. Run guarded PostgreSQL verification when isolated DB access returns, including migration 20261209130000_voucher_settlement_reversal_date. Never access lekhaly_accounting.",
     "party_master_task_ids":  [
                                   "PM01",
                                   "PM02",
