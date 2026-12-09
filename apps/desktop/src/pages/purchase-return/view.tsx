@@ -176,7 +176,7 @@ export default function PurchaseReturnDetailPage() {
                     </div>
                 </div>
 
-                <TransactionDetailTabs active={activeTab} onChange={setActiveTab} detailsLabel="Return Details" />
+                <TransactionDetailTabs active={activeTab} onChange={setActiveTab} detailsLabel="Return Details" ledgerLines={voucher?.lines ?? []} createdAt={voucher?.createdAt} status={status} />
                 {error ? <div className="mb-6 rounded-xl border border-red-600/30 bg-red-600/10 px-4 py-3 text-sm text-red-700">{error}</div> : null}
 
                 {status === "posted" && voucher?.partyId && <SettlementAllocationPanel

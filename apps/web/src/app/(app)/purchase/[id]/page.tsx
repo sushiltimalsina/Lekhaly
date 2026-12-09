@@ -190,7 +190,7 @@ export default function PurchaseDetailPage() {
                     </div>
                 </div>
 
-                <TransactionDetailTabs active={activeTab} onChange={setActiveTab} detailsLabel="Invoice Details" />
+                <TransactionDetailTabs active={activeTab} onChange={setActiveTab} detailsLabel="Invoice Details" ledgerLines={voucher?.lines ?? []} createdAt={voucher?.createdAt} status={status} />
                 {error ? (
                     <div className="mb-6 rounded-xl border border-red-600/30 bg-red-600/10 px-4 py-3 text-sm text-red-700 animate-in fade-in slide-in-from-top-2">
                         {error}
