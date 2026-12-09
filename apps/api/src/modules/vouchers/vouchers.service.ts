@@ -6,6 +6,7 @@ import type { AuthUser } from "../../common/auth/auth.types";
 import crypto from "crypto";
 import { adToBsDate, resolveAdDate } from "../../common/date/nepali-date";
 import { companyDateExclusiveCutoff } from "../../common/date/company-date-boundary";
+import { returnableSerialNumbers as getReturnableSerialNumbers } from "../../common/transactions/return-allocation";
 import { InventoryService } from "../inventory/inventory.service";
 import { assertPhysicalReturnCarryingValue, calculatePurchaseReturn, type PurchaseReturnDetails } from "./purchase-return";
 import { lockCompanyPosting } from "../../common/transactions/posting-lock";
@@ -2617,8 +2618,7 @@ export class VouchersService {
         const returnedQty = returnLines.reduce((sum, entry) => sum.add(entry.qty), new Prisma.Decimal(0));
         const returnedAmount = returnLines.reduce((sum, entry) => sum.add(entry.credit ?? 0), new Prisma.Decimal(0));
         const returnedSerialNumbers = returnLines.flatMap((entry) => entry.serialNumbers ?? []);
-        const returnedSerialSet = new Set(returnedSerialNumbers.map((serial) => serial.toLowerCase()));
-        const returnableSerialNumbers = line.serialNumbers.filter((serial) => !returnedSerialSet.has(serial.toLowerCase()));
+        const returnableSerials = getReturnableSerialNumbers(line.serialNumbers, returnedSerialNumbers);
         return {
           ...line,
           returnedQty,
@@ -2626,7 +2626,7 @@ export class VouchersService {
           returnedAmount,
           returnableAmount: Prisma.Decimal.max(line.debit.sub(returnedAmount), 0),
           returnedSerialNumbers,
-          returnableSerialNumbers
+          returnableSerialNumbers: returnableSerials
         };
       }),
       sundries

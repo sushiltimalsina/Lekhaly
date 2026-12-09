@@ -1,5 +1,5 @@
 import { Prisma } from "@prisma/client";
-import { allocateReturnAmount, requireReturnReason, returnQuantity, validateReturnSerials } from "./return-allocation";
+import { allocateReturnAmount, requireReturnReason, returnableSerialNumbers, returnQuantity, validateReturnSerials } from "./return-allocation";
 import { requireMatchingFulfillment } from "./fulfilled-quantity";
 import { purchaseVat } from "./purchase-vat";
 import { deriveDueDate, isVatRegistered, requireImportedGoodsHsCode, requireSupplierVatEvidence, validateRegistrationIdentifiers } from "./transaction-validation";
@@ -33,6 +33,10 @@ describe("Return allocation", () => {
     expect(() => validateReturnSerials(["A", "B"], ["b"], ["B"])).toThrow();
     expect(() => validateReturnSerials(["A"], ["B"], [])).toThrow();
     expect(() => validateReturnSerials(["A", "B"], ["a"], ["b"])).not.toThrow();
+  });
+
+  it("returns only original serials not already returned, using case-insensitive matching", () => {
+    expect(returnableSerialNumbers(["SN-A", "SN-B", "SN-C"], ["sn-b"])).toEqual(["SN-A", "SN-C"]);
   });
 });
 

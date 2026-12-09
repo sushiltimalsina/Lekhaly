@@ -7,7 +7,7 @@ import { InventoryService } from "../inventory/inventory.service";
 import crypto from "crypto";
 import {
   allocateReturnAmount, requireReturnReason, returnQuantity, sumDecimals,
-  validateReturnSerials, type ReturnStockMode
+  returnableSerialNumbers as getReturnableSerialNumbers, validateReturnSerials, type ReturnStockMode
 } from "../../common/transactions/return-allocation";
 import { lockCompanyPosting } from "../../common/transactions/posting-lock";
 import { deriveDueDate, isVatRegistered, requireImportedGoodsHsCode, validateRegistrationIdentifiers } from "../../common/transactions/transaction-validation";
@@ -1705,7 +1705,6 @@ export class InvoicesService {
       partyName: invoice.party?.name || invoice.voucher?.party?.name || null,
       items: invoice.items.map(({ returnLines, ...it }) => {
         const returnedSerialNumbers = returnLines.flatMap((line) => line.serialNumbers ?? []);
-        const returnedSerialSet = new Set(returnedSerialNumbers.map((serial) => serial.toLowerCase()));
         return {
           ...it,
           returnedQty: sumDecimals(returnLines, (line) => line.qty),
@@ -1713,7 +1712,7 @@ export class InvoicesService {
           returnedAmount: sumDecimals(returnLines, (line) => line.amount),
           returnableAmount: Prisma.Decimal.max(it.amount.sub(sumDecimals(returnLines, (line) => line.amount)), new Prisma.Decimal(0)),
           returnedSerialNumbers,
-          returnableSerialNumbers: it.serialNumbers.filter((serial) => !returnedSerialSet.has(serial.toLowerCase())),
+          returnableSerialNumbers: getReturnableSerialNumbers(it.serialNumbers, returnedSerialNumbers),
           itemName: it.item?.name ?? undefined,
           hsCode: it.item?.hsCode ?? undefined,
           taxBreakdown: it.taxes?.map((t: any) => ({

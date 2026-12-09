@@ -470,3 +470,8 @@ Append entries chronologically. Do not rewrite earlier results.
 - Added an Allocate action to posted receipts/payments on the mobile party profile. The sheet fetches party open balances from the existing API, filters by compatible document type and company base currency, caps the requested amount against both server-reported remaining balances, and posts through `POST /vouchers/:id/allocations`. The operation reuses an idempotency key for an identical retry; opening balance targets request the backend's existing due-date FIFO allocation. No voucher or GL posting is created by allocation.
 - Verification: mobile TypeScript passed. Live device/emulator and isolated PostgreSQL acceptance remain pending; the current workspace has no accessible PostgreSQL engine. F27 remains in progress pending these gates and broader history/reversal flows.
 - Fresh cross-slice API regression: 30 suites passed, 1 guarded suite skipped; 165 tests passed and 24 PostgreSQL scenarios were skipped because no isolated test engine was available. Skipped database scenarios are not counted as passed.
+
+## 2026-12-09 — F26 returnable serial regression
+
+- Extracted the case-insensitive returnable-serial filter shared by invoice and purchase voucher detail responses. The backend omits serials already returned while preserving the original serial casing/order for the mobile selector.
+- Verification: common transaction rules suite 24/24; API TypeScript and API production build passed. Live inventory serial status and return-posting acceptance remains a guarded PostgreSQL/device task.
