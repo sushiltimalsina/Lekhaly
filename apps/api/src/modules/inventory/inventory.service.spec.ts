@@ -78,6 +78,57 @@ describe("InventoryService", () => {
     expect(result.qty.toString()).toBe("7");
   });
 
+  it("keeps expired layers in inventory value but excludes them from sale issues", async () => {
+    const expired = {
+      id: "layer-expired", expiryDate: new Date("2026-12-08T00:00:00.000Z"),
+      remainingQty: new Prisma.Decimal(10), unitCost: new Prisma.Decimal(4)
+    };
+    const valid = {
+      id: "layer-valid", expiryDate: new Date("2026-12-09T00:00:00.000Z"),
+      remainingQty: new Prisma.Decimal(3), unitCost: new Prisma.Decimal(7)
+    };
+    prisma.inventoryLayer = {
+      findMany: jest.fn().mockResolvedValue([expired, valid]),
+      update: jest.fn().mockResolvedValue({})
+    };
+
+    const result = await service.consumeInventoryCost(prisma, {
+      companyId: "company-1",
+      itemId: "item-1",
+      qty: new Prisma.Decimal(2),
+      costingMethod: "fifo",
+      excludeExpired: true,
+      movementDate: new Date("2026-12-09T23:59:00.000Z")
+    });
+
+    expect(result.amount.toString()).toBe("14");
+    expect(prisma.inventoryLayer.update).toHaveBeenCalledTimes(1);
+    expect(prisma.inventoryLayer.update).toHaveBeenCalledWith({
+      where: { id: "layer-valid" },
+      data: { remainingQty: new Prisma.Decimal(1) }
+    });
+
+    prisma.inventoryLayer.findMany.mockResolvedValue([expired]);
+    await expect(service.consumeInventoryCost(prisma, {
+      companyId: "company-1",
+      itemId: "item-1",
+      qty: new Prisma.Decimal(1),
+      costingMethod: "fifo",
+      excludeExpired: true,
+      movementDate: new Date("2026-12-09T00:00:00.000Z")
+    })).rejects.toThrow("Insufficient unexpired stock layers");
+    expect(prisma.inventoryLayer.update).toHaveBeenCalledTimes(1);
+
+    prisma.inventoryLayer.findMany.mockResolvedValue([]);
+    await expect(service.consumeInventoryCost(prisma, {
+      companyId: "company-1",
+      itemId: "item-1",
+      qty: new Prisma.Decimal(1),
+      excludeExpired: true,
+      movementDate: new Date("2026-12-09T00:00:00.000Z")
+    })).rejects.toThrow("Cannot verify expiry eligibility without inventory layers");
+  });
+
   it("rejects landed cost allocations above the unallocated expense balance", async () => {
     prisma.voucher.findFirst
       .mockResolvedValueOnce({ id: "expense-1", voucherNumber: "EX-1", lines: [{ debit: new Prisma.Decimal(100) }] })

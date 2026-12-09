@@ -578,6 +578,9 @@ export class InventoryService {
       batchNo?: string | null;
       lotNo?: string | null;
       expiryDate?: Date | null;
+      /** Expired layers remain in custody/value, but cannot be issued to customers or production. */
+      excludeExpired?: boolean;
+      movementDate?: Date;
     }
   ) {
     if (input.qty.lte(0)) return { unitCost: new Prisma.Decimal(0), amount: new Prisma.Decimal(0), consumedQty: new Prisma.Decimal(0) };
@@ -601,7 +604,16 @@ export class InventoryService {
         })
       : [];
 
+    const issueDate = input.movementDate ?? new Date();
+    const dayNumber = (date: Date) => Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate());
+    const eligibleLayers = input.excludeExpired
+      ? layers.filter((layer: any) => !layer.expiryDate || dayNumber(layer.expiryDate) >= dayNumber(issueDate))
+      : layers;
+
     if (!layers.length) {
+      if (input.excludeExpired) {
+        throw new BadRequestException("Cannot verify expiry eligibility without inventory layers");
+      }
       const fallback = await this.fallbackAverageCost(tx, input.companyId, input.itemId, input);
       if (!input.allowNegative) {
         const stock = await tx.stockLedger.aggregate({
@@ -614,18 +626,20 @@ export class InventoryService {
       return { unitCost: fallback, amount: fallback.mul(input.qty), consumedQty: input.qty };
     }
 
-    const totalQty = layers.reduce((sum: Prisma.Decimal, layer: any) => sum.add(layer.remainingQty), new Prisma.Decimal(0));
+    const totalQty = eligibleLayers.reduce((sum: Prisma.Decimal, layer: any) => sum.add(layer.remainingQty), new Prisma.Decimal(0));
     if (totalQty.lt(input.qty) && !input.allowNegative) {
-      throw new BadRequestException("Insufficient stock layers to consume inventory cost");
+      throw new BadRequestException(input.excludeExpired
+        ? "Insufficient unexpired stock layers to consume inventory cost"
+        : "Insufficient stock layers to consume inventory cost");
     }
     const weightedCost = totalQty.gt(0)
-      ? layers.reduce((sum: Prisma.Decimal, layer: any) => sum.add(layer.remainingQty.mul(layer.unitCost)), new Prisma.Decimal(0)).div(totalQty)
+      ? eligibleLayers.reduce((sum: Prisma.Decimal, layer: any) => sum.add(layer.remainingQty.mul(layer.unitCost)), new Prisma.Decimal(0)).div(totalQty)
       : new Prisma.Decimal(0);
 
     let remaining = input.qty;
     let amount = new Prisma.Decimal(0);
     let consumedQty = new Prisma.Decimal(0);
-    for (const layer of layers) {
+    for (const layer of eligibleLayers) {
       if (remaining.lte(0)) break;
       const take = layer.remainingQty.gte(remaining) ? remaining : layer.remainingQty;
       const cost = input.costingMethod === "fifo" ? layer.unitCost : weightedCost;
@@ -3015,7 +3029,9 @@ export class InventoryService {
           binId: movement.binId,
           batchNo: line.batchNo || null,
           lotNo: line.lotNo || null,
-          expiryDate: line.expiryDate || null
+          expiryDate: line.expiryDate || null,
+          excludeExpired: item.tracksExpiry === true || Boolean(line.expiryDate),
+          movementDate: resolved.date
         });
         const ledger = await tx.stockLedger.create({
           data: {

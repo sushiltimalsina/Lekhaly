@@ -440,3 +440,10 @@ Append entries chronologically. Do not rewrite earlier results.
 - Browser suites assert the exact order and still pass: web 2/2, desktop 1/1. Refreshed after screenshots are committed.
 - Web and desktop production builds passed after the section move.
 - Follow-up commit: 17413ca5; Company registration editor fix: 29f7bea6; integration merge: 5b754f73.
+
+## 2026-12-09 - F23 expired stock issue eligibility
+
+- Sales invoice and stock dispatch costing now exclude layers expired before the transaction accounting date. The listed expiry date remains valid through that calendar day.
+- Expiry-tracked issues fail closed if inventory layers are unavailable. Expired stock remains in custody and valuation; no write-down or disposition account mapping was inferred.
+- Verification: inventory service 7/7; party reconciliation and historical aging 19/19; API TypeScript check completed without diagnostics. Guarded PostgreSQL remains blocked by the unavailable isolated endpoint.
+- F23 remains in progress: quarantine and broader disposition rules still need implementation and acceptance.

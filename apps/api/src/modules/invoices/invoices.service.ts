@@ -1294,7 +1294,9 @@ export class InvoicesService {
               binId: scope.binId,
               batchNo: scope.batchNo,
               lotNo: scope.lotNo,
-              expiryDate: scope.expiryDate
+              expiryDate: scope.expiryDate,
+              excludeExpired: itemRecord?.tracksExpiry === true || Boolean(scope.expiryDate),
+              movementDate: invoice.date
             });
             stockLedgerData.push({
               companyId: user.companyId,
@@ -1336,7 +1338,8 @@ export class InvoicesService {
                 itemId: comp.componentId,
                 qty: new Prisma.Decimal(compQty),
                 costingMethod: inventorySettings.costingMethod,
-                allowNegative: inventorySettings.allowNegativeStock
+                allowNegative: inventorySettings.allowNegativeStock,
+                movementDate: invoice.date
               });
 
               stockLedgerData.push({
@@ -1391,7 +1394,9 @@ export class InvoicesService {
               binId: scope.binId,
               batchNo: scope.batchNo,
               lotNo: scope.lotNo,
-              expiryDate: scope.expiryDate
+              expiryDate: scope.expiryDate,
+              excludeExpired: itemRecord?.tracksExpiry === true || Boolean(scope.expiryDate),
+              movementDate: invoice.date
             });
             finalRate = Number(cost.unitCost.toString());
             finalAmount = Number(cost.amount.toString());

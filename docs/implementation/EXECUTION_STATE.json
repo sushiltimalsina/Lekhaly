@@ -1,6 +1,6 @@
 {
     "phase":  "Unified branch integration and finalization",
-    "current_task_id":  "COMPANY_CONFIGURATION",
+    "current_task_id":  "F23",
     "current_task_status":  "IMPLEMENTED_UNVERIFIED",
     "parent_task_ids":  [
                             "F01",
@@ -62,7 +62,7 @@
                               "F20":  "IMPLEMENTED_UNVERIFIED",
                               "F21":  "IMPLEMENTED_UNVERIFIED",
                               "F22":  "IMPLEMENTED_UNVERIFIED",
-                              "F23":  "NOT_STARTED",
+                              "F23":  "IN_PROGRESS",
                               "F24":  "IN_PROGRESS",
                               "F25":  "IMPLEMENTED_UNVERIFIED",
                               "F26":  "NOT_STARTED",
@@ -94,8 +94,8 @@
                               "PM17":  "IMPLEMENTED_UNVERIFIED",
                               "PM18":  "IN_PROGRESS"
                           },
-    "last_completed_task":  "Web/desktop Company Configuration UI and normalized registration CRUD browser acceptance",
-    "next_executable_task":  "Restore disposable PostgreSQL access; rerun guarded integration and migration checks, then continue PM18, P0 transaction acceptance, F20-F23, F32-F35 and remaining F/PM groups.",
+    "last_completed_task":  "F23 expired-layer exclusion from sales invoice and stock dispatch cost consumption",
+    "next_executable_task":  "Continue F23 custody/disposition acceptance without inferring valuation policy; then resume remaining P0, PM18, F20-F23 and F32-F35 requirements. Rerun guarded database scenarios when isolated PostgreSQL is available.",
     "completed_task_ids":  [
                                "F02",
                                "F03",
@@ -178,11 +178,13 @@
                                          "typescript_current":  "API, web, desktop and mobile passed.",
                                          "production_builds_current":  "API, web and desktop passed.",
                                          "company_configuration_web":  "Mocked Playwright 2/2; exact section order plus normalized create/edit/delete, pending, validation and duplicate conflict.",
-                                         "company_configuration_desktop":  "Mocked Playwright 1/1; exact section order plus normalized create/edit/delete."
+                                         "company_configuration_desktop":  "Mocked Playwright 1/1; exact section order plus normalized create/edit/delete.",
+                                         "inventory_expiry_unit":  "7/7 inventory.service.spec.ts; expired, expiry-day, unexpired and missing-layer behavior.",
+                                         "party_reconciliation_unit_current":  "19/19 parties.service.spec.ts; historical aging, company-local cutoffs, dated/unaged balances and GL/subledger profile reconciliation."
                                      },
-    "latest_commit_reference":  "17413ca5",
+    "latest_commit_reference":  "484e8524",
     "latest_migration_status":  "67 migration directories are present, including the company configuration UI field migration. Historical unified deployment applied the chain, but no fresh migration run could be performed in this session because Docker/PostgreSQL was unreachable.",
-    "resumption_instructions":  "Continue on codex/unified-finalization at 17413ca5. Integration merge 5b754f73; registration edit fix 29f7bea6. Do not stage dependency/build churn. Never access lekhaly_accounting.",
+    "resumption_instructions":  "Continue on codex/unified-finalization at 484e8524. F23 partially implemented: expired inventory is excluded from sales invoice and dispatch issues. Preserve existing work and never access lekhaly_accounting.",
     "party_master_task_ids":  [
                                   "PM01",
                                   "PM02",
