@@ -176,7 +176,7 @@
     "api_web_and_desktop_typechecks": "passed",
     "purchase_return_value_adjustment": "13/13 focused API tests pass (DTO schema and calculation); API TypeScript passed; web TypeScript passed; API production build passed. No PostgreSQL re-run: Docker Desktop engine access was denied and no local listener was available; the prior integrated 24/24 PostgreSQL baseline remains historical, not new evidence for this change."
   },
-  "latest_commit_reference": "pending scoped commit",
+  "latest_commit_reference": "632a3496",
   "latest_migration_status": "68 migrations applied from empty on isolated loopback PostgreSQL database lekhaly_tx_verify_full (127.0.0.1:55432). The same complete chain and all guarded PostgreSQL tests passed on disposable lekhaly_tx_verify_accept. lekhaly_accounting was never connected.",
   "resumption_instructions": "Branch codex/unified-finalization-live; integration commit b2f6c257. Preserve existing uncommitted journal edits and generated outputs. Stage only reviewed implementation, tests and records. Use isolated databases only; never connect to lekhaly_accounting.",
   "party_master_task_ids": [
