@@ -186,6 +186,7 @@
                                          "security_inventory_and_reports_focused":  "24/24 across inventory service/controller and reports suites; includes route permission metadata and foreign-tenant serial isolation.",
                                          "five_suite_accounting_regression":  "68/68 across parties, vouchers, inventory service/controller and reports suites.",
                                          "api_jest_full_current":  "169 passed, 25 guarded PostgreSQL cases skipped, 30/31 suites.",
+                                         "api_production_build_current":  "Nest API build completed after the latest changes and emitted apps/api/dist/src/main.js.",
                                          "prisma_client_current":  "Generated successfully after adding VoucherSettlementAllocation.reversalDate.",
                                          "prisma_validation_current":  "Passed with isolated disposable test DATABASE_URL; no database connection performed.",
                                          "api_typescript_current":  "tsc --noEmit --incremental false -p tsconfig.json completed without diagnostics."

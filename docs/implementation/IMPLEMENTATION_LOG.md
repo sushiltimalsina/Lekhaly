@@ -478,4 +478,4 @@ Append entries chronologically. Do not rewrite earlier results.
 
 - Static scan of all API migration SQL found no `DROP TABLE`, `DROP COLUMN`, `TRUNCATE`, destructive delete, or column type alteration. The current PM18 migration adds a nullable `reversalDate`; Prisma schema validation passed earlier in this slice. Fresh empty-database and legacy-upgrade application remain unverified until isolated PostgreSQL is reachable.
 - Full API Jest: 169 passed, 25 guarded PostgreSQL cases skipped, 30/31 suites. Skips are not counted as passes. The focused party/voucher/inventory/controller/report suites passed 68/68; API TypeScript passed.
-- API production build and full browser/platform regression have not been rerun after these latest changes.
+- API production build completed after the full API run and emitted a fresh `apps/api/dist/src/main.js`. Full browser/platform regression has not been rerun after these latest changes.
