@@ -11,7 +11,8 @@ export default function TransactionDetailTabs({ active, onChange, detailsLabel =
     ["ledger", "Ledger Entries", ListTree],
     ["activity", "Activity & Audit", Activity],
   ] as const;
-  return <div className="w-full">
+  return <div className="transaction-detail-tabs w-full" data-active={active}>
+  <style>{`.transaction-detail-tabs[data-active="ledger"] ~ *, .transaction-detail-tabs[data-active="activity"] ~ * { display: none; }`}</style>
   <div className="flex w-full items-center gap-1 border-b border-slate-200 dark:border-slate-800" role="tablist">
     {tabs.map(([key, label, Icon]) => <button key={key} type="button" role="tab" aria-selected={active === key} onClick={() => onChange(key)} className={cn("flex flex-1 items-center justify-center gap-2 border-b-2 px-4 py-3 text-sm font-semibold transition-colors", active === key ? "border-primary text-primary" : "border-transparent text-muted-foreground hover:text-foreground")}><Icon className="h-4 w-4" />{label}</button>)}
   </div>
