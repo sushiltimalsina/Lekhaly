@@ -8,6 +8,7 @@ describe("AccountsService", () => {
   beforeEach(() => {
     prisma = {
       $transaction: jest.fn(),
+      $queryRaw: jest.fn(),
       chartOfAccount: {
         findUnique: jest.fn(),
         findFirst: jest.fn(),
@@ -23,6 +24,7 @@ describe("AccountsService", () => {
 
   it("rejects duplicate account codes on creation", async () => {
     const tx = {
+      $queryRaw: jest.fn(),
       $executeRaw: jest.fn(),
       chartOfAccount: {
         findUnique: jest.fn().mockResolvedValue({ id: "existing-account" }),
@@ -57,6 +59,7 @@ describe("AccountsService", () => {
       receivables: { id: "receivables", parentId: null, level: 1, type: "asset", isGroup: true, controlPurpose: "trade_receivable", purposeOverride: true }
     };
     const tx = {
+      $queryRaw: jest.fn(),
       $executeRaw: jest.fn(),
       chartOfAccount: {
         findFirst: jest.fn(({ where }: any) => Promise.resolve(accounts[where.id])),
@@ -79,7 +82,12 @@ describe("AccountsService", () => {
   });
 
   it("preserves historical accounting-purpose mappings on referenced ledgers", async () => {
-    prisma.chartOfAccount.findFirst
+    const tx = {
+      $queryRaw: jest.fn(),
+      chartOfAccount: { findFirst: jest.fn(), count: jest.fn(), findMany: jest.fn(), update: jest.fn() }
+    };
+    prisma.$transaction.mockImplementation(async (callback: any) => callback(tx));
+    tx.chartOfAccount.findFirst
       .mockResolvedValueOnce({
         id: "ar-1", companyId: "company-1", parentId: null, type: "asset", isGroup: false,
         isContra: false, controlPurpose: "trade_receivable", purposeOverride: true
@@ -89,10 +97,12 @@ describe("AccountsService", () => {
     await expect(service.update({ companyId: "company-1", perms: ["masters.write"] } as any, "ar-1", {
       controlPurpose: "inventory"
     } as any)).rejects.toThrow("control purpose, parent or contra status cannot change while the account is referenced");
-    expect(prisma.$transaction).not.toHaveBeenCalled();
+    expect(tx.$queryRaw).toHaveBeenCalledTimes(1);
+    expect(tx.$queryRaw.mock.invocationCallOrder[0]).toBeLessThan(tx.chartOfAccount.findFirst.mock.invocationCallOrder[0]);
   });
 
   it("rejects moving an account under one of its descendants", async () => {
+    prisma.$transaction.mockImplementation(async (callback: any) => callback(prisma));
     prisma.chartOfAccount.findFirst
       .mockResolvedValueOnce({ id: "child", companyId: "company-1", parentId: null, type: "asset", isGroup: false })
       .mockResolvedValueOnce({ id: "parent", companyId: "company-1", type: "asset", isGroup: true, parentId: "child", level: 0 });

@@ -1,6 +1,6 @@
 {
   "phase": "Unified implementation and live verification",
-  "current_task_id": "F23 purchase return monetary value adjustment",
+  "current_task_id": "PM18 historical COA purpose serialization",
   "current_task_status": "IMPLEMENTED_UNVERIFIED",
   "parent_task_ids": [
     "F01",
@@ -95,7 +95,7 @@
     "PM18": "IN_PROGRESS"
   },
   "last_completed_task": "Company Configuration registration flow now uses the migration/legacy-backed municipal_business and dftqc identifiers, readable labels, explicit post-setup instructions, empty state and confirmed deletion. Web 3/3 and desktop 2/2 browser tests, API registration schema 3/3, and web/desktop TypeScript pass.",
-  "next_executable_task": "Run guarded PostgreSQL purchase-return adjustment regression when the authorized isolated PostgreSQL engine is available; then continue PM18, remaining executable P0 acceptance, F20-F23 inventory/customs, F32 reporting, F33 security, F34 migration safety and F35 regression. Stock-item value adjustments remain blocked pending approved inventory valuation accounting policy.",
+  "next_executable_task": "Run guarded PostgreSQL regressions for purchase value adjustment and concurrent COA remapping when the authorized isolated PostgreSQL engine is available. Continue remaining executable P0 acceptance, F20-F23 inventory/customs, F32 reporting, F33 security, F34 migration safety and F35 regression. Stock-item purchase value adjustments and non-saleable valuation/disposition remain blocked pending approved accounting policy.",
   "completed_task_ids": [
     "F02",
     "F03",
@@ -174,7 +174,8 @@
     "desktop_party_portal": "3/3 mocked portal tests passed, including CSV content/date range, duplicate warning and credit-limit warning",
     "desktop_settlement_and_identity": "Earlier 14/14 pass; later concurrent run failed with navigation timeouts and shared-artifact collisions, so clean full-suite result is unverified",
     "api_web_and_desktop_typechecks": "passed",
-    "purchase_return_value_adjustment": "13/13 focused API tests pass (DTO schema and calculation); full API Jest 165 passed and 24 guarded PostgreSQL tests skipped; API TypeScript, web TypeScript and API production build passed. No PostgreSQL re-run: Docker Desktop engine access was denied and no local listener was available; the prior integrated 24/24 PostgreSQL baseline remains historical, not new evidence for this change."
+    "purchase_return_value_adjustment": "13/13 focused API tests pass (DTO schema and calculation); full API Jest 165 passed and 24 guarded PostgreSQL tests skipped; API TypeScript, web TypeScript and API production build passed. No PostgreSQL re-run: Docker Desktop engine access was denied and no local listener was available; the prior integrated 24/24 PostgreSQL baseline remains historical, not new evidence for this change.",
+    "pm18_coa_purpose_serialization": "Account-purpose update and descendant-reference validation now run under the same company row lock used by posting; account creation takes the lock before resolving inherited purpose. AccountsService tests 8/8, API TypeScript and API production build passed. Concurrency/DB acceptance remains pending an isolated PostgreSQL engine."
   },
   "latest_commit_reference": "632a3496",
   "latest_migration_status": "68 migrations applied from empty on isolated loopback PostgreSQL database lekhaly_tx_verify_full (127.0.0.1:55432). The same complete chain and all guarded PostgreSQL tests passed on disposable lekhaly_tx_verify_accept. lekhaly_accounting was never connected.",
@@ -204,6 +205,7 @@
     "Approved settlement policy is implemented: explicit invoice allocations, due-date FIFO, remainder to unaged opening balance, authorized direct-unaged allocation, and excess retained as unapplied credit/advance. Opening details remain subledger-only; PostgreSQL and live browser tests verify the flow.",
     "PM04 opening and settlement flows reconcile to GL in isolated PostgreSQL; authenticated web acceptance verifies directory/profile, opening detail, FIFO and direct-unaged allocation. CSV export and profile duplicate/credit-limit warnings are verified on web/desktop; PDF, live desktop transactions, create-time duplicate checks and broader tenant/permission checks remain.",
     "Advance applications, opening-detail/unaged allocation and reversal are implemented and pass the guarded PostgreSQL suite; broader F18/F19, PM18 historical and full GL/subledger acceptance remains in progress.",
-    "F23 inventory quarantine/expiry handling and F32/F33/F34/F35 implementation slices are integrated; their full task-group acceptance remains in progress."
+    "F23 inventory quarantine/expiry handling and F32/F33/F34/F35 implementation slices are integrated; their full task-group acceptance remains in progress.",
+    "PM18 audit found that COA purpose/reference validation was outside the posting lock. Account create/update now serialize with voucher posting to preserve historical control-purpose mappings; dedicated concurrent PostgreSQL verification remains pending."
   ]
 }
