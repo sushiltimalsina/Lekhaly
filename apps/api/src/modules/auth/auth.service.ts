@@ -1,4 +1,4 @@
-import { BadRequestException, ForbiddenException, Injectable, Logger, UnauthorizedException, InternalServerErrorException } from "@nestjs/common";
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException, UnauthorizedException, InternalServerErrorException } from "@nestjs/common";
 import { JwtService } from "@nestjs/jwt";
 import type { JwtSignOptions } from "@nestjs/jwt";
 import { PrismaService } from "../../common/prisma/prisma.service";
@@ -949,6 +949,7 @@ export class AuthService {
         id: true,
         name: true,
         baseCurrency: true,
+        taxRegistrationStatus: true,
         timezone: true,
         fiscalYearStartMonth: true,
         invoicePrefix: true,
@@ -992,17 +993,26 @@ export class AuthService {
         tradeName: true,
         legalStructure: true,
         industry: true,
+        businessActivity: true,
         website: true,
         registrationDate: true,
+        businessRegistrationDate: true,
         registrationAuthority: true,
         country: true,
         stateRegion: true,
         city: true,
         postalCode: true,
         taxOffice: true,
+        taxOfficeCode: true,
+        taxOfficeCategory: true,
+        taxOfficeName: true,
         panRegistrationDate: true,
         vatEffectiveDate: true,
         registrationApplicationReference: true,
+        taxApplicationReference: true,
+        foreignCountryOfIncorp: true,
+        foreignRegistrationNumber: true,
+        foreignTaxIdentifier: true,
         additionalRegistrations: true,
         panNumber: true,
         vatNumber: true,
@@ -1010,6 +1020,10 @@ export class AuthService {
         companyRegistrationNumber: true,
         localRegistrationNumber: true,
         dftqcNumber: true,
+        registrations: {
+          orderBy: [{ type: "asc" }, { number: "asc" }],
+          select: { id: true, type: true, name: true, number: true, issuingAuthority: true, issuedAt: true, expiresAt: true, createdAt: true, updatedAt: true }
+        },
         tole: true,
         province: true,
         district: true,
@@ -1020,10 +1034,83 @@ export class AuthService {
     });
   }
 
+  private async companyIdForRegistration(userId: string) {
+    const user = await this.prisma.user.findUnique({ where: { id: userId }, select: { companyId: true } });
+    if (!user) throw new UnauthorizedException();
+    return user.companyId;
+  }
+
+  async listCompanyRegistrations(userId: string) {
+    const companyId = await this.companyIdForRegistration(userId);
+    return this.prisma.companyRegistration.findMany({
+      where: { companyId },
+      orderBy: [{ type: "asc" }, { number: "asc" }],
+    });
+  }
+
+  async createCompanyRegistration(userId: string, dto: {
+    type: string; name?: string | null; number: string; issuingAuthority?: string | null;
+    issuedAt?: string | null; expiresAt?: string | null;
+  }) {
+    const companyId = await this.companyIdForRegistration(userId);
+    try {
+      return await this.prisma.companyRegistration.create({
+        data: {
+          companyId, type: dto.type, name: dto.name ?? null, number: dto.number,
+          issuingAuthority: dto.issuingAuthority ?? null,
+          issuedAt: dto.issuedAt ? new Date(dto.issuedAt) : null,
+          expiresAt: dto.expiresAt ? new Date(dto.expiresAt) : null,
+        }
+      });
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
+        throw new ConflictException("A registration with this type and number already exists");
+      }
+      throw error;
+    }
+  }
+
+  async updateCompanyRegistration(userId: string, id: string, dto: {
+    name?: string | null; number?: string; issuingAuthority?: string | null;
+    issuedAt?: string | null; expiresAt?: string | null;
+  }) {
+    const companyId = await this.companyIdForRegistration(userId);
+    const existing = await this.prisma.companyRegistration.findFirst({ where: { id, companyId } });
+    if (!existing) throw new NotFoundException("Company registration not found");
+    const issuedAt = dto.issuedAt === undefined ? existing.issuedAt : dto.issuedAt ? new Date(dto.issuedAt) : null;
+    const expiresAt = dto.expiresAt === undefined ? existing.expiresAt : dto.expiresAt ? new Date(dto.expiresAt) : null;
+    if (issuedAt && expiresAt && expiresAt < issuedAt) throw new BadRequestException("Expiry date cannot precede issue date");
+    try {
+      return await this.prisma.companyRegistration.update({
+        where: { id },
+        data: {
+          name: dto.name === undefined ? undefined : dto.name,
+          number: dto.number,
+          issuingAuthority: dto.issuingAuthority === undefined ? undefined : dto.issuingAuthority,
+          issuedAt: dto.issuedAt === undefined ? undefined : issuedAt,
+          expiresAt: dto.expiresAt === undefined ? undefined : expiresAt,
+        }
+      });
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
+        throw new ConflictException("A registration with this type and number already exists");
+      }
+      throw error;
+    }
+  }
+
+  async deleteCompanyRegistration(userId: string, id: string) {
+    const companyId = await this.companyIdForRegistration(userId);
+    const existing = await this.prisma.companyRegistration.findFirst({ where: { id, companyId }, select: { id: true } });
+    if (!existing) throw new NotFoundException("Company registration not found");
+    await this.prisma.companyRegistration.delete({ where: { id } });
+    return { id, deleted: true };
+  }
+
   async updateCompany(userId: string, dto: {
     name?: string;
     baseCurrency?: string;
-    taxRegistrationStatus?: "unknown" | "vat_registered" | "pan_registered" | "pending" | "unregistered_business" | "foreign";
+    taxRegistrationStatus?: "unknown" | "vat_registered" | "pan_registered" | "pending" | "unregistered_business" | "unregistered_individual" | "foreign";
     timezone?: string;
     fiscalYearStartMonth?: number;
     invoicePrefix?: string;
@@ -1067,21 +1154,31 @@ export class AuthService {
     tradeName?: string | null;
     legalStructure?: string | null;
     industry?: string | null;
+    businessActivity?: string | null;
     website?: string | null;
     registrationDate?: string | null;
+    businessRegistrationDate?: string | null;
     registrationAuthority?: string | null;
     country?: string | null;
     stateRegion?: string | null;
     city?: string | null;
     postalCode?: string | null;
     taxOffice?: string | null;
+    taxOfficeCode?: string | null;
+    taxOfficeCategory?: string | null;
+    taxOfficeName?: string | null;
+    foreignCountryOfIncorp?: string | null;
+    foreignRegistrationNumber?: string | null;
+    foreignTaxIdentifier?: string | null;
     panRegistrationDate?: string | null;
     vatEffectiveDate?: string | null;
     registrationApplicationReference?: string | null;
+    taxApplicationReference?: string | null;
     additionalRegistrations?: unknown;
     panNumber?: string;
     vatNumber?: string;
     panVatNumber?: string | null;
+    panVat?: string;
     companyRegistrationNumber?: string | null;
     localRegistrationNumber?: string | null;
     dftqcNumber?: string | null;
@@ -1111,7 +1208,8 @@ export class AuthService {
       label: "Company"
     });
 
-    return this.prisma.company.update({
+    return this.prisma.$transaction(async (tx) => {
+      const updated = await tx.company.update({
       where: { id: user.companyId },
       data: {
         name: dto.name ?? undefined,
@@ -1160,21 +1258,30 @@ export class AuthService {
         tradeName: dto.tradeName !== undefined ? dto.tradeName : undefined,
         legalStructure: dto.legalStructure !== undefined ? dto.legalStructure : undefined,
         industry: dto.industry !== undefined ? dto.industry : undefined,
+        businessActivity: dto.businessActivity !== undefined ? dto.businessActivity : undefined,
         website: dto.website !== undefined ? dto.website : undefined,
         registrationDate: dto.registrationDate !== undefined ? (dto.registrationDate ? new Date(dto.registrationDate) : null) : undefined,
+        businessRegistrationDate: dto.businessRegistrationDate !== undefined ? (dto.businessRegistrationDate ? new Date(dto.businessRegistrationDate) : null) : undefined,
         registrationAuthority: dto.registrationAuthority !== undefined ? dto.registrationAuthority : undefined,
         country: dto.country !== undefined ? dto.country : undefined,
         stateRegion: dto.stateRegion !== undefined ? dto.stateRegion : undefined,
         city: dto.city !== undefined ? dto.city : undefined,
         postalCode: dto.postalCode !== undefined ? dto.postalCode : undefined,
         taxOffice: dto.taxOffice !== undefined ? dto.taxOffice : undefined,
+        taxOfficeCode: dto.taxOfficeCode !== undefined ? dto.taxOfficeCode : undefined,
+        taxOfficeCategory: dto.taxOfficeCategory !== undefined ? dto.taxOfficeCategory : undefined,
+        taxOfficeName: dto.taxOfficeName !== undefined ? dto.taxOfficeName : undefined,
+        foreignCountryOfIncorp: dto.foreignCountryOfIncorp !== undefined ? dto.foreignCountryOfIncorp : undefined,
+        foreignRegistrationNumber: dto.foreignRegistrationNumber !== undefined ? dto.foreignRegistrationNumber : undefined,
+        foreignTaxIdentifier: dto.foreignTaxIdentifier !== undefined ? dto.foreignTaxIdentifier : undefined,
         panRegistrationDate: dto.panRegistrationDate !== undefined ? (dto.panRegistrationDate ? new Date(dto.panRegistrationDate) : null) : undefined,
         vatEffectiveDate: dto.vatEffectiveDate !== undefined ? (dto.vatEffectiveDate ? new Date(dto.vatEffectiveDate) : null) : undefined,
         registrationApplicationReference: dto.registrationApplicationReference !== undefined ? dto.registrationApplicationReference : undefined,
+        taxApplicationReference: dto.taxApplicationReference !== undefined ? dto.taxApplicationReference : undefined,
         additionalRegistrations: dto.additionalRegistrations as any,
         panNumber: dto.panNumber ?? undefined,
         vatNumber: nextVat ?? undefined,
-        panVatNumber: dto.panVatNumber !== undefined ? dto.panVatNumber : undefined,
+        panVatNumber: dto.panVatNumber !== undefined ? dto.panVatNumber : dto.panVat !== undefined ? dto.panVat : undefined,
         companyRegistrationNumber: dto.companyRegistrationNumber !== undefined ? dto.companyRegistrationNumber : undefined,
         localRegistrationNumber: dto.localRegistrationNumber !== undefined ? dto.localRegistrationNumber : undefined,
         dftqcNumber: dto.dftqcNumber !== undefined ? dto.dftqcNumber : undefined,
@@ -1189,6 +1296,7 @@ export class AuthService {
         id: true,
         name: true,
         baseCurrency: true,
+        taxRegistrationStatus: true,
         timezone: true,
         fiscalYearStartMonth: true,
         invoicePrefix: true,
@@ -1232,17 +1340,26 @@ export class AuthService {
         tradeName: true,
         legalStructure: true,
         industry: true,
+        businessActivity: true,
         website: true,
         registrationDate: true,
+        businessRegistrationDate: true,
         registrationAuthority: true,
         country: true,
         stateRegion: true,
         city: true,
         postalCode: true,
         taxOffice: true,
+        taxOfficeCode: true,
+        taxOfficeCategory: true,
+        taxOfficeName: true,
         panRegistrationDate: true,
         vatEffectiveDate: true,
         registrationApplicationReference: true,
+        taxApplicationReference: true,
+        foreignCountryOfIncorp: true,
+        foreignRegistrationNumber: true,
+        foreignTaxIdentifier: true,
         additionalRegistrations: true,
         panNumber: true,
         vatNumber: true,
@@ -1250,6 +1367,10 @@ export class AuthService {
         companyRegistrationNumber: true,
         localRegistrationNumber: true,
         dftqcNumber: true,
+        registrations: {
+          orderBy: [{ type: "asc" }, { number: "asc" }],
+          select: { id: true, type: true, name: true, number: true, issuingAuthority: true, issuedAt: true, expiresAt: true, createdAt: true, updatedAt: true }
+        },
         tole: true,
         province: true,
         district: true,
@@ -1257,6 +1378,32 @@ export class AuthService {
         ward: true,
         onboardingCompleted: true,
       } as any
+      });
+
+      for (const entry of [
+        { field: "localRegistrationNumber" as const, type: "municipal_business" },
+        { field: "dftqcNumber" as const, type: "dftqc" },
+      ]) {
+        if (dto[entry.field] === undefined) continue;
+        const current = await tx.companyRegistration.findFirst({
+          where: { companyId: user.companyId, type: entry.type },
+          orderBy: { createdAt: "asc" },
+          select: { id: true },
+        });
+        const number = dto[entry.field]?.trim() || null;
+        if (number && current) {
+          await tx.companyRegistration.update({ where: { id: current.id }, data: { number } });
+        } else if (number) {
+          await tx.companyRegistration.create({ data: { companyId: user.companyId, type: entry.type, number } });
+        } else if (current) {
+          await tx.companyRegistration.delete({ where: { id: current.id } });
+        }
+      }
+      const registrations = await tx.companyRegistration.findMany({
+        where: { companyId: user.companyId },
+        orderBy: [{ type: "asc" }, { number: "asc" }],
+      });
+      return { ...updated, registrations };
     });
   }
 

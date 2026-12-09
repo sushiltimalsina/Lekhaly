@@ -1,0 +1,39 @@
+﻿{
+    "agent":  "Codex backend, accounting and database implementation",
+    "branch":  "parallel/codex-backend",
+    "base_branch":  "codex/transaction-standardization",
+    "base_head":  "05aab8c0b83753a122bb8ee63fcfa13f862eb4bb",
+    "latest_commit":  "853ba786",
+    "current_task":  "Final backend acceptance checkpoint; company profile responses include taxRegistrationStatus",
+    "status":  "BACKEND_IN_PROGRESS",
+    "implementation":  "BACKEND_IMPLEMENTED",
+    "verification":  "Fresh disposable DB lekhaly_tx_codex_final: all 66 migrations applied from empty. Guarded PostgreSQL: 24/24 passed; full API Jest: 182/182 passed across 30 suites, zero skipped guarded tests. Focused company-profile status regression passed; API TypeScript and production build passed (build retry succeeded after initial Windows EPERM on generated dist). Prior Prisma validate/generate passed. PM18 mapping rejection/party-GL checks passed. Only disposable loopback DBs accessed; lekhaly_accounting was never accessed.",
+    "api_handoff":  "Existing order idempotency, account-specific advances, invoice aging and export contracts are preserved. Company profile/registration contract and onboarding boundary: docs/implementation/parallel/CODEX_COMPANY_PROFILE_API.md. Company profile adds normalized registrations; read requires masters.read, writes masters.write. Legacy localRegistrationNumber/dftqcNumber writes sync one row transactionally; direct normalized CRUD does not write back to scalars. Initial registration array is not supported in onboarding; authenticated context is required. Sales Value Adjustment accepts an original-line-linked adjustmentAmount with qty/rate zero and financial_only treatment, capped to line value and taxed proportionally; migration 20261209110000_sales_return_amount_adjustment.",
+    "changed_files":  [
+                          "apps/api/src/common/idempotency/idempotency.ts and idempotency.spec.ts",
+                          "apps/api/src/common/transactions/posting.postgres.spec.ts",
+                          "apps/api/src/modules/quotations/quotations.controller.ts and quotations.service.ts",
+                          "apps/api/src/modules/sales-orders/sales-orders.controller.ts, sales-orders.service.ts, sales-orders.service.spec.ts",
+                          "apps/api/src/modules/purchase-orders/purchase-orders.controller.ts, purchase-orders.service.ts, purchase-orders.service.spec.ts",
+                          "apps/api/src/modules/parties/parties.module.ts, parties.service.ts, parties.service.spec.ts",
+                          "apps/api/src/modules/reports/reports.module.ts, reports.service.ts, reports.service.spec.ts",
+                          "apps/api/src/modules/vouchers/purchase-return.ts and purchase-return.spec.ts",
+                          "apps/api/src/modules/vouchers/vouchers.service.ts",
+                          "apps/api/src/modules/auth/auth.controller.ts, auth.service.ts, auth.schemas.ts",
+                          "apps/api/src/modules/auth/dto/company-registration.schemas.spec.ts",
+                          "apps/api/src/modules/invoices/invoices.service.ts and dto/invoice.schemas.ts",
+                          "apps/api/prisma/migrations/20261209110000_sales_return_amount_adjustment/migration.sql",
+                          "docs/implementation/parallel/CODEX_COMPANY_PROFILE_API.md and CODEX_ACCOUNTING_POLICY_DECISIONS.md",
+                          "docs/implementation/parallel/CODEX_LOG.md and CODEX_STATE.json"
+                      ],
+    "blockers":  [
+                     "Never connect to or modify lekhaly_accounting. F01 preflight for the intended existing database remains unrun; only disposable test DBs were verified.",
+                     "Supplier return variance, non-saleable recoverable-value/write-down, and FX rate/realized/period-end/gain-loss policies require approval. Decision questions are in CODEX_ACCOUNTING_POLICY_DECISIONS.md.",
+                     "PM18 historical audit and remaining executable task groups are still in progress; no group is marked verified solely from code presence."
+                 ],
+    "remaining_task_groups":  [
+                                   "F01", "F04-F08", "F10-F13", "F16-F17", "F20-F35",
+                                   "PM01-PM09", "PM11-PM18"
+                               ],
+    "next_executable_task":  "Complete PM18 historical AR/AP/advance and account-mapping reconciliation; continue remaining P0 and F10-F13 acceptance, F22/F23 custody/disposition, F32/F33 security/reconciliation, and final F34/F35 regression. Keep valuation and FX treatments blocked pending decisions."
+}

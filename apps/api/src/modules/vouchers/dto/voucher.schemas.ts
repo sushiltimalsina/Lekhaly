@@ -113,6 +113,38 @@ export const ReverseVoucherSettlementAllocationSchema = z.object({
   reason: z.string().trim().min(8).max(500)
 });
 
+const AdvanceAmountSchema = z.number().finite().positive().max(999999999999.99)
+  .refine((amount) => /^\d+(?:\.\d{1,2})?$/.test(String(amount)), {
+    message: "Use no more than two decimal places."
+  });
+
+export const CreatePartyAdvanceApplicationSchema = z.object({
+  partyId: z.string().uuid(),
+  partyRole: z.enum(["customer", "supplier"]).optional(),
+  advanceAccountId: z.string().uuid().optional(),
+  voucherDate: z.coerce.date().optional(),
+  allocations: z.array(z.object({
+    targetVoucherId: z.string().uuid(),
+    openingDetailId: z.string().uuid().optional(),
+    amount: AdvanceAmountSchema
+  })).min(1).max(500)
+}).superRefine((input, ctx) => {
+  const targets = input.allocations.map((entry) => `${entry.targetVoucherId}:${entry.openingDetailId ?? "unaged"}`);
+  if (new Set(targets).size !== targets.length) {
+    ctx.addIssue({ code: "custom", message: "An invoice or opening detail can only appear once.", path: ["allocations"] });
+  }
+});
+
+export const ReversePartyAdvanceApplicationSchema = z.object({
+  reason: z.string().trim().min(8).max(500),
+  voucherDate: z.coerce.date().optional()
+});
+
+export const ListPartyAdvanceApplicationsSchema = z.object({
+  partyId: z.string().uuid(),
+  asOf: z.coerce.date().optional()
+});
+
 export const ListOpenVoucherBalancesSchema = z.object({ partyId: z.string().uuid() });
 
 export const ListVoucherQuerySchema = z.object({

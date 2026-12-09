@@ -3,6 +3,13 @@ import { Prisma, SalesOrderStatus } from "@prisma/client";
 import { PrismaService } from "../../common/prisma/prisma.service";
 import type { AuthUser } from "../../common/auth/auth.types";
 import { resolveAdDate } from "../../common/date/nepali-date";
+import {
+    findIdempotentResponse,
+    idempotencyRequestHash,
+    lockIdempotencyKey,
+    requireIdempotencyKey,
+    storeIdempotentResponse
+} from "../../common/idempotency/idempotency";
 
 import { InvoicesService } from "../invoices/invoices.service";
 import type { SalesOrderInput } from "./dto/sales-order.schemas";
@@ -223,7 +230,13 @@ export class SalesOrdersService {
         if (!rows.length) throw new NotFoundException("Sales order not found");
     }
 
-    async create(user: AuthUser, input: SalesOrderInput) {
+    async create(user: AuthUser, input: SalesOrderInput, idempotencyKey?: string) {
+        const key = requireIdempotencyKey(idempotencyKey);
+        const action = "sales-order.create";
+        const requestHash = idempotencyRequestHash(input);
+        const prior = await findIdempotentResponse(this.prisma, user, action, key, requestHash);
+        if (prior) return prior;
+
         const data = await this.prepareOrder(user, input);
         const company = await this.prisma.company.findUnique({
             where: { id: user.companyId },
@@ -235,6 +248,10 @@ export class SalesOrdersService {
         if (!activeSession) throw new BadRequestException("No active fiscal session found");
 
         return this.prisma.$transaction(async (tx) => {
+            await lockIdempotencyKey(tx, user.companyId, action, key);
+            const repeated = await findIdempotentResponse(tx, user, action, key, requestHash);
+            if (repeated) return repeated;
+
             const session = await tx.fiscalSession.update({
                 where: { id: activeSession.id },
                 data: { nextOrderNumber: { increment: 1 } }
@@ -251,6 +268,7 @@ export class SalesOrdersService {
                 include: { items: true, sundries: true }
             });
             if (order.status === SalesOrderStatus.open) await this.tryReserveOrderItems(tx, user.companyId, order);
+            await storeIdempotentResponse(tx, user, action, key, requestHash, order);
             return order;
         });
     }

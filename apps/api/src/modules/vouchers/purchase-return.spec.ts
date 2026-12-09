@@ -1,5 +1,5 @@
 import { Prisma } from "@prisma/client";
-import { calculatePurchaseReturn } from "./purchase-return";
+import { assertPhysicalReturnCarryingValue, calculatePurchaseReturn } from "./purchase-return";
 
 const dec = (value: number) => new Prisma.Decimal(value);
 const date = new Date("2026-12-06");
@@ -26,6 +26,15 @@ function fixture(purchaseReturns: Array<{ lines: ReturnType<typeof line>[] }> = 
 }
 
 describe("Source-backed purchase returns", () => {
+  it("allows physical returns when supplier credit matches current carrying value", () => {
+    expect(() => assertPhysicalReturnCarryingValue(dec(30), dec(30))).not.toThrow();
+  });
+
+  it("rejects physical returns when carrying value needs an unapproved variance treatment", () => {
+    expect(() => assertPhysicalReturnCarryingValue(dec(30), dec(29.99)))
+      .toThrow("approved return variance treatment is required");
+  });
+
   it("uses source quantities, payable, VAT and the allocated discount for a partial credit", async () => {
     const { findFirst, tx } = fixture();
     const result = await calculatePurchaseReturn(tx, "company", "vendor", date, details, [request]);

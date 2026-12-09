@@ -1,0 +1,17 @@
+services:
+  postgres-tx-test:
+    image: postgres:16
+    container_name: lekhaly_tx_test_postgres
+    environment:
+      POSTGRES_USER: lekhaly_tx_test
+      POSTGRES_PASSWORD: lekhaly_tx_test_only
+      POSTGRES_DB: lekhaly_tx_verify
+    ports:
+      - "127.0.0.1:55432:5432"
+    tmpfs:
+      - /var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U lekhaly_tx_test -d lekhaly_tx_verify"]
+      interval: 2s
+      timeout: 3s
+      retries: 30

@@ -2,6 +2,15 @@ import { expect, test } from "@playwright/test";
 
 test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem("lekhaly_token", "playwright-placeholder"));
+  await page.route("**/v1/**", (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (["/v1/units", "/v1/item-groups", "/v1/bill-sundries", "/v1/payment-methods", "/v1/sale-types", "/v1/purchase-types", "/v1/fiscal-sessions", "/v1/warehouses"].includes(path)) {
+      return route.fulfill({ json: [] });
+    }
+    if (path === "/v1/fiscal-sessions/active") return route.fulfill({ json: null });
+    if (path === "/v1/inventory/settings") return route.fulfill({ json: { inventoryTrackingEnabled: false } });
+    return route.continue();
+  });
   await page.route("**/v1/auth/company", (route) => route.fulfill({ json: {
     id: "company-1", name: "Configured Company", onboardingCompleted: true,
     taxRegistrationStatus: "pending", legalStructure: "Private Limited Company",
@@ -16,26 +25,35 @@ test.beforeEach(async ({ page }) => {
 });
 
 test("company tax status and additional registration CRUD use normalized API", async ({ page }) => {
+  let addedRegistration: Record<string, unknown> | null = null;
   await page.route("**/v1/auth/company/registrations", async (route) => {
     if (route.request().method() === "GET") {
-      await route.fulfill({ json: [{ id: "registration-1", type: "municipal_registration", number: "MUN-100", issuingAuthority: "Kathmandu" }] });
+      await route.fulfill({ json: [
+        { id: "registration-1", type: "municipal_registration", number: "MUN-100", issuingAuthority: "Kathmandu" },
+        ...(addedRegistration ? [addedRegistration] : [])
+      ] });
       return;
     }
     if (route.request().method() === "POST") {
-      await route.fulfill({ status: 201, json: { id: "registration-2", ...route.request().postDataJSON() } });
+      addedRegistration = { id: "registration-2", ...route.request().postDataJSON() };
+      await route.fulfill({ status: 201, json: addedRegistration });
       return;
     }
   });
+  const companyLoaded = page.waitForResponse((response) => new URL(response.url()).pathname === "/v1/auth/company");
   await page.goto("/configuration");
+  await companyLoaded;
+  await page.getByRole("button", { name: /Company Information/ }).click();
   await expect(page.getByText("Additional Registrations")).toBeVisible();
-  await page.getByRole("button", { name: "Pending" }).click();
-  await expect(page.getByRole("button", { name: "Pending" })).toHaveAttribute("aria-checked", "true");
+  await page.getByRole("radio", { name: "VAT Registered" }).click();
+  await page.getByRole("radio", { name: "Pending" }).click();
+  await expect(page.getByRole("radio", { name: "Pending" })).toHaveAttribute("aria-checked", "true");
   await page.getByRole("button", { name: "+ Add Registration" }).click();
   await page.getByLabel("Registration Type").selectOption("dftqc_license");
   await page.getByLabel("Registration Number").fill("DFTQC-22");
   await page.getByLabel("Issuing Authority").fill("DFTQC");
-  await page.getByRole("button", { name: "Add Registration" }).click();
-  await expect(page.getByText(/DFTQC/)).toBeVisible();
+  await page.getByRole("button", { name: "Add Registration", exact: true }).click();
+  await expect(page.getByRole("button", { name: /DFTQC-22/ })).toBeVisible();
 });
 
 test("company registration permission, conflict and validation errors are explicit", async ({ page }) => {
@@ -45,12 +63,15 @@ test("company registration permission, conflict and validation errors are explic
       await route.fulfill({ status: 409, json: { statusCode: 409, message: "A registration with this type and number already exists" } });
     }
   });
+  const companyLoaded = page.waitForResponse((response) => new URL(response.url()).pathname === "/v1/auth/company");
   await page.goto("/configuration");
+  await companyLoaded;
+  await page.getByRole("button", { name: /Company Information/ }).click();
   await page.getByRole("button", { name: "+ Add Registration" }).click();
   await page.getByLabel("Registration Type").selectOption("municipal_registration");
-  await page.getByRole("button", { name: "Add Registration" }).click();
+  await page.getByRole("button", { name: "Add Registration", exact: true }).click();
   await expect(page.getByText("Select a registration type and enter its registration number.")).toBeVisible();
   await page.getByLabel("Registration Number").fill("MUN-100");
-  await page.getByRole("button", { name: "Add Registration" }).click();
+  await page.getByRole("button", { name: "Add Registration", exact: true }).click();
   await expect(page.getByText("A registration with this type and number already exists.")).toBeVisible();
 });

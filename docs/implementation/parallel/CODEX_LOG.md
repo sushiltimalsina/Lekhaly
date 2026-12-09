@@ -1,0 +1,118 @@
+﻿# Codex backend implementation log
+
+## Current checkpoint
+
+- Branch: `parallel/codex-backend`.
+- Latest implementation commit: `9091a71e`.
+- Advance application and account-specific balance implementation is preserved. The Codex-owned branch does not contain Copilot source changes.
+- No isolated PostgreSQL database is available. Docker is not available and no local PostgreSQL service or `psql` was found. Do not use `lekhaly_accounting`.
+
+## POST idempotency contract
+
+The following create endpoints require `Idempotency-Key` (trimmed, 1 to 200 characters) and retain their existing `voucher.draft.create` permission and request DTOs:
+
+- `POST /quotations` (`quotation.create`). Body follows `CreateQuotationSchema`: party, quotation date, items, and optional expiry, notes, terms, and sundries. Returns the created quotation with items and sundries.
+- `POST /sales-orders` (`sales-order.create`). Body follows `CreateSalesOrderSchema`: party, order date, items, and optional status, due/delivery dates, payment/sales type, terms, and sundries. Returns the created order with items and sundries.
+- `POST /purchase-orders` (`purchase-order.create`). Body follows `CreatePurchaseOrderSchema`: party, order date, items, and optional status, due/delivery dates, payment/purchase type, terms, and sundries. Returns the created order with items and sundries.
+
+Keys are scoped by company and endpoint action using the existing `ApiIdempotency` table from migration `20260116155707_add_api_idempotency`; no schema migration is needed. Canonical request hashes ignore JSON object key order and normalize dates. Identical retries return the stored response, including after an uncertain network outcome. A changed body with the same key returns HTTP 409. A missing or invalid key returns HTTP 400. The response and created document commit atomically. A PostgreSQL transaction advisory lock serializes requests sharing the tenant/action/key; the existing unique index remains the final guard. A new operation requires a new key. Tenant access and permission checks remain in the existing authenticated controller path.
+
+### Backward-compatibility and Copilot handoff
+
+- This is a deliberate strict contract for create operations: existing clients must send `Idempotency-Key`; calls without a key or with a key longer than 200 characters are no longer accepted.
+- A stable key with the unchanged canonicalized request replays the stored created-document response. Changing JSON object key order or date representation does not change the request hash; changing business fields does.
+- Reuse the same key only for an uncertain retry of the same operation. Generate a new key after confirmation or when the create payload changes.
+- Keys are separate for `quotation.create`, `sales-order.create`, and `purchase-order.create`, scoped by company and authenticated tenant. The key is not interchangeable across endpoint actions or companies.
+- Copilot must not add frontend-only financial posting or offline posting for these create operations. Quotation/order mobile or desktop retries should remain online and use the backend response replay contract.
+- Client integration survey at this checkpoint found web, desktop, and mobile quotation/sales-order/purchase-order POST callers still omit the required header. This is a release integration dependency for Copilot: thread an operation key through each create call, retain it only for a retry of the same payload, and rotate it for a new create. No frontend-owned file was changed.
+
+### Return accounting acceptance
+
+- Sales Return `physical` restores inventory at the source invoice's cost and reverses the matching COGS; `financial_only` and `no_restock` create no stock movement. Purchase Return `financial_only` creates no stock movement; physical returns consume current inventory cost.
+- Physical Purchase Return now fails closed when supplier credit differs from current carrying value, because no approved return variance account/treatment is documented. It does not post an unbalanced or silently forced inventory adjustment.
+- Regression coverage asserts physical sales/purchase return movements at cost and quantity-neutral financial-only value adjustment. The first PostgreSQL run exposed a voucher/invoice ID mismatch in the test query; it was corrected and the sales return was verified to restore stock once at source cost (see closeout below).
+- The UI label `Non-Saleable Return` currently maps to financial-only behavior; it does not model physical custody, quarantine, or inventory disposition. Complete F23 disposition after an approved recoverable-value/write-down policy is available. No zero-value assumption was added.
+
+## Party aging contract
+
+- `GET /parties/:id/aging?asOf=YYYY-MM-DD` (`reports.view`) uses the existing party invoice, opening balance, settlement, and advance reconciliation calculations.
+- `GET /reports/party-aging?asOf=YYYY-MM-DD` (`reports.view`) aggregates that same per-party result and retains legacy `rows`, `buckets`, and `total` fields. Additive receivable and payable sections provide separate totals and documents.
+- Documents age from actual invoice due dates. `current` means not overdue; `1_30`, `31_60`, `61_90`, and `over_90` are days overdue. Missing due dates stay `dueDate: null` and are reported in `undated`; the API does not invent a date.
+- Opening details age separately from unaged opening balances. Partial settlement, advance applications, and allocated return credits reduce the relevant document balance. Unapplied return credits are reported separately. Reversal and history filters use accounting dates where the underlying operation has an accounting voucher.
+- Receivable and payable control balances are returned independently from document aging totals, preserving gross AR/AP sides. The as-of boundary follows the company's local accounting day.
+- CSV and XLSX exports retain the prior net columns and add separate AR/AP aging, undated and unaged balances, gross control balances, and unapplied credit totals.
+
+## Advance API handoff
+
+- `GET /parties/:id` (`masters.read`) adds `baseCurrency` and `advanceAccountBalances: [{accountId, accountCode, accountName, partyRole, controlPurpose, ledgerBalance, availableBalance}]`, calculated from existing ledger lines.
+- `POST /vouchers/advance-applications` (`voucher.post`) requires `Idempotency-Key`; callers explicitly select invoice/opening-detail/unaged allocations. Base currency only. No automatic advance FIFO.
+- `GET /vouchers/advance-applications` (`voucher.preview`) returns tenant-scoped history with company-local `asOf`.
+- `POST /vouchers/advance-applications/:applicationVoucherId/reverse` (`voucher.post`) requires `Idempotency-Key`; body `{reason, voucherDate?}`. It posts a reversing journal.
+- Ordinary receipt/payment settlement keeps its explicit-first, automatic due-date FIFO fallback, then unaged behavior. Active advances reduce remaining eligible invoice/opening balances so settlement cannot consume the same amount again.
+- Copilot commit `471fab71` is compatible. Its current advance screen uses aggregate balances; integration should consume `advanceAccountBalances`. No frontend file was changed.
+- Existing `POST /parties` duplicate response additively returns `duplicateWarnings`; duplicate matches remain warnings and never merge parties.
+
+## Verification
+
+- Full API Jest: 145 passed; 22 guarded PostgreSQL tests skipped (not passed), including the authored concurrent quotation/order idempotency scenario.
+- Focused Jest: 36 passed across idempotency, party aging/reporting, and sales/purchase order service tests.
+- Reporting export Jest after adding separate AR/AP columns: 9 passed.
+- TypeScript: `pnpm --filter lekhaly-api exec tsc -p tsconfig.json --noEmit --incremental false` passed.
+- API production build: `pnpm --filter lekhaly-api build` passed.
+- Earlier advance checkpoint: Prisma validate/generate passed; account-specific advance, effective-date history, and PM18 unit review are recorded in commits `6487cfc5` and `f787809c`.
+- Fresh continuation verification: full API Jest 151 passed, 23 guarded PostgreSQL tests skipped; 27 suites passed and 1 suite skipped. Focused order idempotency suites: 12 passed, including quotation replay/missing-key coverage and separate action namespaces. TypeScript passed. API production build passed on a clean retry after a transient EPERM removing `dist/src/common/idempotency`.
+- This continuation's fresh focused run: 3 suites / 12 tests passed (purchase-return value guard, quotation idempotency replay and idempotency action namespace); API TypeScript passed; production build passed on retry. Guarded posting suite reported 23 skipped, not passed.
+- PostgreSQL migrations and guarded tests were subsequently run on isolated test DB `lekhaly_tx_verify`; details follow. `lekhaly_accounting` was never accessed.
+
+## Disposable PostgreSQL verification — 2026-12-08
+
+- Added `infra/docker/docker-compose.tx-test.yml`: PostgreSQL 16, loopback-only port `55432`, test-only credentials, `lekhaly_tx_verify`, and tmpfs storage. Container `lekhaly_tx_test_postgres` started healthy.
+- First migration attempt found UTF-8 BOMs at the start of `20261208090000_purchase_customs_declaration/migration.sql` and `20261208100000_party_control_account_purpose/migration.sql`; PostgreSQL rejected the leading BOM as SQL. Removed both BOMs and recreated only the disposable test database.
+- `prisma migrate deploy`: all 64 migrations applied successfully, including `20261208200000_party_advance_application`.
+- Initial guarded Jest result: 16 passed, 7 failed. The failures were investigated individually and closed in the PostgreSQL failure closeout below; the initial result is historical and superseded by the later full passing runs.
+- No application migrations or tests touched `lekhaly_accounting`; only the test container/database was used. The disposable DB and container remain available for debugging and reruns.
+
+## Superseded checkpoint
+
+- The seven initial PostgreSQL failures are closed as documented below; do not treat that original failed run as current status.
+- All final acceptance and currently open work is summarized in the final backend acceptance section at the end of this file.
+
+## PostgreSQL failure closeout — 2026-12-08
+
+- Root causes corrected: multi-receipt landed-cost fixture omitted the required purchase payment method; Sales Return test queried stock movements by invoice ID instead of the posted voucher ID and aggregated original layer `totalCost` instead of remaining quantity × unit cost; opening advance test assumed a particular eligible account instead of selecting by the documented account-purpose ordering; advance GL checks now use the account ID persisted on the application; three advance fixtures now create valid same-tenant, active, postable general-purpose equity counterparts; historical advance listing now suppresses reversal metadata until the reversal voucher's accounting date is in the as-of period; three HS descriptor assertions now expect the actual UTF-8 middle-dot output.
+- Verification: focused seven-scenario rerun passed 7/7. Full guarded PostgreSQL suite passed 23/23. Full API Jest passed 174/174. API TypeScript check passed. API production build passed.
+- The BOM fixes and isolated test Compose service are in commit `39110cc5`; this regression and as-of correction is the next backend implementation commit. The disposable PostgreSQL container remains isolated on loopback with tmpfs. `lekhaly_accounting` was not accessed.
+
+## PM18 and company-profile backend progress — 2026-12-09
+
+- Added a PostgreSQL PM18 assertion that an already referenced trade-AR account cannot be reclassified and that the party profile remains reconciled to the posted AR GL after the rejected update.
+- Stabilized the opening-balance aging integration scenario with a fixed as-of date after its reversal event; a moving wall-clock date made the assertion race the reversal effective boundary.
+- Added an additive `CompanyRegistration` table and company profile fields for legal structure/activity, registration dates/authority, foreign registration identifiers, tax application reference and manually entered tax-office metadata. Existing local registration and DFTQC numbers backfill as registration rows; legacy columns and owner names remain unchanged. Added the `pending` tax-status enum value while retaining legacy statuses. No official IRD office list is fabricated.
+- Applied migration `20261209100000_company_profile_configuration` to the disposable DB; 65 migrations now apply. `prisma validate`, Prisma client generation, API TypeScript, full API Jest (174/174), guarded PostgreSQL (23/23), and API production build passed after these changes.
+- Company-registration collection CRUD and frontend integration remain incomplete. Frontend files were not edited because the brief requires frontend ownership coordination first. FX accounting and supplier-return variance/non-saleable valuation policies remain blocked pending approval.
+
+## Fresh-database closeout — 2026-12-09
+
+- Created isolated `lekhaly_tx_codex_verify` inside the existing loopback-only tmpfs PostgreSQL test container. Applied the complete 65-migration chain from empty, including `20261208200000_party_advance_application` and the company-profile migration.
+- Guarded PostgreSQL posting suite: 23/23 passed, including F20 multi-receipt allocation, physical/financial return inventory treatment, opening balances, advance allocation/concurrency, tenant/permission boundaries, and PM18 party/GL reconciliation.
+- Full API Jest with database guard enabled: 28 suites, 174/174 passed; no guarded cases skipped. Prisma validate/generate, API TypeScript (`tsc --noEmit --incremental false`), and API production build passed. One initial client generate hit Windows EPERM; elevated retry completed successfully.
+- Initial seven failures are closed at their actual test/fixture roots, documented above. No assertions were weakened. Neither this run nor the previous runs accessed `lekhaly_accounting`.
+- This verification closes the current database slice only. PM18 full historical audit, PM18 CRUD completeness, remaining P0, F23 disposition, F32/F33/F34/F35 remain open. Supplier-return variance, non-saleable recoverable valuation, and FX accounting remain policy blockers. No frontend files changed.
+
+## Company registration API progress — 2026-12-09
+
+- Added tenant-scoped registration collection endpoints: `GET /auth/company/registrations` (`masters.read`), `POST /auth/company/registrations`, `PATCH /auth/company/registrations/:id`, and `DELETE /auth/company/registrations/:id` (write routes require `masters.write`). `GET /auth/company` and company update responses include the registration list additively.
+- Create requires `{type, number}` and accepts optional `{name, issuingAuthority, issuedAt, expiresAt}`. Type is a lowercase stable identifier; no official registry categories or tax-office data are fabricated. Update is partial and keeps type immutable. Expiry cannot precede issue date. Duplicate `(company,type,number)` returns 409; invalid fields/date order return 400; missing or cross-company rows return 404.
+- Existing `localRegistrationNumber` and `dftqcNumber` fields remain supported. Updating them synchronizes one corresponding normalized row atomically; the previous migration backfilled current scalar values. No frontend files were changed.
+- Focused registration schema tests: 3/3 passed. The PostgreSQL scenario verifies CRUD, legacy compatibility, route responses, and 403 enforcement for missing `masters.read`/`masters.write`; guarded database suite is 24/24. Full API Jest: 29 suites, 178/178 passed, zero skips. API TypeScript and production build passed after registration-controller/service changes. Route testing caught and corrected a method-scoped validation pipe that was validating the user ID instead of the request body.
+- Commit references: company profile fields and migration `8533db35`; registration service/contracts/tests `2f30e831`; route-level validation fix and permission tests `3ed2cb74`; execution-state pointer `aae58c67`.
+
+## Final backend acceptance and return adjustment — 2026-12-09
+
+- Implemented `adjustmentAmount` for sales Value Adjustments as an additive, original-line-linked net amount. It requires `qty: 0`, `rate: 0`, and `financial_only`; enforces positive cents precision and remaining original line value; derives VAT proportionally from the original line; persists across draft/post; creates no stock movement. Historical `no_restock` behavior remains unchanged and never implies a physical movement. No frontend source was modified.
+- Added nullable `InvoiceItem.adjustmentAmount` with migration `20261209110000_sales_return_amount_adjustment`. Existing rows remain unchanged. Physical sales-return inventory remains cost-restored and duplicate guarded; physical purchase returns continue to fail safely on unresolved supplier-credit/carrying-value mismatch.
+- Company Configuration handoff and onboarding boundary are documented in `CODEX_COMPANY_PROFILE_API.md`; outstanding accounting decisions are listed in `CODEX_ACCOUNTING_POLICY_DECISIONS.md`.
+- Fresh final DB `lekhaly_tx_codex_final`: all 66 migrations applied from empty. Full API Jest: 30 suites, 182/182 passed with PostgreSQL guard enabled; guarded transaction scenarios: 24/24, zero skips. Focused amount-return and tax/register cases passed. Prisma validate/generate, TypeScript, and API production build passed. Only disposable loopback PostgreSQL was accessed; `lekhaly_accounting` was not accessed.
+- Still open: F01 intended-database preflight, connected browser/live acceptance for several P0 flows, full PM18 historical control-account audit, F10-F13 remaining matrix, F22/F23 disposition/custody, F32 reconciliation coverage, F33 broader security matrix, F35 cross-platform regression, and remaining party master/mobile groups. Policy-dependent supplier variance, non-saleable write-down, and FX posting work is not implemented pending approvals.
+- The legacy `panVat` update alias now persists to `panVatNumber`; targeted PostgreSQL registration/company-profile regression passed after this fix. Final implementation commit: `f51de269`.
+- Contract review found `taxRegistrationStatus` was accepted and persisted but omitted from both company-profile response selectors. Added it to `GET /auth/company` and `PATCH /auth/company` responses with a PostgreSQL regression assertion. Focused guarded scenario: 24/24 passed; full API suite: 182/182 across 30 suites, zero guarded skips; API TypeScript passed; production build passed on retry after an initial Windows `EPERM` removing generated `dist`. The first build attempt did not complete. `lekhaly_accounting` was not accessed.

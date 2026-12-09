@@ -27,6 +27,7 @@ describe("VouchersService", () => {
       voucherLine: {
         deleteMany: jest.fn(),
         createMany: jest.fn(),
+        findMany: jest.fn(),
         update: jest.fn()
       },
       voucherSettlementAllocation: {
@@ -36,6 +37,13 @@ describe("VouchersService", () => {
         findFirst: jest.fn(),
         updateMany: jest.fn(),
         create: jest.fn()
+      },
+      partyAdvanceApplication: {
+        aggregate: jest.fn(),
+        groupBy: jest.fn(),
+        createMany: jest.fn(),
+        findMany: jest.fn(),
+        updateMany: jest.fn()
       },
       company: {
         findUnique: jest.fn(),
@@ -86,6 +94,7 @@ describe("VouchersService", () => {
       voucher: prisma.voucher,
       voucherLine: prisma.voucherLine,
       voucherSettlementAllocation: prisma.voucherSettlementAllocation,
+      partyAdvanceApplication: prisma.partyAdvanceApplication,
       partyOpeningBalanceDetail: prisma.partyOpeningBalanceDetail,
       company: prisma.company,
       fiscalSession: prisma.fiscalSession,
@@ -99,6 +108,9 @@ describe("VouchersService", () => {
     prisma.partyOpeningBalanceDetail.findMany.mockResolvedValue([]);
     prisma.partyOpeningBalanceDetail.aggregate.mockResolvedValue({ _sum: { amount: new Prisma.Decimal(0) } });
     prisma.partyOpeningBalanceDetail.groupBy.mockResolvedValue([]);
+    prisma.partyAdvanceApplication.findMany.mockResolvedValue([]);
+    prisma.partyAdvanceApplication.aggregate.mockResolvedValue({ _sum: { amount: new Prisma.Decimal(0) } });
+    prisma.partyAdvanceApplication.groupBy.mockResolvedValue([]);
     prisma.voucherSettlementAllocation.groupBy.mockResolvedValue([]);
     prisma.voucherSettlementAllocation.aggregate.mockResolvedValue({ _sum: { amount: new Prisma.Decimal(0) } });
 
@@ -128,6 +140,46 @@ describe("VouchersService", () => {
         undefined
       )
     ).rejects.toThrow(BadRequestException);
+  });
+
+  it("requires an explicit exchange rate when creating a foreign-currency voucher", async () => {
+    prisma.company.findUnique.mockResolvedValue({ id: user.companyId, baseCurrency: "NPR", lockDate: null });
+
+    await expect(service.createDraft(user, {
+      voucherType: VoucherType.journal,
+      voucherDate: new Date("2026-09-29T00:00:00.000Z"),
+      documentCurrency: "USD",
+      lines: [{ accountId: "cash-1", debit: 100 }]
+    })).rejects.toThrow("A document exchange rate is required for foreign-currency vouchers");
+
+    await expect(service.createDraft(user, {
+      voucherType: VoucherType.journal,
+      voucherDate: new Date("2026-09-29T00:00:00.000Z"),
+      documentCurrency: "NPR",
+      documentExchangeRate: 133,
+      lines: [{ accountId: "cash-1", debit: 100 }]
+    })).rejects.toThrow("Base-currency vouchers must use an exchange rate of 1");
+
+    expect(prisma.voucher.create).not.toHaveBeenCalled();
+  });
+
+  it("requires an exchange rate when changing a base-currency draft to foreign currency", async () => {
+    prisma.voucher.findFirst.mockResolvedValue({
+      id: "voucher-1",
+      companyId: user.companyId,
+      voucherType: VoucherType.journal,
+      status: VoucherStatus.draft,
+      partyId: null,
+      documentCurrency: "NPR",
+      documentExchangeRate: new Prisma.Decimal(1),
+      lines: []
+    });
+    prisma.company.findUnique.mockResolvedValue({ id: user.companyId, baseCurrency: "NPR", lockDate: null });
+
+    await expect(service.updateDraft(user, "voucher-1", { documentCurrency: "USD" }))
+      .rejects.toThrow("A document exchange rate is required when changing to foreign currency");
+
+    expect(prisma.voucher.update).not.toHaveBeenCalled();
   });
 
   it("allocates a posted receipt to a same-party invoice within both open balances", async () => {
@@ -175,9 +227,13 @@ describe("VouchersService", () => {
     tx.voucher.findFirst.mockImplementation(({ where }: any) => Promise.resolve(where.id === source.id ? source : target));
     tx.chartOfAccount.findMany.mockResolvedValue([{ id: "ar-1" }]);
     tx.voucherSettlementAllocation.aggregate.mockResolvedValue({ _sum: { amount: new Prisma.Decimal(0) } });
+    tx.partyAdvanceApplication.aggregate.mockResolvedValue({ _sum: { amount: new Prisma.Decimal(10) } });
 
-    await expect(service.allocateSettlement(user, source.id, { targetVoucherId: target.id, amount: 81 }, "allocate-2"))
+    await expect(service.allocateSettlement(user, source.id, { targetVoucherId: target.id, amount: 71 }, "allocate-2"))
       .rejects.toThrow("Allocation exceeds the target invoice outstanding balance");
+    expect(tx.partyAdvanceApplication.aggregate).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({ targetVoucherId: target.id, controlAccountId: "ar-1", reversedAt: null })
+    }));
     expect(tx.voucherSettlementAllocation.create).not.toHaveBeenCalled();
   });
 
@@ -244,7 +300,7 @@ describe("VouchersService", () => {
     });
   });
 
-  it("allocates an opening settlement to invoice details by oldest due date before unaged balance", async () => {
+  it("keeps FIFO and unaged settlement capacity accurate after advance applications", async () => {
     const source = {
       id: "receipt-1", companyId: user.companyId, partyId: "party-1", voucherType: VoucherType.receipt,
       status: VoucherStatus.posted, documentCurrency: "NPR",
@@ -265,19 +321,26 @@ describe("VouchersService", () => {
     tx.chartOfAccount.findMany.mockResolvedValue([{ id: "ar-1" }]);
     tx.partyOpeningBalanceDetail.findMany.mockResolvedValue(details);
     tx.partyOpeningBalanceDetail.aggregate.mockResolvedValue({ _sum: { amount: new Prisma.Decimal(90) } });
+    tx.partyAdvanceApplication.groupBy.mockResolvedValue([
+      { openingDetailId: "detail-old", _sum: { amount: new Prisma.Decimal(30) } }
+    ]);
+    tx.partyAdvanceApplication.aggregate.mockImplementation(({ where }: any) => Promise.resolve({
+      _sum: { amount: new Prisma.Decimal(where.openingDetailId === null ? 5 : 35) }
+    }));
     tx.voucherSettlementAllocation.create.mockImplementation(({ data }: any) => Promise.resolve({ id: `allocation-${data.openingDetailId ?? "unaged"}`, ...data }));
     tx.apiIdempotency.create.mockResolvedValue({});
 
     const result = await service.allocateSettlement(
-      user, source.id, { targetVoucherId: opening.id, amount: 75 }, "opening-fifo-1"
+      user, source.id, { targetVoucherId: opening.id, amount: 65 }, "opening-fifo-1"
     );
 
     expect(result).toMatchObject({
       allocations: [
-        { openingDetailId: "detail-old", amount: new Prisma.Decimal(60) },
-        { openingDetailId: "detail-new", amount: new Prisma.Decimal(15) }
+        { openingDetailId: "detail-old", amount: new Prisma.Decimal(30) },
+        { openingDetailId: "detail-new", amount: new Prisma.Decimal(30) },
+        { openingDetailId: null, amount: new Prisma.Decimal(5) }
       ],
-      unagedOpeningBalanceAfter: new Prisma.Decimal(10)
+      unagedOpeningBalanceAfter: new Prisma.Decimal(0)
     });
   });
 
@@ -360,6 +423,9 @@ describe("VouchersService", () => {
     prisma.voucherSettlementAllocation.findMany.mockResolvedValue([
       { sourceVoucherId: "receipt-1", targetVoucherId: "opening-1", accountId: "ar-1", amount: new Prisma.Decimal(30) }
     ]);
+    prisma.partyAdvanceApplication.findMany.mockResolvedValue([
+      { targetVoucherId: "opening-1", controlAccountId: "ar-1", amount: new Prisma.Decimal(15) }
+    ]);
 
     const result = await service.listOpenBalances(user, "party-1");
 
@@ -369,8 +435,8 @@ describe("VouchersService", () => {
       voucherType: VoucherType.opening,
       documentCurrency: "NPR",
       balanceAmount: new Prisma.Decimal(100),
-      allocatedAmount: new Prisma.Decimal(30),
-      remainingAmount: new Prisma.Decimal(70)
+      allocatedAmount: new Prisma.Decimal(45),
+      remainingAmount: new Prisma.Decimal(55)
     });
     expect(prisma.chartOfAccount.findMany).toHaveBeenCalledWith(expect.objectContaining({
       where: expect.objectContaining({ controlPurpose: { in: ["trade_receivable", "trade_payable"] } })
@@ -378,7 +444,7 @@ describe("VouchersService", () => {
   });
 
   it("routes a purchase vendor line to the vendor's payable account", async () => {
-    prisma.company.findUnique.mockResolvedValue({ id: user.companyId, lockDate: null });
+    prisma.company.findUnique.mockResolvedValue({ id: user.companyId, lockDate: null, baseCurrency: "NPR" });
     prisma.party.findFirst.mockResolvedValue({
       id: "vendor-1",
       type: "supplier",
@@ -694,5 +760,97 @@ describe("VouchersService", () => {
     expect(result.attachmentId).toBe("att-3");
     expect(result.url).toContain("local/scan.png");
     expect(result.expiresAt).toBeInstanceOf(Date);
+  });
+
+  it("requires idempotency keys before advance application or reversal can start", async () => {
+    await expect(service.applyPartyAdvance(user, {
+      partyId: "party-1", allocations: [{ targetVoucherId: "invoice-1", amount: 10 }]
+    })).rejects.toThrow("Idempotency-Key is required");
+    await expect(service.reversePartyAdvance(user, "application-1", "Reverse incorrect allocation"))
+      .rejects.toThrow("Idempotency-Key is required");
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
+  it("requires and applies the specifically selected advance account balance", async () => {
+    const session = {
+      id: "session-1",
+      isLocked: false,
+      startDate: new Date("2026-07-01T00:00:00.000Z"),
+      endDate: new Date("2027-06-30T00:00:00.000Z"),
+      nextJournalNumber: 4,
+      journalPrefix: "JV",
+      journalSuffix: ""
+    };
+    const account1 = { id: "advance-1", type: "liability", isActive: true, isPostable: true };
+    const account2 = { id: "advance-2", type: "liability", isActive: true, isPostable: true };
+    const target = {
+      id: "invoice-1",
+      partyId: "party-1",
+      voucherType: VoucherType.sales_invoice,
+      status: VoucherStatus.posted,
+      voucherNumber: "SI-1",
+      documentCurrency: "NPR",
+      lines: [{
+        partyId: "party-1", itemId: null, accountId: "ar-1",
+        debit: new Prisma.Decimal(100), credit: new Prisma.Decimal(0),
+        account: { id: "ar-1", controlPurpose: "trade_receivable", type: "asset", isActive: true, isPostable: true }
+      }]
+    };
+    tx.company.findUnique.mockResolvedValue({
+      baseCurrency: "NPR", lockDate: null, activeFiscalSessionId: session.id, fiscalSessions: [session]
+    });
+    tx.party.findFirst.mockResolvedValue({ id: "party-1", name: "Customer", type: "customer" });
+    tx.chartOfAccount.findMany.mockResolvedValue([account1, account2]);
+    tx.chartOfAccount.findFirst.mockImplementation(({ where }: any) => Promise.resolve({ id: where.id }));
+    tx.voucherLine.findMany.mockResolvedValue([
+      { accountId: account1.id, debit: new Prisma.Decimal(0), credit: new Prisma.Decimal(100) },
+      { accountId: account2.id, debit: new Prisma.Decimal(0), credit: new Prisma.Decimal(50) }
+    ]);
+    tx.voucher.findMany.mockResolvedValue([target]);
+    tx.voucherSettlementAllocation.aggregate.mockResolvedValue({ _sum: { amount: new Prisma.Decimal(0) } });
+    tx.partyAdvanceApplication.aggregate.mockResolvedValue({ _sum: { amount: new Prisma.Decimal(0) } });
+    tx.voucher.create.mockResolvedValue({ id: "application-voucher-1", lines: [] });
+    tx.partyAdvanceApplication.createMany.mockResolvedValue({ count: 1 });
+    tx.fiscalSession.update.mockResolvedValue(session);
+    tx.apiIdempotency.create.mockResolvedValue({});
+
+    const input = { partyId: "party-1", allocations: [{ targetVoucherId: target.id, amount: 40 }] };
+    await expect(service.applyPartyAdvance(user, input, "advance-account-required"))
+      .rejects.toThrow("Select the advance control account to apply");
+
+    const result = await service.applyPartyAdvance(user, {
+      ...input,
+      advanceAccountId: account2.id
+    }, "advance-account-2-selected");
+
+    if (!result || typeof result !== "object" || !("availableAdvanceAfter" in result)) {
+      throw new Error("Expected the advance application response");
+    }
+    expect(result.availableAdvanceAfter?.toString()).toBe("10");
+    expect(tx.voucher.create).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({
+        lines: { create: expect.arrayContaining([
+          expect.objectContaining({ accountId: account2.id, credit: new Prisma.Decimal(0) })
+        ]) }
+      })
+    }));
+  });
+
+  it("lists tenant-scoped advance application history with an inclusive as-of day", async () => {
+    prisma.party.findFirst.mockResolvedValue({ id: "party-1" });
+    prisma.company.findUnique.mockResolvedValue({ timezone: "Asia/Kathmandu" });
+    prisma.partyAdvanceApplication.findMany.mockResolvedValue([]);
+    await service.listPartyAdvanceApplications(user, "party-1", new Date("2026-06-10T09:00:00.000Z"));
+    expect(prisma.partyAdvanceApplication.findMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({
+        companyId: user.companyId,
+        partyId: "party-1",
+        applicationVoucher: { voucherDate: { lt: new Date("2026-06-10T18:15:00.000Z") } },
+        OR: [
+          { reversalVoucherId: null },
+          { reversalVoucher: { is: { voucherDate: { gte: new Date("2026-06-10T18:15:00.000Z") } } } }
+        ]
+      })
+    }));
   });
 });

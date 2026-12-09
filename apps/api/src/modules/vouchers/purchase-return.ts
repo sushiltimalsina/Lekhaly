@@ -12,6 +12,14 @@ export type PurchaseReturnDetails = {
   supplierCreditNoteDate?: Date | null;
 };
 
+export function assertPhysicalReturnCarryingValue(supplierCredit: Prisma.Decimal, carryingValue: Prisma.Decimal) {
+  if (!supplierCredit.equals(carryingValue)) {
+    throw new BadRequestException(
+      "Current inventory carrying value differs from the supplier return credit; an approved return variance treatment is required"
+    );
+  }
+}
+
 type RequestedLine = {
   originalLineId?: string | null;
   itemId?: string | null;

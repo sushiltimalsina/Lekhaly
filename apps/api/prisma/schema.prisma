@@ -162,17 +162,26 @@ model Company {
   tradeName                 String?
   legalStructure            String?
   industry                  String?
+  businessActivity          String?
   website                   String?
   registrationDate          DateTime?
+  businessRegistrationDate  DateTime?
   registrationAuthority     String?
   country                   String? @default("Nepal")
   stateRegion               String?
   city                      String?
   postalCode                String?
   taxOffice                 String?
+  taxOfficeCode             String?
+  taxOfficeCategory         String?
+  taxOfficeName             String?
   panRegistrationDate       DateTime?
   vatEffectiveDate          DateTime?
   registrationApplicationReference String?
+  taxApplicationReference   String?
+  foreignCountryOfIncorp    String?
+  foreignRegistrationNumber String?
+  foreignTaxIdentifier      String?
   additionalRegistrations   Json? @db.JsonB
   panNumber                 String?
   vatNumber                 String?
@@ -181,6 +190,7 @@ model Company {
   companyRegistrationNumber String?
   localRegistrationNumber   String?
   dftqcNumber               String?
+  registrations             CompanyRegistration[]
   tole                      String?
   province                  String?
   district                  String?
@@ -235,43 +245,44 @@ model Company {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  users                  User[]
-  roles                  Role[]
-  parties                Party[]
+  users                      User[]
+  roles                      Role[]
+  parties                    Party[]
   partyOpeningBalanceDetails PartyOpeningBalanceDetail[]
-  items                  Item[]
-  itemGroups             ItemGroup[]
-  units                  Unit[]
-  warehouses             Warehouse[]
-  bins                   WarehouseBin[]
-  taxCodes               TaxCode[]
-  invoices               Invoice[]
-  stockLedger            StockLedger[]
-  itemComponents         ItemComponent[]
-  serialNumbers          SerialNumber[]
-  expenses               Expense[]
-  vatRegisterLines       VatRegisterLine[]
-  bankAccounts           BankAccount[]
-  bankStatements         BankStatement[]
-  bankStatementLines     BankStatementLine[]
-  bankStatementDocuments BankStatementDocument[]
-  accounts               ChartOfAccount[]
-  vouchers               Voucher[]
-  settlementAllocations  VoucherSettlementAllocation[]
-  voucherLines           VoucherLine[]
-  voucherAttachments     VoucherAttachment[]
-  devices                Device[]
-  auditLogs              AuditLog[]
-  snapshots              AuditSnapshot[]
-  syncStates             SyncState[]
-  apiIdempotencies       ApiIdempotency[]
-  outboxEvents           OutboxEvent[]
-  pdfJobs                PdfJob[]
-  billSundries           BillSundry[]
-  quotations             Quotation[]
-  salesOrders            SalesOrder[]
-  purchaseOrders         PurchaseOrder[]
-  proformaInvoices       ProformaInvoice[]
+  partyAdvanceApplications   PartyAdvanceApplication[]
+  items                      Item[]
+  itemGroups                 ItemGroup[]
+  units                      Unit[]
+  warehouses                 Warehouse[]
+  bins                       WarehouseBin[]
+  taxCodes                   TaxCode[]
+  invoices                   Invoice[]
+  stockLedger                StockLedger[]
+  itemComponents             ItemComponent[]
+  serialNumbers              SerialNumber[]
+  expenses                   Expense[]
+  vatRegisterLines           VatRegisterLine[]
+  bankAccounts               BankAccount[]
+  bankStatements             BankStatement[]
+  bankStatementLines         BankStatementLine[]
+  bankStatementDocuments     BankStatementDocument[]
+  accounts                   ChartOfAccount[]
+  vouchers                   Voucher[]
+  settlementAllocations      VoucherSettlementAllocation[]
+  voucherLines               VoucherLine[]
+  voucherAttachments         VoucherAttachment[]
+  devices                    Device[]
+  auditLogs                  AuditLog[]
+  snapshots                  AuditSnapshot[]
+  syncStates                 SyncState[]
+  apiIdempotencies           ApiIdempotency[]
+  outboxEvents               OutboxEvent[]
+  pdfJobs                    PdfJob[]
+  billSundries               BillSundry[]
+  quotations                 Quotation[]
+  salesOrders                SalesOrder[]
+  purchaseOrders             PurchaseOrder[]
+  proformaInvoices           ProformaInvoice[]
 
   changeLog              ChangeLog[]
   paymentMethods         PaymentMethod[]
@@ -290,6 +301,23 @@ model Company {
   anomalyModels          AnomalyModel[]
   anomalyAlerts          AnomalyAlert[]
   anomalyReviews         AnomalyReview[]
+}
+
+model CompanyRegistration {
+  id               String    @id @default(uuid())
+  companyId        String
+  company          Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  type             String
+  name             String?
+  number           String
+  issuingAuthority String?
+  issuedAt         DateTime?
+  expiresAt        DateTime?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  @@unique([companyId, type, number])
+  @@index([companyId, type])
 }
 
 model User {
@@ -417,7 +445,7 @@ model Party {
   vatNumber             String?
   taxRegistrationStatus TaxRegistrationStatus @default(unknown)
   creditDays            Int?
-  creditLimit           Decimal? @db.Decimal(14, 2)
+  creditLimit           Decimal?              @db.Decimal(14, 2)
   relatedPartyType      String?
   relatedPartyFrom      DateTime?
   relatedPartyTo        DateTime?
@@ -437,6 +465,7 @@ model Party {
 
   vouchers              Voucher[]
   settlementAllocations VoucherSettlementAllocation[]
+  advanceApplications   PartyAdvanceApplication[]
   openingBalanceDetails PartyOpeningBalanceDetail[]
   voucherLines          VoucherLine[]
   expenses              Expense[]
@@ -458,16 +487,16 @@ model ChartOfAccount {
   companyId String
   company   Company @relation(fields: [companyId], references: [id])
 
-  code     String
-  name     String
-  type     CoaType
-  controlPurpose CoaControlPurpose @default(general)
-  purposeOverride Boolean @default(false)
-  level    Int              @default(0)
-  isGroup  Boolean          @default(false)
-  parentId String?
-  parent   ChartOfAccount?  @relation("CoaTree", fields: [parentId], references: [id])
-  children ChartOfAccount[] @relation("CoaTree")
+  code            String
+  name            String
+  type            CoaType
+  controlPurpose  CoaControlPurpose @default(general)
+  purposeOverride Boolean           @default(false)
+  level           Int               @default(0)
+  isGroup         Boolean           @default(false)
+  parentId        String?
+  parent          ChartOfAccount?   @relation("CoaTree", fields: [parentId], references: [id])
+  children        ChartOfAccount[]  @relation("CoaTree")
 
   partyReceivables Party[] @relation("PartyReceivableAccount")
   partyPayables    Party[] @relation("PartyPayableAccount")
@@ -479,21 +508,23 @@ model ChartOfAccount {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  voucherLines          VoucherLine[]
-  settlementAllocations VoucherSettlementAllocation[]
-  openingBalanceDetails PartyOpeningBalanceDetail[]
-  incomeItems           Item[]                        @relation("IncomeAccount")
-  expenseItems          Item[]                        @relation("ExpenseAccount")
+  voucherLines               VoucherLine[]
+  settlementAllocations      VoucherSettlementAllocation[]
+  openingBalanceDetails      PartyOpeningBalanceDetail[]
+  advanceApplications        PartyAdvanceApplication[]
+  advanceApplicationsControl PartyAdvanceApplication[]     @relation("AdvanceApplicationControlAccount")
+  incomeItems                Item[]                        @relation("IncomeAccount")
+  expenseItems               Item[]                        @relation("ExpenseAccount")
   // Back-relations for Tax codes
-  inputTaxCodes         TaxCode[]                     @relation("TaxInputAccount")
-  outputTaxCodes        TaxCode[]                     @relation("TaxOutputAccount")
-  bankAccounts          BankAccount[]
-  invoices              Invoice[]                     @relation("InvoiceReceivableAccount")
-  billSundries          BillSundry[]
-  invoiceSundries       InvoiceSundry[]
-  quotationSundries     QuotationSundry[]
-  salesOrderSundries    SalesOrderSundry[]
-  purchaseOrderSundries PurchaseOrderSundry[]
+  inputTaxCodes              TaxCode[]                     @relation("TaxInputAccount")
+  outputTaxCodes             TaxCode[]                     @relation("TaxOutputAccount")
+  bankAccounts               BankAccount[]
+  invoices                   Invoice[]                     @relation("InvoiceReceivableAccount")
+  billSundries               BillSundry[]
+  invoiceSundries            InvoiceSundry[]
+  quotationSundries          QuotationSundry[]
+  salesOrderSundries         SalesOrderSundry[]
+  purchaseOrderSundries      PurchaseOrderSundry[]
 
   @@unique([companyId, code])
   @@index([companyId, type])
@@ -661,17 +692,17 @@ model Item {
   groupId String?
   group   ItemGroup? @relation(fields: [groupId], references: [id])
 
-  name     String
-  sku      String?
-  hsCode   String?
+  name        String
+  sku         String?
+  hsCode      String?
   productType String?
-  size     String?
-  model    String?
-  brand    String?
-  origin   ItemOrigin @default(unknown)
-  unit     String?
-  baseUnit String?
-  type     ItemType   @default(goods)
+  size        String?
+  model       String?
+  brand       String?
+  origin      ItemOrigin @default(unknown)
+  unit        String?
+  baseUnit    String?
+  type        ItemType   @default(goods)
 
   salesPrice    Decimal? @db.Decimal(14, 2)
   purchasePrice Decimal? @db.Decimal(14, 2)
@@ -864,29 +895,29 @@ model Voucher {
   supplierCreditNoteNo   String?
   supplierCreditNoteDate DateTime?
 
-  vendorInvoiceNo      String?
-  vendorInvoiceDate    DateTime?
-  purchaseDocumentKind String?
-  customsDeclarationNo String?
+  vendorInvoiceNo        String?
+  vendorInvoiceDate      DateTime?
+  purchaseDocumentKind   String?
+  customsDeclarationNo   String?
   customsDeclarationDate DateTime?
-  goodsReceiptId       String?       @unique
-  goodsReceipt         GoodsReceipt? @relation(fields: [goodsReceiptId], references: [id], onDelete: Restrict)
-  paymentMethod        String?
-  paymentMethodId      String?
-  purchaseType         String?
-  purchaseTypeId       String?
+  goodsReceiptId         String?       @unique
+  goodsReceipt           GoodsReceipt? @relation(fields: [goodsReceiptId], references: [id], onDelete: Restrict)
+  paymentMethod          String?
+  paymentMethodId        String?
+  purchaseType           String?
+  purchaseTypeId         String?
 
-  partyId String?
-  party   Party?  @relation(fields: [partyId], references: [id])
-  partyOpeningParty Party? @relation("PartyOpeningVoucher")
+  partyId           String?
+  party             Party?  @relation(fields: [partyId], references: [id])
+  partyOpeningParty Party?  @relation("PartyOpeningVoucher")
 
-  memo             String?
-  additionalNote   String? @db.Text
-  termsText        String? @db.Text
-  partySnapshot    Json?
-  issuerSnapshot   Json?
-  documentCurrency String?
-  documentExchangeRate Decimal @db.Decimal(18, 8) @default(1)
+  memo                 String?
+  additionalNote       String? @db.Text
+  termsText            String? @db.Text
+  partySnapshot        Json?
+  issuerSnapshot       Json?
+  documentCurrency     String?
+  documentExchangeRate Decimal @default(1) @db.Decimal(18, 8)
 
   source String @default("api") // web|desktop|sync|ai_client later
 
@@ -913,20 +944,23 @@ model Voucher {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  lines                     VoucherLine[]
-  settlementAllocationsFrom VoucherSettlementAllocation[] @relation("SettlementAllocationSource")
-  settlementAllocationsTo   VoucherSettlementAllocation[] @relation("SettlementAllocationTarget")
-  openingBalanceDetails     PartyOpeningBalanceDetail[]
-  attachments               VoucherAttachment[]
-  bankStatementLines        BankStatementLine[]
-  invoice                   Invoice?
-  purchaseOrderId           String?                       @unique
-  purchaseOrder             PurchaseOrder?                @relation(fields: [purchaseOrderId], references: [id])
-  stockLedger               StockLedger[]
-  expenses                  Expense[]
-  vatRegisterLines          VatRegisterLine[]
-  proformas                 ProformaInvoice[]
-  landedCostExpenses        LandedCostAllocation[]        @relation("LandedCostExpenses")
+  lines                       VoucherLine[]
+  settlementAllocationsFrom   VoucherSettlementAllocation[] @relation("SettlementAllocationSource")
+  settlementAllocationsTo     VoucherSettlementAllocation[] @relation("SettlementAllocationTarget")
+  openingBalanceDetails       PartyOpeningBalanceDetail[]
+  attachments                 VoucherAttachment[]
+  bankStatementLines          BankStatementLine[]
+  invoice                     Invoice?
+  purchaseOrderId             String?                       @unique
+  purchaseOrder               PurchaseOrder?                @relation(fields: [purchaseOrderId], references: [id])
+  stockLedger                 StockLedger[]
+  expenses                    Expense[]
+  vatRegisterLines            VatRegisterLine[]
+  proformas                   ProformaInvoice[]
+  landedCostExpenses          LandedCostAllocation[]        @relation("LandedCostExpenses")
+  advanceApplications         PartyAdvanceApplication[]     @relation("AdvanceApplicationVoucher")
+  advanceApplicationsTo       PartyAdvanceApplication[]     @relation("AdvanceApplicationTarget")
+  advanceApplicationReversals PartyAdvanceApplication[]     @relation("AdvanceApplicationReversal")
 
   fiscalSessionId           String?
   fiscalSession             FiscalSession?             @relation(fields: [fiscalSessionId], references: [id])
@@ -942,27 +976,27 @@ model Voucher {
 }
 
 model VoucherSettlementAllocation {
-  id              String         @id @default(uuid())
-  companyId       String
-  company         Company        @relation(fields: [companyId], references: [id], onDelete: Restrict)
-  sourceVoucherId String
-  sourceVoucher   Voucher        @relation("SettlementAllocationSource", fields: [sourceVoucherId], references: [id], onDelete: Restrict)
-  targetVoucherId String
-  targetVoucher   Voucher        @relation("SettlementAllocationTarget", fields: [targetVoucherId], references: [id], onDelete: Restrict)
-  partyId         String
-  party           Party          @relation(fields: [partyId], references: [id], onDelete: Restrict)
-  accountId       String
-  account         ChartOfAccount @relation(fields: [accountId], references: [id], onDelete: Restrict)
-  openingDetailId String?
-  openingDetail   PartyOpeningBalanceDetail? @relation(fields: [openingDetailId], references: [id], onDelete: Restrict)
-  amount          Decimal        @db.Decimal(14, 2)
-  createdAt       DateTime       @default(now())
-  reversedAt      DateTime?
-  reversedByUserId String?
-  reversalReason  String?        @db.Text
+  id                         String                        @id @default(uuid())
+  companyId                  String
+  company                    Company                       @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  sourceVoucherId            String
+  sourceVoucher              Voucher                       @relation("SettlementAllocationSource", fields: [sourceVoucherId], references: [id], onDelete: Restrict)
+  targetVoucherId            String
+  targetVoucher              Voucher                       @relation("SettlementAllocationTarget", fields: [targetVoucherId], references: [id], onDelete: Restrict)
+  partyId                    String
+  party                      Party                         @relation(fields: [partyId], references: [id], onDelete: Restrict)
+  accountId                  String
+  account                    ChartOfAccount                @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  openingDetailId            String?
+  openingDetail              PartyOpeningBalanceDetail?    @relation(fields: [openingDetailId], references: [id], onDelete: Restrict)
+  amount                     Decimal                       @db.Decimal(14, 2)
+  createdAt                  DateTime                      @default(now())
+  reversedAt                 DateTime?
+  reversedByUserId           String?
+  reversalReason             String?                       @db.Text
   reassignmentOfAllocationId String?
-  reassignmentOfAllocation VoucherSettlementAllocation? @relation("SettlementAllocationReassignment", fields: [reassignmentOfAllocationId], references: [id], onDelete: Restrict)
-  reassignedAllocations VoucherSettlementAllocation[] @relation("SettlementAllocationReassignment")
+  reassignmentOfAllocation   VoucherSettlementAllocation?  @relation("SettlementAllocationReassignment", fields: [reassignmentOfAllocationId], references: [id], onDelete: Restrict)
+  reassignedAllocations      VoucherSettlementAllocation[] @relation("SettlementAllocationReassignment")
 
   @@index([companyId, sourceVoucherId])
   @@index([companyId, targetVoucherId])
@@ -972,26 +1006,58 @@ model VoucherSettlementAllocation {
 }
 
 model PartyOpeningBalanceDetail {
-  id              String         @id @default(uuid())
-  companyId       String
-  company         Company        @relation(fields: [companyId], references: [id], onDelete: Restrict)
-  partyId         String
-  party           Party          @relation(fields: [partyId], references: [id], onDelete: Restrict)
-  openingVoucherId String
-  openingVoucher  Voucher        @relation(fields: [openingVoucherId], references: [id], onDelete: Restrict)
-  accountId       String
-  account         ChartOfAccount @relation(fields: [accountId], references: [id], onDelete: Restrict)
-  referenceNo     String
-  documentDate    DateTime
-  dueDate         DateTime
-  amount          Decimal        @db.Decimal(14, 2)
-  createdByUserId String?
-  createdAt       DateTime       @default(now())
-  allocations     VoucherSettlementAllocation[]
+  id                  String                        @id @default(uuid())
+  companyId           String
+  company             Company                       @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  partyId             String
+  party               Party                         @relation(fields: [partyId], references: [id], onDelete: Restrict)
+  openingVoucherId    String
+  openingVoucher      Voucher                       @relation(fields: [openingVoucherId], references: [id], onDelete: Restrict)
+  accountId           String
+  account             ChartOfAccount                @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  referenceNo         String
+  documentDate        DateTime
+  dueDate             DateTime
+  amount              Decimal                       @db.Decimal(14, 2)
+  createdByUserId     String?
+  createdAt           DateTime                      @default(now())
+  allocations         VoucherSettlementAllocation[]
+  advanceApplications PartyAdvanceApplication[]
 
   @@unique([companyId, partyId, openingVoucherId, accountId, referenceNo])
   @@index([companyId, partyId, dueDate])
   @@index([companyId, openingVoucherId, accountId])
+}
+
+model PartyAdvanceApplication {
+  id                   String         @id @default(uuid())
+  companyId            String
+  company              Company        @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  partyId              String
+  party                Party          @relation(fields: [partyId], references: [id], onDelete: Restrict)
+  applicationVoucherId String
+  applicationVoucher   Voucher        @relation("AdvanceApplicationVoucher", fields: [applicationVoucherId], references: [id], onDelete: Restrict)
+  targetVoucherId      String
+  targetVoucher        Voucher        @relation("AdvanceApplicationTarget", fields: [targetVoucherId], references: [id], onDelete: Restrict)
+  advanceAccountId     String
+  advanceAccount       ChartOfAccount @relation(fields: [advanceAccountId], references: [id], onDelete: Restrict)
+  controlAccountId     String
+  controlAccount       ChartOfAccount @relation("AdvanceApplicationControlAccount", fields: [controlAccountId], references: [id], onDelete: Restrict)
+  amount               Decimal        @db.Decimal(14, 2)
+  createdAt            DateTime       @default(now())
+  reversedAt           DateTime?
+  reversedByUserId     String?
+  reversalReason       String?        @db.Text
+  reversalVoucherId    String?
+  reversalVoucher      Voucher?       @relation("AdvanceApplicationReversal", fields: [reversalVoucherId], references: [id], onDelete: Restrict)
+
+  openingDetailId String?
+  openingDetail   PartyOpeningBalanceDetail? @relation(fields: [openingDetailId], references: [id], onDelete: Restrict)
+
+  @@index([companyId, applicationVoucherId, targetVoucherId])
+  @@index([companyId, partyId, createdAt])
+  @@index([companyId, applicationVoucherId, reversedAt])
+  @@index([companyId, targetVoucherId, controlAccountId, reversedAt])
 }
 
 model Invoice {
@@ -1077,6 +1143,7 @@ model InvoiceItem {
   qty              Decimal  @db.Decimal(14, 2)
   rate             Decimal  @db.Decimal(14, 2)
   amount           Decimal  @db.Decimal(14, 2)
+  adjustmentAmount Decimal? @db.Decimal(14, 2)
   landedCostAmount Decimal? @db.Decimal(14, 2)
   itemSnapshot     Json?
 

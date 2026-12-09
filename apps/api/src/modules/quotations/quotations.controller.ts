@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, Param, Patch, Post, Query } from "@nestjs/common";
+import { Body, Controller, Delete, Get, Headers, Param, Patch, Post, Query } from "@nestjs/common";
 import { Audit } from "../../common/audit/audit.decorator";
 import { CurrentUser, RequirePerm } from "../../common/auth/auth.decorator";
 import { ZodValidationPipe } from "../../common/zod/zod.pipe";
@@ -16,9 +16,10 @@ export class QuotationsController {
     @RequirePerm("voucher.draft.create")
     create(
         @CurrentUser() user: AuthUser,
-        @Body(new ZodValidationPipe(CreateQuotationSchema)) body: any
+        @Body(new ZodValidationPipe(CreateQuotationSchema)) body: any,
+        @Headers("Idempotency-Key") idempotencyKey?: string
     ) {
-        return this.quotations.create(user, body);
+        return this.quotations.create(user, body, idempotencyKey);
     }
 
     @Get()
