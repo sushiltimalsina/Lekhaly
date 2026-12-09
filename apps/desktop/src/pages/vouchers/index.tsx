@@ -51,10 +51,10 @@ export default function VouchersListPage() {
   const [selectedIds, setSelectedIds] = React.useState<string[]>([]);
   const detailPathForVoucher = (voucher: any) => {
     switch (voucher.voucherType) {
-      case "sales_invoice": return voucher.invoice?.id ? `/sales/${voucher.invoice.id}` : `/vouchers/view/${voucher.id}`;
-      case "sales_return": return voucher.invoice?.id ? `/sales-return/${voucher.invoice.id}` : `/vouchers/view/${voucher.id}`;
-      case "purchase": return `/purchase/${voucher.id}`;
-      case "purchase_return": return `/purchase-return/${voucher.id}`;
+      case "sales_invoice": return voucher.invoice?.id ? `/sales/view/${voucher.invoice.id}` : `/vouchers/view/${voucher.id}`;
+      case "sales_return": return voucher.invoice?.id ? `/sales-return/view/${voucher.invoice.id}` : `/vouchers/view/${voucher.id}`;
+      case "purchase": return `/purchase/view/${voucher.id}`;
+      case "purchase_return": return `/purchase-return/view/${voucher.id}`;
       default: return `/vouchers/view/${voucher.id}`;
     }
   };
