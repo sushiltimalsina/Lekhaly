@@ -11,3 +11,4 @@
 - Narrowed the web Tailwind content glob to `packages/ui/src` so it includes shared components without scanning dependency directories.
 - Preserved the user's Profit & Loss, Balance Sheet, and Trial Balance page implementations.
 - Web and desktop production build commands did not produce completion results before their shells ended; builds are not claimed as passing. Live API and permission visibility are not verified. No report is marked verified by this entry.
+- Implementation commit: `affded1f` (`feat(reporting): consolidate report center UI`).

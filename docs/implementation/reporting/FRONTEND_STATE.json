@@ -2,6 +2,7 @@
   "workstream": "Reporting frontend",
   "branch": "parallel/copilot-reporting-frontend",
   "base_head": "cf4ae238",
+  "latest_commit": "affded1f",
   "status": "IN_PROGRESS",
   "current_task": "U02 centralized Reports Center",
   "tasks": {
