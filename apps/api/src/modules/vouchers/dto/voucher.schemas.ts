@@ -3,7 +3,7 @@ import { ReturnStockModeSchema } from "../../../common/transactions/return-alloc
 
 export const VoucherLineSchema = z.object({
   originalLineId: z.string().uuid().optional(),
-  accountId: z.string().uuid(),
+  accountId: z.string().uuid().optional(),
   partyId: z.string().uuid().optional(),
   itemId: z.string().uuid().optional(),
   description: z.string().trim().max(255).optional(),
@@ -81,6 +81,14 @@ export const CreateVoucherDraftSchema = VoucherDraftBaseSchema.superRefine((data
     ctx.addIssue({ code: "custom", message: "Party is not allowed for this voucher type", path: ["partyId"] });
   }
   data.lines.forEach((line, index) => {
+    const partyAccountCanBeResolved = ["payment", "receipt"].includes(data.voucherType) && Boolean(line.partyId) && !line.itemId;
+    if (!line.accountId && !partyAccountCanBeResolved) {
+      ctx.addIssue({
+        code: "custom",
+        message: "Account is required unless a payment or receipt line is linked to a party",
+        path: ["lines", index, "accountId"]
+      });
+    }
     if (line.adjustmentAmount !== undefined && data.voucherType !== "purchase_return") {
       ctx.addIssue({ code: "custom", message: "Amount-based adjustments only apply to purchase returns", path: ["lines", index, "adjustmentAmount"] });
     }
@@ -90,9 +98,27 @@ export const CreateVoucherDraftSchema = VoucherDraftBaseSchema.superRefine((data
   });
 });
 
-export const UpdateVoucherDraftSchema = VoucherDraftBaseSchema.partial().extend({
-  lines: z.array(VoucherLineSchema).min(1).optional()
+export const SaveVoucherDraftSchema = z.object({
+  voucherType: z.enum([
+    "sales_invoice", "sales_return", "purchase", "purchase_return",
+    "receipt", "payment", "journal", "opening", "reversal", "contra"
+  ]),
+  voucherDate: z.coerce.date().optional(),
+  voucherDateBs: z.string().max(20).optional()
+}).passthrough().superRefine((data, ctx) => {
+  if (!data.voucherDate && !data.voucherDateBs) {
+    ctx.addIssue({ code: "custom", message: "voucherDate or voucherDateBs is required", path: ["voucherDate"] });
+  }
 });
+
+export const UpdateVoucherDraftSchema = z.object({
+  voucherType: z.enum([
+    "sales_invoice", "sales_return", "purchase", "purchase_return",
+    "receipt", "payment", "journal", "opening", "reversal", "contra"
+  ]).optional(),
+  voucherDate: z.coerce.date().optional(),
+  voucherDateBs: z.string().max(20).optional()
+}).passthrough();
 
 const SettlementAmountSchema = z.number().finite().positive().max(999999999999.99)
   .refine((amount) => /^\d+(?:\.\d{1,2})?$/.test(String(amount)), {

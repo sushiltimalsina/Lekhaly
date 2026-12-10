@@ -32,6 +32,19 @@ export const CreateQuotationSchema = z.object({
     }
 });
 
+const QuotationDraftFields = z.object({
+    quotationDate: z.coerce.date().optional(),
+    quotationDateBs: z.string().max(20).optional()
+}).passthrough();
+
+export const SaveQuotationDraftSchema = QuotationDraftFields.superRefine((data, ctx) => {
+    if (!data.quotationDate && !data.quotationDateBs) {
+        ctx.addIssue({ code: "custom", message: "quotationDate or quotationDateBs is required", path: ["quotationDate"] });
+    }
+});
+
+export const UpdateQuotationDraftSchema = QuotationDraftFields.partial();
+
 export const QuotationListQuerySchema = z.object({
     status: z.enum(["draft", "sent", "accepted", "declined", "expired"]).optional(),
     from: z.coerce.date().optional(),

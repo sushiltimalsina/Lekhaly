@@ -2,7 +2,8 @@ import { BadRequestException, Injectable, NotFoundException } from "@nestjs/comm
 import { Prisma, PurchaseOrderStatus, VoucherType } from "@prisma/client";
 import { PrismaService } from "../../common/prisma/prisma.service";
 import type { AuthUser } from "../../common/auth/auth.types";
-import { resolveAdDate } from "../../common/date/nepali-date";
+import { formatDocumentNumber } from "../../common/document-number";
+import { normalizeFiscalYearSuffix, resolveAdDate } from "../../common/date/nepali-date";
 import {
     findIdempotentResponse,
     idempotencyRequestHash,
@@ -12,7 +13,7 @@ import {
 } from "../../common/idempotency/idempotency";
 
 import { VouchersService } from "../vouchers/vouchers.service";
-import type { PurchaseOrderInput } from "./dto/purchase-order.schemas";
+import { CreatePurchaseOrderSchema, type PurchaseOrderInput } from "./dto/purchase-order.schemas";
 
 @Injectable()
 export class PurchaseOrdersService {
@@ -170,6 +171,34 @@ export class PurchaseOrdersService {
         const prior = await findIdempotentResponse(this.prisma, user, action, key, requestHash);
         if (prior) return prior;
 
+        const completeInput = CreatePurchaseOrderSchema.safeParse(input);
+        const hasCompleteLines = Array.isArray(input.items) && input.items.length > 0 &&
+            input.items.every((line) => typeof line.qty === "number" && line.qty > 0);
+        if (!completeInput.success || !hasCompleteLines) {
+            if (input.status === PurchaseOrderStatus.open) throw new BadRequestException("Complete the purchase order before opening it");
+            const resolved = resolveAdDate(input.orderDate, input.orderDateBs);
+            return this.prisma.$transaction(async (tx) => {
+                await lockIdempotencyKey(tx, user.companyId, action, key);
+                const repeated = await findIdempotentResponse(tx, user, action, key, requestHash);
+                if (repeated) return repeated;
+                const order = await tx.purchaseOrder.create({
+                    data: {
+                        companyId: user.companyId,
+                        date: resolved.date,
+                        dateBs: resolved.bs || null,
+                        subtotal: null,
+                        vatAmount: null,
+                        total: null,
+                        status: PurchaseOrderStatus.draft,
+                        draftData: JSON.parse(JSON.stringify(input))
+                    }
+                });
+                await storeIdempotentResponse(tx, user, action, key, requestHash, order);
+                return order;
+            });
+        }
+        input = completeInput.data;
+
         const data = await this.prepareOrder(user, input);
         const company = await this.prisma.company.findUnique({
             where: { id: user.companyId },
@@ -189,14 +218,16 @@ export class PurchaseOrdersService {
                 where: { id: activeSession.id },
                 data: { nextPurchaseOrderNumber: { increment: 1 } }
             });
-            const orderNo = `${session.purchaseOrderPrefix || "PO"}-${session.nextPurchaseOrderNumber - 1}`;
+            const suffix = normalizeFiscalYearSuffix(session.purchaseOrderSuffix, session.startDate, session.endDate);
+            const orderNo = formatDocumentNumber(session.purchaseOrderPrefix || "PO", session.nextPurchaseOrderNumber - 1, suffix);
 
             const order = await tx.purchaseOrder.create({
                 data: {
                     companyId: user.companyId,
                     ...data,
                     orderNo,
-                    status: input.status ?? PurchaseOrderStatus.open
+                    status: input.status ?? PurchaseOrderStatus.open,
+                    draftData: JSON.parse(JSON.stringify(input))
                 },
                 include: { items: true, sundries: true }
             });
@@ -206,6 +237,72 @@ export class PurchaseOrdersService {
     }
 
     async update(user: AuthUser, id: string, input: PurchaseOrderInput) {
+        const savedDraft = await this.prisma.purchaseOrder.findFirst({
+            where: { id, companyId: user.companyId },
+            include: { items: true, sundries: true }
+        });
+        if (savedDraft) {
+            const fallback = savedDraft.draftData as Record<string, any> | null ?? {
+                partyId: savedDraft.partyId ?? undefined,
+                status: savedDraft.status,
+                paymentMethodId: savedDraft.paymentMethodId,
+                purchaseTypeId: savedDraft.purchaseTypeId,
+                orderDate: savedDraft.date,
+                orderDateBs: savedDraft.dateBs ?? undefined,
+                dueDate: savedDraft.dueDate ?? undefined,
+                dueDateBs: savedDraft.dueDateBs ?? undefined,
+                expectedDelivery: savedDraft.expectedDelivery ?? undefined,
+                expectedDeliveryBs: savedDraft.expectedDeliveryBs ?? undefined,
+                vendorRef: savedDraft.vendorRef ?? undefined,
+                memo: savedDraft.memo ?? undefined,
+                notes: savedDraft.additionalNote ?? undefined,
+                terms: savedDraft.terms ?? undefined,
+                items: savedDraft.items.map((line) => ({
+                    itemId: line.itemId ?? undefined,
+                    description: line.description ?? undefined,
+                    qty: Number(line.qty),
+                    rate: Number(line.rate),
+                    taxCodeId: line.taxCodeId ?? undefined,
+                    warehouseId: line.warehouseId ?? undefined,
+                    binId: line.binId ?? undefined,
+                    batchNo: line.batchNo ?? undefined,
+                    lotNo: line.lotNo ?? undefined,
+                    expiryDate: line.expiryDate ?? undefined,
+                    expiryDateBs: line.expiryDateBs ?? undefined,
+                    serialNumbers: line.serialNumbers
+                })),
+                sundries: savedDraft.sundries.map((line) => ({
+                    billSundryId: line.billSundryId ?? undefined,
+                    name: line.name,
+                    type: line.type,
+                    rate: line.rate === null ? null : Number(line.rate),
+                    amount: Number(line.amount)
+                }))
+            };
+            const merged = { ...fallback, ...input };
+            const parsed = CreatePurchaseOrderSchema.safeParse(merged);
+            const hasCompleteLines = Array.isArray(merged.items) && merged.items.length > 0 &&
+                merged.items.every((line: any) => typeof line.qty === "number" && line.qty > 0);
+            if (!parsed.success || !hasCompleteLines) {
+                if (input.status === PurchaseOrderStatus.open) throw new BadRequestException("Complete the purchase order before opening it");
+                const resolved = input.orderDate !== undefined || input.orderDateBs !== undefined
+                    ? resolveAdDate(input.orderDate, input.orderDateBs)
+                    : null;
+                return this.prisma.$transaction(async (tx) => {
+                    await this.lockOrder(tx, user.companyId, id);
+                    const existing = await tx.purchaseOrder.findUniqueOrThrow({ where: { id } });
+                    if (existing.status !== PurchaseOrderStatus.draft) throw new BadRequestException("Only draft purchase orders can be edited");
+                    return tx.purchaseOrder.update({
+                        where: { id },
+                        data: {
+                            draftData: JSON.parse(JSON.stringify(merged)),
+                            ...(resolved ? { date: resolved.date, dateBs: resolved.bs || null } : {})
+                        }
+                    });
+                });
+            }
+            input = parsed.data;
+        }
         const data = await this.prepareOrder(user, input);
         return this.prisma.$transaction(async (tx) => {
             await this.lockOrder(tx, user.companyId, id);
@@ -225,7 +322,7 @@ export class PurchaseOrdersService {
             await tx.purchaseOrderItem.deleteMany({ where: { orderId: id } });
             return tx.purchaseOrder.update({
                 where: { id },
-                data: { ...data, status: existing.status === PurchaseOrderStatus.draft ? input.status : undefined },
+                data: { ...data, draftData: JSON.parse(JSON.stringify(input)), status: existing.status === PurchaseOrderStatus.draft ? input.status : undefined },
                 include: { items: true, sundries: true, party: { select: { id: true, name: true } } }
             });
         });
@@ -334,6 +431,9 @@ export class PurchaseOrdersService {
             if (order.invoice) return order.invoice;
             if (order.status === PurchaseOrderStatus.cancelled) {
                 throw new BadRequestException("Cancelled orders cannot be converted");
+            }
+            if (!order.partyId || order.items.length === 0 || order.subtotal === null) {
+                throw new BadRequestException("Complete the purchase order before converting it");
             }
 
             const [settings, sundries, inputVat] = await Promise.all([

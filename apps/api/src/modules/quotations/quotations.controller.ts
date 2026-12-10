@@ -3,7 +3,7 @@ import { Audit } from "../../common/audit/audit.decorator";
 import { CurrentUser, RequirePerm } from "../../common/auth/auth.decorator";
 import { ZodValidationPipe } from "../../common/zod/zod.pipe";
 import type { AuthUser } from "../../common/auth/auth.types";
-import { CreateQuotationSchema, QuotationListQuerySchema } from "./dto/quotation.schemas";
+import { QuotationListQuerySchema, SaveQuotationDraftSchema, UpdateQuotationDraftSchema } from "./dto/quotation.schemas";
 import { QuotationsService } from "./quotations.service";
 import { QuotationStatus } from "@prisma/client";
 
@@ -16,14 +16,14 @@ export class QuotationsController {
     @RequirePerm("voucher.draft.create")
     create(
         @CurrentUser() user: AuthUser,
-        @Body(new ZodValidationPipe(CreateQuotationSchema)) body: any,
+        @Body(new ZodValidationPipe(SaveQuotationDraftSchema)) body: any,
         @Headers("Idempotency-Key") idempotencyKey?: string
     ) {
         return this.quotations.create(user, body, idempotencyKey);
     }
 
     @Get()
-    @RequirePerm("voucher.view")
+    @RequirePerm("voucher.preview")
     list(
         @CurrentUser() user: AuthUser,
         @Query(new ZodValidationPipe(QuotationListQuerySchema)) query: any
@@ -32,13 +32,23 @@ export class QuotationsController {
     }
 
     @Get(":id")
-    @RequirePerm("voucher.view")
+    @RequirePerm("voucher.preview")
     getById(@CurrentUser() user: AuthUser, @Param("id") id: string) {
         return this.quotations.getById(user, id);
     }
 
+    @Post(":id/draft")
+    @RequirePerm("voucher.draft.edit")
+    updateDraft(
+        @CurrentUser() user: AuthUser,
+        @Param("id") id: string,
+        @Body(new ZodValidationPipe(UpdateQuotationDraftSchema)) body: any
+    ) {
+        return this.quotations.updateDraft(user, id, body);
+    }
+
     @Patch(":id/status")
-    @RequirePerm("voucher.draft.update")
+    @RequirePerm("voucher.draft.edit")
     updateStatus(
         @CurrentUser() user: AuthUser,
         @Param("id") id: string,

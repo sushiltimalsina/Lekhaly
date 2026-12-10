@@ -1003,12 +1003,13 @@ export class PartiesService {
       }
     }
     const now = new Date();
-    const invoiceDocuments = openInvoices.map((invoice) => {
+    const invoiceDocuments = openInvoices.flatMap((invoice) => {
+      if (invoice.total === null) return [];
       const allocated = invoice.voucherId
         ? allocatedByVoucher.get(invoice.voucherId) ?? new Prisma.Decimal(0)
         : new Prisma.Decimal(0);
       const outstanding = Prisma.Decimal.max(invoice.total.sub(allocated), new Prisma.Decimal(0));
-      return {
+      return [{
         id: invoice.id,
         invoiceNo: invoice.invoiceNo,
         type: invoice.type,
@@ -1018,7 +1019,7 @@ export class PartiesService {
         allocated,
         outstanding,
         overdue: Boolean(invoice.dueDate && invoice.dueDate < now && !outstanding.isZero())
-      };
+      }];
     });
     const openingDetailDocuments = openingDetails.map((detail) => {
       const allocated = allocatedByDetail.get(detail.id) ?? new Prisma.Decimal(0);
@@ -1210,12 +1211,13 @@ export class PartiesService {
       over_90: new Prisma.Decimal(0),
       undated: new Prisma.Decimal(0)
     });
-    const receivableDocuments = salesInvoices.map((invoice) => {
+    const receivableDocuments = salesInvoices.flatMap((invoice) => {
+      if (invoice.total === null) return [];
       const allocated = invoice.voucherId
         ? allocatedByVoucher.get(invoice.voucherId) ?? new Prisma.Decimal(0)
         : new Prisma.Decimal(0);
       const outstanding = Prisma.Decimal.max(invoice.total.sub(allocated), new Prisma.Decimal(0));
-      return {
+      return [{
         id: invoice.id,
         reference: invoice.invoiceNo ?? invoice.id,
         date: invoice.date,
@@ -1223,7 +1225,7 @@ export class PartiesService {
         outstanding,
         bucket: bucket(invoice.dueDate),
         dueDateMissing: invoice.dueDate === null
-      };
+      }];
     }).filter((invoice) => !invoice.outstanding.isZero());
     const openingReceivableDocuments = openingDetails
       .filter((detail) => detail.account.controlPurpose === "trade_receivable")

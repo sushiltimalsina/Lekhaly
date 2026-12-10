@@ -1,0 +1,241 @@
+import { BadRequestException, Injectable, NotFoundException } from "@nestjs/common";
+import { Prisma } from "@prisma/client";
+import type { VoucherType } from "@prisma/client";
+import { PrismaService } from "../../common/prisma/prisma.service";
+import type {
+  AccountSummaryQuery, LedgerBook, LedgerBookQuery, ReportPageQuery, VoucherRegister, VoucherRegisterQuery
+} from "./dto/operations-report.schemas";
+import {
+  accountingDateLabel, accountingDateWhere, postedVoucherWhere, reportingMetadata, resolveReportingPeriod
+} from "./reporting-period";
+import type { ReportingPeriod } from "./reporting-period";
+
+const zero = new Prisma.Decimal(0);
+const amounts = { debit: true, credit: true } as const;
+const ledgerAccountSelect = {
+  id: true, code: true, name: true, type: true, parentId: true, controlPurpose: true,
+  isGroup: true, isPostable: true
+} satisfies Prisma.ChartOfAccountSelect;
+const sourceSelect = {
+  id: true, voucherNumber: true, voucherDate: true, voucherDateBs: true, voucherType: true, status: true,
+  referenceNo: true, memo: true, postedAt: true, voidedAt: true, reversalOfVoucherId: true,
+  originalPurchaseId: true, vendorInvoiceNo: true,
+  invoice: { select: { id: true, companyId: true, invoiceNo: true, originalInvoiceId: true } },
+  party: { select: { id: true, companyId: true, name: true } },
+  reversals: { where: { status: "posted", voucherType: "reversal" }, select: { id: true, companyId: true } }
+} satisfies Prisma.VoucherSelect;
+type Source = Prisma.VoucherGetPayload<{ select: typeof sourceSelect }>;
+
+const ledgerSort = [
+  { voucher: { voucherDate: "asc" } }, { voucherId: "asc" }, { lineNo: "asc" }, { id: "asc" }
+] satisfies Prisma.VoucherLineOrderByWithRelationInput[];
+
+function paginate(query: ReportPageQuery, total: number) {
+  return { page: query.page, pageSize: query.pageSize, total };
+}
+
+function windowFor(query: ReportPageQuery) {
+  return { skip: (query.page - 1) * query.pageSize, take: query.pageSize };
+}
+
+type Movement = { debit: Prisma.Decimal | null; credit: Prisma.Decimal | null };
+function net(movement?: Movement) {
+  return (movement?.debit ?? zero).sub(movement?.credit ?? zero);
+}
+
+function sourceReference(source: Source, period: ReportingPeriod) {
+  const { invoice, party, reversals, ...voucher } = source;
+  return {
+    ...voucher,
+    accountingDate: accountingDateLabel(voucher.voucherDate, period.timezone),
+    reversalVoucherId: reversals.find((entry) => entry.companyId === period.companyId)?.id ?? null,
+    invoiceId: invoice?.companyId === period.companyId ? invoice.id : null,
+    invoiceNumber: invoice?.companyId === period.companyId ? invoice.invoiceNo : null,
+    originalInvoiceId: invoice?.companyId === period.companyId ? invoice.originalInvoiceId : null,
+    partyId: party?.companyId === period.companyId ? party.id : null,
+    partyName: party?.companyId === period.companyId ? party.name : null
+  };
+}
+
+@Injectable()
+export class OperationsReportsService {
+  constructor(private readonly prisma: PrismaService) {}
+
+  async ledgerBook(companyId: string, book: LedgerBook, query: LedgerBookQuery) {
+    if (book === "account" && !query.accountId) throw new BadRequestException("accountId is required");
+    return this.prisma.$transaction(async (db) => {
+      const period = await resolveReportingPeriod(db, companyId, query);
+      const accountScope: Prisma.ChartOfAccountWhereInput = {
+        companyId, isGroup: false, isPostable: true,
+        ...(book === "cash" || book === "bank" ? { controlPurpose: book } : {}),
+        ...(book === "expense" ? { type: "expense" } : {})
+      };
+      if (query.accountId && !await db.chartOfAccount.findFirst({
+        where: { ...accountScope, id: query.accountId }, select: { id: true }
+      })) throw new NotFoundException("Report account not found");
+      if (query.partyId && !await db.party.findFirst({
+        where: { id: query.partyId, companyId }, select: { id: true }
+      })) throw new NotFoundException("Party not found");
+
+      const scope = { companyId, accountId: query.accountId, partyId: query.partyId, account: accountScope };
+      const history = postedVoucherWhere(companyId);
+      const where = { ...scope, voucher: { AND: [history, accountingDateWhere(period)] } };
+      const [lines, total, opening, movement] = await Promise.all([
+        db.voucherLine.findMany({
+          where, orderBy: ledgerSort, ...windowFor(query),
+          include: { account: { select: ledgerAccountSelect }, voucher: { select: sourceSelect },
+            party: { select: { companyId: true, id: true, name: true } } }
+        }),
+        db.voucherLine.count({ where }),
+        period.start && db.voucherLine.aggregate({
+          where: { ...scope, voucher: { AND: [history, accountingDateWhere(period, true)] } }, _sum: amounts
+        }),
+        db.voucherLine.aggregate({ where, _sum: amounts })
+      ]);
+
+      const openingBalance = net(opening ? opening._sum : undefined);
+      let running = openingBalance;
+      const first = lines[0];
+      if (query.page > 1 && first) {
+        const prior = await db.voucherLine.aggregate({
+          where: { AND: [where, { OR: [
+            { voucher: { voucherDate: { lt: first.voucher.voucherDate } } },
+            { voucher: { voucherDate: first.voucher.voucherDate }, voucherId: { lt: first.voucherId } },
+            { voucherId: first.voucherId, lineNo: { lt: first.lineNo } },
+            { voucherId: first.voucherId, lineNo: first.lineNo, id: { lt: first.id } }
+          ] }] },
+          _sum: amounts
+        });
+        running = running.add(net(prior._sum));
+      }
+      const rows = lines.map(({ voucher, party, ...line }) => {
+        running = running.add(line.debit).sub(line.credit);
+        return {
+          id: line.id, lineNo: line.lineNo, account: line.account, description: line.description,
+          debit: line.debit, credit: line.credit, runningBalance: running,
+          party: party?.companyId === companyId ? { id: party.id, name: party.name } : null,
+          source: sourceReference(voucher, period)
+        };
+      });
+      return {
+        metadata: reportingMetadata(period), book, accountId: query.accountId ?? null, partyId: query.partyId ?? null,
+        rows, pagination: paginate(query, total),
+        totals: { openingBalance, debit: movement._sum.debit ?? zero, credit: movement._sum.credit ?? zero,
+          closingBalance: openingBalance.add(net(movement._sum)) }
+      };
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
+  }
+
+  async accountSummary(companyId: string, query: AccountSummaryQuery, mode: "groups" | "opening" | "cash-bank") {
+    return this.prisma.$transaction(async (db) => {
+      const period = await resolveReportingPeriod(db, companyId, query);
+      const history = postedVoucherWhere(companyId);
+      const where = {
+        companyId,
+        account: {
+          companyId, isGroup: false, isPostable: true,
+          ...(mode === "cash-bank" ? { controlPurpose: { in: ["cash", "bank"] as ("cash" | "bank")[] } } : {})
+        }
+      };
+      const [accounts, opening, movements] = await Promise.all([
+        db.chartOfAccount.findMany({ where: { companyId }, select: ledgerAccountSelect, orderBy: { code: "asc" } }),
+        period.start ? db.voucherLine.groupBy({
+          by: ["accountId"], where: { ...where, voucher: { AND: [history, accountingDateWhere(period, true)] } }, _sum: amounts
+        }) : [],
+        mode !== "opening" ? db.voucherLine.groupBy({
+          by: ["accountId"], where: { ...where, voucher: { AND: [history, accountingDateWhere(period)] } }, _sum: amounts
+        }) : []
+      ]);
+      const accountById = new Map(accounts.map((account) => [account.id, account]));
+      const group = query.groupId ? accountById.get(query.groupId) : undefined;
+      if (query.groupId && !group?.isGroup) throw new NotFoundException("Account group not found");
+      const openingByAccount = new Map(opening.map((row) => [row.accountId, row._sum]));
+      const movementsByAccount = new Map(movements.map((row) => [row.accountId, row._sum]));
+      const balances = new Map<string, { openingBalance: Prisma.Decimal; debit: Prisma.Decimal; credit: Prisma.Decimal }>();
+      const empty = () => ({ openingBalance: zero, debit: zero, credit: zero });
+      const accumulate = (id: string, amount: ReturnType<typeof empty>) => {
+        const current = balances.get(id) ?? empty();
+        balances.set(id, {
+          openingBalance: current.openingBalance.add(amount.openingBalance),
+          debit: current.debit.add(amount.debit), credit: current.credit.add(amount.credit)
+        });
+      };
+      for (const account of accounts) {
+        if (account.isGroup || !account.isPostable) continue;
+        if (mode === "cash-bank" && account.controlPurpose !== "cash" && account.controlPurpose !== "bank") continue;
+        const movement = movementsByAccount.get(account.id);
+        const amount = { openingBalance: net(openingByAccount.get(account.id)),
+          debit: movement?.debit ?? zero, credit: movement?.credit ?? zero };
+        accumulate(account.id, amount);
+        if (mode !== "groups") continue;
+        const seen = new Set([account.id]);
+        let parentId = account.parentId;
+        while (parentId && !seen.has(parentId) && accountById.has(parentId)) {
+          seen.add(parentId);
+          accumulate(parentId, amount);
+          parentId = accountById.get(parentId)!.parentId;
+        }
+      }
+      const selected = accounts.filter((account) => mode === "groups"
+        ? account.parentId === (group?.id ?? null)
+        : !account.isGroup && balances.has(account.id));
+      const allRows = selected.map((account) => {
+        const balance = balances.get(account.id) ?? empty();
+        return { account, ...balance, closingBalance: balance.openingBalance.add(balance.debit).sub(balance.credit) };
+      });
+      const total = allRows.reduce((sum, row) => ({
+        openingBalance: sum.openingBalance.add(row.openingBalance),
+        debit: sum.debit.add(row.debit), credit: sum.credit.add(row.credit)
+      }), empty());
+      const { skip, take } = windowFor(query);
+      return {
+        metadata: reportingMetadata(period), mode, groupId: group?.id ?? null,
+        rows: allRows.slice(skip, skip + take), pagination: paginate(query, allRows.length),
+        totals: { ...total, closingBalance: total.openingBalance.add(total.debit).sub(total.credit) }
+      };
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
+  }
+
+  async voucherRegister(companyId: string, register: VoucherRegister, query: VoucherRegisterQuery) {
+    return this.prisma.$transaction(async (db) => {
+      const period = await resolveReportingPeriod(db, companyId, query);
+      if (query.partyId && !await db.party.findFirst({
+        where: { companyId, id: query.partyId }, select: { id: true }
+      })) throw new NotFoundException("Party not found");
+      const typeByRegister: Partial<Record<VoucherRegister, VoucherType>> = {
+        journal: "journal", payment: "payment", receipt: "receipt", contra: "contra", reversal: "reversal"
+      };
+      const voucherType = typeByRegister[register];
+      const history: Prisma.VoucherWhereInput = register === "unposted"
+        ? { status: { in: ["draft", "pending_post"] }, postedAt: null }
+        : postedVoucherWhere(companyId);
+      const where: Prisma.VoucherWhereInput = {
+        companyId, partyId: query.partyId, voucherType,
+        status: register === "voided" ? "void" : undefined,
+        AND: [history, accountingDateWhere(period)]
+      };
+      const [vouchers, total, totals] = await Promise.all([
+        db.voucher.findMany({
+          where, orderBy: [{ voucherDate: "asc" }, { id: "asc" }], ...windowFor(query), select: sourceSelect
+        }),
+        db.voucher.count({ where }),
+        db.voucherLine.aggregate({ where: { companyId, account: { companyId }, voucher: where }, _sum: amounts })
+      ]);
+      const sums = vouchers.length ? await db.voucherLine.groupBy({
+        by: ["voucherId"],
+        where: { companyId, account: { companyId }, voucherId: { in: vouchers.map((voucher) => voucher.id) } },
+        _sum: amounts
+      }) : [];
+      const sumsByVoucher = new Map(sums.map((summary) => [summary.voucherId, summary._sum]));
+      return {
+        metadata: reportingMetadata(period), register, pagination: paginate(query, total),
+        rows: vouchers.map((voucher) => ({
+          ...sourceReference(voucher, period),
+          debit: sumsByVoucher.get(voucher.id)?.debit ?? zero,
+          credit: sumsByVoucher.get(voucher.id)?.credit ?? zero
+        })),
+        totals: { debit: totals._sum.debit ?? zero, credit: totals._sum.credit ?? zero }
+      };
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
+  }
+}

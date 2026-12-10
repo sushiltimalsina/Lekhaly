@@ -917,6 +917,7 @@ model Voucher {
   memo                 String?
   additionalNote       String? @db.Text
   termsText            String? @db.Text
+  draftData            Json?
   partySnapshot        Json?
   issuerSnapshot       Json?
   documentCurrency     String?
@@ -1089,24 +1090,25 @@ model Invoice {
   referenceNo String?
   type        String // sales | sales_return
 
-  partyId String
-  party   Party  @relation(fields: [partyId], references: [id])
+  partyId String?
+  party   Party? @relation(fields: [partyId], references: [id])
 
-  receivableAccountId String
-  receivableAccount   ChartOfAccount @relation("InvoiceReceivableAccount", fields: [receivableAccountId], references: [id])
+  receivableAccountId String?
+  receivableAccount   ChartOfAccount? @relation("InvoiceReceivableAccount", fields: [receivableAccountId], references: [id])
 
   date      DateTime
   dateBs    String?
   dueDate   DateTime?
   dueDateBs String?
 
-  subtotal       Decimal @db.Decimal(14, 2)
-  vatAmount      Decimal @db.Decimal(14, 2)
-  total          Decimal @db.Decimal(14, 2)
+  subtotal       Decimal? @db.Decimal(14, 2)
+  vatAmount      Decimal? @db.Decimal(14, 2)
+  total          Decimal? @db.Decimal(14, 2)
   status         String
   memo           String?
   additionalNote String? @db.Text
   termsText      String? @db.Text
+  draftData      Json?
 
   partySnapshot    Json?
   issuerSnapshot   Json?
@@ -1922,21 +1924,22 @@ model Quotation {
   referenceNo String?
   status      QuotationStatus @default(draft)
 
-  partyId String
-  party   Party  @relation(fields: [partyId], references: [id])
+  partyId String?
+  party   Party? @relation(fields: [partyId], references: [id])
 
   date         DateTime
   dateBs       String?
   expiryDate   DateTime?
   expiryDateBs String?
 
-  subtotal  Decimal @db.Decimal(14, 2)
-  vatAmount Decimal @db.Decimal(14, 2)
-  total     Decimal @db.Decimal(14, 2)
+  subtotal  Decimal? @db.Decimal(14, 2)
+  vatAmount Decimal? @db.Decimal(14, 2)
+  total     Decimal? @db.Decimal(14, 2)
 
   memo           String?
   additionalNote String? @db.Text
   terms          String? @db.Text
+  draftData      Json?
 
   items    QuotationItem[]
   sundries QuotationSundry[]
@@ -1998,8 +2001,8 @@ model SalesOrder {
   customerPoRef String?
   status        SalesOrderStatus @default(draft)
 
-  partyId String
-  party   Party  @relation(fields: [partyId], references: [id])
+  partyId String?
+  party   Party? @relation(fields: [partyId], references: [id])
 
   paymentMethodId String?
   saleTypeId      String?
@@ -2011,13 +2014,14 @@ model SalesOrder {
   expectedDelivery   DateTime?
   expectedDeliveryBs String?
 
-  subtotal  Decimal @db.Decimal(14, 2)
-  vatAmount Decimal @db.Decimal(14, 2)
-  total     Decimal @db.Decimal(14, 2)
+  subtotal  Decimal? @db.Decimal(14, 2)
+  vatAmount Decimal? @db.Decimal(14, 2)
+  total     Decimal? @db.Decimal(14, 2)
 
   memo           String?
   additionalNote String? @db.Text
   terms          String? @db.Text
+  draftData      Json?
 
   items    SalesOrderItem[]
   sundries SalesOrderSundry[]
@@ -2091,8 +2095,8 @@ model PurchaseOrder {
   vendorRef String?
   status    PurchaseOrderStatus @default(draft)
 
-  partyId String
-  party   Party  @relation(fields: [partyId], references: [id])
+  partyId String?
+  party   Party? @relation(fields: [partyId], references: [id])
 
   purchaseTypeId  String?
   purchaseType    PurchaseType? @relation(fields: [purchaseTypeId], references: [id])
@@ -2105,13 +2109,14 @@ model PurchaseOrder {
   expectedDelivery   DateTime?
   expectedDeliveryBs String?
 
-  subtotal  Decimal @db.Decimal(14, 2)
-  vatAmount Decimal @db.Decimal(14, 2)
-  total     Decimal @db.Decimal(14, 2)
+  subtotal  Decimal? @db.Decimal(14, 2)
+  vatAmount Decimal? @db.Decimal(14, 2)
+  total     Decimal? @db.Decimal(14, 2)
 
   memo           String?
   additionalNote String? @db.Text
   terms          String? @db.Text
+  draftData      Json?
 
   items    PurchaseOrderItem[]
   sundries PurchaseOrderSundry[]

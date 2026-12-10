@@ -1,0 +1,174 @@
+import { BadRequestException, Injectable, NotFoundException, UnprocessableEntityException } from "@nestjs/common";
+import { Prisma } from "@prisma/client";
+import type { CoaControlPurpose, VoucherType } from "@prisma/client";
+import { PrismaService } from "../../common/prisma/prisma.service";
+import type { CashFlowQuery } from "./dto/operations-report.schemas";
+import {
+  accountingDateLabel, accountingDateWhere, postedVoucherWhere, reportingMetadata, resolveReportingPeriod
+} from "./reporting-period";
+import type { ReportingPeriod } from "./reporting-period";
+
+const zero = new Prisma.Decimal(0);
+const categories = ["operating", "investing", "financing", "unclassified", "openingAdjustment"] as const;
+type Category = typeof categories[number];
+type Activity = "operating" | "investing" | "financing";
+const cashPurposes: CoaControlPurpose[] = ["cash", "bank"];
+const operatingPurposes: CoaControlPurpose[] = [
+  "inventory", "trade_receivable", "trade_payable", "customer_advance", "supplier_advance"
+];
+const lineScope = (companyId: string) => ({ companyId, account: { companyId } });
+const cashScope = (companyId: string): Prisma.VoucherLineWhereInput => ({
+  companyId, account: { companyId, controlPurpose: { in: cashPurposes }, type: "asset", isGroup: false, isPostable: true }
+});
+const cashVoucherSelect = {
+  id: true, voucherNumber: true, voucherDate: true, voucherType: true, reversalOfVoucherId: true
+} satisfies Prisma.VoucherSelect;
+
+type Counterpart = { accountId: string; controlPurpose: CoaControlPurpose; amount: Prisma.Decimal };
+const tradingVoucherTypes: VoucherType[] = ["sales_invoice", "sales_return", "purchase", "purchase_return"];
+
+function classify(counterpart: Counterpart, voucherType: VoucherType, mapping: Map<string, Activity>): Category {
+  const configured = mapping.get(counterpart.accountId);
+  if (configured) return configured;
+  if (counterpart.controlPurpose === "fixed_asset") return "investing";
+  if (operatingPurposes.includes(counterpart.controlPurpose)) return "operating";
+  if (tradingVoucherTypes.includes(voucherType)) return "operating";
+  return "unclassified";
+}
+
+function classifyMovements(
+  cash: Prisma.Decimal,
+  counterparts: Counterpart[],
+  voucherType: VoucherType,
+  mapping: Map<string, Activity>
+): { allocations: { category: Category; amount: Prisma.Decimal }[]; exception: string | null } {
+  if (voucherType === "opening") return { allocations: [{ category: "openingAdjustment", amount: cash }], exception: null };
+  const effective = counterparts.filter((entry) => !entry.amount.isZero());
+  if (effective.length === 0 && cash.isZero()) return { allocations: [], exception: null };
+  const offset = effective.reduce((sum, line) => sum.add(line.amount), zero);
+  if (!offset.equals(cash)) return {
+    allocations: [{ category: "unclassified", amount: cash }], exception: "Cash and counterpart lines do not reconcile"
+  };
+  const allocations = effective.map((entry) => ({ category: classify(entry, voucherType, mapping), amount: entry.amount }));
+  const tags = new Set(allocations.map((entry) => entry.category));
+  if (tags.size > 1 && allocations.some((entry) => entry.amount.isPositive() !== cash.isPositive())) return {
+    allocations: [{ category: "unclassified", amount: cash }], exception: "Mixed counterpart directions require explicit allocation"
+  };
+  return {
+    allocations, exception: tags.has("unclassified") ? "One or more counterpart accounts lack an activity classification" : null
+  };
+}
+
+@Injectable()
+export class CashFlowReportService {
+  constructor(private readonly prisma: PrismaService) {}
+
+  async statement(companyId: string, query: CashFlowQuery) {
+    return this.prisma.$transaction(async (db) => {
+      const period = await resolveReportingPeriod(db, companyId, query);
+      const accountMapping = new Map<string, Activity>();
+      const configured = [
+        ["operating", query.operatingAccountIds], ["investing", query.investingAccountIds], ["financing", query.financingAccountIds]
+      ] as const;
+      for (const [category, ids] of configured) {
+        for (const id of ids ?? []) {
+          if (accountMapping.has(id)) throw new BadRequestException("A counterpart account may only belong to one cash flow activity");
+          accountMapping.set(id, category);
+        }
+      }
+      if (accountMapping.size) {
+        const count = await db.chartOfAccount.count({
+          where: { companyId, id: { in: [...accountMapping.keys()] }, isGroup: false, isPostable: true,
+            controlPurpose: { notIn: cashPurposes } }
+        });
+        if (count !== accountMapping.size) throw new NotFoundException("Cash flow counterpart account not found");
+      }
+
+      const current = await this.calculate(db, period, query, accountMapping);
+      const comparison = query.compareFrom || query.compareTo || query.compareFromBs || query.compareToBs
+        ? await this.calculate(db, await resolveReportingPeriod(db, companyId, {
+            from: query.compareFrom, to: query.compareTo, fromBs: query.compareFromBs, toBs: query.compareToBs
+          }), query, accountMapping)
+        : null;
+      return { method: "direct", ...current, comparison };
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead, timeout: 20_000 });
+  }
+
+  private async calculate(
+    db: Prisma.TransactionClient, period: ReportingPeriod, query: CashFlowQuery, mapping: Map<string, Activity>
+  ) {
+    const { companyId } = period;
+    const history = postedVoucherWhere(companyId);
+    const accountScope = cashScope(companyId);
+    const cashFilter: Prisma.VoucherWhereInput = { AND: [history, accountingDateWhere(period)] };
+    const cashVouchers: Prisma.VoucherWhereInput = { AND: [cashFilter, { lines: { some: accountScope } }] };
+    const [opening, voucherCount, cashMovements] = await Promise.all([
+      period.start ? db.voucherLine.aggregate({
+        where: { ...accountScope, voucher: { AND: [history, accountingDateWhere(period, true)] } },
+        _sum: { debit: true, credit: true }
+      }) : null,
+      db.voucher.count({ where: cashVouchers }),
+      db.voucherLine.aggregate({
+        where: { ...accountScope, voucher: cashFilter }, _sum: { debit: true, credit: true }
+      })
+    ]);
+    if (voucherCount > 20_000) throw new UnprocessableEntityException("Cash flow exceeds 20,000 vouchers. Select a shorter period.");
+
+    const vouchers = await db.voucher.findMany({
+      where: cashVouchers, orderBy: [{ voucherDate: "asc" }, { id: "asc" }],
+      select: {
+        ...cashVoucherSelect,
+        reversalOfVoucher: { select: { companyId: true, voucherType: true } },
+        lines: {
+          where: lineScope(companyId), orderBy: [{ lineNo: "asc" }, { id: "asc" }],
+          select: {
+            accountId: true, debit: true, credit: true,
+            account: { select: { type: true, controlPurpose: true, isGroup: true, isPostable: true } }
+          }
+        }
+      }
+    });
+
+    const totals = { operating: zero, investing: zero, financing: zero, unclassified: zero, openingAdjustment: zero };
+    let internalTransferCount = 0;
+    let exceptionCount = 0;
+    const detail = [];
+    for (const voucher of vouchers) {
+      let cash = zero;
+      const counterparts: Counterpart[] = [];
+      for (const line of voucher.lines) {
+        const { type, controlPurpose, isGroup, isPostable } = line.account;
+        if (type === "asset" && isPostable && !isGroup && cashPurposes.includes(controlPurpose)) {
+          cash = cash.add(line.debit).sub(line.credit);
+        } else {
+          counterparts.push({ accountId: line.accountId, controlPurpose, amount: line.credit.sub(line.debit) });
+        }
+      }
+      const effectiveType = voucher.reversalOfVoucher?.companyId === companyId
+        ? voucher.reversalOfVoucher.voucherType : voucher.voucherType;
+      const { allocations, exception } = classifyMovements(cash, counterparts, effectiveType, mapping);
+      if (!allocations.length) {
+        internalTransferCount++;
+        continue;
+      }
+      if (exception) exceptionCount++;
+      for (const { category, amount } of allocations) totals[category] = totals[category].add(amount);
+      detail.push({
+        voucherId: voucher.id, voucherNumber: voucher.voucherNumber, voucherType: voucher.voucherType,
+        accountingDate: accountingDateLabel(voucher.voucherDate, period.timezone),
+        reversalOfVoucherId: voucher.reversalOfVoucherId, netCash: cash, allocations, exception
+      });
+    }
+    const openingCash = (opening?._sum.debit ?? zero).sub(opening?._sum.credit ?? zero);
+    const ledgerMovement = (cashMovements._sum.debit ?? zero).sub(cashMovements._sum.credit ?? zero);
+    const netMovement = categories.reduce((sum, category) => sum.add(totals[category]), zero);
+    const classifiedNetMovement = totals.operating.add(totals.investing).add(totals.financing);
+    const offset = (query.page - 1) * query.pageSize;
+    return {
+      metadata: reportingMetadata(period), totals, openingCash, netMovement, classifiedNetMovement,
+      closingCash: openingCash.add(ledgerMovement), reconciliationDifference: ledgerMovement.sub(netMovement),
+      exceptionCount, internalTransferCount, rows: detail.slice(offset, offset + query.pageSize),
+      pagination: { page: query.page, pageSize: query.pageSize, total: detail.length }
+    };
+  }
+}

@@ -63,6 +63,46 @@ describe("Purchase order invoice conversion", () => {
 });
 
 describe("Purchase order creation idempotency", () => {
+  it("adds the active fiscal-year suffix to the generated purchase order number", async () => {
+    const user = { sub: "user-1", companyId: "company-1" } as any;
+    const input = {
+      partyId: "00000000-0000-4000-8000-000000000001",
+      orderDate: new Date("2026-12-08T00:00:00Z"),
+      status: "draft" as const,
+      items: [{ itemId: "00000000-0000-4000-8000-000000000002", qty: 1, rate: 5 }]
+    };
+    const tx = {
+      $executeRaw: jest.fn().mockResolvedValue(1),
+      apiIdempotency: { findUnique: jest.fn().mockResolvedValue(null), create: jest.fn().mockResolvedValue({}) },
+      fiscalSession: {
+        update: jest.fn().mockResolvedValue({
+          purchaseOrderPrefix: "PO-",
+          purchaseOrderSuffix: "26/27",
+          startDate: new Date("2026-07-16T00:00:00Z"),
+          endDate: new Date("2027-07-15T00:00:00Z"),
+          nextPurchaseOrderNumber: 12
+        })
+      },
+      purchaseOrder: { create: jest.fn().mockResolvedValue({ id: "purchase-order-1", status: "draft" }) }
+    };
+    const prisma = {
+      apiIdempotency: { findUnique: jest.fn().mockResolvedValue(null) },
+      company: {
+        findFirst: jest.fn().mockResolvedValue({ activeFiscalSessionId: "fiscal-1" }),
+        findUnique: jest.fn().mockResolvedValue({ fiscalSessions: [{ id: "fiscal-1" }] })
+      },
+      $transaction: jest.fn((run: (client: typeof tx) => unknown) => run(tx))
+    };
+    const service = new PurchaseOrdersService(prisma as any, {} as any);
+    jest.spyOn(service as any, "prepareOrder").mockResolvedValue({ partyId: input.partyId });
+
+    await service.create(user, input as any, "create-purchase-order-1");
+
+    expect(tx.purchaseOrder.create).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ orderNo: "PO-11-26/27" })
+    }));
+  });
+
   it("replays an identical request before revalidating mutable catalog data", async () => {
     const user = { sub: "user-1", companyId: "company-1" } as any;
     const input = { partyId: "supplier-1", orderDate: new Date("2026-12-08T00:00:00Z"), items: [{ itemId: "item-1", qty: 1, rate: 5 }] };

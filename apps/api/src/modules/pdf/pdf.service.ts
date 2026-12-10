@@ -47,6 +47,9 @@ export class PdfService {
       }
     });
     if (!invoice) throw new NotFoundException("Invoice not found");
+    if (!invoice.party || invoice.total === null || invoice.vatAmount === null) {
+      throw new NotFoundException("Invoice not found");
+    }
     const seller = printedIdentity(invoice.issuerSnapshot, invoice.company);
     const isReturn = invoice.type === "sales_return";
     return { html: renderTransactionPrint({

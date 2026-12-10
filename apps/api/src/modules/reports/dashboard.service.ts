@@ -24,6 +24,7 @@ export class DashboardService {
     const allocatedByVoucher = new Map(allocations.map((row) => [row.targetVoucherId, row._sum.amount ?? new Prisma.Decimal(0)]));
     const outstandingByParty = new Map<string, Prisma.Decimal>();
     for (const invoice of invoices) {
+      if (invoice.total === null || invoice.partyId === null) continue;
       const allocated = invoice.voucherId ? allocatedByVoucher.get(invoice.voucherId) ?? new Prisma.Decimal(0) : new Prisma.Decimal(0);
       const outstanding = Prisma.Decimal.max(invoice.total.sub(allocated), new Prisma.Decimal(0));
       if (outstanding.isZero()) continue;

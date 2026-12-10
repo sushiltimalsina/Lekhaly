@@ -14,6 +14,7 @@ import { deriveDueDate, isVatRegistered, requireImportedGoodsHsCode, validateReg
 import { requireMatchingFulfillment } from "../../common/transactions/fulfilled-quantity";
 import { identitySnapshot, itemSnapshot } from "../../common/transactions/document-snapshot";
 import { CoaSeederService } from "../accounts/coa-seeder.service";
+import { CreateInvoiceDraftSchema } from "./dto/invoice.schemas";
 
 type InvoiceLineInput = {
   originalLineId?: string;
@@ -329,7 +330,7 @@ export class InvoicesService {
         }
       }
     });
-    if (!source || source.partyId !== input.partyId) {
+    if (!source || source.partyId !== input.partyId || source.subtotal === null || source.total === null) {
       throw new BadRequestException("Select a posted sales invoice belonging to this customer");
     }
     if (date < source.date) throw new BadRequestException("Return date cannot precede the original invoice");
@@ -577,7 +578,7 @@ export class InvoicesService {
     }
     totals.total = totals.total.add(sundryNet);
     if (totals.total.lt(0)) throw new BadRequestException("Document total cannot be negative");
-    if (original && totals.total.add(sumDecimals(original.source.salesReturns, (entry) => entry.total)).gt(original.source.total)) {
+    if (original && totals.total.add(sumDecimals(original.source.salesReturns, (entry) => entry.total ?? new Prisma.Decimal(0))).gt(original.source.total ?? new Prisma.Decimal(0))) {
       throw new BadRequestException("Return exceeds the remaining value of the original invoice");
     }
 
@@ -824,6 +825,40 @@ export class InvoicesService {
           return invoice;
         }
       }
+      const completeInput = CreateInvoiceDraftSchema.safeParse(input);
+      if (!completeInput.success) {
+        const resolved = resolveAdDate(input.date, input.dateBs);
+        const draftData = JSON.parse(JSON.stringify(input));
+        return await this.prisma.$transaction(async (tx) => {
+          const invoice = await tx.invoice.create({
+            data: {
+              companyId: user.companyId,
+              type: input.type,
+              date: resolved.date,
+              dateBs: resolved.bs || null,
+              subtotal: null,
+              vatAmount: null,
+              total: null,
+              status: "draft",
+              draftData
+            }
+          });
+          if (idempotencyKey && requestHash) {
+            await tx.apiIdempotency.create({
+              data: {
+                companyId: user.companyId,
+                userId: user.sub,
+                key: idempotencyKey,
+                action: "invoice.createDraft",
+                requestHash,
+                responseJson: { invoiceId: invoice.id }
+              }
+            });
+          }
+          return invoice;
+        });
+      }
+      input = completeInput.data;
       const preview = await this.preview(user, input, { checkStock: !orderSource, tx: orderSource?.tx });
       const totals = preview.totals;
 
@@ -852,6 +887,7 @@ export class InvoicesService {
             memo: input.memo,
             additionalNote: input.additionalNote,
             termsText: input.termsText,
+            draftData: JSON.parse(JSON.stringify(input)),
             paymentMethodId: input.paymentMethodId,
             saleTypeId: input.saleTypeId,
             items: {
@@ -948,6 +984,10 @@ export class InvoicesService {
       if (!invoice) throw new NotFoundException("Invoice not found");
       if (invoice.status === "posted") return invoice;
       if (invoice.status !== "draft") throw new ForbiddenException("Only draft invoices can be posted");
+      if (!invoice.partyId || !invoice.receivableAccountId || invoice.items.length === 0 ||
+        (invoice.draftData && !CreateInvoiceDraftSchema.safeParse(invoice.draftData).success)) {
+        throw new BadRequestException("Complete the invoice before posting it");
+      }
       if (invoice.type === "sales" && !invoice.paymentMethodId) {
         throw new BadRequestException("Select a payment method before posting the sales invoice");
       }
@@ -1802,7 +1842,7 @@ export class InvoicesService {
             taxes: { include: { taxCode: true } }
           }
         },
-        sundries: true
+        sundries: { include: { billSundry: { select: { name: true } } } }
       }
     });
     if (!invoice) throw new NotFoundException("Invoice not found");
@@ -1813,6 +1853,10 @@ export class InvoicesService {
       partyName: invoice.party?.name || invoice.voucher?.party?.name || null,
       reversalOfVoucher: invoice.voucher?.reversalOfVoucher ?? null,
       reversals: invoice.voucher?.reversals ?? [],
+      sundries: invoice.sundries.map((sundry) => ({
+        ...sundry,
+        name: sundry.billSundry?.name || sundry.name
+      })),
       items: invoice.items.map(({ returnLines, ...it }) => {
         const returnedSerialNumbers = returnLines.flatMap((line) => line.serialNumbers ?? []);
         return {
@@ -1843,9 +1887,71 @@ export class InvoicesService {
   ) {
     return this.prisma.$transaction(async (tx) => {
       await lockCompanyPosting(tx, user.companyId);
-      const existing = await tx.invoice.findFirst({ where: { id, companyId: user.companyId } });
+      const existing = await tx.invoice.findFirst({
+        where: { id, companyId: user.companyId },
+        include: { items: { include: { taxes: true } }, sundries: true }
+      });
       if (!existing) throw new NotFoundException("Invoice not found");
       if (existing.status !== "draft") throw new ForbiddenException("Only draft invoices can be updated");
+      {
+        const fallback = existing.draftData as Record<string, any> | null ?? {
+          type: existing.type,
+          partyId: existing.partyId ?? undefined,
+          date: existing.date,
+          dateBs: existing.dateBs ?? undefined,
+          dueDate: existing.dueDate ?? undefined,
+          dueDateBs: existing.dueDateBs ?? undefined,
+          referenceNo: existing.referenceNo ?? undefined,
+          originalInvoiceId: existing.originalInvoiceId ?? undefined,
+          stockDispatchId: existing.stockDispatchId ?? undefined,
+          returnReason: existing.returnReason ?? undefined,
+          returnStockMode: existing.returnStockMode ?? undefined,
+          receivableAccountId: existing.receivableAccountId ?? undefined,
+          memo: existing.memo ?? undefined,
+          additionalNote: existing.additionalNote ?? undefined,
+          termsText: existing.termsText ?? undefined,
+          paymentMethodId: existing.paymentMethodId ?? undefined,
+          saleTypeId: existing.saleTypeId ?? undefined,
+          items: existing.items.map((item) => ({
+            originalLineId: item.originalLineId ?? undefined,
+            itemId: item.itemId ?? undefined,
+            description: item.description ?? undefined,
+            qty: Number(item.qty),
+            rate: Number(item.rate),
+            adjustmentAmount: item.adjustmentAmount === null ? undefined : Number(item.adjustmentAmount),
+            taxCodeId: item.taxCodeId ?? undefined,
+            taxCodeIds: item.taxes.map((tax) => tax.taxCodeId),
+            warehouseId: item.warehouseId ?? undefined,
+            binId: item.binId ?? undefined,
+            batchNo: item.batchNo ?? undefined,
+            lotNo: item.lotNo ?? undefined,
+            expiryDate: item.expiryDate ?? undefined,
+            expiryDateBs: item.expiryDateBs ?? undefined,
+            serialNumbers: item.serialNumbers
+          })),
+          sundries: existing.sundries.map((sundry) => ({
+            billSundryId: sundry.billSundryId ?? undefined,
+            name: sundry.name,
+            type: sundry.type,
+            rate: sundry.rate === null ? null : Number(sundry.rate),
+            amount: Number(sundry.amount)
+          }))
+        };
+        const merged = { ...fallback, ...input, type: input.type ?? existing.type };
+        const parsed = CreateInvoiceDraftSchema.safeParse(merged);
+        if (!parsed.success) {
+          const dateChanged = input.date !== undefined || input.dateBs !== undefined;
+          const resolved = dateChanged ? resolveAdDate(input.date, input.dateBs) : null;
+          return tx.invoice.update({
+            where: { id },
+            data: {
+              draftData: JSON.parse(JSON.stringify(merged)),
+              ...(resolved ? { date: resolved.date, dateBs: resolved.bs || null } : {})
+            }
+          });
+        }
+        input = parsed.data;
+      }
       if (existing.type !== input.type) throw new BadRequestException("The invoice type cannot be changed");
       if (existing.salesOrderId && existing.partyId !== input.partyId) {
         throw new BadRequestException("The customer must match the linked sales order");
@@ -1880,6 +1986,7 @@ export class InvoicesService {
           memo: input.memo,
           additionalNote: input.additionalNote,
           termsText: input.termsText,
+          draftData: JSON.parse(JSON.stringify(input)),
           paymentMethodId: input.paymentMethodId,
           saleTypeId: input.saleTypeId,
           items: {
