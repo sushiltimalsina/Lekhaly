@@ -11,3 +11,5 @@ export * from "./components/ui/progress";
 export * from "./components/ui/skeleton";
 export * from "./components/ui/switch";
 export * from "./lib/utils";
+export * from "./lib/report-registry";
+export * from "./components/ui/reports-center";

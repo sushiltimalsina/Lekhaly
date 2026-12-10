@@ -1,0 +1,46 @@
+{
+  "workstream": "Reporting frontend",
+  "branch": "parallel/copilot-reporting-frontend",
+  "base_head": "cf4ae238",
+  "status": "IN_PROGRESS",
+  "current_task": "U02 centralized Reports Center",
+  "tasks": {
+    "U00": {
+      "status": "VERIFIED",
+      "evidence": "Inspected web/desktop discovery pages, report routes and API clients, filter components, and mobile reporting files."
+    },
+    "U01": {
+      "status": "NOT_STARTED"
+    },
+    "U02.01": {
+      "status": "IMPLEMENTED_UNVERIFIED"
+    },
+    "U02.02-U02.08": {
+      "status": "IMPLEMENTED_UNVERIFIED"
+    },
+    "U02.09": {
+      "status": "BLOCKED_DEPENDENCY",
+      "blocker": "Current-user permission codes are not exposed to the frontend."
+    },
+    "U02.10-U02.15": {
+      "status": "IMPLEMENTED_UNVERIFIED"
+    },
+    "U03-U18": {
+      "status": "NOT_STARTED"
+    }
+  },
+  "verification": {
+    "web_typecheck": "PASS",
+    "desktop_typecheck": "PASS",
+    "browser_tests": "PASS: 3/3 mocked Playwright scenarios",
+    "web_build": "NOT_COMPLETED: the build command produced no completion result",
+    "desktop_build": "NOT_COMPLETED: the build command produced no completion result",
+    "live_api": "NOT_RUN"
+  },
+  "reserved_reports_untouched": [
+    "Profit & Loss",
+    "Balance Sheet",
+    "Trial Balance"
+  ],
+  "backend_api_contract": "docs/implementation/reporting/API_CONTRACTS.md is not present at this base HEAD."
+}

@@ -187,7 +187,7 @@ const navData: NavItem[] = [
       { label: "Profit & Loss", href: "/reports/pl", icon: FileText },
       { label: "Balance Sheet", href: "/reports/balance-sheet", icon: FileText },
       { label: "Trial Balance", href: "/reports/trial-balance", icon: FileText },
-      { label: "Other Reports", href: "/reports/other", icon: Eye },
+      { label: "Reports Center", href: "/reports", icon: Eye },
     ]
   },
   {
