@@ -3,6 +3,7 @@
 import * as React from "react";
 import { createPortal } from "react-dom";
 import PageHeader from "@/components/app/page-header";
+import { useRegisterSaveDraftBeforeLeave } from "@/components/app/unsaved-changes";
 import DualDateInput from "@/components/app/dual-date-input";
 import { Input } from "@lekhaly/ui";
 import { Button } from "@lekhaly/ui";
@@ -790,6 +791,7 @@ export default function PurchaseCreatePage() {
     const total = itemsSubtotal + billSundryComputed.net + itemTax;
 
     const updateLine = (idx: number, patch: Partial<Line>) => {
+        window.lekhalyUnsavedChanges?.markDirty();
         if (patch.itemId) {
             const item = items.find(it => it.id === patch.itemId);
             if (item) {
@@ -813,6 +815,7 @@ export default function PurchaseCreatePage() {
     const [pendingFocusIndex, setPendingFocusIndex] = React.useState<number | null>(null);
 
     const addLine = () => {
+        window.lekhalyUnsavedChanges?.markDirty();
         setLines((prev) => {
             setPendingFocusIndex(prev.length);
             return [...prev, { itemId: "", qty: "", rate: "", unit: "", warehouseId: inventorySettings?.defaultWarehouseId || "" }];
@@ -829,29 +832,39 @@ export default function PurchaseCreatePage() {
         }
     }, [lines, pendingFocusIndex]);
 
-    const removeLine = (idx: number) => setLines((prev) => prev.filter((_, i) => i !== idx));
+    const removeLine = (idx: number) => {
+        window.lekhalyUnsavedChanges?.markDirty();
+        setLines((prev) => prev.filter((_, i) => i !== idx));
+    };
 
-    const updateSundry = (id: string, patch: Partial<BillSundryRow>) =>
+    const updateSundry = (id: string, patch: Partial<BillSundryRow>) => {
+        window.lekhalyUnsavedChanges?.markDirty();
         setBillSundries((prev) => prev.map((r) => (r.id === id ? { ...r, ...patch } : r)));
+    };
 
-    const addSundry = () =>
+    const addSundry = () => {
+        window.lekhalyUnsavedChanges?.markDirty();
         setBillSundries((prev) => [
             ...prev,
             { id: crypto.randomUUID(), name: "", type: "add", ratePct: "0" },
         ]);
+    };
 
-    const removeSundry = (id: string) => setBillSundries((prev) => prev.filter((r) => r.id !== id));
+    const removeSundry = (id: string) => {
+        window.lekhalyUnsavedChanges?.markDirty();
+        setBillSundries((prev) => prev.filter((r) => r.id !== id));
+    };
 
-    const buildPayload = (): VoucherDraftInput => {
+    const buildPayload = (allowIncompleteDraft = false): VoucherDraftInput => {
         const alternative = form.purchaseDocumentKind === "alternative";
-        if (!form.partyId) {
+        if (!allowIncompleteDraft && !form.partyId) {
             throw new Error("Vendor is required.");
         }
-        if (!form.payableAccountId) {
+        if (!allowIncompleteDraft && !form.payableAccountId) {
             throw new Error("Payable account is required. Please ensure liability accounts are set up.");
         }
         // Validate Items lines
-        lines.forEach((l, idx) => {
+        if (!allowIncompleteDraft) lines.forEach((l, idx) => {
             if (!l.itemId) {
                 throw new Error(`Line ${idx + 1}: Item is required.`);
             }
@@ -886,7 +899,33 @@ export default function PurchaseCreatePage() {
             }
         });
 
-        const payloadLines = lines.map((l) => {
+        const payloadLines: any[] = allowIncompleteDraft
+            ? lines.filter(l => l.itemId || l.description || l.qty.trim() || l.rate.trim()).map((l) => {
+                const item = items.find(it => it.id === l.itemId);
+                const qty = l.qty.trim() && Number.isFinite(Number(l.qty)) ? Number(l.qty) : undefined;
+                const rate = l.rate.trim() && Number.isFinite(Number(l.rate)) ? Number(l.rate) : undefined;
+                const accountId = l.expenseAccountId || item?.expenseAccountId;
+                const taxAmount = fromOrder && qty != null && rate != null && l.taxCodeId
+                    ? Math.round(qty * rate * (l.taxRate ?? 0) * 100) / 100
+                    : 0;
+                return {
+                    ...(l.itemId ? { itemId: l.itemId } : {}),
+                    ...(accountId ? { accountId } : {}),
+                    ...(qty != null ? { qty } : {}),
+                    ...(qty != null && rate != null ? { debit: fromOrder ? Math.round(qty * rate * 100) / 100 : qty * rate } : {}),
+                    ...(taxAmount > 0 ? { taxCodeId: l.taxCodeId, taxAmount } : {}),
+                    ...(l.description ? { description: l.description } : {}),
+                    ...(l.unit ? { unit: l.unit } : {}),
+                    ...(l.warehouseId ? { warehouseId: l.warehouseId } : {}),
+                    ...(l.binId ? { binId: l.binId } : {}),
+                    ...(l.batchNo?.trim() ? { batchNo: l.batchNo.trim() } : {}),
+                    ...(l.lotNo?.trim() ? { lotNo: l.lotNo.trim() } : {}),
+                    ...(l.expiryDate ? { expiryDate: l.expiryDate } : {}),
+                    ...(l.expiryDateBs ? { expiryDateBs: l.expiryDateBs } : {}),
+                    serialNumbers: (l.serialText || "").split(/[\n,]+/).map((serial) => serial.trim()).filter(Boolean),
+                };
+            })
+            : lines.map((l) => {
             const qty = Number(l.qty);
             const rate = Number(l.rate);
             const item = items.find(it => it.id === l.itemId);
@@ -913,14 +952,14 @@ export default function PurchaseCreatePage() {
             };
         });
 
-        if (!payloadLines.length) throw new Error("Add at least one item line.");
+        if (!allowIncompleteDraft && !payloadLines.length) throw new Error("Add at least one item line.");
 
         // Validate and Add Sundry lines
         billSundryComputed.rows.forEach(r => {
             if (Math.abs(r.amount) < 0.01 && !r.isManual) return; // Skip zero amount rows unless manual
 
             // Validate Sundry Name/Selection
-            if (!r.sundryId && !r.accountId) {
+            if (!allowIncompleteDraft && !r.sundryId && !r.accountId) {
                 throw new Error(`Bill Sundry '${r.name || "Unknown"}' is not linked to a generic ledger account. Please select a valid sundry from the dropdown.`);
             }
             // Wait, if validation is mandatory "if column is added", we should throw error even if amount is 0?
@@ -934,6 +973,14 @@ export default function PurchaseCreatePage() {
             const sundryOpt = sundryOptions.find(o => o.id === r.sundryId);
             const accountId = r.accountId ?? sundryOpt?.accountId;
 
+            if (!accountId && allowIncompleteDraft) {
+                payloadLines.push({
+                    ...(r.name ? { description: r.name } : {}),
+                    debit: r.type === "add" ? r.amount : 0,
+                    credit: r.type === "less" ? r.amount : 0,
+                });
+                return;
+            }
             if (!accountId) {
                 throw new Error(`Bill Sundry '${r.name}': No linked account found.`);
             }
@@ -947,20 +994,22 @@ export default function PurchaseCreatePage() {
         });
 
         // Add Credit line for Payable
-        payloadLines.push({
-            accountId: form.payableAccountId,
-            partyId: form.partyId,
-            credit: fromOrder ? Math.round(total * 100) / 100 : total,
-            debit: 0,
-            description: form.memo || "Purchase from vendor",
-        } as any);
+        if (!allowIncompleteDraft || (form.payableAccountId && total > 0)) {
+            payloadLines.push({
+                ...(form.payableAccountId ? { accountId: form.payableAccountId } : {}),
+                ...(form.partyId ? { partyId: form.partyId } : {}),
+                credit: fromOrder ? Math.round(total * 100) / 100 : total,
+                debit: 0,
+                description: form.memo || (allowIncompleteDraft ? undefined : "Purchase from vendor"),
+            } as any);
+        }
 
         return {
             voucherType: "purchase",
             voucherDate: form.purchaseDate.ad || undefined,
             voucherDateBs: form.purchaseDate.bs || undefined,
-            partyId: form.partyId,
-            memo: form.memo || "Purchase from vendor",
+            partyId: form.partyId || undefined,
+            memo: form.memo || (allowIncompleteDraft ? undefined : "Purchase from vendor"),
             additionalNote: form.notes || undefined,
             termsText: form.termsText,
             referenceNo: alternative ? form.purchaseEvidenceRef.trim() : form.referenceNo || undefined,
@@ -975,7 +1024,7 @@ export default function PurchaseCreatePage() {
         };
     };
 
-    const onSave = async () => {
+    const onSave = async (): Promise<boolean> => {
         setError(null);
         setSuccess(null);
         setLoading(true);
@@ -983,31 +1032,28 @@ export default function PurchaseCreatePage() {
             const editId = searchParams.get("id");
             let res: any;
             if (editId) {
-                res = await updateVoucherDraft(editId, buildPayload());
+                res = await updateVoucherDraft(editId, buildPayload(true));
             } else {
-                res = await createVoucherDraft(buildPayload());
+                res = await createVoucherDraft(buildPayload(true));
             }
             if (isOfflineQueuedResponse(res)) {
                 setSuccess(res.message);
                 window.lekhalyUnsavedChanges?.clear();
-                return;
+                return true;
             }
             const id = editId ?? res?.id ?? res?.voucherId ?? res?.data?.id;
             setSuccess(id ? `Saved draft successfully.` : "Saved draft.");
             window.lekhalyUnsavedChanges?.clear();
+            return true;
         } catch (e: any) {
             setError(e?.message ?? "Something went wrong.");
+            return false;
         } finally {
             setLoading(false);
         }
     };
 
-    React.useEffect(() => {
-        window.lekhalySaveDraftBeforeLeave = onSave;
-        return () => {
-            if (window.lekhalySaveDraftBeforeLeave === onSave) delete window.lekhalySaveDraftBeforeLeave;
-        };
-    }, [onSave]);
+    useRegisterSaveDraftBeforeLeave(onSave);
 
     const onPost = async () => {
         setError(null);

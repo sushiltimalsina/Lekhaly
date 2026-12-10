@@ -4,23 +4,11 @@ import * as React from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { Button, Card, CardContent } from "@lekhaly/ui";
 import { AlertTriangle } from "lucide-react";
-
-declare global {
-  interface Window {
-    lekhalyUnsavedChanges?: {
-      requestNavigation: (onContinue: () => void) => boolean;
-      markDirty: () => void;
-      clear: () => void;
-      isDirty: () => boolean;
-    };
-    lekhalySaveDraftBeforeLeave?: () => Promise<void> | void;
-  }
-}
+import { type SaveDraftBeforeLeave } from "./unsaved-changes";
 
 function isGuardedRoute(pathname: string) {
-  if (!pathname || pathname.startsWith("/reports/")) return false;
-  const segments = pathname.split("/").filter(Boolean);
-  return segments.some((segment) => ["create", "new", "edit", "view"].includes(segment));
+  return /^\/(?:sales|purchase|sales-return|purchase-return|payments|receipts|journals|sales-orders|purchase-orders|quotations)\/create$/.test(pathname)
+    || /^\/contras\/create(?:\/[^/]+)?$/.test(pathname);
 }
 
 function isFormTarget(target: EventTarget | null) {
@@ -56,6 +44,7 @@ export default function UnsavedChangesGuard() {
   const [dirty, setDirty] = React.useState(false);
   const [pendingAction, setPendingAction] = React.useState<(() => void) | null>(null);
   const [savingDraft, setSavingDraft] = React.useState(false);
+  const [saveError, setSaveError] = React.useState("");
 
   React.useEffect(() => {
     setDirty(false);
@@ -81,6 +70,7 @@ export default function UnsavedChangesGuard() {
     window.lekhalyUnsavedChanges = {
       requestNavigation: (onContinue) => {
         if (!active || !dirty) return true;
+        setSaveError("");
         setPendingAction(() => onContinue);
         return false;
       },
@@ -129,6 +119,11 @@ export default function UnsavedChangesGuard() {
       <div className="fixed inset-0 bg-black/60 backdrop-blur-2xl" onClick={() => setPendingAction(null)} />
       <Card className="relative w-full max-w-md border-border bg-card shadow-2xl">
         <CardContent className="p-5">
+          {saveError && (
+            <div role="alert" className="mb-4 rounded-xl border border-red-500/30 bg-red-500/10 px-3 py-2 text-sm text-red-700 dark:text-red-400">
+              {saveError}
+            </div>
+          )}
           <div className="flex flex-col items-center text-center">
             <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-orange-500/10 text-orange-600 dark:text-orange-400">
               <AlertTriangle className="h-5 w-5" />
@@ -150,11 +145,18 @@ export default function UnsavedChangesGuard() {
                   onClick={async () => {
                     const action = pendingAction;
                     setSavingDraft(true);
+                    setSaveError("");
                     try {
-                      await window.lekhalySaveDraftBeforeLeave?.();
+                      const result = await (window.lekhalySaveDraftBeforeLeave as SaveDraftBeforeLeave | undefined)?.();
+                      if (result === false) {
+                        setSaveError("The draft could not be saved. Correct the form error and try again.");
+                        return;
+                      }
                       setDirty(false);
                       setPendingAction(null);
                       window.setTimeout(action, 0);
+                    } catch (error) {
+                      setSaveError(error instanceof Error ? error.message : "The draft could not be saved.");
                     } finally {
                       setSavingDraft(false);
                     }

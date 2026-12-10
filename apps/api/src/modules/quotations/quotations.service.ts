@@ -2,7 +2,8 @@ import { BadRequestException, Injectable, NotFoundException } from "@nestjs/comm
 import { Prisma, QuotationStatus } from "@prisma/client";
 import { PrismaService } from "../../common/prisma/prisma.service";
 import type { AuthUser } from "../../common/auth/auth.types";
-import { resolveAdDate } from "../../common/date/nepali-date";
+import { formatDocumentNumber } from "../../common/document-number";
+import { normalizeFiscalYearSuffix, resolveAdDate } from "../../common/date/nepali-date";
 import {
     findIdempotentResponse,
     idempotencyRequestHash,
@@ -10,6 +11,7 @@ import {
     requireIdempotencyKey,
     storeIdempotentResponse
 } from "../../common/idempotency/idempotency";
+import { CreateQuotationSchema } from "./dto/quotation.schemas";
 
 @Injectable()
 export class QuotationsService {
@@ -52,6 +54,31 @@ export class QuotationsService {
         const requestHash = idempotencyRequestHash(input);
         const prior = await findIdempotentResponse(this.prisma, user, action, key, requestHash);
         if (prior) return prior;
+
+        const completeInput = CreateQuotationSchema.safeParse(input);
+        if (!completeInput.success) {
+            const resolvedDate = resolveAdDate(input.quotationDate, input.quotationDateBs);
+            return this.prisma.$transaction(async (tx) => {
+                await lockIdempotencyKey(tx, user.companyId, action, key);
+                const repeated = await findIdempotentResponse(tx, user, action, key, requestHash);
+                if (repeated) return repeated;
+                const quotation = await tx.quotation.create({
+                    data: {
+                        companyId: user.companyId,
+                        date: resolvedDate.date,
+                        dateBs: resolvedDate.bs || null,
+                        subtotal: null,
+                        vatAmount: null,
+                        total: null,
+                        status: QuotationStatus.draft,
+                        draftData: JSON.parse(JSON.stringify(input))
+                    }
+                });
+                await storeIdempotentResponse(tx, user, action, key, requestHash, quotation);
+                return quotation;
+            });
+        }
+        input = completeInput.data;
 
         await this.validateItems(user.companyId, input.items);
 
@@ -109,7 +136,9 @@ export class QuotationsService {
                 where: { id: activeSession.id },
                 data: { nextQuotationNumber: { increment: 1 } }
             });
-            const quotationNo = `${session.quotationPrefix || "QT"}-${session.nextQuotationNumber - 1}`;
+            const prefix = session.quotationPrefix || "QT";
+            const suffix = normalizeFiscalYearSuffix(session.quotationSuffix, session.startDate, session.endDate);
+            const quotationNo = formatDocumentNumber(prefix, session.nextQuotationNumber - 1, suffix);
 
             const quotation = await tx.quotation.create({
                 data: {
@@ -128,6 +157,7 @@ export class QuotationsService {
                     memo: input.memo,
                     additionalNote: input.notes,
                     terms: input.terms,
+                    draftData: JSON.parse(JSON.stringify(input)),
                     items: {
                         create: processedItems.map((item: any) => ({
                             itemId: item.itemId,
@@ -153,6 +183,123 @@ export class QuotationsService {
             });
             await storeIdempotentResponse(tx, user, action, key, requestHash, quotation);
             return quotation;
+        });
+    }
+
+    async updateDraft(user: AuthUser, id: string, input: any) {
+        return this.prisma.$transaction(async (tx) => {
+            const existing = await tx.quotation.findFirst({
+                where: { id, companyId: user.companyId },
+                include: { items: true, sundries: true }
+            });
+            if (!existing) throw new NotFoundException("Quotation not found");
+            if (existing.status !== QuotationStatus.draft) throw new BadRequestException("Only draft quotations can be edited");
+
+            const stored = existing.draftData as Record<string, any> | null;
+            const fallback = stored ?? {
+                partyId: existing.partyId ?? undefined,
+                quotationDate: existing.date,
+                quotationDateBs: existing.dateBs ?? undefined,
+                expiryDate: existing.expiryDate ?? undefined,
+                expiryDateBs: existing.expiryDateBs ?? undefined,
+                referenceNo: existing.referenceNo ?? undefined,
+                memo: existing.memo ?? undefined,
+                notes: existing.additionalNote ?? undefined,
+                terms: existing.terms ?? undefined,
+                items: existing.items.map((item) => ({
+                    itemId: item.itemId ?? undefined,
+                    description: item.description ?? undefined,
+                    qty: Number(item.qty),
+                    rate: Number(item.rate),
+                    taxCodeId: item.taxCodeId ?? undefined
+                })),
+                sundries: existing.sundries.map((sundry) => ({
+                    billSundryId: sundry.billSundryId ?? undefined,
+                    name: sundry.name,
+                    type: sundry.type,
+                    rate: sundry.rate === null ? null : Number(sundry.rate),
+                    amount: Number(sundry.amount)
+                }))
+            };
+            const merged = { ...fallback, ...input };
+            const parsed = CreateQuotationSchema.safeParse(merged);
+            if (!parsed.success) {
+                const resolved = input.quotationDate !== undefined || input.quotationDateBs !== undefined
+                    ? resolveAdDate(input.quotationDate, input.quotationDateBs)
+                    : null;
+                return tx.quotation.update({
+                    where: { id },
+                    data: {
+                        draftData: JSON.parse(JSON.stringify(merged)),
+                        ...(resolved ? { date: resolved.date, dateBs: resolved.bs || null } : {})
+                    }
+                });
+            }
+
+            const data = parsed.data;
+            await this.validateItems(user.companyId, data.items);
+            const party = await tx.party.findFirst({ where: { id: data.partyId, companyId: user.companyId } });
+            if (!party) throw new BadRequestException("Customer not found");
+            const resolvedDate = resolveAdDate(data.quotationDate, data.quotationDateBs);
+            const resolvedExpiry = data.expiryDate || data.expiryDateBs
+                ? resolveAdDate(data.expiryDate, data.expiryDateBs)
+                : { date: null, bs: null };
+            const taxCodes = await tx.taxCode.findMany({ where: { companyId: user.companyId } });
+            const taxMap = new Map(taxCodes.map((tax) => [tax.id, tax]));
+            const items = data.items.map((item) => {
+                const amount = new Prisma.Decimal(item.qty).mul(item.rate);
+                const tax = item.taxCodeId ? taxMap.get(item.taxCodeId) : null;
+                return { ...item, amount, taxAmount: tax ? amount.mul(tax.rate).div(100) : new Prisma.Decimal(0) };
+            });
+            const totals = this.computeTotals(items);
+            let total = totals.total;
+            const sundries = (data.sundries ?? []).map((sundry) => {
+                const amount = new Prisma.Decimal(sundry.amount);
+                total = sundry.type === "add" ? total.add(amount) : total.sub(amount);
+                return { ...sundry, amount };
+            });
+
+            await tx.quotationItem.deleteMany({ where: { quotationId: id } });
+            await tx.quotationSundry.deleteMany({ where: { quotationId: id } });
+            return tx.quotation.update({
+                where: { id },
+                data: {
+                    partyId: data.partyId,
+                    date: resolvedDate.date,
+                    dateBs: resolvedDate.bs || data.quotationDateBs || null,
+                    expiryDate: resolvedExpiry.date,
+                    expiryDateBs: resolvedExpiry.bs || data.expiryDateBs || null,
+                    referenceNo: data.referenceNo,
+                    subtotal: totals.subtotal,
+                    vatAmount: totals.vatAmount,
+                    total,
+                    memo: data.memo,
+                    additionalNote: data.notes,
+                    terms: data.terms,
+                    draftData: JSON.parse(JSON.stringify(data)),
+                    items: {
+                        create: items.map((item) => ({
+                            itemId: item.itemId,
+                            description: item.description,
+                            qty: new Prisma.Decimal(item.qty),
+                            rate: new Prisma.Decimal(item.rate),
+                            amount: item.amount,
+                            taxCodeId: item.taxCodeId,
+                            taxAmount: item.taxAmount
+                        }))
+                    },
+                    sundries: {
+                        create: sundries.map((sundry) => ({
+                            billSundryId: sundry.billSundryId,
+                            name: sundry.name,
+                            type: sundry.type,
+                            rate: sundry.rate ? new Prisma.Decimal(sundry.rate) : null,
+                            amount: sundry.amount
+                        }))
+                    }
+                },
+                include: { items: true, sundries: true }
+            });
         });
     }
 
@@ -213,9 +360,15 @@ export class QuotationsService {
 
     async updateStatus(user: AuthUser, id: string, status: QuotationStatus) {
         const quotation = await this.prisma.quotation.findFirst({
-            where: { id, companyId: user.companyId }
+            where: { id, companyId: user.companyId },
+            include: { items: true }
         });
         if (!quotation) throw new NotFoundException("Quotation not found");
+        if (status !== QuotationStatus.draft &&
+            (!quotation.partyId || quotation.items.length === 0 || quotation.subtotal === null ||
+                (quotation.draftData && !CreateQuotationSchema.safeParse(quotation.draftData).success))) {
+            throw new BadRequestException("Complete the quotation before changing its status");
+        }
         return this.prisma.quotation.update({
             where: { id },
             data: { status }
@@ -239,12 +392,20 @@ export class QuotationsService {
             include: { items: true, sundries: true }
         });
         if (!quotation) throw new NotFoundException("Quotation not found");
+        if (!quotation.partyId || quotation.items.length === 0 || quotation.items.some((item) => !item.itemId) ||
+            quotation.subtotal === null || quotation.vatAmount === null || quotation.total === null ||
+            (quotation.draftData && !CreateQuotationSchema.safeParse(quotation.draftData).success)) {
+            throw new BadRequestException("Complete the quotation before converting it");
+        }
         // if (quotation.status !== QuotationStatus.accepted) throw new BadRequestException("Only accepted quotations can be converted");
 
-        const company = await this.prisma.company.findUnique({ where: { id: user.companyId } });
+        const company = await this.prisma.company.findUnique({
+            where: { id: user.companyId },
+            include: { fiscalSessions: { where: { id: (await this.prisma.company.findFirst({ where: { id: user.companyId } }))?.activeFiscalSessionId || undefined } } }
+        });
         if (!company) throw new BadRequestException("Company not found");
-        const sequence = company.nextOrderNumber;
-        const orderNo = `${company.orderPrefix || "SO"}-${sequence}`;
+        const activeSession = company.fiscalSessions[0];
+        if (!activeSession) throw new BadRequestException("No active fiscal session found");
         const salesStatus = "draft"; // Prisma enum for SalesOrderStatus usually has draft? Check schema.
         // SalesOrderStatus: draft, open, fulfilled, cancelled. default draft.
 
@@ -260,10 +421,12 @@ export class QuotationsService {
         })));
 
         return await this.prisma.$transaction(async (tx) => {
-            await tx.company.update({
-                where: { id: company.id },
-                data: { nextOrderNumber: sequence + 1 }
+            const session = await tx.fiscalSession.update({
+                where: { id: activeSession.id },
+                data: { nextOrderNumber: { increment: 1 } }
             });
+            const suffix = normalizeFiscalYearSuffix(session.orderSuffix, session.startDate, session.endDate);
+            const orderNo = formatDocumentNumber(session.orderPrefix || "SO", session.nextOrderNumber - 1, suffix);
 
             // Need to import SalesOrderStatus or use string if compatible
             // Let's rely on Prisma types being available or just string literal "draft" | "open"

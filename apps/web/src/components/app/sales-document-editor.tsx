@@ -30,6 +30,7 @@ import { useUiState } from "@/lib/store/ui";
 import { useExcelPaste } from "@/hooks/use-excel-paste";
 import { useNextVoucherNumber } from "@/hooks/use-next-voucher-number";
 import { getCompany } from "@/lib/api/auth";
+import { useRegisterUnsavedChangesDraft } from "@/lib/unsaved-changes";
 
 import {
   Plus,
@@ -44,6 +45,7 @@ import {
   FileText,
   ChevronRight,
   ArrowLeft,
+  ClipboardCheck,
   TrendingUp,
 } from "lucide-react";
 import Link from "next/link";
@@ -52,7 +54,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { getInvoice, updateInvoiceDraft } from "@/lib/api/invoices";
 import AddBillSundryDialog from "@/components/app/add-bill-sundry-dialog";
 import { createSalesOrder, updateSalesOrder, getSalesOrder, convertToInvoice, type SalesOrderInput } from "@/lib/api/sales-orders";
-import { createQuotation, updateQuotation, getQuotation, type QuotationInput } from "@/lib/api/quotations";
+import { createQuotation, updateQuotation, updateQuotationStatus, getQuotation, type QuotationInput } from "@/lib/api/quotations";
 
 const SALES_INVOICE_DRAFT_KEY = "lekhaly.salesInvoiceSourceDraft";
 const SALES_ORDER_DRAFT_KEY = "lekhaly.salesOrderSourceDraft";
@@ -262,6 +264,7 @@ function SearchableSelect<T extends { id: string; name?: string }>(props: {
 
       <button
         type="button"
+        data-unsaved-ignore
         onClick={() => !disabled && setOpen((v) => !v)}
         onKeyDown={(e) => {
           if (props.onKeyDownCustom) {
@@ -462,6 +465,7 @@ function SalesBackButton({ router, orderMode, quotationMode }: { router: ReturnT
     >
       <button
         type="button"
+        data-unsaved-ignore
         onClick={handleBack}
         className="inline-flex h-9 items-center gap-2 rounded-full border border-slate-200 bg-white pl-3.5 pr-4 text-xs font-bold text-slate-800 shadow-sm transition-all hover:border-[rgb(var(--sales-accent-500))] hover:bg-[rgb(var(--sales-accent-50))] hover:text-[color:rgb(var(--sales-accent-700))] dark:border-zinc-700 dark:bg-zinc-900 dark:text-slate-200 dark:hover:border-[rgb(var(--sales-accent-500))] dark:hover:bg-[rgb(var(--sales-accent-950)/0.4)] dark:hover:text-[color:rgb(var(--sales-accent-400))]"
       >
@@ -479,6 +483,7 @@ function SalesBackButton({ router, orderMode, quotationMode }: { router: ReturnT
         <div className="overflow-hidden rounded-2xl border border-slate-200/90 bg-white p-1 shadow-2xl shadow-slate-900/10 dark:border-zinc-800 dark:bg-zinc-900">
           <button
             type="button"
+            data-unsaved-ignore
             onClick={() => { setOpen(false); handleRegistry(); }}
             className="flex w-full items-center gap-2.5 rounded-xl px-3.5 py-2 text-left text-xs font-bold text-slate-700 transition-colors hover:bg-[rgb(var(--sales-accent-50))] hover:text-[color:rgb(var(--sales-accent-700))] dark:text-slate-200 dark:hover:bg-[rgb(var(--sales-accent-950)/0.4)] dark:hover:text-[color:rgb(var(--sales-accent-400))]"
           >
@@ -1123,18 +1128,24 @@ function SalesDocumentContent({ mode }: { mode: DocumentMode }) {
 
   const removeSundry = (id: string) => setBillSundries((prev) => prev.filter((r) => r.id !== id));
 
-  const buildPayload = () => {
+  const buildPayload = (allowIncomplete = false) => {
     if (quotationMode) {
-      if (!form.partyId) throw new Error("Customer is required.");
-      const quotationItems = lines.filter(l => l.itemId).map((l, idx) => {
+      if (!allowIncomplete && !form.partyId) throw new Error("Customer is required.");
+      if (allowIncomplete && lines.some((line) => (line.itemId || line.qty.trim() || line.rate.trim()) &&
+        (!line.itemId || !Number.isFinite(Number(line.qty)) || Number(line.qty) <= 0 ||
+          !line.rate.trim() || !Number.isFinite(Number(line.rate)) || Number(line.rate) < 0))) {
+        throw new Error("Complete or remove the partially entered quotation line before saving; the current API cannot store incomplete lines.");
+      }
+      const quotationItems = lines.filter(l => l.itemId).flatMap((l, idx) => {
         const qty = Number(l.qty), rate = Number(l.rate);
+        if (allowIncomplete && (!Number.isFinite(qty) || qty <= 0 || !Number.isFinite(rate) || rate < 0)) return [];
         if (!Number.isFinite(qty) || qty <= 0) throw new Error(`Line ${idx + 1}: Quantity must be greater than zero.`);
         if (!Number.isFinite(rate) || rate < 0) throw new Error(`Line ${idx + 1}: Rate is required.`);
-        return { itemId: l.itemId, description: l.description || undefined, qty, rate, taxCodeId: l.taxCodeIds?.[0] };
+        return [{ itemId: l.itemId, description: l.description || undefined, qty, rate, taxCodeId: l.taxCodeIds?.[0] }];
       });
-      if (!quotationItems.length) throw new Error("Add at least one item line.");
-      const payload: QuotationInput = {
-        partyId: form.partyId,
+      if (!allowIncomplete && !quotationItems.length) throw new Error("Add at least one item line.");
+      const payload = {
+        ...(form.partyId ? { partyId: form.partyId } : {}),
         quotationDate: form.invoiceDate.ad || undefined,
         quotationDateBs: form.invoiceDate.bs || undefined,
         expiryDate: form.dueDate.ad || undefined,
@@ -1146,18 +1157,24 @@ function SalesDocumentContent({ mode }: { mode: DocumentMode }) {
         terms: form.termsOverrideEnabled ? form.termsText : undefined,
         items: quotationItems,
         sundries: billSundryComputed.rows.filter(r => r.id !== "vat" && Math.abs(r.amount) > 0.01).map(r => ({ billSundryId: r.sundryId, name: r.name, type: r.type, rate: Number(r.ratePct) || null, amount: r.amount })),
-      };
+      } as unknown as QuotationInput;
       return payload;
     }
-    if (!form.partyId || !form.receivableAccountId) {
+    if (!allowIncomplete && (!form.partyId || !form.receivableAccountId)) {
       throw new Error("Customer and receivable account are required.");
+    }
+    if (allowIncomplete && lines.some((line) => (line.itemId || line.qty.trim() || line.rate.trim()) &&
+      (!line.itemId || !Number.isFinite(Number(line.qty)) || Number(line.qty) <= 0 ||
+        !line.rate.trim() || !Number.isFinite(Number(line.rate)) || Number(line.rate) < 0))) {
+      throw new Error("Complete or remove the partially entered invoice line before saving; the current API cannot store incomplete lines.");
     }
     const payloadItems = lines
       .filter((l) => l.itemId)
-      .map((l, idx) => {
+      .flatMap((l, idx) => {
         const qty = Number(l.qty);
         const rate = Number(l.rate);
 
+        if (allowIncomplete && (isNaN(qty) || qty <= 0 || !l.rate.trim() || !Number.isFinite(rate) || rate < 0)) return [];
         if (isNaN(qty) || qty <= 0) {
           throw new Error(`Line ${idx + 1}: Quantity must be greater than zero.`);
         }
@@ -1169,7 +1186,7 @@ function SalesDocumentContent({ mode }: { mode: DocumentMode }) {
         const tracksStock = Boolean(
           item && item.type !== "services" && item.trackInventory !== false && inventorySettings?.inventoryTrackingEnabled
         );
-        if (tracksStock && !inventorySettings?.allowNegativeStock && qty > Number(item?.stock ?? 0)) {
+        if (!allowIncomplete && tracksStock && !inventorySettings?.allowNegativeStock && qty > Number(item?.stock ?? 0)) {
           throw new Error(`Line ${idx + 1}: Quantity exceeds available stock (${item?.stock ?? 0}).`);
         }
         const tracked = !form.stockDispatchId && item && item.type !== "services" && item.trackInventory !== false && inventorySettings?.inventoryTrackingEnabled;
@@ -1177,23 +1194,23 @@ function SalesDocumentContent({ mode }: { mode: DocumentMode }) {
           .split(/[\n,]+/)
           .map((serial) => serial.trim())
           .filter(Boolean);
-        if (tracked && inventorySettings?.requireWarehouseOnMovements && !l.warehouseId && !inventorySettings.defaultWarehouseId && !form.stockDispatchId) {
+        if (!allowIncomplete && tracked && inventorySettings?.requireWarehouseOnMovements && !l.warehouseId && !inventorySettings.defaultWarehouseId && !form.stockDispatchId) {
           throw new Error(`Line ${idx + 1}: Warehouse is required.`);
         }
-        if (tracked && item?.tracksBatch && !l.batchNo?.trim()) {
+        if (!allowIncomplete && tracked && item?.tracksBatch && !l.batchNo?.trim()) {
           throw new Error(`Line ${idx + 1}: Batch number is required.`);
         }
-        if (tracked && item?.tracksLot && !l.lotNo?.trim()) {
+        if (!allowIncomplete && tracked && item?.tracksLot && !l.lotNo?.trim()) {
           throw new Error(`Line ${idx + 1}: Lot number is required.`);
         }
-        if (tracked && item?.tracksExpiry && !l.expiryDate && !l.expiryDateBs) {
+        if (!allowIncomplete && tracked && item?.tracksExpiry && !l.expiryDate && !l.expiryDateBs) {
           throw new Error(`Line ${idx + 1}: Expiry date is required.`);
         }
-        if (tracked && item?.isSerialized && serialNumbers.length !== qty) {
+        if (!allowIncomplete && tracked && item?.isSerialized && serialNumbers.length !== qty) {
           throw new Error(`Line ${idx + 1}: Enter ${qty} serial number(s).`);
         }
 
-        return {
+        return [{
           itemId: l.itemId,
           taxCodeIds: selectedTaxIds(l),
           qty,
@@ -1206,19 +1223,19 @@ function SalesDocumentContent({ mode }: { mode: DocumentMode }) {
           expiryDate: l.expiryDate || undefined,
           expiryDateBs: l.expiryDateBs || undefined,
           serialNumbers: serialNumbers.length ? serialNumbers : undefined,
-        };
+        }];
       });
 
-    if (!payloadItems.length) throw new Error("Add at least one item line.");
+    if (!allowIncomplete && !payloadItems.length) throw new Error("Add at least one item line.");
 
     return {
       type: "sales" as const,
-      partyId: form.partyId,
+      ...(form.partyId ? { partyId: form.partyId } : {}),
       date: form.invoiceDate.ad || undefined,
       dateBs: form.invoiceDate.bs || undefined,
       dueDate: form.dueDate.ad || undefined,
       dueDateBs: form.dueDate.bs || undefined,
-      receivableAccountId: form.receivableAccountId,
+      ...(form.receivableAccountId ? { receivableAccountId: form.receivableAccountId } : {}),
       paymentMethodId: form.paymentMethodId || undefined,
       saleTypeId: form.saleTypeId || undefined,
       salesType: form.salesType,
@@ -1239,20 +1256,27 @@ function SalesDocumentContent({ mode }: { mode: DocumentMode }) {
   };
 
   const saveOrder = async (confirm: boolean) => {
-    if (orderRequest.current || !isEditMode) return;
+    if (orderRequest.current || !isEditMode) return false;
     orderRequest.current = true;
     const setBusy = confirm ? setSending : setLoading;
     setBusy(true);
     setError(null);
     setSuccess(null);
     try {
-      if (!form.partyId) throw new Error("Select a customer.");
+      if (confirm && !form.partyId) throw new Error("Select a customer.");
       if (!form.invoiceDate.ad && !form.invoiceDate.bs) throw new Error("Enter the order date.");
-      if (lines.some(line => !line.itemId && !line.description && (line.qty.trim() || line.rate.trim()))) {
+      if (confirm && lines.some(line => !line.itemId && !line.description && (line.qty.trim() || line.rate.trim()))) {
         throw new Error("Select an item for each line with a quantity or rate.");
       }
-      const orderItems = lines.filter(line => line.itemId || line.description);
-      if (!orderItems.length) throw new Error("Add at least one item.");
+      const orderItems = lines.filter(line => confirm
+        ? line.itemId || line.description
+        : line.itemId && Number(line.qty) > 0 && line.rate.trim() && Number.isFinite(Number(line.rate)) && Number(line.rate) >= 0);
+      if (!confirm && lines.some((line) => (line.itemId || line.description || line.qty.trim() || line.rate.trim()) &&
+        (!line.itemId || !Number.isFinite(Number(line.qty)) || Number(line.qty) <= 0 ||
+          !line.rate.trim() || !Number.isFinite(Number(line.rate)) || Number(line.rate) < 0))) {
+        throw new Error("Complete or remove the partially entered order line before saving; the current API cannot store incomplete lines.");
+      }
+      if (confirm && !orderItems.length) throw new Error("Add at least one item.");
       const items: SalesOrderInput["items"] = orderItems.map((line, index) => {
         const qty = Number(line.qty);
         const rate = Number(line.rate);
@@ -1275,9 +1299,9 @@ function SalesDocumentContent({ mode }: { mode: DocumentMode }) {
           serialNumbers,
         };
       });
-      const payload: SalesOrderInput = {
+      const payload = {
         status: confirm || invoiceStatus === "open" ? "open" : "draft",
-        partyId: form.partyId,
+        ...(form.partyId ? { partyId: form.partyId } : {}),
         orderDate: form.invoiceDate.ad || undefined,
         orderDateBs: form.invoiceDate.bs || undefined,
         expectedDelivery: form.dueDate.ad || undefined,
@@ -1300,7 +1324,7 @@ function SalesDocumentContent({ mode }: { mode: DocumentMode }) {
             rate: Number(row.ratePct) || null,
             amount: row.amount
           })),
-      };
+      } as SalesOrderInput;
       if (payload.sundries?.some(row => !row.name)) throw new Error("Select a bill sundry for each adjustment.");
       let saved: any;
       if (orderId) {
@@ -1329,8 +1353,10 @@ function SalesDocumentContent({ mode }: { mode: DocumentMode }) {
       setSuccess(confirm ? `Confirmed ${saved.orderNo || "sales order"}.` : `Saved ${saved.orderNo || "sales order"}.`);
       window.lekhalyUnsavedChanges?.clear();
       if (!orderId) router.replace(`/sales-orders/create?id=${id}`);
+      return true;
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unable to save the sales order.");
+      return false;
     } finally {
       orderRequest.current = false;
       setBusy(false);
@@ -1357,6 +1383,7 @@ function SalesDocumentContent({ mode }: { mode: DocumentMode }) {
   };
 
   const onSave = async () => {
+    if (loading) return false;
     if (orderMode) return saveOrder(false);
     setError(null);
     setSuccess(null);
@@ -1366,9 +1393,9 @@ function SalesDocumentContent({ mode }: { mode: DocumentMode }) {
       let res: any;
       if (quotationMode) {
         if (editId) {
-          res = await updateQuotation(editId, buildPayload());
+          res = await updateQuotation(editId, buildPayload(true) as QuotationInput);
         } else {
-          const payload = buildPayload();
+          const payload = buildPayload(true) as QuotationInput;
           const fingerprint = JSON.stringify(payload);
           if (quotationCreateKey.current?.fingerprint !== fingerprint) {
             quotationCreateKey.current = { fingerprint, key: crypto.randomUUID() };
@@ -1383,38 +1410,76 @@ function SalesDocumentContent({ mode }: { mode: DocumentMode }) {
           quotationCreateKey.current = null;
         }
       } else if (editId) {
-        res = await updateInvoiceDraft(editId, buildPayload() as any);
+        res = await updateInvoiceDraft(editId, buildPayload(true) as any);
       } else {
-        res = await createInvoiceDraft(buildPayload() as any);
+        res = await createInvoiceDraft(buildPayload(true) as any);
       }
       if (isOfflineQueuedResponse(res)) {
-        setSuccess(res.message);
-        window.lekhalyUnsavedChanges?.clear();
-        return;
+        throw new Error(res.message);
       }
       const id = res?.id ?? res?.invoiceId ?? res?.data?.id;
+      if (!id) throw new Error("The draft could not be saved.");
       setSuccess(id ? `Saved draft: ${id}` : "Saved draft.");
       window.lekhalyUnsavedChanges?.clear();
       if (!editId && id) {
         router.replace(quotationMode ? `/quotations/create?id=${id}` : `/sales/create?id=${id}`);
       }
+      return true;
     } catch (e: any) {
       setError(e?.message ?? "Something went wrong.");
+      return false;
     } finally {
       setLoading(false);
     }
   };
 
-  React.useEffect(() => {
-    window.lekhalySaveDraftBeforeLeave = onSave;
-    return () => {
-      if (window.lekhalySaveDraftBeforeLeave === onSave) delete window.lekhalySaveDraftBeforeLeave;
-    };
-  }, [onSave]);
+  useRegisterUnsavedChangesDraft(onSave);
 
   const onPost = async () => {
     if (orderMode) return saveOrder(true);
-    if (quotationMode) return onSave();
+    if (quotationMode) {
+      const editId = searchParams.get("id");
+      let savedId: string | undefined;
+      setError(null);
+      setSuccess(null);
+      setSending(true);
+      try {
+        const payload = buildPayload(false) as QuotationInput;
+        let saved: any;
+        if (editId) {
+          saved = await updateQuotation(editId, payload);
+        } else {
+          const fingerprint = JSON.stringify(payload);
+          if (quotationCreateKey.current?.fingerprint !== fingerprint) {
+            quotationCreateKey.current = { fingerprint, key: crypto.randomUUID() };
+          }
+          try {
+            saved = await createQuotation(payload, quotationCreateKey.current.key);
+          } catch (err: any) {
+            if (err?.status === 409) throw new Error("Idempotency conflict: this key was reused for a changed quotation. Start a new operation.");
+            if (err?.status === 400) throw new Error(err.message || "A valid Idempotency-Key is required.");
+            throw err;
+          }
+          quotationCreateKey.current = null;
+        }
+        const id = saved?.id ?? saved?.data?.id ?? editId;
+        if (!id) throw new Error("The quotation could not be saved before posting.");
+        savedId = id;
+        const posted = await updateQuotationStatus(id, "sent");
+        if (!editId) router.replace(`/quotations/create?id=${id}`);
+        setInvoiceStatus(posted?.status ?? "sent");
+        setForm(current => ({ ...current, invoiceNoDisplay: posted?.quotationNo ?? saved?.quotationNo ?? current.invoiceNoDisplay }));
+        setIsEditMode(false);
+        window.lekhalyUnsavedChanges?.clear();
+        setSuccess(`Quotation posted successfully: ${posted?.quotationNo ?? saved?.quotationNo ?? id}`);
+      } catch (e: any) {
+        if (!editId && savedId) router.replace(`/quotations/create?id=${savedId}`);
+        setError(e?.message ?? "Unable to post the quotation.");
+      } finally {
+        setSending(false);
+      }
+      return;
+    }
     setError(null);
     setSuccess(null);
     setSending(true);
@@ -1462,7 +1527,7 @@ function SalesDocumentContent({ mode }: { mode: DocumentMode }) {
         <div className="flex items-center justify-between mb-6">
           <div className="flex items-center gap-4">
             <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[rgb(var(--sales-accent-600))] text-white shadow-xl shadow-[rgb(var(--sales-accent-500)/0.2)]">
-              <TrendingUp className="h-6 w-6" />
+              {orderMode ? <ClipboardCheck className="h-6 w-6" /> : <TrendingUp className="h-6 w-6" />}
             </div>
             <div>
               <h1 className="text-2xl font-bold italic tracking-tight text-slate-900 dark:text-slate-100">
@@ -1590,20 +1655,20 @@ function SalesDocumentContent({ mode }: { mode: DocumentMode }) {
                     className="mt-2"
                     buttonClassName={cn(
                       "h-11 rounded-2xl bg-white dark:bg-zinc-900 border-slate-200 dark:border-zinc-700",
-                      (!form.paymentMethodId && isEditMode) ? "pr-[80px]" : "pr-4"
+                      isEditMode ? "pr-[160px]" : "pr-4"
                     )}
                     disabled={!isEditMode}
                     onEnterNext={() => safeFocus(memoRef.current)}
                     onAdd={() => setAddPaymentMethodOpen(true)}
                   />
-                  {!form.paymentMethodId && isEditMode && (
+                  {isEditMode && (
                     <Button
                       type="button"
                       onClick={() => setAddPaymentMethodOpen(true)}
                       className="absolute right-2 top-[calc(50%+4px)] -translate-y-1/2 h-7 rounded-full px-3 text-[10px] bg-[rgb(var(--sales-accent-600))] text-white border-none hover:bg-[rgb(var(--sales-accent-700))] shadow-sm transition-all active:scale-95"
                     >
                       <Plus className="mr-1.5 h-3 w-3" />
-                      New
+                      Add Payment Method
                     </Button>
                   )}
                 </div>
@@ -1715,20 +1780,20 @@ function SalesDocumentContent({ mode }: { mode: DocumentMode }) {
                   safeFocus(sundryRefs.current.select[0]);
                 }
               }}
-              buttonClassName={cn("h-12 rounded-2xl bg-white dark:bg-slate-900", (!form.partyId && isEditMode) ? "pr-[160px]" : "pr-4")}
+              buttonClassName={cn("h-12 rounded-2xl bg-white dark:bg-slate-900", isEditMode ? "pr-[160px]" : "pr-4")}
               disabled={!isEditMode}
               fallbackLabel={form.partyName}
               onAdd={() => setAddCustomerOpen(true)}
             />
 
-            {!form.partyId && isEditMode && (
+            {isEditMode && (
               <Button
                 type="button"
                 onClick={() => setAddCustomerOpen(true)}
                 className="absolute right-2 top-1/2 -translate-y-1/2 h-10 rounded-full px-4 text-xs bg-[rgb(var(--sales-accent-600))] text-white hover:bg-[rgb(var(--sales-accent-700))] border-none shadow-lg shadow-[rgb(var(--sales-accent-500)/0.2)] transition-all active:scale-95 font-bold uppercase tracking-widest"
               >
                 <Plus className="mr-2 h-3.5 w-3.5" />
-                New Customer
+                Add Customer
               </Button>
             )}
             {parties.find((party) => party.id === form.partyId) && (() => {
@@ -1828,13 +1893,13 @@ function SalesDocumentContent({ mode }: { mode: DocumentMode }) {
                               buttonClassName="h-11 rounded-2xl bg-white dark:bg-slate-900 pr-[100px]"
                               onAdd={() => { setActiveLineIdx(idx); setAddItemOpen(true); }}
                             />
-                            {!line.itemId && isEditMode && (
+                            {isEditMode && (
                               <Button
                                 type="button"
                                 onClick={() => { setActiveLineIdx(idx); setAddItemOpen(true); }}
                                 className="absolute right-1.5 top-1/2 -translate-y-1/2 h-8 rounded-xl px-3 text-[10px] font-medium bg-[rgb(var(--sales-accent-600))] text-white border-none hover:bg-[rgb(var(--sales-accent-700))] transition-all active:scale-95"
                               >
-                                <Plus className="mr-1 h-3 w-3" /> Add item
+                                <Plus className="mr-1 h-3 w-3" /> Add Item
                               </Button>
                             )}
                             {line.description && (
@@ -2542,6 +2607,7 @@ function SalesDocumentContent({ mode }: { mode: DocumentMode }) {
                   ) : (
                     <div className="flex items-center gap-3">
                       <Button
+                        data-unsaved-ignore
                         onClick={onPrint}
                         className="flex-1 md:flex-none rounded-2xl h-12 px-6 font-bold text-xs uppercase tracking-widest transition-all active:scale-95 bg-[rgb(var(--sales-accent-600))] text-white hover:bg-[rgb(var(--sales-accent-700))] border-none"
                       >
@@ -2549,6 +2615,7 @@ function SalesDocumentContent({ mode }: { mode: DocumentMode }) {
                         Print
                       </Button>
                       <Button
+                        data-unsaved-ignore
                         onClick={onPreview}
                         className="flex-1 md:flex-none rounded-2xl h-12 px-6 font-bold text-xs uppercase tracking-widest transition-all active:scale-95 bg-[rgb(var(--sales-accent-600))] text-white hover:bg-[rgb(var(--sales-accent-700))] border-none"
                       >
@@ -2557,6 +2624,7 @@ function SalesDocumentContent({ mode }: { mode: DocumentMode }) {
                       </Button>
                       {orderMode && orderLoaded && (linkedInvoice || invoiceStatus !== "cancelled") && (
                         <Button
+                          data-unsaved-ignore
                           onClick={openOrderInvoice}
                           disabled={sending}
                           className="flex-1 md:flex-none rounded-2xl h-12 px-6 font-bold text-xs uppercase tracking-widest transition-all active:scale-95 bg-[rgb(var(--sales-accent-600))] text-white hover:bg-[rgb(var(--sales-accent-700))] border-none"

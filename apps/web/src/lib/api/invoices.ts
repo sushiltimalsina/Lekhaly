@@ -89,7 +89,7 @@ export async function voidInvoice(id: string) {
   });
 }
 
-export async function listInvoices(params?: {
+export type InvoiceListParams = {
   type?: string;
   status?: string;
   q?: string;
@@ -97,12 +97,31 @@ export async function listInvoices(params?: {
   to?: Date | string;
   skip?: number;
   take?: number
-}) {
+};
+
+export async function listInvoices(params?: InvoiceListParams) {
   return apiRequest<any>({
     method: "GET",
     path: "/invoices",
     query: params as any,
   });
+}
+
+export async function listAllInvoices(params?: Omit<InvoiceListParams, "skip" | "take">) {
+  const take = 100;
+  const invoices: any[] = [];
+  let skip = 0;
+
+  while (true) {
+    const result = await listInvoices({ ...params, skip, take });
+    const pageRows = Array.isArray(result) ? result : result?.data ?? result?.items;
+    if (!Array.isArray(pageRows)) throw new Error("Invoice list response was invalid.");
+
+    invoices.push(...pageRows);
+    if (pageRows.length === 0 || pageRows.length < take) return invoices;
+
+    skip += pageRows.length;
+  }
 }
 
 export async function getInvoice(id: string) {

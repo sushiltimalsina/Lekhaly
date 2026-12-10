@@ -5,22 +5,23 @@ import { usePathname, useRouter } from "next/navigation";
 import { Button, Card, CardContent } from "@lekhaly/ui";
 import { AlertTriangle } from "lucide-react";
 
-declare global {
-  interface Window {
-    lekhalyUnsavedChanges?: {
-      requestNavigation: (onContinue: () => void) => boolean;
-      markDirty: () => void;
-      clear: () => void;
-      isDirty: () => boolean;
-    };
-    lekhalySaveDraftBeforeLeave?: () => Promise<void> | void;
-  }
-}
-
 function isGuardedRoute(pathname: string) {
-  if (!pathname || pathname.startsWith("/reports/")) return false;
   const segments = pathname.split("/").filter(Boolean);
-  return segments.some((segment) => ["create", "new", "edit", "view"].includes(segment));
+  const route = segments.join("/");
+  return [
+    "sales/create",
+    "sales/return/create",
+    "sales-return/create",
+    "purchase/create",
+    "purchase-return/create",
+    "payments/create",
+    "receipts/create",
+    "journals/create",
+    "contras/create",
+    "sales-orders/create",
+    "purchase-orders/create",
+    "quotations/create",
+  ].some((prefix) => route === prefix || route.startsWith(`${prefix}/`));
 }
 
 function isFormTarget(target: EventTarget | null) {
@@ -56,39 +57,61 @@ export default function UnsavedChangesGuard() {
   const [dirty, setDirty] = React.useState(false);
   const [pendingAction, setPendingAction] = React.useState<(() => void) | null>(null);
   const [savingDraft, setSavingDraft] = React.useState(false);
+  const [draftSaveError, setDraftSaveError] = React.useState("");
+  const dirtyRef = React.useRef(false);
 
   React.useEffect(() => {
+    dirtyRef.current = false;
     setDirty(false);
     setPendingAction(null);
+    setDraftSaveError("");
   }, [pathname]);
 
   React.useEffect(() => {
     if (!active) return;
 
-    const markDirty = (event: Event) => {
-      if (isFormTarget(event.target)) setDirty(true);
+    const markDirty = () => {
+      dirtyRef.current = true;
+      setDirty(true);
+    };
+    const onFormChange = (event: Event) => {
+      if (isFormTarget(event.target)) markDirty();
+    };
+    const onFormControlClick = (event: MouseEvent) => {
+      if (!(event.target instanceof HTMLElement)) return;
+      if (event.target.closest("[data-unsaved-ignore], [data-unsaved-guard-modal]")) return;
+      if (event.target.closest("button, [role='option'], [role='radio'], [role='checkbox']")) markDirty();
     };
 
-    document.addEventListener("input", markDirty, true);
-    document.addEventListener("change", markDirty, true);
+    document.addEventListener("input", onFormChange, true);
+    document.addEventListener("change", onFormChange, true);
+    document.addEventListener("click", onFormControlClick, true);
     return () => {
-      document.removeEventListener("input", markDirty, true);
-      document.removeEventListener("change", markDirty, true);
+      document.removeEventListener("input", onFormChange, true);
+      document.removeEventListener("change", onFormChange, true);
+      document.removeEventListener("click", onFormControlClick, true);
     };
   }, [active]);
 
   React.useEffect(() => {
     window.lekhalyUnsavedChanges = {
       requestNavigation: (onContinue) => {
-        if (!active || !dirty) return true;
+        if (!active || !dirtyRef.current) return true;
+        setDraftSaveError("");
         setPendingAction(() => onContinue);
         return false;
       },
       markDirty: () => {
-        if (active) setDirty(true);
+        if (active) {
+          dirtyRef.current = true;
+          setDirty(true);
+        }
       },
-      clear: () => setDirty(false),
-      isDirty: () => active && dirty
+      clear: () => {
+        dirtyRef.current = false;
+        setDirty(false);
+      },
+      isDirty: () => active && dirtyRef.current
     };
 
     return () => {
@@ -100,7 +123,7 @@ export default function UnsavedChangesGuard() {
 
   React.useEffect(() => {
     const onBeforeUnload = (event: BeforeUnloadEvent) => {
-      if (!active || !dirty) return;
+      if (!active || !dirtyRef.current) return;
       event.preventDefault();
       event.returnValue = "";
     };
@@ -110,10 +133,11 @@ export default function UnsavedChangesGuard() {
 
   React.useEffect(() => {
     const onClick = (event: MouseEvent) => {
-      if (!active || !dirty || event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      if (!active || !dirtyRef.current || event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
       const url = findInternalAnchor(event.target);
       if (!url) return;
       event.preventDefault();
+      setDraftSaveError("");
       setPendingAction(() => () => router.push(`${url.pathname}${url.search}${url.hash}`));
     };
 
@@ -125,8 +149,8 @@ export default function UnsavedChangesGuard() {
   const canSaveDraft = typeof window !== "undefined" && typeof window.lekhalySaveDraftBeforeLeave === "function";
 
   return (
-    <div className="fixed inset-0 z-[100] flex items-center justify-center p-4">
-      <div className="fixed inset-0 bg-black/60 backdrop-blur-2xl" onClick={() => setPendingAction(null)} />
+    <div data-unsaved-guard-modal className="fixed inset-0 z-[100] flex items-center justify-center p-4">
+      <div className="fixed inset-0 bg-black/60 backdrop-blur-2xl" onClick={() => { if (!savingDraft) setPendingAction(null); }} />
       <Card className="relative w-full max-w-md border-border bg-card shadow-2xl">
         <CardContent className="p-5">
           <div className="flex flex-col items-center text-center">
@@ -138,11 +162,12 @@ export default function UnsavedChangesGuard() {
               <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
                 This page has changes that have not been saved. You can keep editing or discard the changes and leave this page.
               </p>
+              {draftSaveError && <p role="alert" className="mt-3 text-sm font-medium text-red-600 dark:text-red-400">{draftSaveError}</p>}
             </div>
           </div>
           <div className="mt-6 space-y-3">
             <div className="flex flex-wrap justify-center gap-3">
-              <Button variant="outline" onClick={() => setPendingAction(null)} disabled={savingDraft} className="rounded-xl">
+              <Button variant="outline" onClick={() => { setDraftSaveError(""); setPendingAction(null); }} disabled={savingDraft} className="rounded-xl">
                 Keep Editing
               </Button>
               {canSaveDraft && (
@@ -150,11 +175,19 @@ export default function UnsavedChangesGuard() {
                   onClick={async () => {
                     const action = pendingAction;
                     setSavingDraft(true);
+                    setDraftSaveError("");
                     try {
-                      await window.lekhalySaveDraftBeforeLeave?.();
+                      const saved = await window.lekhalySaveDraftBeforeLeave?.();
+                      if (saved !== true) {
+                        setDraftSaveError("The draft could not be saved. Correct the form errors and try again.");
+                        return;
+                      }
+                      dirtyRef.current = false;
                       setDirty(false);
                       setPendingAction(null);
                       window.setTimeout(action, 0);
+                    } catch (error) {
+                      setDraftSaveError(error instanceof Error ? error.message : "The draft could not be saved. Correct the form errors and try again.");
                     } finally {
                       setSavingDraft(false);
                     }
@@ -169,6 +202,7 @@ export default function UnsavedChangesGuard() {
             <Button
               onClick={() => {
                 const action = pendingAction;
+                dirtyRef.current = false;
                 setDirty(false);
                 setPendingAction(null);
                 window.setTimeout(action, 0);

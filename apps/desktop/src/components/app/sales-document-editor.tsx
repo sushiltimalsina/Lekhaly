@@ -6,6 +6,7 @@ import { addCreditDays, lineTaxes, roundMoney, type DocumentTaxCode } from "@/li
 import * as React from "react";
 import { createPortal } from "react-dom";
 import PageHeader from "@/components/app/page-header";
+import { useRegisterSaveDraftBeforeLeave } from "@/components/app/unsaved-changes";
 import DualDateInput from "@/components/app/dual-date-input";
 import { Input } from "@lekhaly/ui";
 import { Button } from "@lekhaly/ui";
@@ -44,6 +45,7 @@ import {
   FileText,
   ChevronRight,
   ArrowLeft,
+  ClipboardCheck,
   TrendingUp,
 } from "lucide-react";
 import { Link } from "react-router-dom";
@@ -52,7 +54,7 @@ import { useNavigate, useSearchParams } from "react-router-dom";
 import { getInvoice, updateInvoiceDraft } from "@/lib/api/invoices";
 import AddBillSundryDialog from "@/components/app/add-bill-sundry-dialog";
 import { createSalesOrder, updateSalesOrder, getSalesOrder, convertToInvoice, type SalesOrderInput } from "@/lib/api/sales-orders";
-import { createQuotation, updateQuotation, getQuotation, type QuotationInput } from "@/lib/api/quotations";
+import { createQuotation, updateQuotation, updateQuotationStatus, getQuotation, type QuotationInput } from "@/lib/api/quotations";
 
 const SALES_INVOICE_DRAFT_KEY = "lekhaly.salesInvoiceSourceDraft";
 const SALES_ORDER_DRAFT_KEY = "lekhaly.salesOrderSourceDraft";
@@ -1061,6 +1063,7 @@ function SalesDocumentContent({ mode }: { mode: DocumentMode }) {
   const total = itemsSubtotal + billSundryComputed.net + taxesEmitted.reduce((sum, line) => sum + line.added, 0);
 
   const updateLine = (idx: number, patch: Partial<Line>) => {
+    window.lekhalyUnsavedChanges?.markDirty();
     if (patch.itemId) {
       const item = items.find(it => it.id === patch.itemId);
       if (item) {
@@ -1083,6 +1086,7 @@ function SalesDocumentContent({ mode }: { mode: DocumentMode }) {
   const [pendingFocusIndex, setPendingFocusIndex] = React.useState<number | null>(null);
 
   const addLine = () => {
+    window.lekhalyUnsavedChanges?.markDirty();
     setLines((prev) => {
       setPendingFocusIndex(prev.length);
       return [...prev, { itemId: "", qty: "", rate: "", unit: "", description: "", warehouseId: inventorySettings?.defaultWarehouseId || "" }];
@@ -1100,45 +1104,56 @@ function SalesDocumentContent({ mode }: { mode: DocumentMode }) {
     }
   }, [lines, pendingFocusIndex]);
 
-  const removeLine = (idx: number) => setLines((prev) => prev.filter((_, i) => i !== idx));
+  const removeLine = (idx: number) => {
+    window.lekhalyUnsavedChanges?.markDirty();
+    setLines((prev) => prev.filter((_, i) => i !== idx));
+  };
 
-  const updateSundry = (id: string, patch: Partial<BillSundryRow>) =>
+  const updateSundry = (id: string, patch: Partial<BillSundryRow>) => {
+    window.lekhalyUnsavedChanges?.markDirty();
     setBillSundries((prev) => prev.map((r) => (r.id === id ? { ...r, ...patch } : r)));
+  };
 
-  const addSundry = () =>
+  const addSundry = () => {
+    window.lekhalyUnsavedChanges?.markDirty();
     setBillSundries((prev) => [
       ...prev,
       { id: crypto.randomUUID(), name: "", type: "add", ratePct: "0" },
     ]);
+  };
 
-  const removeSundry = (id: string) => setBillSundries((prev) => prev.filter((r) => r.id !== id));
+  const removeSundry = (id: string) => {
+    window.lekhalyUnsavedChanges?.markDirty();
+    setBillSundries((prev) => prev.filter((r) => r.id !== id));
+  };
 
-  const buildPayload = () => {
+  const buildPayload = (allowIncompleteDraft = false) => {
     if (quotationMode) {
-      if (!form.partyId) throw new Error("Customer is required.");
-      const quotationItems = lines.filter(l => l.itemId).map((l, idx) => {
-        const qty = Number(l.qty), rate = Number(l.rate);
-        if (!Number.isFinite(qty) || qty <= 0) throw new Error(`Line ${idx + 1}: Quantity must be greater than zero.`);
-        if (!Number.isFinite(rate) || rate < 0) throw new Error(`Line ${idx + 1}: Rate is required.`);
-        return { itemId: l.itemId, description: l.description || undefined, qty, rate, taxCodeId: l.taxCodeIds?.[0] };
+      if (!allowIncompleteDraft && !form.partyId) throw new Error("Customer is required.");
+      const quotationItems = lines.filter(l => l.itemId || l.description || l.qty.trim() || l.rate.trim()).map((l, idx) => {
+        const qty = l.qty.trim() && Number.isFinite(Number(l.qty)) ? Number(l.qty) : undefined;
+        const rate = l.rate.trim() && Number.isFinite(Number(l.rate)) ? Number(l.rate) : undefined;
+        if (!allowIncompleteDraft && (qty == null || qty <= 0)) throw new Error(`Line ${idx + 1}: Quantity must be greater than zero.`);
+        if (!allowIncompleteDraft && (rate == null || rate < 0)) throw new Error(`Line ${idx + 1}: Rate is required.`);
+        return { itemId: l.itemId || undefined, description: l.description || undefined, qty, rate, taxCodeId: l.taxCodeIds?.[0] };
       });
-      if (!quotationItems.length) throw new Error("Add at least one item line.");
-      const payload: QuotationInput = { partyId: form.partyId, quotationDate: form.invoiceDate.ad || undefined, quotationDateBs: form.invoiceDate.bs || undefined, expiryDate: form.dueDate.ad || undefined, expiryDateBs: form.dueDate.bs || undefined, referenceNo: form.referenceNo || undefined, salesType: form.salesType, memo: form.memo || undefined, notes: form.notes || undefined, terms: form.termsOverrideEnabled ? form.termsText : undefined, items: quotationItems, sundries: billSundryComputed.rows.filter(r => r.id !== "vat" && Math.abs(r.amount) > 0.01).map(r => ({ billSundryId: r.sundryId, name: r.name, type: r.type, rate: Number(r.ratePct) || null, amount: r.amount })) };
+      if (!allowIncompleteDraft && !quotationItems.length) throw new Error("Add at least one item line.");
+      const payload: QuotationInput = { partyId: form.partyId || undefined as any, quotationDate: form.invoiceDate.ad || undefined, quotationDateBs: form.invoiceDate.bs || undefined, expiryDate: form.dueDate.ad || undefined, expiryDateBs: form.dueDate.bs || undefined, referenceNo: form.referenceNo || undefined, salesType: form.salesType, memo: form.memo || undefined, notes: form.notes || undefined, terms: form.termsOverrideEnabled ? form.termsText : undefined, items: quotationItems as any, sundries: billSundryComputed.rows.filter(r => r.id !== "vat" && Math.abs(r.amount) > 0.01).map(r => ({ billSundryId: r.sundryId, name: r.name, type: r.type, rate: Number(r.ratePct) || null, amount: r.amount })) };
       return payload;
     }
-    if (!form.partyId || !form.receivableAccountId) {
+    if (!allowIncompleteDraft && (!form.partyId || !form.receivableAccountId)) {
       throw new Error("Customer and receivable account are required.");
     }
     const payloadItems = lines
-      .filter((l) => l.itemId)
+      .filter((l) => l.itemId || l.description || l.qty.trim() || l.rate.trim())
       .map((l, idx) => {
-        const qty = Number(l.qty);
-        const rate = Number(l.rate);
+        const qty = l.qty.trim() && Number.isFinite(Number(l.qty)) ? Number(l.qty) : undefined;
+        const rate = l.rate.trim() && Number.isFinite(Number(l.rate)) ? Number(l.rate) : undefined;
 
-        if (isNaN(qty) || qty <= 0) {
+        if (!allowIncompleteDraft && (qty == null || qty <= 0)) {
           throw new Error(`Line ${idx + 1}: Quantity must be greater than zero.`);
         }
-        if (!l.rate.trim() || !Number.isFinite(rate) || (fromOrder ? rate < 0 : rate <= 0)) {
+        if (!allowIncompleteDraft && (rate == null || (fromOrder ? rate < 0 : rate <= 0))) {
           throw new Error(`Line ${idx + 1}: Rate is required and must be greater than zero.`);
         }
 
@@ -1149,7 +1164,7 @@ function SalesDocumentContent({ mode }: { mode: DocumentMode }) {
           item.trackInventory !== false &&
           inventorySettings?.inventoryTrackingEnabled
         );
-        if (tracksStock && !inventorySettings?.allowNegativeStock && qty > Number(item?.stock ?? 0)) {
+        if (!allowIncompleteDraft && tracksStock && !inventorySettings?.allowNegativeStock && qty! > Number(item?.stock ?? 0)) {
           throw new Error(`Line ${idx + 1}: Quantity exceeds available stock (${item?.stock ?? 0}).`);
         }
         const tracked = !form.stockDispatchId && item && item.type !== "services" && item.trackInventory !== false && inventorySettings?.inventoryTrackingEnabled;
@@ -1157,24 +1172,24 @@ function SalesDocumentContent({ mode }: { mode: DocumentMode }) {
           .split(/[\n,]+/)
           .map((serial) => serial.trim())
           .filter(Boolean);
-        if (tracked && inventorySettings?.requireWarehouseOnMovements && !l.warehouseId && !inventorySettings.defaultWarehouseId && !form.stockDispatchId) {
+        if (!allowIncompleteDraft && tracked && inventorySettings?.requireWarehouseOnMovements && !l.warehouseId && !inventorySettings.defaultWarehouseId && !form.stockDispatchId) {
           throw new Error(`Line ${idx + 1}: Warehouse is required.`);
         }
-        if (tracked && item?.tracksBatch && !l.batchNo?.trim()) {
+        if (!allowIncompleteDraft && tracked && item?.tracksBatch && !l.batchNo?.trim()) {
           throw new Error(`Line ${idx + 1}: Batch number is required.`);
         }
-        if (tracked && item?.tracksLot && !l.lotNo?.trim()) {
+        if (!allowIncompleteDraft && tracked && item?.tracksLot && !l.lotNo?.trim()) {
           throw new Error(`Line ${idx + 1}: Lot number is required.`);
         }
-        if (tracked && item?.tracksExpiry && !l.expiryDate && !l.expiryDateBs) {
+        if (!allowIncompleteDraft && tracked && item?.tracksExpiry && !l.expiryDate && !l.expiryDateBs) {
           throw new Error(`Line ${idx + 1}: Expiry date is required.`);
         }
-        if (tracked && item?.isSerialized && serialNumbers.length !== qty) {
+        if (!allowIncompleteDraft && tracked && item?.isSerialized && serialNumbers.length !== qty) {
           throw new Error(`Line ${idx + 1}: Enter ${qty} serial number(s).`);
         }
 
         return {
-          itemId: l.itemId,
+          itemId: l.itemId || undefined,
           taxCodeIds: selectedTaxIds(l),
           qty,
           rate,
@@ -1190,16 +1205,16 @@ function SalesDocumentContent({ mode }: { mode: DocumentMode }) {
         };
       });
 
-    if (!payloadItems.length) throw new Error("Add at least one item line.");
+    if (!allowIncompleteDraft && !payloadItems.length) throw new Error("Add at least one item line.");
 
     return {
       type: "sales" as const,
-      partyId: form.partyId,
+      partyId: form.partyId || undefined,
       date: form.invoiceDate.ad || undefined,
       dateBs: form.invoiceDate.bs || undefined,
       dueDate: form.dueDate.ad || undefined,
       dueDateBs: form.dueDate.bs || undefined,
-      receivableAccountId: form.receivableAccountId,
+      receivableAccountId: form.receivableAccountId || undefined,
       paymentMethodId: form.paymentMethodId || undefined,
       saleTypeId: form.saleTypeId || undefined,
       salesType: form.salesType,
@@ -1219,26 +1234,26 @@ function SalesDocumentContent({ mode }: { mode: DocumentMode }) {
     };
   };
 
-  const saveOrder = async (confirm: boolean) => {
-    if (orderRequest.current || !isEditMode) return;
+  const saveOrder = async (confirm: boolean): Promise<boolean> => {
+    if (orderRequest.current || !isEditMode) return false;
     orderRequest.current = true;
     const setBusy = confirm ? setSending : setLoading;
     setBusy(true);
     setError(null);
     setSuccess(null);
     try {
-      if (!form.partyId) throw new Error("Select a customer.");
+      if (confirm && !form.partyId) throw new Error("Select a customer.");
       if (!form.invoiceDate.ad && !form.invoiceDate.bs) throw new Error("Enter the order date.");
-      if (lines.some(line => !line.itemId && !line.description && (line.qty.trim() || line.rate.trim()))) {
+      if (confirm && lines.some(line => !line.itemId && !line.description && (line.qty.trim() || line.rate.trim()))) {
         throw new Error("Select an item for each line with a quantity or rate.");
       }
-      const orderItems = lines.filter(line => line.itemId || line.description);
-      if (!orderItems.length) throw new Error("Add at least one item.");
+      const orderItems = lines.filter(line => line.itemId || line.description || line.qty.trim() || line.rate.trim());
+      if (confirm && !orderItems.length) throw new Error("Add at least one item.");
       const items: SalesOrderInput["items"] = orderItems.map((line, index) => {
-        const qty = Number(line.qty);
-        const rate = Number(line.rate);
-        if (!Number.isFinite(qty) || qty <= 0) throw new Error(`Line ${index + 1}: Enter a quantity greater than zero.`);
-        if (!line.rate.trim() || !Number.isFinite(rate) || rate < 0) throw new Error(`Line ${index + 1}: Enter a rate of zero or greater.`);
+        const qty = line.qty.trim() && Number.isFinite(Number(line.qty)) ? Number(line.qty) : undefined;
+        const rate = line.rate.trim() && Number.isFinite(Number(line.rate)) ? Number(line.rate) : undefined;
+        if (confirm && (qty == null || qty <= 0)) throw new Error(`Line ${index + 1}: Enter a quantity greater than zero.`);
+        if (confirm && (rate == null || rate < 0)) throw new Error(`Line ${index + 1}: Enter a rate of zero or greater.`);
         const serialNumbers = (line.serialText ?? "").split(/[\n,]+/).map(serial => serial.trim()).filter(Boolean);
         if (serialNumbers.length && serialNumbers.length !== qty) throw new Error(`Line ${index + 1}: Enter ${qty} serial numbers.`);
         return {
@@ -1255,10 +1270,10 @@ function SalesDocumentContent({ mode }: { mode: DocumentMode }) {
           expiryDateBs: line.expiryDateBs || undefined,
           serialNumbers,
         };
-      });
+      }) as any;
       const payload: SalesOrderInput = {
         status: confirm || invoiceStatus === "open" ? "open" : "draft",
-        partyId: form.partyId,
+        partyId: form.partyId || undefined,
         orderDate: form.invoiceDate.ad || undefined,
         orderDateBs: form.invoiceDate.bs || undefined,
         expectedDelivery: form.dueDate.ad || undefined,
@@ -1281,18 +1296,18 @@ function SalesDocumentContent({ mode }: { mode: DocumentMode }) {
             rate: Number(row.ratePct) || null,
             amount: row.amount
           })),
-      };
-      if (payload.sundries?.some(row => !row.name)) throw new Error("Select a bill sundry for each adjustment.");
+      } as any;
+      if (confirm && payload.sundries?.some(row => !row.name)) throw new Error("Select a bill sundry for each adjustment.");
       let saved: any;
       if (orderId) {
-        saved = await updateSalesOrder(orderId, payload);
+        saved = await updateSalesOrder(orderId, payload as any);
       } else {
         const fingerprint = JSON.stringify(payload);
         if (orderCreateKey.current?.fingerprint !== fingerprint) {
           orderCreateKey.current = { fingerprint, key: crypto.randomUUID() };
         }
         try {
-          saved = await createSalesOrder(payload, orderCreateKey.current.key);
+          saved = await createSalesOrder(payload as any, orderCreateKey.current.key);
         } catch (err: any) {
           if (err?.status === 409) throw new Error("Idempotency conflict: this key was reused for a changed sales order. Start a new operation.");
           if (err?.status === 400) throw new Error(err.message || "A valid Idempotency-Key is required.");
@@ -1310,8 +1325,10 @@ function SalesDocumentContent({ mode }: { mode: DocumentMode }) {
       setSuccess(confirm ? `Confirmed ${saved.orderNo || "sales order"}.` : `Saved ${saved.orderNo || "sales order"}.`);
       window.lekhalyUnsavedChanges?.clear();
       if (!orderId) navigate(`/sales-orders/create?id=${id}`, { replace: true });
+      return true;
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unable to save the sales order.");
+      return false;
     } finally {
       orderRequest.current = false;
       setBusy(false);
@@ -1337,7 +1354,7 @@ function SalesDocumentContent({ mode }: { mode: DocumentMode }) {
     }
   };
 
-  const onSave = async () => {
+  const onSave = async (): Promise<boolean> => {
     if (orderMode) return saveOrder(false);
     setError(null);
     setSuccess(null);
@@ -1346,15 +1363,15 @@ function SalesDocumentContent({ mode }: { mode: DocumentMode }) {
       const editId = searchParams.get("id");
       let res: any;
         if (editId) {
-        res = quotationMode ? await updateQuotation(editId, buildPayload()) : await updateInvoiceDraft(editId, buildPayload() as any);
+        res = quotationMode ? await updateQuotation(editId, buildPayload(true) as any) : await updateInvoiceDraft(editId, buildPayload(true) as any);
       } else if (quotationMode) {
-        const payload = buildPayload();
+        const payload = buildPayload(true);
         const fingerprint = JSON.stringify(payload);
         if (quotationCreateKey.current?.fingerprint !== fingerprint) {
           quotationCreateKey.current = { fingerprint, key: crypto.randomUUID() };
         }
         try {
-          res = await createQuotation(payload, quotationCreateKey.current.key);
+          res = await createQuotation(payload as any, quotationCreateKey.current.key);
         } catch (err: any) {
           if (err?.status === 409) throw new Error("Idempotency conflict: this key was reused for a changed quotation. Start a new operation.");
           if (err?.status === 400) throw new Error(err.message || "A valid Idempotency-Key is required.");
@@ -1362,12 +1379,12 @@ function SalesDocumentContent({ mode }: { mode: DocumentMode }) {
         }
         quotationCreateKey.current = null;
       } else {
-        res = await createInvoiceDraft(buildPayload() as any);
+        res = await createInvoiceDraft(buildPayload(true) as any);
       }
       if (isOfflineQueuedResponse(res)) {
         setSuccess(res.message);
         window.lekhalyUnsavedChanges?.clear();
-        return;
+        return true;
       }
       const id = res?.id ?? res?.invoiceId ?? res?.data?.id;
       setSuccess(id ? `Saved draft: ${id}` : "Saved draft.");
@@ -1375,23 +1392,62 @@ function SalesDocumentContent({ mode }: { mode: DocumentMode }) {
       if (!editId && id) {
         navigate(quotationMode ? `/quotations/create?id=${id}` : `/sales/create?id=${id}`, { replace: true });
       }
+      return true;
     } catch (e: any) {
       setError(e?.message ?? "Something went wrong.");
+      return false;
     } finally {
       setLoading(false);
     }
   };
 
-  React.useEffect(() => {
-    window.lekhalySaveDraftBeforeLeave = onSave;
-    return () => {
-      if (window.lekhalySaveDraftBeforeLeave === onSave) delete window.lekhalySaveDraftBeforeLeave;
-    };
-  }, [onSave]);
+  useRegisterSaveDraftBeforeLeave(onSave);
 
   const onPost = async () => {
     if (orderMode) return saveOrder(true);
-    if (quotationMode) return onSave();
+    if (quotationMode) {
+      const editId = searchParams.get("id");
+      let savedId: string | undefined;
+      setError(null);
+      setSuccess(null);
+      setSending(true);
+      try {
+        const payload = buildPayload(false) as QuotationInput;
+        let saved: any;
+        if (editId) {
+          saved = await updateQuotation(editId, payload);
+        } else {
+          const fingerprint = JSON.stringify(payload);
+          if (quotationCreateKey.current?.fingerprint !== fingerprint) {
+            quotationCreateKey.current = { fingerprint, key: crypto.randomUUID() };
+          }
+          try {
+            saved = await createQuotation(payload, quotationCreateKey.current.key);
+          } catch (err: any) {
+            if (err?.status === 409) throw new Error("Idempotency conflict: this key was reused for a changed quotation. Start a new operation.");
+            if (err?.status === 400) throw new Error(err.message || "A valid Idempotency-Key is required.");
+            throw err;
+          }
+          quotationCreateKey.current = null;
+        }
+        const id = saved?.id ?? saved?.data?.id ?? editId;
+        if (!id) throw new Error("The quotation could not be saved before posting.");
+        savedId = id;
+        const posted = await updateQuotationStatus(id, "sent");
+        if (!editId) navigate(`/quotations/create?id=${id}`, { replace: true });
+        setInvoiceStatus(posted?.status ?? "sent");
+        setForm(current => ({ ...current, invoiceNoDisplay: posted?.quotationNo ?? saved?.quotationNo ?? current.invoiceNoDisplay }));
+        setIsEditMode(false);
+        window.lekhalyUnsavedChanges?.clear();
+        setSuccess(`Quotation posted successfully: ${posted?.quotationNo ?? saved?.quotationNo ?? id}`);
+      } catch (e: any) {
+        if (!editId && savedId) navigate(`/quotations/create?id=${savedId}`, { replace: true });
+        setError(e?.message ?? "Unable to post the quotation.");
+      } finally {
+        setSending(false);
+      }
+      return;
+    }
     setError(null);
     setSuccess(null);
     setSending(true);
@@ -1437,7 +1493,7 @@ function SalesDocumentContent({ mode }: { mode: DocumentMode }) {
         <div className="flex items-center justify-between mb-6">
           <div className="flex items-center gap-4">
             <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[rgb(var(--sales-accent-600))] text-white shadow-xl shadow-[rgb(var(--sales-accent-500)/0.2)]">
-              <TrendingUp className="h-6 w-6" />
+              {orderMode ? <ClipboardCheck className="h-6 w-6" /> : <TrendingUp className="h-6 w-6" />}
             </div>
             <div>
               <h1 className="text-2xl font-bold italic tracking-tight text-slate-900 dark:text-slate-100">
@@ -1566,20 +1622,20 @@ function SalesDocumentContent({ mode }: { mode: DocumentMode }) {
                     className="mt-2"
                     buttonClassName={cn(
                       "h-11 rounded-2xl bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700",
-                      (!form.paymentMethodId && isEditMode) ? "pr-[80px]" : "pr-4"
+                      isEditMode ? "pr-[160px]" : "pr-4"
                     )}
                     disabled={!isEditMode}
                     onEnterNext={() => safeFocus(memoRef.current)}
                     onAdd={() => setAddPaymentMethodOpen(true)}
                   />
-                  {!form.paymentMethodId && isEditMode && (
+                  {isEditMode && (
                     <Button
                       type="button"
                       onClick={() => setAddPaymentMethodOpen(true)}
                       className="absolute right-2 top-[calc(50%+4px)] -translate-y-1/2 h-7 rounded-full px-3 text-[10px] bg-[rgb(var(--sales-accent-600))] text-white border-none hover:bg-[rgb(var(--sales-accent-700))] shadow-sm transition-all active:scale-95"
                     >
                       <Plus className="mr-1.5 h-3 w-3" />
-                      New
+                      Add Payment Method
                     </Button>
                   )}
                 </div>
@@ -1691,20 +1747,20 @@ function SalesDocumentContent({ mode }: { mode: DocumentMode }) {
                   safeFocus(sundryRefs.current.select[0]);
                 }
               }}
-              buttonClassName={cn("h-12 rounded-2xl bg-white dark:bg-slate-900", (!form.partyId && isEditMode) ? "pr-[160px]" : "pr-4")}
+              buttonClassName={cn("h-12 rounded-2xl bg-white dark:bg-slate-900", isEditMode ? "pr-[160px]" : "pr-4")}
               disabled={!isEditMode}
               fallbackLabel={form.partyName}
               onAdd={() => setAddCustomerOpen(true)}
             />
 
-            {!form.partyId && isEditMode && (
+            {isEditMode && (
               <Button
                 type="button"
                 onClick={() => setAddCustomerOpen(true)}
                 className="absolute right-2 top-1/2 -translate-y-1/2 h-10 rounded-full px-4 text-xs bg-[rgb(var(--sales-accent-600))] text-white hover:bg-[rgb(var(--sales-accent-700))] border-none shadow-lg shadow-[rgb(var(--sales-accent-500)/0.2)] transition-all active:scale-95 font-bold uppercase tracking-widest"
               >
                 <Plus className="mr-2 h-3.5 w-3.5" />
-                New Customer
+                Add Customer
               </Button>
             )}
             {parties.find((party) => party.id === form.partyId) && (() => {
@@ -1841,7 +1897,7 @@ function SalesDocumentContent({ mode }: { mode: DocumentMode }) {
                               leftIcon={<Search className="h-4 w-4" />}
                               buttonClassName={cn(
                                 "h-11 rounded-2xl bg-white dark:bg-slate-900",
-                                (!line.itemId && isEditMode) ? "pr-[100px]" : "pr-4"
+                                isEditMode ? "pr-[100px]" : "pr-4"
                               )}
                               emptyText="No items found"
                               onAdd={() => {
@@ -1849,7 +1905,7 @@ function SalesDocumentContent({ mode }: { mode: DocumentMode }) {
                                 setAddItemOpen(true);
                               }}
                             />
-                            {!line.itemId && (
+                            {isEditMode && (
                               <Button
                                 type="button"
                                 onClick={() => {
@@ -1859,7 +1915,7 @@ function SalesDocumentContent({ mode }: { mode: DocumentMode }) {
                                 className="absolute right-1.5 top-1/2 -translate-y-1/2 h-8 rounded-xl px-3 text-[10px] font-medium bg-[rgb(var(--sales-accent-600))] text-white hover:bg-[rgb(var(--sales-accent-700))] border-none"
                               >
                                 <Plus className="mr-1 h-3 w-3" />
-                                Add item
+                                Add Item
                               </Button>
                             )}
                           </div>

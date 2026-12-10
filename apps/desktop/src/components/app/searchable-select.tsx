@@ -236,6 +236,7 @@ export default function SearchableSelect<T extends any>(props: SearchableSelectP
                                             e.preventDefault();
                                             const item = filtered[activeIndex];
                                             if (item) {
+                                                window.lekhalyUnsavedChanges?.markDirty();
                                                 onChange((item as any).id ?? (item as any).value, item);
                                                 setOpen(false);
                                                 setQuery("");
@@ -264,6 +265,7 @@ export default function SearchableSelect<T extends any>(props: SearchableSelectP
                                         <div
                                             key={itemId}
                                             onClick={() => {
+                                                window.lekhalyUnsavedChanges?.markDirty();
                                                 onChange(itemId, o);
                                                 setOpen(false);
                                                 setQuery("");

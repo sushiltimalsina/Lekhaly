@@ -216,6 +216,7 @@ const DualDateInput = React.forwardRef<HTMLInputElement, DualDateInputProps>(
             />
             <button
               type="button"
+              data-unsaved-ignore
               ref={buttonRef}
               onClick={() => setOpen((v) => !v)}
               disabled={disabled}

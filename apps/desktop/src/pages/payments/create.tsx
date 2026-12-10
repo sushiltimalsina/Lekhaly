@@ -9,6 +9,7 @@ import { Input } from "@lekhaly/ui";
 import { Button } from "@lekhaly/ui";
 import { MoneyText } from "@/components/app/money";
 import { cn } from "@/lib/utils";
+import { navigateWithUnsavedChangesGuard, useRegisterSaveDraftBeforeLeave } from "@/components/app/unsaved-changes";
 import { createVoucherDraft, updateVoucherDraft, postVoucher, listVouchers, getVoucher, type VoucherRecord } from "@/lib/api/vouchers";
 import { isOfflineQueuedResponse } from "@/lib/api/client";
 import { listAccounts, type AccountRecord } from "@/lib/api/accounts";
@@ -67,17 +68,16 @@ function PaymentsBackButton({ navigate }: { navigate: ReturnType<typeof useNavig
   }, []);
 
   const handleBack = () => {
-    if (typeof window !== "undefined" && window.history.length > 1) {
-      navigate(-1);
-    } else {
-      navigate("/payments");
-    }
+    navigateWithUnsavedChangesGuard(() => {
+      if (typeof window !== "undefined" && window.history.length > 1) navigate(-1);
+      else navigate("/payments");
+    });
   };
 
   return (
     <div
       ref={ref}
-      className={cn("relative inline-flex transition-[margin] duration-200 ease-out", open ? "mb-14" : "mb-0")}
+      className={cn("relative inline-flex self-start transition-[margin] duration-200 ease-out", open ? "mb-14" : "mb-0")}
       onMouseEnter={() => setOpen(true)}
       onMouseLeave={() => setOpen(false)}
     >
@@ -99,7 +99,7 @@ function PaymentsBackButton({ navigate }: { navigate: ReturnType<typeof useNavig
         <div className="overflow-hidden rounded-2xl border border-slate-200/90 bg-white p-1 shadow-2xl shadow-slate-900/10 dark:border-zinc-800 dark:bg-zinc-900">
           <button
             type="button"
-            onClick={() => { setOpen(false); navigate("/payments"); }}
+            onClick={() => { setOpen(false); navigateWithUnsavedChangesGuard(() => navigate("/payments")); }}
             className="flex w-full items-center gap-2.5 rounded-xl px-3.5 py-2 text-left text-xs font-bold text-slate-700 transition-colors hover:bg-orange-50 hover:text-orange-700 dark:text-slate-200 dark:hover:bg-orange-950/40 dark:hover:text-orange-400"
           >
             <CreditCard className="h-4 w-4 shrink-0 text-orange-600 dark:text-orange-400" />
@@ -247,6 +247,7 @@ export default function PaymentCreatePage() {
     }, [lines]);
 
     const addLine = () => {
+        window.lekhalyUnsavedChanges?.markDirty();
         const lastType = lines[lines.length - 1]?.type === "dr" ? "cr" : "dr";
         const newIdx = lines.length;
         setLines([...lines, { id: Math.random().toString(), type: lastType, accountId: "", partyId: "", description: "", amount: "" }]);
@@ -255,10 +256,12 @@ export default function PaymentCreatePage() {
 
     const removeLine = (id: string) => {
         if (lines.length <= 2) return;
+        window.lekhalyUnsavedChanges?.markDirty();
         setLines(lines.filter(l => l.id !== id));
     };
 
     const updateLine = (id: string, updates: Partial<PaymentLine>) => {
+        window.lekhalyUnsavedChanges?.markDirty();
         setLines(lines.map(l => l.id === id ? { ...l, ...updates } : l));
     };
 
@@ -282,44 +285,51 @@ export default function PaymentCreatePage() {
         }
     };
 
-    const buildPayload = () => ({
+    const buildPayload = (allowIncompleteDraft = false) => ({
         voucherType: "payment" as const,
         voucherDate: form.date.ad,
         voucherDateBs: form.date.bs,
         memo: form.memo,
         referenceNo: form.referenceNo,
         lines: lines
-            .filter(l => (l.accountId || l.partyId) && parseFloat(l.amount))
-            .map(l => ({
-                accountId: l.accountId || resolveAccountIdForParty(l.partyId || ""),
-                partyId: l.partyId || undefined,
-                description: l.description,
-                debit: l.type === "dr" ? parseFloat(l.amount) : 0,
-                credit: l.type === "cr" ? parseFloat(l.amount) : 0,
-            }))
+            .filter(l => allowIncompleteDraft
+                ? Boolean(l.accountId || l.partyId || l.description || l.amount.trim())
+                : Boolean((l.accountId || l.partyId) && parseFloat(l.amount)))
+            .map(l => {
+                const accountId = l.accountId || resolveAccountIdForParty(l.partyId || "");
+                const amount = l.amount.trim() && Number.isFinite(Number(l.amount)) ? Number(l.amount) : undefined;
+                return {
+                    ...(accountId ? { accountId } : {}),
+                    ...(l.partyId ? { partyId: l.partyId } : {}),
+                    ...(l.description ? { description: l.description } : {}),
+                    ...(amount != null ? { debit: l.type === "dr" ? amount : 0, credit: l.type === "cr" ? amount : 0 } : {}),
+                };
+            })
     });
 
-    const onSave = async () => {
-        const validationError = validateBalancedVoucherDraft(form.date, lines, "Payment");
-        if (validationError) { setError(validationError); return; }
+    const onSave = async (): Promise<boolean> => {
         setLoading(true); setError(null); setSuccess(null);
         try {
             let res: any;
             if (editId) {
-                res = await updateVoucherDraft(editId, buildPayload());
+                res = await updateVoucherDraft(editId, buildPayload(true) as any);
             } else {
-                res = await createVoucherDraft(buildPayload());
+                res = await createVoucherDraft(buildPayload(true) as any);
             }
-            if (isOfflineQueuedResponse(res)) { setError(res.message); return; }
+            if (isOfflineQueuedResponse(res)) { setError(res.message); return false; }
             const id = editId ?? res?.id ?? res?.voucherId ?? res?.data?.id;
             setSuccess("Draft saved.");
             if (!editId && id) navigate(`/payments/create?id=${id}`, { replace: true });
+            window.lekhalyUnsavedChanges?.clear();
+            return true;
         } catch (e: any) {
             setError(e?.message ?? "Failed to save payment");
+            return false;
         } finally {
             setLoading(false);
         }
     };
+    useRegisterSaveDraftBeforeLeave(onSave);
 
     const onPost = async () => {
         const validationError = validateBalancedVoucherDraft(form.date, lines, "Payment");
@@ -381,7 +391,7 @@ export default function PaymentCreatePage() {
                             Recent
                         </Button>
                         <div className="w-px h-6 bg-slate-200 mx-1" />
-                        <Button variant="outline" size="sm" onClick={() => navigate(-1)} className="rounded-xl border-slate-200 h-9">
+                        <Button variant="outline" size="sm" onClick={() => navigateWithUnsavedChangesGuard(() => navigate(-1))} className="rounded-xl border-slate-200 h-9">
                             Cancel
                         </Button>
                     </div>
@@ -776,12 +786,12 @@ export default function PaymentCreatePage() {
                             </div>
                         ) : (
                             recentVouchers.map((v: any) => (
-                                <div key={v.id} onClick={() => navigate(`/vouchers/view/${v.id}`)} className="p-5 rounded-3xl border border-white bg-white shadow-sm hover:border-orange-200 hover:shadow-xl hover:-translate-y-1 cursor-pointer transition-all duration-300 dark:bg-slate-800/50 dark:border-slate-700/50 dark:hover:border-orange-500/50 dark:hover:bg-slate-800 group">
+                                <div key={v.id} onClick={() => navigateWithUnsavedChangesGuard(() => navigate(`/vouchers/view/${v.id}`))} className="p-5 rounded-3xl border border-white bg-white shadow-sm hover:border-orange-200 hover:shadow-xl hover:-translate-y-1 cursor-pointer transition-all duration-300 dark:bg-slate-800/50 dark:border-slate-700/50 dark:hover:border-orange-500/50 dark:hover:bg-slate-800 group">
                                     <div className="flex justify-between items-start mb-3">
                                         <div className="flex flex-col">
                                             <span className="text-[10px] font-black text-orange-600 bg-orange-50 dark:bg-orange-900/40 px-2.5 py-1 rounded-lg w-max mb-2 uppercase tracking-tight">#{v.voucherNumber || v.voucherNo || "DRAFT"}</span>
                                             <span className="text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-tighter">{v.voucherDateBs || v.voucherDate}</span>
-                                            <span className="text-[10px] font-semibold text-slate-500 dark:text-slate-400 mt-1">{v.party?.name || v.lines?.find((line: any) => line.party?.name)?.party?.name || v.lines?.[0]?.account?.name || "No account selected"}</span>
+                                            <span className="text-[10px] font-semibold text-slate-500 dark:text-slate-400 mt-1">{v.lines?.find((line: any) => line.party?.name)?.party?.name || v.lines?.find((line: any) => line.partyName)?.partyName || v.party?.name || v.partyName || v.lines?.[0]?.account?.name || "No account selected"}</span>
                                         </div>
                                         <div className="text-sm font-black text-slate-900 dark:text-slate-100">
                                             <MoneyText value={v.amount || v.lines?.reduce((sum: number, line: any) => sum + Number(line.debit || 0), 0) || 0} />

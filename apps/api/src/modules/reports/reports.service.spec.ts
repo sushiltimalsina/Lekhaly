@@ -16,6 +16,9 @@ describe("ReportsService export", () => {
       company: {
         findUnique: jest.fn()
       },
+      chartOfAccount: {
+        findMany: jest.fn().mockResolvedValue([])
+      },
       party: { findMany: jest.fn() }
     };
     prisma.company.findUnique.mockResolvedValue({ id: "company-1", fiscalYearStartMonth: 4 });
@@ -118,9 +121,9 @@ describe("ReportsService export", () => {
     expect(result.contentType).toBe("text/csv");
 
     const decoded = Buffer.from(result.contentBase64, "base64").toString("utf8");
-    expect(decoded).toContain("section,label,amount");
-    expect(decoded).toContain("income,4001 Services,200.00");
-    expect(decoded).toContain("expense,5000 Rent,50.00");
+    expect(decoded).toContain("section,group,label,amount");
+    expect(decoded).toContain("income,,4001 Services,200.00");
+    expect(decoded).toContain("expense,,5000 Rent,50.00");
   });
 
   it("treats contra-income as a deduction and contra-expense as a deduction in profit and loss", async () => {
@@ -164,6 +167,99 @@ describe("ReportsService export", () => {
     const decoded = Buffer.from(csv.contentBase64, "base64").toString("utf8");
     expect(decoded).toContain("Less: 4002 Sales Return");
     expect(decoded).toContain("Less: 5002 Expense Rebate");
+  });
+
+  it("returns posted profit and loss accounts classified by their COA group", async () => {
+    prisma.voucherLine.findMany.mockResolvedValue([
+      {
+        accountId: "sales",
+        debit: new Prisma.Decimal(0),
+        credit: new Prisma.Decimal(1000),
+        account: { code: "4110", name: "Sales", type: "income", parentId: "revenue" }
+      },
+      {
+        accountId: "cogs",
+        debit: new Prisma.Decimal(300),
+        credit: new Prisma.Decimal(0),
+        account: { code: "5110", name: "Cost of Goods Sold", type: "expense", parentId: "cost-of-sales" }
+      },
+      {
+        accountId: "rent",
+        debit: new Prisma.Decimal(100),
+        credit: new Prisma.Decimal(0),
+        account: { code: "5211", name: "Rent", type: "expense", parentId: "operating-expenses" }
+      },
+      {
+        accountId: "interest",
+        debit: new Prisma.Decimal(0),
+        credit: new Prisma.Decimal(50),
+        account: { code: "4210", name: "Interest Income", type: "income", parentId: "other-income" }
+      },
+      {
+        accountId: "loan-interest",
+        debit: new Prisma.Decimal(20),
+        credit: new Prisma.Decimal(0),
+        account: { code: "5301", name: "Loan Interest", type: "expense", parentId: "finance-costs" }
+      },
+      {
+        accountId: "tax",
+        debit: new Prisma.Decimal(70),
+        credit: new Prisma.Decimal(0),
+        account: { code: "5401", name: "Income Tax Expense", type: "expense", parentId: "tax-expenses" }
+      }
+    ]);
+    prisma.chartOfAccount.findMany.mockResolvedValue([
+      { id: "income-root", parentId: null, name: "Income", code: "4000", level: 0 },
+      { id: "revenue", parentId: "income-root", name: "Revenue from Operations", code: "4100", level: 1 },
+      { id: "other-income", parentId: "income-root", name: "Other Income", code: "4200", level: 1 },
+      { id: "expense-root", parentId: null, name: "Expenses", code: "5000", level: 0 },
+      { id: "cost-of-sales", parentId: "expense-root", name: "Cost of Sales", code: "5100", level: 1 },
+      { id: "operating-expenses", parentId: "expense-root", name: "Operating Expenses", code: "5200", level: 1 },
+      { id: "finance-costs", parentId: "expense-root", name: "Finance Costs", code: "5300", level: 1 },
+      { id: "tax-expenses", parentId: "expense-root", name: "Tax Expenses", code: "5400", level: 1 }
+    ]);
+
+    const result = await service.profitAndLoss("company-1", {
+      from: new Date("2026-01-01T00:00:00.000Z"),
+      to: new Date("2026-12-31T23:59:59.999Z")
+    });
+
+    expect(result.rows).toEqual(expect.arrayContaining([
+      expect.objectContaining({ accountId: "sales", section: "income", groupName: "Revenue from Operations", amount: new Prisma.Decimal(1000) }),
+      expect.objectContaining({ accountId: "interest", section: "other-income", groupName: "Other Income", amount: new Prisma.Decimal(50) }),
+      expect.objectContaining({ accountId: "cogs", section: "cogs", groupName: "Cost of Sales", amount: new Prisma.Decimal(300) }),
+      expect.objectContaining({ accountId: "rent", section: "expense", groupName: "Operating Expenses", amount: new Prisma.Decimal(100) }),
+      expect.objectContaining({ accountId: "loan-interest", section: "finance-costs", amount: new Prisma.Decimal(20) }),
+      expect.objectContaining({ accountId: "tax", section: "tax", amount: new Prisma.Decimal(70) })
+    ]));
+    expect(result.totalIncome.toString()).toBe("1050");
+    expect(result.totalExpense.toString()).toBe("490");
+    expect(result.grossProfit.toString()).toBe("700");
+    expect(result.operatingProfit.toString()).toBe("600");
+    expect(result.profitBeforeTax.toString()).toBe("630");
+    expect(result.netProfit.toString()).toBe("560");
+    expect(prisma.voucherLine.findMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({ voucher: expect.objectContaining({ status: "posted" }) })
+    }));
+
+    const workbookResult = await service.exportPdf("company-1", {
+      report: "profit-loss",
+      format: "xlsx",
+      from: new Date("2026-01-01T00:00:00.000Z"),
+      to: new Date("2026-12-31T23:59:59.999Z")
+    }, "user-1");
+    const workbook = XLSX.read(Buffer.from(workbookResult.contentBase64, "base64"), { type: "buffer" });
+    const exportedRows = XLSX.utils.sheet_to_json<Record<string, unknown>>(workbook.Sheets.Report);
+    expect(exportedRows).toContainEqual(expect.objectContaining({
+      Section: "finance-costs",
+      Account: "5301 Loan Interest",
+      Amount: 20
+    }));
+    expect(exportedRows).toContainEqual(expect.objectContaining({
+      Section: "Summary",
+      Account: "Net Profit",
+      Amount: 560
+    }));
   });
 
   it("computes party aging buckets", async () => {

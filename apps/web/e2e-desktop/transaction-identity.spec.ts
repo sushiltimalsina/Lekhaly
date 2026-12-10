@@ -199,3 +199,52 @@ test("desktop purchase return shows source supplier PAN, VAT and address", async
   await selectSearchResult(page, "PUR-1");
   await expectPartyIdentity(page);
 });
+
+async function expandDesktopSalesSidebar(page: import("@playwright/test").Page) {
+  const nav = page.getByRole("navigation");
+  await nav.getByRole("button", { name: "Transactions" }).click();
+  await nav.getByRole("button", { name: "Sales", exact: true }).click();
+}
+
+test("desktop sales create page highlights only the create sidebar entry", async ({ page }) => {
+  await stubEditorApis(page, "customer");
+  await page.addInitScript(() => localStorage.setItem("lekhaly.sidebar.collapsed", "false"));
+  await page.goto("/sales/create", { waitUntil: "domcontentloaded" });
+  await expandDesktopSalesSidebar(page);
+  const nav = page.getByRole("navigation");
+  const createLink = nav.locator('a[href="/sales/create"]');
+  const listLink = nav.locator('a[href="/sales"]');
+  await expect(createLink).toHaveClass(/bg-primary\/10/);
+  await expect(listLink).not.toHaveClass(/bg-primary\/10/);
+});
+
+test("desktop sales list page highlights only the list sidebar entry", async ({ page }) => {
+  await stubEditorApis(page, "customer");
+  await page.addInitScript(() => localStorage.setItem("lekhaly.sidebar.collapsed", "false"));
+  await page.route("**/v1/invoices?**", (route) => route.fulfill({ json: [] }));
+  await page.goto("/sales", { waitUntil: "domcontentloaded" });
+  await expandDesktopSalesSidebar(page);
+  const nav = page.getByRole("navigation");
+  const createLink = nav.locator('a[href="/sales/create"]');
+  const listLink = nav.locator('a[href="/sales"]');
+  await expect(createLink).not.toHaveClass(/bg-primary\/10/);
+  await expect(listLink).toHaveClass(/bg-primary\/10/);
+});
+
+test("desktop quotation register loads both draft and sent quotations by default", async ({ page }) => {
+  await stubEditorApis(page, "customer");
+  const quotations = [
+    { id: "quotation-draft", status: "draft", date: "2026-12-10T00:00:00.000Z", party: { id: "draft-party", name: "Draft Customer" }, items: [] },
+    { id: "quotation-sent", quotationNo: "QT-POSTED-1", status: "sent", date: "2026-12-09T00:00:00.000Z", total: 125, party: { id: "sent-party", name: "Sent Customer" }, items: [] }
+  ];
+  let requestUrl = "";
+  await page.route("**/v1/quotations**", async (route) => {
+    requestUrl = route.request().url();
+    await route.fulfill({ json: { data: quotations, meta: { total: quotations.length, page: 1, lastPage: 1 } } });
+  });
+
+  await page.goto("/quotations", { waitUntil: "domcontentloaded" });
+  await expect(page.getByText("Draft Customer")).toBeVisible();
+  await expect(page.getByText("Sent Customer")).toBeVisible();
+  expect(new URL(requestUrl).searchParams.has("status")).toBe(false);
+});

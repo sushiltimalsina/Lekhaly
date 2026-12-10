@@ -35,6 +35,20 @@ export const CreateSalesOrderSchema = z.object({
     }
 });
 
+const SalesOrderDraftFields = z.object({
+    status: z.enum(["draft", "open"]).optional(),
+    orderDate: z.coerce.date().optional(),
+    orderDateBs: z.string().max(20).optional()
+}).passthrough();
+
+export const SaveSalesOrderSchema = SalesOrderDraftFields.superRefine((data, ctx) => {
+    if (!data.orderDate && !data.orderDateBs) {
+        ctx.addIssue({ code: "custom", message: "orderDate or orderDateBs is required", path: ["orderDate"] });
+    }
+});
+
+export const UpdateSalesOrderDraftSchema = SalesOrderDraftFields.partial();
+
 export type SalesOrderInput = z.infer<typeof CreateSalesOrderSchema>;
 
 export const SalesOrderListQuerySchema = z.object({

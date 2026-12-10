@@ -13,12 +13,16 @@ import {
 import PageHeader from "@/components/app/page-header";
 import StatusBadge, { DocStatus } from "@/components/app/status-badge";
 import { MoneyText } from "@/components/app/money";
-import { listInvoices } from "@/lib/api/invoices";
+import { deleteInvoiceDraft, listAllInvoices, listInvoices } from "@/lib/api/invoices";
+import DraftBulkActions from "@/components/app/draft-bulk-actions";
 import { getSettings, subscribeSettings } from "@/lib/store/settings";
 import { getDateDisplay } from "@/lib/dates/display";
 import { cn } from "@/lib/utils";
 import { Button } from "@lekhaly/ui";
 import AdvancedFilterBar from "@/components/app/advanced-filter-bar";
+import { getDraftVoucherNumbers, useVoucherDraftPrefixes } from "@/lib/voucher-draft-numbering";
+import VoucherListActions from "@/components/app/voucher-list-actions";
+import RegisterSummaryCards from "@/components/app/register-summary-cards";
 
 export default function SalesReturnListPage() {
     const router = useRouter();
@@ -33,6 +37,11 @@ export default function SalesReturnListPage() {
 
     const [loading, setLoading] = React.useState(true);
     const [data, setData] = React.useState<any[]>([]);
+    const draftPrefixes = useVoucherDraftPrefixes();
+    const draftNumbers = React.useMemo(
+        () => getDraftVoucherNumbers(data.map((item) => ({ ...item, voucherType: "sales_return" })), draftPrefixes),
+        [data, draftPrefixes]
+    );
     const [filters, setFilters] = React.useState({
         q: "",
         status: "all",
@@ -49,7 +58,7 @@ export default function SalesReturnListPage() {
     const [totalRecords, setTotalRecords] = React.useState(0);
 
     /* Density State */
-    const [compactMode, setCompactMode] = React.useState(false);
+    const compactMode = false;
 
     /* Column Visibility State */
     const [visibleColumns, setVisibleColumns] = React.useState<string[]>([
@@ -69,7 +78,7 @@ export default function SalesReturnListPage() {
 
     /* Summary Metrics */
     const metrics = React.useMemo(() => {
-        const totalAmount = data.reduce((acc, q) => acc + Number(q.total || 0), 0);
+        const totalAmount = data.reduce((acc, q) => acc + (String(q.status).toLowerCase() === "posted" ? Number(q.total || 0) : 0), 0);
         const draftsCount = data.filter(q => q.status === "draft").length;
         return { totalAmount, draftsCount };
     }, [data]);
@@ -140,65 +149,55 @@ export default function SalesReturnListPage() {
         <div className="space-y-6 pb-20">
             <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
                 <PageHeader
+                    className="relative w-full !mb-0"
                     title="Sales Returns"
+                    icon={RotateCcw}
+                    iconContainerClassName="bg-rose-600 shadow-lg shadow-rose-500/20"
                     description="Manage customer returns and track credit note history."
                     actions={
-                        <Button
-                            onClick={() => router.push("/sales-return/create")}
-                            className="rounded-full h-10 px-6 text-xs bg-white text-slate-900 border border-slate-200 hover:!bg-rose-600 hover:!text-white hover:!border-rose-600 dark:bg-slate-900 dark:text-slate-100 dark:border-slate-800 transition-colors shadow-sm active:scale-95"
-                        >
-                            <Plus className="mr-2 h-4 w-4" />
-                            New Return
-                        </Button>
+                        <div className="flex flex-col items-end gap-2">
+                            <VoucherListActions
+                                title="Sales Returns"
+                                draftPrefixes={draftPrefixes}
+                                columns={columnOptions.filter(({ key }) => visibleColumns.includes(key)).map(({ key, label }) => ({ key, label }))}
+                                loadRows={async () => (await listAllInvoices({
+                                    type: "sales_return",
+                                    q: filters.q || undefined,
+                                    status: filters.status === "all" ? undefined : filters.status,
+                                    from: filters.from || undefined,
+                                    to: filters.to || undefined,
+                                })).map((row) => ({ ...row, voucherType: "sales_return" }))}
+                                formatRows={(rows, draftNumberMap) => rows.map((item, index) => {
+                                    const values: Record<string, string | number> = {
+                                        sno: index + 1,
+                                        date: getDateDisplay({ ad: item.date, bs: item.dateBs, format: calendarFmt }).primary,
+                                        returnNo: item.status === "draft" ? draftNumberMap.get(item.id) || "" : item.invoiceNo || "",
+                                        customer: item.partyName || item.party?.name || "",
+                                        amount: item.status === "draft" ? "—" : Number(item.total || 0),
+                                        memo: item.memo || item.voucher?.memo || "",
+                                        status: item.status || "",
+                                        postedAt: item.voucher?.postedAt ? getDateDisplay({ ad: item.voucher.postedAt, format: calendarFmt }).primary : "",
+                                    };
+                                    return Object.fromEntries(columnOptions.filter(({ key }) => visibleColumns.includes(key)).map(({ key, label }) => [label, values[key] ?? ""]));
+                                })}
+                            />
+                            <Button onClick={() => router.push("/sales-return/create")} className="rounded-2xl bg-rose-600 px-8 h-11 text-white shadow-lg shadow-rose-500/20 transition-all hover:bg-rose-700 active:scale-95 border-none">
+                                <Plus className="mr-2 h-4 w-4" />New Return
+                            </Button>
+                            <span className="flex items-center gap-2 text-rose-600 dark:text-rose-300 text-xs font-bold"><span className="h-2 w-2 rounded-full bg-emerald-400" />Returns Synced</span>
+                        </div>
                     }
                 />
-                <div className="flex items-center gap-2">
-                    <Button
-                        size="sm"
-                        onClick={() => setCompactMode(!compactMode)}
-                        className={cn(
-                            "rounded-xl h-9 px-3 text-xs font-bold uppercase tracking-wider hidden md:flex transition-all active:scale-95",
-                            compactMode ? "bg-rose-600 text-white hover:bg-rose-700" : "bg-rose-50 text-rose-600 hover:bg-rose-100 dark:bg-rose-950 dark:text-rose-400"
-                        )}
-                    >
-                        {compactMode ? "Comfortable View" : "Compact View"}
-                    </Button>
-                    <div className="h-4 w-px bg-slate-200 dark:bg-slate-800 mx-2 hidden md:block" />
-                    <div className="flex items-center gap-2 bg-slate-100 dark:bg-slate-800 p-1 rounded-xl">
-                        <span className="text-[10px] font-black uppercase tracking-widest text-slate-500 px-2">Total Returns:</span>
-                        <span className="text-xs font-bold text-slate-900 dark:text-white bg-white dark:bg-slate-700 px-2 py-0.5 rounded-lg shadow-sm">{totalRecords}</span>
-                    </div>
-                </div>
             </div>
 
             {/* Summary Cards */}
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                <div className="bg-white dark:bg-slate-900/50 p-5 rounded-2xl border border-slate-100 dark:border-slate-800 shadow-sm flex items-center justify-between">
-                    <div className="flex flex-col">
-                        <span className="text-[10px] uppercase font-black tracking-widest text-slate-400">Total Refund Value</span>
-                        <span className="text-xl font-black text-slate-900 dark:text-white mt-1"><MoneyText value={metrics.totalAmount} /></span>
-                    </div>
-                    <div className="h-10 w-10 rounded-xl bg-rose-50 dark:bg-rose-900/20 flex items-center justify-center text-rose-600">
-                        <RotateCcw className="h-5 w-5" />
-                    </div>
-                </div>
-                <div className="bg-white dark:bg-slate-900/50 p-5 rounded-2xl border border-slate-100 dark:border-slate-800 shadow-sm flex items-center justify-between">
-                    <div className="flex flex-col">
-                        <span className="text-[10px] uppercase font-black tracking-widest text-slate-400">Pending Drafts</span>
-                        <span className="text-xl font-black text-slate-900 dark:text-white mt-1">{metrics.draftsCount}</span>
-                    </div>
-                    <div className="h-10 w-10 rounded-xl bg-amber-50 dark:bg-amber-900/20 flex items-center justify-center text-amber-600">
-                        <FileText className="h-5 w-5" />
-                    </div>
-                </div>
-                <div className="bg-gradient-to-br from-rose-600 to-rose-700 text-white p-5 rounded-2xl shadow-lg shadow-rose-500/20 flex flex-col justify-center">
-                    <span className="text-[10px] uppercase font-black tracking-widest text-rose-200">Return Workflow</span>
-                    <div className="flex items-center gap-2 mt-2">
-                        <div className="h-2 w-2 rounded-full bg-white animate-pulse" />
-                        <span className="font-bold text-sm">Credit Sync Active</span>
-                    </div>
-                </div>
-            </div>
+            <RegisterSummaryCards
+                totalLabel="Total Posted Refunds" total={metrics.totalAmount} recordCount={totalRecords} draftCount={metrics.draftsCount}
+                activeStatus={filters.status}
+                onSelectAll={() => setFilters((prev) => ({ ...prev, status: "all" }))}
+                onSelectDrafts={() => setFilters((prev) => ({ ...prev, status: prev.status === "draft" ? "all" : "draft" }))}
+                accent="rose" totalIcon={RotateCcw}
+            />
 
             <AdvancedFilterBar
                 onSearch={(q) => setFilters(prev => ({ ...prev, q }))}
@@ -208,6 +207,7 @@ export default function SalesReturnListPage() {
                 onVisibleColumnsChange={setVisibleColumns}
                 className="border-rose-100 dark:border-rose-900/50"
             />
+            {filters.status === "draft" && <DraftBulkActions rows={data} onDelete={async (ids) => { await Promise.all(ids.map((id) => deleteInvoiceDraft(id))); await load(); }} />}
 
             <div className="overflow-hidden rounded-[28px] border border-slate-200 bg-white shadow-xl shadow-slate-200/40 dark:border-zinc-800 dark:bg-zinc-950 dark:shadow-none">
                 {loading && data.length === 0 ? (
@@ -237,6 +237,7 @@ export default function SalesReturnListPage() {
                             <tbody className="divide-y divide-slate-50 dark:divide-slate-800/50">
                                 {data.map((item, index) => {
                                     const dateInfo = getDateDisplay({ ad: item.date, bs: item.dateBs, format: calendarFmt });
+                                    const isDraft = String(item.status).toLowerCase() === "draft";
                                     const sNo = (page - 1) * pageSize + index + 1;
                                     const items = item.items || [];
 
@@ -269,7 +270,9 @@ export default function SalesReturnListPage() {
                                                             onClick={() => router.push(`/sales-return/${item.id}`)}
                                                             className="font-black text-slate-900 dark:text-white hover:text-rose-600 transition-colors cursor-pointer"
                                                         >
-                                                            {item.invoiceNo || `DRAFT-${item.id.slice(0, 4)}`}
+                                                            {String(item.status).toLowerCase() === "draft"
+                                                                ? draftNumbers.get(item.id) || "Draft-SR#1"
+                                                                : item.invoiceNo || "—"}
                                                         </span>
                                                     </td>
                                                 )}
@@ -293,7 +296,7 @@ export default function SalesReturnListPage() {
                                                 {visibleColumns.includes("amount") && (
                                                     <td className={`px-6 ${py} whitespace-nowrap text-right`}>
                                                         <span className="font-bold text-slate-900 dark:text-white tabular-nums text-sm">
-                                                            <MoneyText value={item.total} />
+                                                            {isDraft ? "—" : <MoneyText value={item.total} />}
                                                         </span>
                                                     </td>
                                                 )}

@@ -193,24 +193,33 @@ export class ReportsService {
   }
 
   private buildProfitLossCsv(data: {
-    income: Array<{ label: string; amount: Prisma.Decimal }>;
-    expense: Array<{ label: string; amount: Prisma.Decimal }>;
-    totalIncome: Prisma.Decimal;
-    totalExpense: Prisma.Decimal;
+    rows: Array<{ label: string; section: string; groupName?: string; amount: Prisma.Decimal }>;
+    totalRevenue: Prisma.Decimal;
+    costOfSales: Prisma.Decimal;
+    grossProfit: Prisma.Decimal;
+    operatingExpenses: Prisma.Decimal;
+    operatingProfit: Prisma.Decimal;
+    otherIncome: Prisma.Decimal;
+    financeCosts: Prisma.Decimal;
+    profitBeforeTax: Prisma.Decimal;
+    incomeTax: Prisma.Decimal;
     netProfit: Prisma.Decimal;
   }) {
     const rows: Array<Record<string, string>> = [];
-    for (const row of data.income) {
+    for (const row of data.rows) {
       const label = row.amount.lessThan(new Prisma.Decimal(0)) ? `Less: ${row.label}` : row.label;
-      rows.push({ section: "income", label, amount: this.formatAmount(row.amount) });
+      rows.push({ section: row.section, group: row.groupName ?? "", label, amount: this.formatAmount(row.amount) });
     }
-    rows.push({ section: "income", label: "Total Income", amount: this.formatAmount(data.totalIncome) });
-    for (const row of data.expense) {
-      const label = row.amount.lessThan(new Prisma.Decimal(0)) ? `Less: ${row.label}` : row.label;
-      rows.push({ section: "expense", label, amount: this.formatAmount(row.amount) });
-    }
-    rows.push({ section: "expense", label: "Total Expense", amount: this.formatAmount(data.totalExpense) });
-    rows.push({ section: "summary", label: "Net Profit", amount: this.formatAmount(data.netProfit) });
+    rows.push({ section: "summary", group: "", label: "Net Revenue", amount: this.formatAmount(data.totalRevenue) });
+    rows.push({ section: "summary", group: "", label: "Cost of Sales", amount: this.formatAmount(data.costOfSales) });
+    rows.push({ section: "summary", group: "", label: "Gross Profit", amount: this.formatAmount(data.grossProfit) });
+    rows.push({ section: "summary", group: "", label: "Operating Expenses", amount: this.formatAmount(data.operatingExpenses) });
+    rows.push({ section: "summary", group: "", label: "Operating Profit", amount: this.formatAmount(data.operatingProfit) });
+    rows.push({ section: "summary", group: "", label: "Other Income", amount: this.formatAmount(data.otherIncome) });
+    rows.push({ section: "summary", group: "", label: "Finance Costs", amount: this.formatAmount(data.financeCosts) });
+    rows.push({ section: "summary", group: "", label: "Profit Before Tax", amount: this.formatAmount(data.profitBeforeTax) });
+    rows.push({ section: "summary", group: "", label: "Income Tax Expense", amount: this.formatAmount(data.incomeTax) });
+    rows.push({ section: "summary", group: "", label: "Net Profit", amount: this.formatAmount(data.netProfit) });
     return this.toCsv(rows);
   }
 
@@ -291,46 +300,148 @@ export class ReportsService {
   async profitAndLoss(companyId: string, filters: ReportFilters) {
     const range = await this.resolveReportRange(companyId, filters);
     const voucherDate = this.applyDateFilter(range);
-    const lines = await this.prisma.voucherLine.findMany({
-      where: {
-        companyId,
-        voucher: {
-          status: "posted",
-          ...(voucherDate ? { voucherDate } : {})
-        }
-      },
-      include: { account: true }
-    });
+    const [lines, groups] = await Promise.all([
+      this.prisma.voucherLine.findMany({
+        where: {
+          companyId,
+          voucher: {
+            status: "posted",
+            ...(voucherDate ? { voucherDate } : {})
+          }
+        },
+        include: { account: true }
+      }),
+      this.prisma.chartOfAccount.findMany({
+        where: { companyId, type: { in: ["income", "expense"] }, isGroup: true },
+        select: { id: true, parentId: true, name: true, code: true, level: true }
+      })
+    ]);
 
-    const income = new Map<string, Prisma.Decimal>();
-    const expense = new Map<string, Prisma.Decimal>();
+    const groupsById = new Map(groups.map((group) => [group.id, group]));
+    const groupPathFor = (parentId: string | null) => {
+      const path: string[] = [];
+      let currentId = parentId;
+      const visited = new Set<string>();
+
+      while (currentId && !visited.has(currentId)) {
+        visited.add(currentId);
+        const group = groupsById.get(currentId);
+        if (!group) break;
+        path.push(group.name);
+        currentId = group.parentId;
+      }
+
+      return path;
+    };
+    const accountGroupFor = (parentId: string | null) => {
+      return parentId ? groupsById.get(parentId) : undefined;
+    };
+    const reportingGroupFor = (parentId: string | null) => {
+      let currentId = parentId;
+      let fallback: (typeof groups)[number] | undefined;
+      const visited = new Set<string>();
+
+      while (currentId && !visited.has(currentId)) {
+        visited.add(currentId);
+        const group = groupsById.get(currentId);
+        if (!group) break;
+        if (group.level === 1) return group;
+        if (group.level > 0) fallback = group;
+        currentId = group.parentId;
+      }
+
+      return fallback;
+    };
+
+    const byAccount = new Map<string, {
+      accountId: string;
+      accountCode: string;
+      name: string;
+      type: "income" | "expense";
+      section: "income" | "other-income" | "cogs" | "expense" | "finance-costs" | "tax";
+      groupName?: string;
+      amount: Prisma.Decimal;
+    }>();
 
     for (const line of lines) {
-      const key = `${line.account.code} ${line.account.name}`;
-      if (line.account.type === "income") {
-        const net = line.credit.sub(line.debit);
-        income.set(key, (income.get(key) || new Prisma.Decimal(0)).add(net));
-      }
-      if (line.account.type === "expense") {
-        const net = line.debit.sub(line.credit);
-        expense.set(key, (expense.get(key) || new Prisma.Decimal(0)).add(net));
+      if (line.account.type !== "income" && line.account.type !== "expense") continue;
+      const group = reportingGroupFor(line.account.parentId);
+      const accountGroup = accountGroupFor(line.account.parentId);
+      const groupPath = groupPathFor(line.account.parentId);
+      const classification = [line.account.name, ...groupPath].join(" ").toLowerCase();
+      const isOtherIncome = line.account.type === "income" && /other income/.test(classification);
+      const isCostOfSales = line.account.type === "expense" &&
+        /cost of sales|cost of goods sold|direct costs?|cogs/.test(classification);
+      const isFinanceCost = line.account.type === "expense" && /finance costs?|interest expense/.test(classification);
+      const isIncomeTax = line.account.type === "expense" && /income tax|tax expenses?/.test(classification);
+      const section = line.account.type === "income"
+        ? isOtherIncome ? "other-income" : "income"
+        : isCostOfSales ? "cogs" : isFinanceCost ? "finance-costs" : isIncomeTax ? "tax" : "expense";
+      const amount = line.account.type === "income"
+        ? line.credit.sub(line.debit)
+        : line.debit.sub(line.credit);
+      const current = byAccount.get(line.accountId);
+
+      if (current) {
+        current.amount = current.amount.add(amount);
+      } else {
+        byAccount.set(line.accountId, {
+          accountId: line.accountId,
+          accountCode: line.account.code,
+          name: line.account.name,
+          type: line.account.type,
+          section,
+          groupName: accountGroup?.name ?? group?.name,
+          amount
+        });
       }
     }
 
-    const incomeRows = Array.from(income.entries()).map(([label, amount]) => ({
-      label,
-      amount
-    }));
-    const expenseRows = Array.from(expense.entries()).map(([label, amount]) => ({
-      label,
-      amount
-    }));
+    const rows = Array.from(byAccount.values())
+      .sort((left, right) => left.accountCode.localeCompare(right.accountCode, undefined, { numeric: true }))
+      .map((row) => ({
+        ...row,
+        label: `${row.accountCode} ${row.name}`
+      }));
+    const incomeRows = rows.filter((row) => row.type === "income");
+    const expenseRows = rows.filter((row) => row.type === "expense");
 
     const totalIncome = incomeRows.reduce((acc, r) => acc.add(r.amount), new Prisma.Decimal(0));
     const totalExpense = expenseRows.reduce((acc, r) => acc.add(r.amount), new Prisma.Decimal(0));
+    const totalRevenue = rows.filter((row) => row.section === "income")
+      .reduce((acc, row) => acc.add(row.amount), new Prisma.Decimal(0));
+    const costOfSales = rows.filter((row) => row.section === "cogs")
+      .reduce((acc, row) => acc.add(row.amount), new Prisma.Decimal(0));
+    const operatingExpenses = rows.filter((row) => row.section === "expense")
+      .reduce((acc, row) => acc.add(row.amount), new Prisma.Decimal(0));
+    const otherIncome = rows.filter((row) => row.section === "other-income")
+      .reduce((acc, row) => acc.add(row.amount), new Prisma.Decimal(0));
+    const financeCosts = rows.filter((row) => row.section === "finance-costs")
+      .reduce((acc, row) => acc.add(row.amount), new Prisma.Decimal(0));
+    const incomeTax = rows.filter((row) => row.section === "tax")
+      .reduce((acc, row) => acc.add(row.amount), new Prisma.Decimal(0));
+    const grossProfit = totalRevenue.sub(costOfSales);
+    const operatingProfit = grossProfit.sub(operatingExpenses);
+    const profitBeforeTax = operatingProfit.add(otherIncome).sub(financeCosts);
     const netProfit = totalIncome.sub(totalExpense);
 
-    return { income: incomeRows, expense: expenseRows, totalIncome, totalExpense, netProfit };
+    return {
+      rows,
+      income: incomeRows,
+      expense: expenseRows,
+      totalIncome,
+      totalExpense,
+      totalRevenue,
+      costOfSales,
+      grossProfit,
+      operatingExpenses,
+      operatingProfit,
+      otherIncome,
+      financeCosts,
+      profitBeforeTax,
+      incomeTax,
+      netProfit
+    };
   }
 
   async balanceSheet(companyId: string, filters: ReportFilters) {
@@ -593,9 +704,28 @@ export class ReportsService {
         for (const row of data.rows || []) rows.push({ Code: row.accountCode, Account: row.accountName, Debit: Number(row.debit), Credit: Number(row.credit) });
         rows.push({ Code: "", Account: "Total", Debit: Number(data.totalDebit), Credit: Number(data.totalCredit) });
       } else if (input.report === "profit-loss") {
-        for (const row of data.income || []) rows.push({ Section: "Income", Account: row.label, Amount: Number(row.amount) });
-        for (const row of data.expense || []) rows.push({ Section: "Expense", Account: row.label, Amount: Number(row.amount) });
-        rows.push({ Section: "Summary", Account: "Net profit", Amount: Number(data.netProfit) });
+        for (const row of data.rows || []) {
+          rows.push({
+            Section: row.section,
+            Group: row.groupName ?? "",
+            Account: row.label,
+            Amount: Number(row.amount)
+          });
+        }
+        for (const [label, amount] of [
+          ["Net Revenue", data.totalRevenue],
+          ["Cost of Sales", data.costOfSales],
+          ["Gross Profit", data.grossProfit],
+          ["Operating Expenses", data.operatingExpenses],
+          ["Operating Profit", data.operatingProfit],
+          ["Other Income", data.otherIncome],
+          ["Finance Costs", data.financeCosts],
+          ["Profit Before Tax", data.profitBeforeTax],
+          ["Income Tax Expense", data.incomeTax],
+          ["Net Profit", data.netProfit]
+        ]) {
+          rows.push({ Section: "Summary", Group: "", Account: label, Amount: Number(amount) });
+        }
       } else if (input.report === "balance-sheet") {
         for (const section of ["assets", "liabilities", "equity"] as const) {
           for (const row of data[section] || []) rows.push({ Section: section[0].toUpperCase() + section.slice(1), Account: row.label, Amount: Number(row.amount) });

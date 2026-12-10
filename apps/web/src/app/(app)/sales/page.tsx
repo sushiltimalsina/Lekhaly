@@ -4,16 +4,19 @@ import * as React from "react";
 import PageHeader from "@/components/app/page-header";
 import { Button } from "@lekhaly/ui";
 import { MoneyText } from "@/components/app/money";
-import { listInvoices, deleteInvoiceDraft } from "@/lib/api/invoices";
+import { listAllInvoices, listInvoices, deleteInvoiceDraft } from "@/lib/api/invoices";
 import StatusBadge, { DocStatus } from "@/components/app/status-badge";
 import { useDateFormat } from "@/lib/date-format";
 import { getDateDisplay } from "@/lib/dates/display";
-import { Plus, ChevronRight, FileText, Download } from "lucide-react";
+import { Plus, ChevronRight, FileText, ShoppingCart, TrendingUp } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { cn } from "@/lib/utils";
 import AdvancedFilterBar from "@/components/app/advanced-filter-bar";
 import { useSettings } from "@/lib/store/settings";
+import { getDraftVoucherNumbers, useVoucherDraftPrefixes } from "@/lib/voucher-draft-numbering";
+import VoucherListActions from "@/components/app/voucher-list-actions";
+import RegisterSummaryCards from "@/components/app/register-summary-cards";
 
 export default function SalesListPage() {
     const router = useRouter();
@@ -21,6 +24,11 @@ export default function SalesListPage() {
     const settings = useSettings();
     const [loading, setLoading] = React.useState(true);
     const [data, setData] = React.useState<any[]>([]);
+    const draftPrefixes = useVoucherDraftPrefixes();
+    const draftNumbers = React.useMemo(
+        () => getDraftVoucherNumbers(data.map((item) => ({ ...item, voucherType: "sales_invoice" })), draftPrefixes),
+        [data, draftPrefixes]
+    );
     const [error, setError] = React.useState<string | null>(null);
     const [selectionMode, setSelectionMode] = React.useState(false);
     const [selectedIds, setSelectedIds] = React.useState<string[]>([]);
@@ -108,32 +116,86 @@ export default function SalesListPage() {
     };
 
     const isVisible = (key: string) => visibleColumns.includes(key);
+    const metrics = React.useMemo(() => ({
+        totalAmount: data.reduce((sum, item) => sum + (String(item.status).toLowerCase() === "posted" ? Number(item.total || 0) : 0), 0),
+        draftCount: data.filter((item) => item.status === "draft").length,
+    }), [data]);
     const selectedRows = data.filter((row) => selectedIds.includes(row.id));
     const canDeleteSelected = selectedRows.length > 0 && selectedRows.every((row) => row.status === "draft");
     const deleteSelected = async () => { if (!canDeleteSelected || !window.confirm(`Delete ${selectedRows.length} selected draft(s)?`)) return; await Promise.all(selectedRows.map((row) => deleteInvoiceDraft(row.id))); setSelectedIds([]); setSelectionMode(false); await load(); };
+    React.useEffect(() => {
+        if (filters.status !== "draft") {
+            setSelectionMode(false);
+            setSelectedIds([]);
+        }
+    }, [filters.status]);
 
     return (
         <div className="space-y-6">
             <PageHeader
+                className="relative w-full !mb-0"
+                icon={TrendingUp}
+                iconContainerClassName="bg-emerald-600 shadow-lg shadow-emerald-500/20"
                 title="Sales Invoices"
                 description="Manage your sales, collections and customer billing."
                 actions={
-                    <div className="flex items-center gap-3">
-                        <Button variant="outline" className="rounded-2xl border-2 h-11 px-6 font-black text-[10px] uppercase tracking-widest hidden sm:flex">
-                            <Download className="mr-2 h-4 w-4" />
-                            Export Data
-                        </Button>
+                    <div className="flex flex-col items-end gap-2">
+                        <VoucherListActions
+                            title="Sales Invoices"
+                            draftPrefixes={draftPrefixes}
+                            columns={columnOptions.filter(({ key }) => visibleColumns.includes(key)).map(({ key, label }) => ({ key, label }))}
+                            loadRows={async () => (await listAllInvoices({
+                                type: "sales",
+                                q: filters.q || undefined,
+                                status: filters.status === "all" ? undefined : filters.status,
+                                from: filters.from || undefined,
+                                to: filters.to || undefined,
+                            })).map((row) => ({ ...row, voucherType: "sales_invoice" }))}
+                            formatRows={(rows, draftNumberMap) => rows.map((item, index) => {
+                                const values: Record<string, string | number> = {
+                                    date: getDateDisplay({ ad: item.date, bs: item.dateBs, format: calendarFmt }).primary,
+                                    invoiceNo: item.status === "draft" ? draftNumberMap.get(item.id) || "" : item.invoiceNo || "",
+                                    refNo: item.referenceNo || "",
+                                    party: item.partyName || item.party?.name || "",
+                                    panVat: item.party?.panNumber || item.party?.vatNumber || "",
+                                    items: (item.items || []).map((line: any) => line.item?.name || line.description || "").join(", "),
+                                    qty: (item.items || []).reduce((sum: number, line: any) => sum + Number(line.qty || 0), 0),
+                                    rate: (item.items || []).length === 1 ? Number(item.items[0].rate || 0) : "",
+                                    taxable: item.status === "draft" ? "—" : "",
+                                    nonTaxable: item.status === "draft" ? "—" : "",
+                                    amount: item.status === "draft" ? "—" : Number(item.total || 0),
+                                    notes: item.memo || item.voucher?.memo || "",
+                                    additionalNote: item.additionalNote || item.voucher?.additionalNote || "",
+                                    status: item.status || "",
+                                    postedAt: item.voucher?.postedAt ? getDateDisplay({ ad: item.voucher.postedAt, format: calendarFmt }).primary : "",
+                                    sno: index + 1,
+                                };
+                                return Object.fromEntries(columnOptions.filter(({ key }) => visibleColumns.includes(key)).map(({ key, label }) => [label, values[key] ?? ""]));
+                            })}
+                        />
                         <Button
                             onClick={() => router.push("/sales/create")}
-                            className="rounded-full h-10 px-6 text-xs bg-white text-slate-900 border border-slate-200 hover:!bg-emerald-600 hover:!text-white hover:!border-emerald-600 dark:bg-slate-900 dark:text-slate-100 dark:border-slate-800 transition-colors shadow-sm active:scale-95"
+                            className="rounded-2xl bg-emerald-600 px-8 h-11 text-white shadow-lg shadow-emerald-500/20 transition-all hover:bg-emerald-700 active:scale-95 border-none"
                         >
                             <Plus className="mr-2 h-4 w-4" />
                             New Invoice
                         </Button>
+                        <span className="flex items-center gap-2 text-emerald-600 dark:text-emerald-300 text-xs font-bold"><span className="h-2 w-2 rounded-full bg-emerald-400" />Invoices Synced</span>
                     </div>
                 }
             />
 
+            <RegisterSummaryCards
+                totalLabel="Total Posted Sales"
+                total={metrics.totalAmount}
+                recordCount={data.length}
+                draftCount={metrics.draftCount}
+                activeStatus={filters.status}
+                onSelectAll={() => setFilters((prev) => ({ ...prev, status: "all" }))}
+                onSelectDrafts={() => setFilters((prev) => ({ ...prev, status: prev.status === "draft" ? "all" : "draft" }))}
+                accent="emerald"
+                totalIcon={ShoppingCart}
+            />
             <AdvancedFilterBar
                 onSearch={(q) => setFilters(prev => ({ ...prev, q }))}
                 onFilterChange={handleFilterChange}
@@ -143,7 +205,7 @@ export default function SalesListPage() {
                 onVisibleColumnsChange={setVisibleColumns}
                 className="border-emerald-100 dark:border-emerald-900/50"
             />
-            <div className="flex items-center justify-between rounded-xl border bg-card px-4 py-3 text-sm"><span>{selectionMode ? `${selectedIds.length} selected` : "Draft actions"}</span>{selectionMode ? <Button variant="outline" disabled={!canDeleteSelected} onClick={() => void deleteSelected()} className="text-red-600">Delete Selected Drafts</Button> : <Button variant="outline" onClick={() => setSelectionMode(true)} className="text-red-600">Delete Drafts</Button>}</div>
+            {filters.status === "draft" && <div className="flex items-center justify-between rounded-xl border border-border bg-card px-4 py-3 text-sm"><span className="font-medium text-foreground">{selectionMode ? `${selectedIds.length} selected` : `Draft actions · ${data.filter((row) => row.status === "draft").length} drafts`}</span>{selectionMode ? <Button variant="outline" disabled={!canDeleteSelected} onClick={() => void deleteSelected()} className="border-red-200 text-red-600 hover:bg-red-50 hover:text-red-700 dark:border-red-900 dark:hover:bg-red-950">Delete Selected Drafts</Button> : <Button variant="outline" onClick={() => setSelectionMode(true)} className="border-red-200 text-red-600 hover:bg-red-50 hover:text-red-700 dark:border-red-900 dark:hover:bg-red-950">Delete Drafts</Button>}</div>}
 
             <div className="overflow-hidden rounded-[28px] border border-slate-200 bg-white shadow-xl shadow-slate-200/40 dark:border-zinc-800 dark:bg-zinc-950 dark:shadow-none">
                 {loading && data.length === 0 ? (
@@ -180,6 +242,7 @@ export default function SalesListPage() {
                             <tbody className="divide-y divide-slate-50 dark:divide-slate-800/50">
                                 {data.map((item) => {
                                     const dateInfo = getDateDisplay({ ad: item.date, bs: item.dateBs, format: calendarFmt });
+                                    const isDraft = String(item.status).toLowerCase() === "draft";
                                     const items = item.items || [];
                                     const firstItem = items[0];
                                     const itemSummary = items.length > 1
@@ -215,7 +278,9 @@ export default function SalesListPage() {
                                             )}
                                             {isVisible("invoiceNo") && (
                                                 <td className="px-6 py-5 whitespace-nowrap font-black text-slate-900 dark:text-white uppercase tracking-widest text-[11px]">
-                                                    {item.invoiceNo || "DRAFT"}
+                                                    {String(item.status).toLowerCase() === "draft"
+                                                        ? draftNumbers.get(item.id) || "Draft-SI#1"
+                                                        : item.invoiceNo || "—"}
                                                 </td>
                                             )}
                                             {isVisible("refNo") && <td className="px-6 py-5 whitespace-nowrap text-slate-400 text-xs">{item.referenceNo || item.voucher?.referenceNo || "—"}</td>}
@@ -264,18 +329,18 @@ export default function SalesListPage() {
                                             )}
                                             {isVisible("taxable") && (
                                                 <td className="px-6 py-5 text-right font-medium text-slate-900 dark:text-white">
-                                                    <MoneyText value={taxableAmount} />
+                                                    {isDraft ? "—" : <MoneyText value={taxableAmount} />}
                                                 </td>
                                             )}
                                             {isVisible("nonTaxable") && (
                                                 <td className="px-6 py-5 text-right text-slate-400">
-                                                    <MoneyText value={nonTaxableAmount} />
+                                                    {isDraft ? "—" : <MoneyText value={nonTaxableAmount} />}
                                                 </td>
                                             )}
                                             {isVisible("amount") && (
                                                 <td className="px-6 py-5 text-right whitespace-nowrap">
                                                     <span className="font-black text-emerald-600 dark:text-emerald-400 text-base tabular-nums">
-                                                        <MoneyText value={Number(item.total || 0)} />
+                                                        {isDraft ? "—" : <MoneyText value={Number(item.total || 0)} />}
                                                     </span>
                                                 </td>
                                             )}
