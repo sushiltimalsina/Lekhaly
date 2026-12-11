@@ -2,6 +2,35 @@ import { Prisma } from "@prisma/client";
 import { DashboardService } from "./dashboard.service";
 
 describe("DashboardService account balances", () => {
+  it("calculates overdue receivables from each invoice's allocated outstanding balance", async () => {
+    const prisma: any = {
+      invoice: { findMany: jest.fn().mockResolvedValue([
+        { partyId: "customer-a", voucherId: "settled", total: new Prisma.Decimal(100) },
+        { partyId: "customer-a", voucherId: "partial", total: new Prisma.Decimal(200) },
+        { partyId: "customer-b", voucherId: "unpaid", total: new Prisma.Decimal(80) },
+        { partyId: "customer-b", voucherId: null, total: new Prisma.Decimal(60) }
+      ]) },
+      voucherSettlementAllocation: { groupBy: jest.fn().mockResolvedValue([
+        { targetVoucherId: "settled", _sum: { amount: new Prisma.Decimal(100) } },
+        { targetVoucherId: "partial", _sum: { amount: new Prisma.Decimal(125) } }
+      ]) },
+      party: { findMany: jest.fn().mockResolvedValue([
+        { id: "customer-a", name: "Customer A" }, { id: "customer-b", name: "Customer B" }
+      ]) }
+    };
+    const service = new DashboardService(prisma);
+    const result = await (service as any).getOverdueReceivables("company-1", new Date("2026-12-01T00:00:00.000Z"));
+
+    expect(result.overdueReceivables.toNumber()).toBe(215);
+    expect(result.overdueCustomers).toEqual([
+      { partyId: "customer-b", name: "Customer B", amount: 140 },
+      { partyId: "customer-a", name: "Customer A", amount: 75 }
+    ]);
+    expect(prisma.voucherSettlementAllocation.groupBy).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({ companyId: "company-1", targetVoucherId: { in: ["settled", "partial", "unpaid"] } })
+    }));
+  });
+
   it("measures linked receivables and payables without counting other assets or liabilities", async () => {
     const prisma: any = {
       voucherLine: {
@@ -52,7 +81,7 @@ describe("DashboardService account balances", () => {
       }
     };
     const service = new DashboardService(prisma);
-    const summary = { revenue: zero, receivables: zero, payables: zero, cash: zero };
+    const summary = { revenue: zero, expenses: zero, receivables: zero, payables: zero, cash: zero };
     jest.spyOn(service as any, "getControlAccountIds").mockResolvedValue({
       receivables: new Set<string>(),
       payables: new Set<string>()

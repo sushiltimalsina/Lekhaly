@@ -1,5 +1,6 @@
 "use client";
 
+import { validateBalancedVoucherDraft } from "@lekhaly/core";
 import * as React from "react";
 import { getCurrencySettings } from "@/lib/store/ui";
 import PageHeader from "@/components/app/page-header";
@@ -116,6 +117,9 @@ export default function PaymentCreatePage() {
     const navigate = useNavigate();
     const [searchParams] = useSearchParams();
     const editId = searchParams.get("id");
+    const prefillPartyId = searchParams.get("partyId");
+    const prefillAmount = searchParams.get("amount") || "";
+    const prefillApplied = React.useRef(false);
     const [loading, setLoading] = React.useState(false);
     const [sending, setSending] = React.useState(false);
     const [error, setError] = React.useState<string | null>(null);
@@ -177,6 +181,18 @@ export default function PaymentCreatePage() {
             setRecentVouchers(list);
         }).catch(console.error);
     }, []);
+
+    React.useEffect(() => {
+        if (prefillApplied.current || !prefillPartyId || !parties.length || editId) return;
+        const party = parties.find((candidate) => candidate.id === prefillPartyId);
+        if (!party) return;
+        prefillApplied.current = true;
+        setLines([
+            { id: "settlement-party", type: "dr", accountId: party.payableAccountId || "", partyId: party.id, description: "Invoice settlement", amount: prefillAmount },
+            { id: "settlement-tender", type: "cr", accountId: "", partyId: "", description: "Cash or bank paid", amount: prefillAmount },
+        ]);
+        setForm((current) => ({ ...current, memo: `Settlement for ${party.name}` }));
+    }, [parties, prefillPartyId, prefillAmount, editId]);
 
     // Load existing draft in edit mode
     React.useEffect(() => {
@@ -284,7 +300,8 @@ export default function PaymentCreatePage() {
     });
 
     const onSave = async () => {
-        if (!totals.balanced) { setError("Payment must be balanced."); return; }
+        const validationError = validateBalancedVoucherDraft(form.date, lines, "Payment");
+        if (validationError) { setError(validationError); return; }
         setLoading(true); setError(null); setSuccess(null);
         try {
             let res: any;
@@ -305,7 +322,8 @@ export default function PaymentCreatePage() {
     };
 
     const onPost = async () => {
-        if (!totals.balanced) { setError("Payment must be balanced before posting."); return; }
+        const validationError = validateBalancedVoucherDraft(form.date, lines, "Payment");
+        if (validationError) { setError(validationError); return; }
         setSending(true); setError(null); setSuccess(null);
         try {
             let res: any;

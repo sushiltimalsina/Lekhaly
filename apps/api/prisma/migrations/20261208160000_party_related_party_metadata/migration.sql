@@ -1,0 +1,4 @@
+ALTER TABLE "Party"
+  ADD COLUMN IF NOT EXISTS "relatedPartyType" TEXT,
+  ADD COLUMN IF NOT EXISTS "relatedPartyFrom" TIMESTAMP(3),
+  ADD COLUMN IF NOT EXISTS "relatedPartyTo" TIMESTAMP(3);

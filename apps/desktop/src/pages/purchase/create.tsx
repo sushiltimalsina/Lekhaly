@@ -51,6 +51,8 @@ import { listWarehouses, type Warehouse } from "@/lib/api/warehouses";
 const PURCHASE_INVOICE_DRAFT_KEY = "lekhaly.purchaseInvoiceSourceDraft";
 
 type Line = {
+  taxCodeId?: string;
+  taxRate?: number;
     itemId: string;
     qty: string;
     rate: string;
@@ -65,7 +67,7 @@ type Line = {
     expiryDateBs?: string;
     serialText?: string;
 };
-type BillSundryRow = { id: string; sundryId?: string; name: string; type: "add" | "less"; ratePct: string; manualAmount?: string; isManual?: boolean };
+type BillSundryRow = { id: string; accountId?: string; sundryId?: string; name: string; type: "add" | "less"; ratePct: string; manualAmount?: string; isManual?: boolean };
 
 function useOutsideClick<T extends HTMLElement>(
     onOutside: () => void,
@@ -173,11 +175,19 @@ function SearchableSelect<T extends { id: string; name?: string }>(props: {
         const update = () => {
             const rect = buttonRef.current?.getBoundingClientRect();
             if (!rect) return;
+            const menuHeight = Math.max(120, Math.min(360, window.innerHeight - 16));
+            const menuWidth = Math.max(250, Math.min(rect.width, window.innerWidth - 16));
+            const spaceBelow = window.innerHeight - rect.bottom;
+            const openAbove = spaceBelow < menuHeight + 8 && rect.top > spaceBelow;
+            const top = openAbove
+                ? Math.max(8, rect.top - menuHeight - 8)
+                : Math.min(rect.bottom + 8, window.innerHeight - menuHeight - 8);
             setMenuStyle({
                 position: "fixed",
-                top: rect.bottom + 8,
-                left: rect.left,
-                width: rect.width,
+                top,
+                left: Math.max(8, Math.min(rect.left, window.innerWidth - menuWidth - 8)),
+                width: menuWidth,
+                maxHeight: menuHeight,
                 zIndex: 1000,
                 opacity: 1,
                 pointerEvents: "auto",
@@ -357,6 +367,14 @@ const isoAddDays = (iso: string, days: number) => {
     return d.toISOString().slice(0, 10);
 };
 
+function assertImportedGoodsHs(lines: Array<{ itemId?: string }>, items: ItemRecord[]) {
+    const missingIndex = lines.findIndex((line) => {
+        const item = items.find((candidate) => candidate.id === line.itemId);
+        return item?.type === "goods" && item.origin === "imported" && (item.hsCode?.replace(/\D/g, "").length ?? 0) < 4;
+    });
+    if (missingIndex >= 0) throw new Error(`Line ${missingIndex + 1}: Imported goods require an HS code with at least four digits before posting.`);
+}
+
 export default function PurchaseCreatePage() {
     const [mounted, setMounted] = React.useState(false);
 
@@ -429,12 +447,15 @@ export default function PurchaseCreatePage() {
         vendorInvoiceDate: { bs: "", ad: "" },
         referenceNo: "",
         vendorInvoiceNo: "",
+        purchaseDocumentKind: "supplier_invoice" as "supplier_invoice" | "alternative",
+        purchaseEvidenceRef: "",
         paymentMethod: "" as any,
         paymentMethodId: "",
         purchaseType: "vat_13" as any,
         purchaseTypeId: "",
         memo: "",
         notes: "",
+        termsText: "",
     });
 
     const [lines, setLines] = React.useState<Line[]>([{ itemId: "", qty: "", rate: "" }]);
@@ -494,6 +515,7 @@ export default function PurchaseCreatePage() {
   const { preview: nextPurchasePreview } = useNextVoucherNumber("purchase", !!searchParams.get("id"));
     const [isEditMode, setIsEditMode] = React.useState(true); // false when viewing existing voucher
     const [voucherStatus, setVoucherStatus] = React.useState<string | null>(null);
+    const [fromOrder, setFromOrder] = React.useState(false);
 
     React.useEffect(() => {
         if (searchParams.get("id")) return; // Don't set default dates if editing/viewing existing
@@ -581,6 +603,8 @@ export default function PurchaseCreatePage() {
                                     partyId: draft.partyId || "",
                                     referenceNo: draft.referenceNo || draft.sourceNo || f.referenceNo,
                                     vendorInvoiceNo: draft.vendorInvoiceNo || "",
+                                    purchaseDocumentKind: draft.purchaseDocumentKind === "alternative" ? "alternative" : "supplier_invoice",
+                                    purchaseEvidenceRef: draft.purchaseEvidenceRef || "",
                                     purchaseType: draft.purchaseType || f.purchaseType || "vat_13",
                                     memo: draft.memo || f.memo,
                                     notes: draft.notes || f.notes,
@@ -623,6 +647,9 @@ export default function PurchaseCreatePage() {
                 }                if (editId) {
                     setIsEditMode(false); // Start in view mode for existing vouchers
                     getVoucher(editId).then(v => {
+                        if (!alive) return;
+                        setFromOrder(Boolean(v.purchaseOrderId));
+                        setIsEditMode(v.status === "draft" && searchParams.get("edit") === "1");
                         setVoucherStatus(v.status || null);
                         // Populate Form
                         const parseDate = (d: any) => {
@@ -635,16 +662,20 @@ export default function PurchaseCreatePage() {
                         setForm(f => ({
                             ...f,
                             partyId: v.partyId || "",
+                            payableAccountId: v.lines?.find((line: { partyId?: string; itemId?: string }) => !line.itemId && line.partyId === v.partyId)?.accountId || f.payableAccountId,
                             voucherNumber: v.voucherNumber,
                             referenceNo: v.referenceNo || "",
                             purchaseDate: { ad: parseDate(v.voucherDate), bs: v.voucherDateBs || "" },
                             vendorInvoiceNo: v.vendorInvoiceNo || "",
+                            purchaseDocumentKind: v.purchaseDocumentKind === "alternative" ? "alternative" : "supplier_invoice",
+                            purchaseEvidenceRef: v.purchaseDocumentKind === "alternative" ? v.referenceNo || "" : "",
                             vendorInvoiceDate: {
                                 ad: parseDate(v.vendorInvoiceDate),
                                 bs: v.vendorInvoiceDate ? toBs(parseDate(v.vendorInvoiceDate)) : ""
                             },
                             memo: v.memo || "",
                             notes: v.additionalNote || "",
+                            termsText: v.termsText || "",
                             partyName: v.party?.name || "",
                             purchaseType: v.purchaseType || "vat_13",
                             purchaseTypeId: v.purchaseTypeId || "",
@@ -660,6 +691,8 @@ export default function PurchaseCreatePage() {
                             rate: l.qty && Number(l.qty) !== 0 ? String(Number(l.debit) / Number(l.qty)) : "0",
                             description: l.description,
                             expenseAccountId: l.accountId,
+                            taxCodeId: v.purchaseOrderId ? l.taxCodeId ?? undefined : undefined,
+                            taxRate: Number(l.debit) ? Number(l.taxAmount || 0) / Number(l.debit) : 0,
                             warehouseId: l.warehouseId || "",
                             binId: l.binId || "",
                             batchNo: l.batchNo || "",
@@ -671,15 +704,16 @@ export default function PurchaseCreatePage() {
                         if (itemLines.length > 0) setLines(itemLines);
 
                         // Populate Sundries
-                        const sundryLines = vLines.filter((l: any) => !l.itemId && l.accountId);
+                        const sundryLines = vLines.filter((l: any) => !l.itemId && l.accountId && (!v.purchaseOrderId || !l.partyId));
                         const mappedSundries: BillSundryRow[] = [];
                         sundryLines.forEach((l: any) => {
                             const matchingOpt = opts.find(o => o.accountId === l.accountId);
-                            if (matchingOpt) {
+                            if (matchingOpt || v.purchaseOrderId) {
                                 mappedSundries.push({
                                     id: Math.random().toString(36).substr(2, 9),
-                                    sundryId: matchingOpt.id,
-                                    name: matchingOpt.name,
+                                    sundryId: matchingOpt?.id,
+                                    accountId: v.purchaseOrderId ? l.accountId : undefined,
+                                    name: v.purchaseOrderId ? l.description || matchingOpt?.name || "Bill sundry" : matchingOpt?.name || "Bill sundry",
                                     type: l.debit > 0 ? "add" : "less",
                                     ratePct: "",
                                     manualAmount: String(Number(l.debit || l.credit || 0)),
@@ -687,9 +721,9 @@ export default function PurchaseCreatePage() {
                                 });
                             }
                         });
-                        if (mappedSundries.length > 0) setBillSundries(mappedSundries);
+                        if (v.purchaseOrderId || mappedSundries.length > 0) setBillSundries(mappedSundries);
 
-                    }).catch(e => console.error("Failed to load voucher", e));
+                    }).catch(err => { if (alive) setError(err.message || "Unable to load invoice."); });
                 }
             })
             .catch((e: any) => {
@@ -708,7 +742,7 @@ export default function PurchaseCreatePage() {
 
     const billSundryComputed = React.useMemo(() => {
         const filteredRows = billSundries.filter(r => {
-            if (r.id === "vat" && form.purchaseType !== "vat_13") return false;
+            if (r.id === "vat" && (form.purchaseType !== "vat_13" || form.purchaseDocumentKind === "alternative")) return false;
             return true;
         });
 
@@ -733,10 +767,10 @@ export default function PurchaseCreatePage() {
     const taxableAmount = React.useMemo(() => {
         return lines.reduce((sum, l) => {
             const item = items.find((it) => it.id === l.itemId);
-            const isTaxable = !!item?.taxCodeId;
+            const isTaxable = fromOrder ? Boolean(l.taxCodeId) : !!item?.taxCodeId;
             return isTaxable ? sum + Number(l.qty || 0) * Number(l.rate || 0) : sum;
         }, 0);
-    }, [lines, items]);
+    }, [lines, items, fromOrder]);
 
     const nonTaxableAmount = React.useMemo(() => {
         return lines.reduce((sum, l) => {
@@ -744,15 +778,16 @@ export default function PurchaseCreatePage() {
             const isTaxable = !!item?.taxCodeId;
             return !isTaxable ? sum + Number(l.qty || 0) * Number(l.rate || 0) : sum;
         }, 0);
-    }, [lines, items]);
+    }, [lines, items, fromOrder]);
 
     const otherSundryTotal = React.useMemo(() => {
         return billSundryComputed.rows
-            .filter((r) => r.id !== "vat" && r.id !== "discount")
+            .filter((r) => r.id !== "vat" && r.id !== "discount" && !(fromOrder && ["vat", "discount"].includes(r.name.toLowerCase())))
             .reduce((sum, r) => sum + (r.type === "add" ? r.amount : -r.amount), 0);
-    }, [billSundryComputed]);
+    }, [billSundryComputed, fromOrder]);
 
-    const total = itemsSubtotal + billSundryComputed.net;
+    const itemTax = fromOrder ? lines.reduce((sum, line) => sum + Math.round(Number(line.qty || 0) * Number(line.rate || 0) * (line.taxRate ?? 0) * 100) / 100, 0) : 0;
+    const total = itemsSubtotal + billSundryComputed.net + itemTax;
 
     const updateLine = (idx: number, patch: Partial<Line>) => {
         if (patch.itemId) {
@@ -768,6 +803,8 @@ export default function PurchaseCreatePage() {
                 patch.expiryDate = "";
                 patch.expiryDateBs = "";
                 patch.serialText = "";
+                patch.taxCodeId = undefined;
+                patch.taxRate = undefined;
             }
         }
         setLines((prev) => prev.map((l, i) => (i === idx ? { ...l, ...patch } : l)));
@@ -806,19 +843,13 @@ export default function PurchaseCreatePage() {
     const removeSundry = (id: string) => setBillSundries((prev) => prev.filter((r) => r.id !== id));
 
     const buildPayload = (): VoucherDraftInput => {
-        if (!form.vendorInvoiceNo) {
-            throw new Error("Vendor Invoice No. is required.");
-        }
+        const alternative = form.purchaseDocumentKind === "alternative";
         if (!form.partyId) {
             throw new Error("Vendor is required.");
         }
         if (!form.payableAccountId) {
             throw new Error("Payable account is required. Please ensure liability accounts are set up.");
         }
-        if (!form.paymentMethodId) {
-            throw new Error("Please select a payment method.");
-        }
-
         // Validate Items lines
         lines.forEach((l, idx) => {
             if (!l.itemId) {
@@ -829,7 +860,7 @@ export default function PurchaseCreatePage() {
             if (isNaN(qty) || qty <= 0) {
                 throw new Error(`Line ${idx + 1}: Quantity must be greater than zero.`);
             }
-            if (isNaN(rate) || rate <= 0) {
+            if (!l.rate.trim() || !Number.isFinite(rate) || (fromOrder ? rate < 0 : rate <= 0)) {
                 throw new Error(`Line ${idx + 1}: Rate is required and must be greater than zero.`);
             }
             const item = items.find(it => it.id === l.itemId);
@@ -859,10 +890,13 @@ export default function PurchaseCreatePage() {
             const qty = Number(l.qty);
             const rate = Number(l.rate);
             const item = items.find(it => it.id === l.itemId);
+            const taxAmount = fromOrder && l.taxCodeId ? Math.round(qty * rate * (l.taxRate ?? 0) * 100) / 100 : 0;
             return {
                 itemId: l.itemId,
                 accountId: l.expenseAccountId || item?.expenseAccountId || "",
-                debit: qty * rate,
+                debit: fromOrder ? Math.round(qty * rate * 100) / 100 : qty * rate,
+                taxCodeId: taxAmount > 0 ? l.taxCodeId : undefined,
+                taxAmount: taxAmount || undefined,
                 qty,
                 description: l.description || "Purchase",
                 unit: l.unit,
@@ -886,7 +920,7 @@ export default function PurchaseCreatePage() {
             if (Math.abs(r.amount) < 0.01 && !r.isManual) return; // Skip zero amount rows unless manual
 
             // Validate Sundry Name/Selection
-            if (!r.sundryId) {
+            if (!r.sundryId && !r.accountId) {
                 throw new Error(`Bill Sundry '${r.name || "Unknown"}' is not linked to a generic ledger account. Please select a valid sundry from the dropdown.`);
             }
             // Wait, if validation is mandatory "if column is added", we should throw error even if amount is 0?
@@ -898,7 +932,7 @@ export default function PurchaseCreatePage() {
 
             // Find the account for this sundry
             const sundryOpt = sundryOptions.find(o => o.id === r.sundryId);
-            const accountId = sundryOpt?.accountId;
+            const accountId = r.accountId ?? sundryOpt?.accountId;
 
             if (!accountId) {
                 throw new Error(`Bill Sundry '${r.name}': No linked account found.`);
@@ -916,7 +950,7 @@ export default function PurchaseCreatePage() {
         payloadLines.push({
             accountId: form.payableAccountId,
             partyId: form.partyId,
-            credit: total,
+            credit: fromOrder ? Math.round(total * 100) / 100 : total,
             debit: 0,
             description: form.memo || "Purchase from vendor",
         } as any);
@@ -928,9 +962,11 @@ export default function PurchaseCreatePage() {
             partyId: form.partyId,
             memo: form.memo || "Purchase from vendor",
             additionalNote: form.notes || undefined,
-            referenceNo: form.referenceNo || undefined,
-            vendorInvoiceNo: form.vendorInvoiceNo || undefined,
-            vendorInvoiceDate: form.vendorInvoiceDate.ad || undefined,
+            termsText: form.termsText,
+            referenceNo: alternative ? form.purchaseEvidenceRef.trim() : form.referenceNo || undefined,
+            vendorInvoiceNo: alternative ? undefined : form.vendorInvoiceNo.trim() || undefined,
+            vendorInvoiceDate: alternative ? undefined : form.vendorInvoiceDate.ad || undefined,
+            purchaseDocumentKind: form.purchaseDocumentKind,
             purchaseType: form.purchaseType,
             purchaseTypeId: form.purchaseTypeId || undefined,
             paymentMethodId: form.paymentMethodId || undefined,
@@ -978,17 +1014,25 @@ export default function PurchaseCreatePage() {
         setSuccess(null);
         setSending(true);
         try {
+            const alternative = form.purchaseDocumentKind === "alternative";
+            if (!form.paymentMethodId) throw new Error("Please select a payment method before posting.");
+            if (alternative && !form.purchaseEvidenceRef.trim()) throw new Error("Enter the purchase evidence reference.");
+            if (!alternative && (!form.vendorInvoiceNo.trim() || !form.vendorInvoiceDate.ad)) {
+                throw new Error("Enter the supplier invoice number and date.");
+            }
             const editId = searchParams.get("id");
+            const payload = buildPayload();
+            assertImportedGoodsHs(payload.lines, items);
             let id = editId;
 
             if (editId) {
-                const res = await updateVoucherDraft(editId, buildPayload());
+                const res = await updateVoucherDraft(editId, payload);
                 if (isOfflineQueuedResponse(res)) {
                     setError("Offline mode: draft saved to local storage. Go online to sync it with the server before posting.");
                     return;
                 }
             } else {
-                const res = await createVoucherDraft(buildPayload());
+                const res = await createVoucherDraft(payload);
                 if (isOfflineQueuedResponse(res)) {
                     setError("Offline mode: draft saved to local storage. Go online to sync it with the server before posting.");
                     return;
@@ -1068,7 +1112,7 @@ export default function PurchaseCreatePage() {
                             onEnterNext={() => safeFocus(vendorInvoiceDateRef.current)}
                             disabled={true} // Purchase date is entry date, non-editable
                         />
-                        <DualDateInput
+                        {form.purchaseDocumentKind === "supplier_invoice" && <DualDateInput
                             ref={vendorInvoiceDateRef}
                             label="Vendor Invoice Date"
                             value={form.vendorInvoiceDate}
@@ -1076,7 +1120,7 @@ export default function PurchaseCreatePage() {
                             onChange={(next) => setForm((f) => ({ ...f, vendorInvoiceDate: next }))}
                             onEnterNext={() => safeFocus(vendorInvoiceNoRef.current)}
                             disabled={!isEditMode}
-                        />
+                        />}
                     </div>
 
                     <div className="grid gap-6 lg:grid-cols-12 lg:pr-[300px]">
@@ -1100,10 +1144,21 @@ export default function PurchaseCreatePage() {
                             </label>
 
                             <label className="space-y-1 text-sm">
+                                <span className="text-xs text-muted-foreground">Purchase documentation</span>
+                                <select aria-label="Purchase documentation" className="block h-10 w-full rounded-md border bg-background px-2"
+                                    value={form.purchaseDocumentKind} disabled={!isEditMode}
+                                    onChange={(event) => setForm((current) => ({
+                                        ...current,
+                                        purchaseDocumentKind: event.target.value === "alternative" ? "alternative" : "supplier_invoice"
+                                    }))}>
+                                    <option value="supplier_invoice">Supplier invoice</option>
+                                    <option value="alternative">Alternative purchase evidence</option>
+                                </select>
+                            </label>
+
+                            {form.purchaseDocumentKind === "supplier_invoice" ? <label className="space-y-1 text-sm">
                                 <span className="text-xs text-muted-foreground">Vendor Invoice No. <span className="text-red-500">*</span></span>
-                                <Input
-                                    ref={vendorInvoiceNoRef}
-                                    value={form.vendorInvoiceNo}
+                                <Input ref={vendorInvoiceNoRef} value={form.vendorInvoiceNo}
                                     onChange={(e) => setForm((f) => ({ ...f, vendorInvoiceNo: e.target.value }))}
                                     onKeyDown={(e) => {
                                         if (e.key === "Enter") {
@@ -1111,12 +1166,15 @@ export default function PurchaseCreatePage() {
                                             e.preventDefault();
                                             safeFocus(memoRef.current);
                                         }
-                                    }}
-                                    placeholder="Enter physical invoice number"
-                                    className="h-11 rounded-2xl bg-slate-50/60 dark:bg-slate-900/60"
-                                    disabled={!isEditMode}
-                                />
-                            </label>
+                                    }} placeholder="Enter physical invoice number"
+                                    className="h-11 rounded-2xl bg-slate-50/60 dark:bg-slate-900/60" disabled={!isEditMode} />
+                            </label> : <label className="space-y-1 text-sm">
+                                <span className="text-xs text-muted-foreground">Evidence reference <span className="text-red-500">*</span></span>
+                                <Input aria-label="Evidence reference" value={form.purchaseEvidenceRef}
+                                    onChange={(e) => setForm((f) => ({ ...f, purchaseEvidenceRef: e.target.value }))}
+                                    placeholder="Enter supporting document reference"
+                                    className="h-11 rounded-2xl bg-slate-50/60 dark:bg-slate-900/60" disabled={!isEditMode} />
+                            </label>}
 
 
                         </div>
@@ -1212,14 +1270,14 @@ export default function PurchaseCreatePage() {
                                 onEnterNext={() => safeFocus(vendorInvoiceDateRef.current)}
                                 disabled={true}
                             />
-                            <DualDateInput
+                            {form.purchaseDocumentKind === "supplier_invoice" && <DualDateInput
                                 label="Vendor Invoice Date"
                                 value={form.vendorInvoiceDate}
                                 accentColor="bg-orange-600"
                                 onChange={(next) => setForm((f) => ({ ...f, vendorInvoiceDate: next }))}
                                 onEnterNext={() => safeFocus(vendorInvoiceNoRef.current)}
                                 disabled={!isEditMode}
-                            />
+                            />}
                         </div>
                     </div>
                 </section>
@@ -1259,6 +1317,16 @@ export default function PurchaseCreatePage() {
                                 New Vendor
                             </Button>
                         )}
+                        {parties.find((party) => party.id === form.partyId) && (() => {
+                            const party = parties.find((entry) => entry.id === form.partyId)!;
+                            return <div className="mt-2 text-xs text-muted-foreground">
+                                {party.address || "Address not recorded"} · {party.taxRegistrationStatus?.replace(/_/g, " ") || "registration not classified"}
+                                {party.panNumber ? ` · PAN ${party.panNumber}` : ""}
+                                {party.vatNumber ? ` · VAT ${party.vatNumber}` : ""}
+                                {!party.panNumber && !party.vatNumber ? " · no tax number recorded" : ""}
+                                {party.creditDays ? ` · ${party.creditDays} credit days` : ""}
+                            </div>;
+                        })()}
                     </div>
                 </section>
 
@@ -1350,8 +1418,10 @@ export default function PurchaseCreatePage() {
                                                                 return `${it.name}${sku}`;
                                                             }}
                                                             getDetail={(it) => {
+                                                                const hs = it.hsCode ? `HS code: ${it.hsCode} | ` : "";
+                                                                if (it.type === "goods" && it.origin === "imported") return `${hs}Imported goods`;
                                                                 if (it.type === "services") return "Service";
-                                                                return `Stock: ${it.stock ?? 0} ${it.unit ?? ""}`;
+                                                                return `${hs}Stock: ${it.stock ?? 0} ${it.unit ?? ""}`;
                                                             }}
                                                             onEnterNext={() => safeFocus(rowRefs.current.qty[idx])}
                                                             onKeyDownCustom={(e) => {
@@ -1663,6 +1733,7 @@ export default function PurchaseCreatePage() {
                                                             if (opt) {
                                                                 updateSundry(r.id, {
                                                                     sundryId: opt.id,
+                                                                    accountId: undefined,
                                                                     name: opt.name,
                                                                     type: opt.type as any,
                                                                     ratePct: opt.rate?.toString() || "0"
@@ -1705,7 +1776,7 @@ export default function PurchaseCreatePage() {
                                                         buttonClassName="h-10 rounded-xl pr-[110px]"
                                                         emptyText="No sundries found"
                                                     />
-                                                    {!r.sundryId && r.id !== "discount" && r.id !== "vat" && (
+                                                    {!r.sundryId && r.id !== "discount" && r.id !== "vat" && !r.accountId && (
                                                         <Button
                                                             type="button"
                                                             onClick={() => {
@@ -1908,14 +1979,14 @@ export default function PurchaseCreatePage() {
                                 <div className="flex items-center justify-between">
                                     <span className="text-muted-foreground">Discount</span>
                                     <div className="font-medium">
-                                        <MoneyText value={billSundryComputed.rows.find((r) => r.id === "discount")?.amount ?? 0} />
+                                        <MoneyText value={billSundryComputed.rows.find((r) => r.id === "discount" || (fromOrder && r.name.toLowerCase() === "discount"))?.amount ?? 0} />
                                     </div>
                                 </div>
 
                                 <div className="flex items-center justify-between">
                                     <span className="text-muted-foreground">VAT</span>
                                     <div className="font-medium">
-                                        <MoneyText value={billSundryComputed.rows.find((r) => r.id === "vat")?.amount ?? 0} />
+                                        <MoneyText value={(billSundryComputed.rows.find((r) => r.id === "vat" || (fromOrder && r.name.toLowerCase() === "vat"))?.amount ?? 0) + itemTax} />
                                     </div>
                                 </div>
 
@@ -1944,6 +2015,17 @@ export default function PurchaseCreatePage() {
                                 <span className="text-muted-foreground">({form.purchaseDate.ad || "â€”"})</span>
                             </div>
                         </div>
+                        <label className="mb-4 block space-y-2">
+                            <span className="text-sm font-semibold">Terms &amp; Conditions</span>
+                            <textarea
+                                ref={termsRef}
+                                value={form.termsText}
+                                onChange={event => setForm(current => ({ ...current, termsText: event.target.value }))}
+                                disabled={!isEditMode}
+                                className="min-h-24 w-full rounded-2xl border bg-slate-50/60 p-3 text-sm dark:border-zinc-800 dark:bg-zinc-900"
+                            />
+                        </label>
+
 
                         <Input
                             ref={notesRef}

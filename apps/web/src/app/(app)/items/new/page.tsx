@@ -58,6 +58,11 @@ export default function NewItemPage() {
     name: "",
     sku: "",
     hsCode: "",
+    productType: "",
+    size: "",
+    model: "",
+    brand: "",
+    origin: "unknown" as "unknown" | "domestic" | "imported",
     unit: "",
     type: "goods" as ItemType,
     salesPrice: "",
@@ -141,6 +146,11 @@ export default function NewItemPage() {
         name: item.name ?? "",
         sku: item.sku ?? "",
         hsCode: item.hsCode ?? "",
+        productType: item.productType ?? "",
+        size: item.size ?? "",
+        model: item.model ?? "",
+        brand: item.brand ?? "",
+        origin: item.origin ?? "unknown",
         unit: item.unit ?? "",
         type: item.type === "services" ? "services" : "goods",
         salesPrice: item.salesPrice != null ? String(item.salesPrice) : "",
@@ -272,6 +282,11 @@ export default function NewItemPage() {
         name: form.name.trim(),
         sku: form.sku.trim() || undefined,
         hsCode: form.hsCode.trim() || undefined,
+        productType: form.productType.trim() || undefined,
+        size: form.size.trim() || undefined,
+        model: form.model.trim() || undefined,
+        brand: form.brand.trim() || undefined,
+        origin: form.origin,
         unit: form.unit.trim() || undefined,
         type: form.type,
         salesPrice: form.salesPrice ? Number(form.salesPrice) : undefined,
@@ -339,8 +354,15 @@ export default function NewItemPage() {
                   <Input value={form.sku} onChange={(e) => update("sku", e.target.value)} placeholder="e.g. LKH-001" />
                 </Field>
                 <Field label="HS Code">
-                  <Input value={form.hsCode} onChange={(e) => update("hsCode", e.target.value)} placeholder="e.g. 4820.10" />
+                  <Input value={form.hsCode} onChange={(e) => update("hsCode", e.target.value)} placeholder="e.g. 4820.10 (imported goods: first 4 digits required)" />
+                  {form.type === "goods" && <select aria-label="Goods origin" value={form.origin} onChange={(e) => update("origin", e.target.value as typeof form.origin)} className="h-10 rounded-md border bg-background px-3 text-sm"><option value="unknown">Origin not classified</option><option value="domestic">Domestic goods</option><option value="imported">Imported goods</option></select>}
                 </Field>
+                {form.type === "goods" && <div className="grid gap-4 sm:grid-cols-2">
+                  <Field label="Product type"><Input value={form.productType} onChange={(e) => update("productType", e.target.value)} maxLength={80} /></Field>
+                  <Field label="Size"><Input value={form.size} onChange={(e) => update("size", e.target.value)} maxLength={80} /></Field>
+                  <Field label="Model"><Input value={form.model} onChange={(e) => update("model", e.target.value)} maxLength={80} /></Field>
+                  <Field label="Brand"><Input value={form.brand} onChange={(e) => update("brand", e.target.value)} maxLength={80} /></Field>
+                </div>}
                 <Field label="Group" action={<AddBtn onClick={() => setAddGroupOpen(true)} />}>
                   <SearchableSelect
                     options={[{ id: "", name: "No group" }, ...groups]}

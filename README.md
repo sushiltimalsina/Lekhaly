@@ -100,6 +100,10 @@ lekhaly/
 
 OpenAPI specification is available at `apps/api/openapi.yaml`.
 
+For a detailed walkthrough of the architecture, workflows, technologies, data
+models, algorithms, and known client limitations, see
+[docs/PROJECT_GUIDE.md](./docs/PROJECT_GUIDE.md).
+
 ## License
 
 This project is licensed under the MIT License. See [LICENSE](./LICENSE) for details.

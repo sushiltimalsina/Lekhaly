@@ -41,6 +41,7 @@ import CustomersListPage from "@/pages/customers/index";
 import CustomersNewPage from "@/pages/customers/new";
 import VendorsListPage from "@/pages/vendors/index";
 import VendorsNewPage from "@/pages/vendors/new";
+import PartyProfilePage from "@/pages/parties/view";
 
 // Items
 import ItemsListPage from "@/pages/items/index";
@@ -169,6 +170,10 @@ function AppShell({ children }: { children: React.ReactNode }) {
   useEffect(() => installPrintStudioPrintBridge(), []);
 
   useEffect(() => {
+    // Vite browser previews and Playwright do not expose Tauri's window bridge.
+    // The call can throw synchronously before its promise exists, so guard it here.
+    if (!(window as any).__TAURI_INTERNALS__) return;
+
     let disposed = false;
     let unlisten: (() => void) | undefined;
 
@@ -308,6 +313,7 @@ export default function App() {
                 <Route path="/customers/new" element={<CustomersNewPage />} />
                 <Route path="/vendors" element={<VendorsListPage />} />
                 <Route path="/vendors/new" element={<VendorsNewPage />} />
+                <Route path="/parties/:id" element={<PartyProfilePage />} />
 
                 {/* Items */}
                 <Route path="/items" element={<ItemsListPage />} />

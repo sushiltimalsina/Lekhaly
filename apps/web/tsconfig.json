@@ -30,6 +30,12 @@
       ],
       "@lekhaly/ui/*": [
         "../../packages/ui/src/*"
+      ],
+      "@lekhaly/core": [
+        "../../packages/core/src/index.ts"
+      ],
+      "@lekhaly/core/*": [
+        "../../packages/core/src/*"
       ]
     },
     "target": "ES2017"

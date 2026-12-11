@@ -1,29 +1,53 @@
-"use client";
+﻿"use client";
 
 import * as React from "react";
 import PageHeader from "@/components/app/page-header";
 import { Input } from "@lekhaly/ui";
-import { createParty } from "@/lib/api/parties";
+import { createParty, findPartyCreateDuplicates, PartyDuplicateWarning } from "@/lib/api/parties";
+import { AccountRecord, listAccounts } from "@/lib/api/accounts";
 import { useNavigate } from "react-router-dom";
-import { ArrowLeft, Save, UserPlus, Mail, Phone, MapPin, Hash, Banknote } from "lucide-react";
+import { ArrowLeft, Save, UserPlus, Mail, Phone, MapPin, Hash } from "lucide-react";
 import { Link } from "react-router-dom";
-import { cn } from "@/lib/utils";
 
 export default function NewVendorPage() {
     const navigate = useNavigate();
     const [saving, setSaving] = React.useState(false);
     const [error, setError] = React.useState<string | null>(null);
     const [success, setSuccess] = React.useState<string | null>(null);
+    const [duplicateWarnings, setDuplicateWarnings] = React.useState<PartyDuplicateWarning[]>([]);
+    const [authoritativeDuplicateWarnings, setAuthoritativeDuplicateWarnings] = React.useState<PartyDuplicateWarning[] | null>(null);
+    const [created, setCreated] = React.useState(false);
 
     const [form, setForm] = React.useState({
         name: "",
+        type: "supplier" as "customer" | "supplier" | "both",
+        receivableAccountId: "",
+        payableAccountId: "",
         email: "",
         phone: "",
         address: "",
         panNo: "",
-        openingBalance: "",
-        balanceType: "cr" as "dr" | "cr", // Default to Credit (Payable) for Vendors
+        vatNo: "",
+        taxRegistrationStatus: "unknown" as "unknown" | "vat_registered" | "pan_registered" | "unregistered_business" | "unregistered_individual" | "foreign",
+        creditDays: "",
+        creditLimit: "",
+
     });
+    const [controlAccounts, setControlAccounts] = React.useState<AccountRecord[]>([]);
+    React.useEffect(() => {
+        Promise.all([listAccounts({ type: "asset", isActive: true, take: 100 }), listAccounts({ type: "liability", isActive: true, take: 100 })])
+            .then(([assets, liabilities]) => setControlAccounts([...assets, ...liabilities].filter((a) => a.isPostable && !a.isGroup && (a.controlPurpose === "trade_receivable" || a.controlPurpose === "trade_payable"))))
+            .catch(() => setControlAccounts([]));
+    }, []);
+    React.useEffect(() => {
+        let active = true;
+        const timer = window.setTimeout(() => {
+            void findPartyCreateDuplicates({ name: form.name, panNumber: form.panNo, vatNumber: form.vatNo })
+                .then((warnings) => { if (active) setDuplicateWarnings(warnings); })
+                .catch(() => { if (active) setDuplicateWarnings([]); });
+        }, 400);
+        return () => { active = false; window.clearTimeout(timer); };
+    }, [form.name, form.panNo, form.vatNo]);
 
     const update = (key: keyof typeof form, value: any) => {
         setForm((prev) => ({ ...prev, [key]: value }));
@@ -39,24 +63,35 @@ export default function NewVendorPage() {
         setSaving(true);
         setError(null);
         try {
-            await createParty({
+            const result = await createParty({
                 name: form.name.trim(),
-                type: "supplier",
+                type: form.type,
+                receivableAccountId: form.receivableAccountId || undefined,
+                payableAccountId: form.payableAccountId || undefined,
                 email: form.email.trim() || undefined,
                 phone: form.phone.trim() || undefined,
                 address: form.address.trim() || undefined,
-                panNo: form.panNo.trim() || undefined,
-                openingBalance: form.openingBalance ? Number(form.openingBalance) : undefined,
-                balanceType: form.balanceType,
+                panNumber: form.panNo.trim() || undefined,
+                vatNumber: form.vatNo.trim() || undefined,
+                taxRegistrationStatus: form.taxRegistrationStatus,
+                creditDays: form.creditDays ? Number(form.creditDays) : undefined,
+                creditLimit: form.creditLimit ? Number(form.creditLimit) : undefined,
             });
+            const serverWarnings = Array.isArray(result.duplicateWarnings) ? result.duplicateWarnings : [];
+            setAuthoritativeDuplicateWarnings(serverWarnings);
             setSuccess("Vendor created successfully.");
-            setTimeout(() => navigate("/vendors"), 1000);
+            if (serverWarnings.length > 0) {
+                setCreated(true);
+                return;
+            }
+            setTimeout(() => navigate(form.type === "customer" ? "/customers" : "/vendors"), 1000);
         } catch (err: any) {
             setError(err?.message ?? "Failed to create vendor.");
         } finally {
             setSaving(false);
         }
     };
+    const visibleDuplicateWarnings = authoritativeDuplicateWarnings ?? duplicateWarnings;
 
     return (
         <div className="space-y-10">
@@ -86,6 +121,17 @@ export default function NewVendorPage() {
                     </div>
 
                     <div className="grid gap-8">
+                        {visibleDuplicateWarnings.length > 0 && (
+                            <div role="status" className="rounded-2xl border border-amber-500/40 bg-amber-500/5 p-4 text-sm">
+                                <div className="font-bold text-amber-700">Possible duplicate party</div>
+                                <ul className="mt-1 list-inside list-disc text-muted-foreground">{visibleDuplicateWarnings.map((warning) => <li key={warning.id}>{warning.name} ({warning.type}) — matches {warning.reasons.join(", ")}</li>)}</ul>
+                                <div className="mt-1 text-xs">You can continue, but review the existing records to avoid duplicate registration.</div>
+                            </div>
+                        )}
+                        {created && <div role="status" className="rounded-2xl border border-green-600/30 bg-green-600/5 p-4 text-sm">The party has been created. Duplicate matches are advisory only; no records were blocked or merged. <button type="button" className="ml-2 underline" onClick={() => navigate(form.type === "customer" ? "/customers" : "/vendors")}>Continue</button></div>}
+                        <label className="space-y-2 text-sm"><span className="text-xs font-bold text-slate-500 uppercase tracking-wider ml-1">Party role</span><select value={form.type} onChange={(e) => update("type", e.target.value)} className="h-14 w-full rounded-2xl border bg-slate-50 px-3 dark:bg-slate-900"><option value="customer">Customer</option><option value="supplier">Supplier</option><option value="both">Customer and supplier</option></select></label>
+                        {(form.type === "customer" || form.type === "both") && <label className="space-y-2 text-sm"><span className="text-xs font-bold text-slate-500 uppercase tracking-wider ml-1">Trade receivable account</span><select value={form.receivableAccountId} onChange={(e) => update("receivableAccountId", e.target.value)} className="h-14 w-full rounded-2xl border bg-slate-50 px-3 dark:bg-slate-900"><option value="">Use company default</option>{controlAccounts.filter((a) => a.controlPurpose === "trade_receivable").map((a) => <option key={a.id} value={a.id}>{a.code} â€” {a.name}</option>)}</select></label>}
+                        {(form.type === "supplier" || form.type === "both") && <label className="space-y-2 text-sm"><span className="text-xs font-bold text-slate-500 uppercase tracking-wider ml-1">Trade payable account</span><select value={form.payableAccountId} onChange={(e) => update("payableAccountId", e.target.value)} className="h-14 w-full rounded-2xl border bg-slate-50 px-3 dark:bg-slate-900"><option value="">Use company default</option>{controlAccounts.filter((a) => a.controlPurpose === "trade_payable").map((a) => <option key={a.id} value={a.id}>{a.code} â€” {a.name}</option>)}</select></label>}
                         <label className="space-y-2 text-sm">
                             <span className="text-xs font-bold text-slate-500 uppercase tracking-wider ml-1">Company Name *</span>
                             <Input
@@ -128,7 +174,7 @@ export default function NewVendorPage() {
 
                         <div className="grid gap-8 sm:grid-cols-2">
                             <label className="space-y-2 text-sm">
-                                <span className="text-xs font-bold text-slate-500 uppercase tracking-wider ml-1">PAN / VAT Number</span>
+                                <span className="text-xs font-bold text-slate-500 uppercase tracking-wider ml-1">PAN Number</span>
                                 <div className="relative">
                                     <Hash className="absolute left-4 top-1/2 -translate-y-1/2 h-5 w-5 text-slate-400" />
                                     <Input
@@ -152,51 +198,11 @@ export default function NewVendorPage() {
                                 </div>
                             </label>
                         </div>
-                    </div>
-
-                    <div className="space-y-6">
-                        <div className="flex items-center gap-4">
-                            <div className="h-14 w-14 rounded-2xl bg-emerald-600 flex items-center justify-center text-white shadow-xl shadow-emerald-200 dark:shadow-none">
-                                <Banknote className="h-7 w-7" />
-                            </div>
-                            <div>
-                                <div className="text-lg font-bold">Opening Balance</div>
-                                <div className="text-sm text-muted-foreground">Initial receivable or payable amount.</div>
-                            </div>
-                        </div>
-
                         <div className="grid gap-8 sm:grid-cols-2">
-                            <label className="space-y-2 text-sm">
-                                <span className="text-xs font-bold text-slate-500 uppercase tracking-wider ml-1">Opening Amount</span>
-                                <Input
-                                    type="number"
-                                    value={form.openingBalance}
-                                    onChange={(e) => update("openingBalance", e.target.value)}
-                                    placeholder="0.00"
-                                    className="h-14 rounded-2xl bg-slate-50 dark:bg-slate-900 border-slate-200 dark:border-slate-800"
-                                />
-                            </label>
-
-                            <div className="space-y-2">
-                                <span className="text-xs font-bold text-slate-500 uppercase tracking-wider ml-1">Balance Type</span>
-                                <div className="flex items-center gap-2 p-1.5 bg-slate-100 dark:bg-slate-900 rounded-[1.25rem] h-14 w-fit">
-                                    {(["dr", "cr"] as const).map((t) => (
-                                        <button
-                                            key={t}
-                                            type="button"
-                                            onClick={() => update("balanceType", t)}
-                                            className={cn(
-                                                "px-8 h-full rounded-xl text-xs font-bold transition-all uppercase tracking-widest",
-                                                form.balanceType === t
-                                                    ? "bg-white dark:bg-slate-800 shadow-md text-indigo-600 dark:text-indigo-400"
-                                                    : "text-slate-500 hover:text-slate-700"
-                                            )}
-                                        >
-                                            {t === "dr" ? "Debit (Receivable)" : "Credit (Payable)"}
-                                        </button>
-                                    ))}
-                                </div>
-                            </div>
+                            <label className="space-y-2 text-sm"><span className="text-xs font-bold text-slate-500 uppercase tracking-wider ml-1">VAT Number</span><Input value={form.vatNo} onChange={(e) => update("vatNo", e.target.value)} placeholder="VAT number if registered" className="h-14 rounded-2xl bg-slate-50 dark:bg-slate-900" /></label>
+                            <label className="space-y-2 text-sm"><span className="text-xs font-bold text-slate-500 uppercase tracking-wider ml-1">Tax Registration Status</span><select value={form.taxRegistrationStatus} onChange={(e) => update("taxRegistrationStatus", e.target.value)} className="h-14 w-full rounded-2xl border bg-slate-50 px-3 dark:bg-slate-900"><option value="unknown">Not classified</option><option value="vat_registered">VAT registered</option><option value="pan_registered">PAN only</option><option value="unregistered_business">Unregistered business</option><option value="unregistered_individual">Unregistered individual</option><option value="foreign">Foreign party</option></select></label>
+                            <label className="space-y-2 text-sm"><span className="text-xs font-bold text-slate-500 uppercase tracking-wider ml-1">Credit Days</span><Input type="number" min="0" value={form.creditDays} onChange={(e) => update("creditDays", e.target.value)} placeholder="Optional" className="h-14 rounded-2xl bg-slate-50 dark:bg-slate-900" /></label>
+                            <label className="space-y-2 text-sm"><span className="text-xs font-bold text-slate-500 uppercase tracking-wider ml-1">Credit Limit</span><Input type="number" min="0" step="0.01" value={form.creditLimit} onChange={(e) => update("creditLimit", e.target.value)} placeholder="Optional" className="h-14 rounded-2xl bg-slate-50 dark:bg-slate-900" /></label>
                         </div>
                     </div>
 
@@ -204,11 +210,11 @@ export default function NewVendorPage() {
                         <div className="text-sm">
                             {error ? (
                                 <div className="text-red-600 font-medium animate-in fade-in slide-in-from-left-2">
-                                    ⚠️ {error}
+                                    âš ï¸ {error}
                                 </div>
                             ) : success ? (
                                 <div className="text-emerald-600 font-medium animate-in fade-in slide-in-from-left-2">
-                                    ✅ {success}
+                                    âœ… {success}
                                 </div>
                             ) : null}
                         </div>
@@ -221,7 +227,7 @@ export default function NewVendorPage() {
                             </Link>
                             <button
                                 type="submit"
-                                disabled={saving}
+                                disabled={saving || created}
                                 className="flex-1 sm:flex-initial h-14 px-10 rounded-2xl bg-indigo-600 text-white shadow-xl shadow-indigo-200 dark:shadow-none flex items-center justify-center gap-2 font-bold text-sm hover:bg-indigo-700 transition-all active:scale-95 disabled:opacity-70 font-mono"
                             >
                                 {saving ? (
@@ -243,6 +249,4 @@ export default function NewVendorPage() {
         </div>
     );
 }
-
-
 

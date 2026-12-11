@@ -19,15 +19,19 @@ export type VoucherRecord = {
   voucherType: VoucherType;
   voucherDate: string;
   voucherDateBs: string;
+  dueDate?: string | null;
+  dueDateBs?: string | null;
   invoice?: { id: string } | null;
   partyId?: string;
   memo?: string;
   additionalNote?: string;
+  termsText?: string;
   amount: number;
   status: string;
 };
 
 export type VoucherLineInput = {
+  originalLineId?: string;
   accountId?: string;
   partyId?: string;
   itemId?: string;
@@ -50,10 +54,22 @@ export type VoucherDraftInput = {
   voucherType: VoucherType;
   voucherDate?: string; // ISO
   voucherDateBs?: string; // BS
+  dueDate?: string;
+  dueDateBs?: string;
   partyId?: string;
   memo?: string;
   additionalNote?: string;
+  termsText?: string;
   referenceNo?: string;
+  originalPurchaseId?: string;
+  returnReason?: string;
+  returnStockMode?: "physical" | "financial_only";
+  supplierCreditNoteNo?: string;
+  supplierCreditNoteDate?: string;
+  purchaseDocumentKind?: "supplier_invoice" | "alternative";
+  customsDeclarationNo?: string | null;
+  customsDeclarationDate?: string | null;
+  goodsReceiptId?: string | null;
   vendorInvoiceNo?: string;
   vendorInvoiceDate?: string; // ISO
   purchaseType?: any;
@@ -65,12 +81,13 @@ export type VoucherDraftInput = {
   lines: VoucherLineInput[];
 };
 
-export async function createVoucherDraft(input: VoucherDraftInput) {
+export async function createVoucherDraft(input: VoucherDraftInput, idempotencyKey?: string) {
   return apiRequest<any>({
     method: "POST",
     path: "/vouchers/draft",
+    headers: idempotencyKey ? { "Idempotency-Key": idempotencyKey } : undefined,
     body: input,
-    offlineQueue: { enabled: true, resource: "voucher" },
+    offlineQueue: { enabled: input.voucherType !== "purchase_return", resource: "voucher" },
   });
 }
 
@@ -79,14 +96,156 @@ export async function updateVoucherDraft(id: string, input: VoucherDraftInput) {
     method: "PUT",
     path: `/vouchers/${id}/draft`,
     body: input,
-    offlineQueue: { enabled: true, resource: "voucher" },
+    offlineQueue: { enabled: input.voucherType !== "purchase_return", resource: "voucher" },
   });
+}
+
+export async function deleteVoucherDraft(id: string) {
+  return apiRequest<any>({ method: "DELETE", path: `/vouchers/${id}/draft` });
 }
 
 export async function getVoucher(id: string) {
   return apiRequest<any>({
     method: "GET",
     path: `/vouchers/${id}`,
+  });
+}
+
+export async function listOpenVoucherBalances(partyId: string) {
+  return apiRequest<{ data: Array<{ id: string; voucherNumber: string | null; voucherType: VoucherType; voucherDate: string; accountId: string; documentCurrency: string; balanceSide: "debit" | "credit"; balanceAmount: string; allocatedAmount: string; remainingAmount: string }> }>({
+    method: "GET", path: "/vouchers/open-balances", query: { partyId }
+  });
+}
+
+export async function allocateVoucherBalance(
+  sourceVoucherId: string,
+  targetVoucherId: string,
+  amount: number,
+  idempotencyKey: string,
+  options?: {
+    allocationMode?: "automatic" | "explicit" | "unaged";
+    detailAllocations?: Array<{ detailId: string; amount: number }>;
+    reassignmentOfAllocationId?: string;
+  }
+) {
+  return apiRequest<any>({
+    method: "POST", path: `/vouchers/${sourceVoucherId}/allocations`,
+    headers: { "Idempotency-Key": idempotencyKey }, body: { targetVoucherId, amount, ...options }
+  });
+}
+
+export async function listVoucherAllocations(voucherId: string) {
+  return apiRequest<Array<{
+    id: string;
+    sourceVoucherId: string;
+    targetVoucherId: string;
+    amount: string | number;
+    reversedAt: string | null;
+    reversalReason: string | null;
+    openingDetail?: { referenceNo: string } | null;
+    sourceVoucher: { voucherNumber: string; voucherType: VoucherType };
+    targetVoucher: { voucherNumber: string; voucherType: VoucherType };
+  }>>({ method: "GET", path: `/vouchers/${voucherId}/allocations` });
+}
+
+export async function reverseVoucherAllocation(
+  sourceVoucherId: string,
+  allocationId: string,
+  reason: string,
+  idempotencyKey: string
+) {
+  return apiRequest<any>({
+    method: "POST",
+    path: `/vouchers/${sourceVoucherId}/allocations/${allocationId}/reverse`,
+    headers: { "Idempotency-Key": idempotencyKey },
+    body: { reason }
+  });
+}
+
+export type PartyAdvanceApplicationInput = {
+  partyId: string;
+  partyRole?: "customer" | "supplier";
+  advanceAccountId?: string;
+  voucherDate?: string;
+  allocations: Array<{
+    targetVoucherId: string;
+    openingDetailId?: string;
+    amount: number;
+  }>;
+};
+
+export type PartyAdvanceApplicationRecord = {
+  id: string;
+  partyId: string;
+  applicationVoucherId: string;
+  targetVoucherId: string;
+  advanceAccountId: string;
+  controlAccountId: string;
+  openingDetailId: string | null;
+  amount: string | number;
+  reversedAt: string | null;
+  reversalReason: string | null;
+  reversalVoucherId: string | null;
+  applicationVoucher: {
+    id: string;
+    voucherNumber: string | null;
+    voucherDate: string;
+    status: string;
+  };
+  targetVoucher: {
+    id: string;
+    voucherNumber: string | null;
+    voucherType: VoucherType;
+    voucherDate: string;
+    dueDate: string | null;
+  };
+  openingDetail: {
+    id: string;
+    referenceNo: string;
+    documentDate: string;
+    dueDate: string;
+  } | null;
+};
+
+export async function applyPartyAdvance(
+  input: PartyAdvanceApplicationInput,
+  idempotencyKey: string
+) {
+  return apiRequest<{
+    id: string;
+    applicationVoucher: { id: string; voucherNumber: string | null; voucherDate: string };
+    allocations: Array<{ targetVoucherId: string; openingDetailId: string | null; amount: string | number }>;
+    availableAdvanceAfter: string | number;
+  }>({
+    method: "POST",
+    path: "/vouchers/advance-applications",
+    headers: { "Idempotency-Key": idempotencyKey },
+    body: input,
+  });
+}
+
+export async function listPartyAdvanceApplications(partyId: string, asOf?: string) {
+  return apiRequest<PartyAdvanceApplicationRecord[]>({
+    method: "GET",
+    path: "/vouchers/advance-applications",
+    query: { partyId, asOf },
+  });
+}
+
+export async function reversePartyAdvanceApplication(
+  applicationVoucherId: string,
+  reason: string,
+  idempotencyKey: string
+) {
+  return apiRequest<{
+    applicationVoucherId: string;
+    reversalVoucherId: string;
+    reason: string;
+  }>({
+    method: "POST",
+    path: `/vouchers/advance-applications/${encodeURIComponent(applicationVoucherId)}/reverse`,
+    headers: { "Idempotency-Key": idempotencyKey },
+    body: { reason },
   });
 }
 
@@ -118,10 +277,11 @@ export async function previewVoucher(id: string) {
   });
 }
 
-export async function postVoucher(id: string) {
+export async function postVoucher(id: string, idempotencyKey?: string) {
   return apiRequest<any>({
     method: "POST",
     path: `/vouchers/${id}/post`,
+    headers: idempotencyKey ? { "Idempotency-Key": idempotencyKey } : undefined,
   });
 }
 

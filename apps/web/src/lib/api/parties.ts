@@ -5,18 +5,84 @@ import { apiRequest } from "./client";
 export type PartyRecord = {
   id: string;
   name: string;
+  baseCurrency?: string | null;
   type?: "customer" | "supplier" | "both";
   email?: string | null;
   phone?: string | null;
   mobile?: string | null;
   address?: string | null;
   pan?: string | null;
+  panNumber?: string | null;
+  vatNumber?: string | null;
+  taxRegistrationStatus?: "unknown" | "vat_registered" | "pan_registered" | "unregistered_business" | "unregistered_individual" | "foreign";
+  creditDays?: number | null;
+  creditLimit?: number | string | null;
+  relatedPartyType?: "none" | "subsidiary" | "associate" | "joint_venture" | "key_management" | "close_family" | "other";
+  relatedPartyFrom?: string | null;
+  relatedPartyTo?: string | null;
   receivableAccountId?: string | null;
   payableAccountId?: string | null;
+  openingVoucherId?: string | null;
   isActive?: boolean;
+  tradeReceivableBalance?: number | string;
+  tradePayableBalance?: number | string;
+  customerAdvanceBalance?: number | string;
+  supplierAdvanceBalance?: number | string;
+  unagedOpeningReceivableBalance?: number | string;
+  unagedOpeningPayableBalance?: number | string;
+  advanceAccountBalances?: Array<{
+    accountId: string;
+    accountCode: string;
+    accountName: string;
+    partyRole: "customer" | "supplier";
+    controlPurpose: string;
+    ledgerBalance: number | string;
+    availableBalance: number | string;
+  }>;
+  netFinancialExposure?: number | string;
+  financialPosition?: "net_debit" | "net_credit" | "net_zero";
+  overdueReceivable?: number | string;
+  overduePayable?: number | string;
+  openDocuments?: Array<{
+    id: string;
+    invoiceNo: string | null;
+    type: string;
+    date: string;
+    dueDate: string | null;
+    total: number | string;
+    allocated: number | string;
+    outstanding: number | string;
+    overdue: boolean;
+  }>;
 };
 
-export async function listParties(params?: { type?: string; q?: string; skip?: number; take?: number }) {
+export type PartyOpeningBalanceDetail = {
+  id: string;
+  accountId: string;
+  referenceNo: string;
+  documentDate: string;
+  dueDate: string;
+  amount: string | number;
+  allocatedAmount: string | number;
+  remainingAmount: string | number;
+  account: { id: string; code: string; name: string; controlPurpose: string | null };
+};
+
+export type PartyDuplicateWarning = {
+  id: string;
+  name: string;
+  type: "customer" | "supplier" | "both";
+  panNumber: string | null;
+  vatNumber: string | null;
+  isActive: boolean;
+  reasons: string[];
+};
+
+export type PartyCreateResponse = PartyRecord & {
+  duplicateWarnings?: PartyDuplicateWarning[];
+};
+
+export async function listParties(params?: { type?: string; q?: string; skip?: number; take?: number; includeBalance?: boolean; financialPosition?: "net_debit" | "net_credit" | "net_zero"; asOf?: string }) {
   const safeParams = params?.take && params.take > 100 ? { ...params, take: 100 } : params;
   return apiRequest<PartyRecord[]>({
     method: "GET",
@@ -30,13 +96,123 @@ export async function createParty(input: {
   email?: string;
   phone?: string;
   address?: string;
-  panNo?: string;
-  openingBalance?: number;
-  balanceType?: "dr" | "cr";
+  panNumber?: string;
+  vatNumber?: string;
+  taxRegistrationStatus?: PartyRecord["taxRegistrationStatus"];
+  creditDays?: number;
+  creditLimit?: number;
+  relatedPartyType?: PartyRecord["relatedPartyType"];
+  relatedPartyFrom?: string;
+  relatedPartyTo?: string;
+  receivableAccountId?: string;
+  payableAccountId?: string;
 }) {
-  return apiRequest<PartyRecord>({
+  return apiRequest<PartyCreateResponse>({
     method: "POST",
     path: "/parties",
     body: input,
   });
+}
+
+export async function getParty(id: string) {
+  return apiRequest<PartyRecord>({ method: "GET", path: `/parties/${id}` });
+}
+
+export async function updateParty(id: string, input: Partial<Parameters<typeof createParty>[0]>) {
+  return apiRequest<PartyRecord>({ method: "PUT", path: `/parties/${id}`, body: input });
+}
+
+export async function getPartyStatement(id: string, params?: { from?: string; to?: string; type?: "receivable" | "payable" }) {
+  return apiRequest<any>({ method: "GET", path: `/parties/${id}/statement`, query: params });
+}
+
+export async function postPartyOpeningBalance(id: string, input: {
+  openingDate: string;
+  openingDateBs?: string;
+  referenceNo: string;
+  currency?: string;
+  exchangeRate: number;
+  counterpartAccountId: string;
+  receivableAmount: number;
+  payableAmount: number;
+  customerAdvanceAmount: number;
+  supplierAdvanceAmount: number;
+}) {
+  return apiRequest<any>({ method: "POST", path: `/parties/${id}/opening-balance`, body: input });
+}
+
+export async function getPartyAging(id: string, params?: { asOf?: string }) {
+  return apiRequest<any>({ method: "GET", path: `/parties/${id}/aging`, query: params });
+}
+
+export async function getPartyOpeningBalanceDetails(id: string) {
+  return apiRequest<{
+    partyId: string;
+    openingVoucherId: string | null;
+    unagedOpeningBalance: { receivable: string | number; payable: string | number };
+    data: PartyOpeningBalanceDetail[];
+  }>({ method: "GET", path: `/parties/${id}/opening-details` });
+}
+
+export async function reconcilePartyOpeningBalanceDetails(
+  id: string,
+  details: Array<{ accountId: string; referenceNo: string; documentDate: string; dueDate: string; amount: number }>,
+  idempotencyKey: string
+) {
+  return apiRequest<any>({
+    method: "POST",
+    path: `/parties/${id}/opening-details`,
+    headers: { "Idempotency-Key": idempotencyKey },
+    body: { details }
+  });
+}
+
+export async function getPartyDuplicates(id: string) {
+  return apiRequest<{ partyId: string; warnings: PartyDuplicateWarning[] }>({
+    method: "GET",
+    path: `/parties/${id}/duplicates`
+  });
+}
+
+export async function findPartyCreateDuplicates(input: {
+  name: string;
+  panNumber?: string;
+  vatNumber?: string;
+}) {
+  const name = input.name.trim();
+  if (!name && !input.panNumber?.trim() && !input.vatNumber?.trim()) return [];
+  const candidates = await listParties({
+    q: name || input.panNumber?.trim() || input.vatNumber?.trim(),
+    take: 100,
+  });
+  const normalize = (value: string) => value.toLowerCase().replace(/[^a-z0-9]/g, "");
+  const normalizedName = normalize(name);
+  const pan = normalize(input.panNumber ?? "");
+  const vat = normalize(input.vatNumber ?? "");
+  return candidates
+    .filter((party) => {
+      const partyName = normalize(party.name);
+      const partyPan = normalize(party.panNumber ?? party.pan ?? "");
+      const partyVat = normalize(party.vatNumber ?? "");
+      return Boolean(
+        (normalizedName && partyName === normalizedName) ||
+        (pan && partyPan === pan) ||
+        (vat && partyVat === vat)
+      );
+    })
+    .map((party) => {
+      const reasons: string[] = [];
+      if (normalizedName && normalize(party.name) === normalizedName) reasons.push("name");
+      if (pan && normalize(party.panNumber ?? party.pan ?? "") === pan) reasons.push("PAN");
+      if (vat && normalize(party.vatNumber ?? "") === vat) reasons.push("VAT");
+      return {
+        id: party.id,
+        name: party.name,
+        type: party.type ?? "customer",
+        panNumber: party.panNumber ?? party.pan ?? null,
+        vatNumber: party.vatNumber ?? null,
+        isActive: party.isActive !== false,
+        reasons,
+      } satisfies PartyDuplicateWarning;
+    });
 }

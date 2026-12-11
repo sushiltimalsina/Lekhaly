@@ -1,31 +1,35 @@
 "use client";
 
 import * as React from "react";
+import PageHeader from "@/components/app/page-header";
+import { Button } from "@lekhaly/ui";
+import { MoneyText } from "@/components/app/money";
+import { listQuotations, deleteQuotationDraft } from "@/lib/api/quotations";
+import DraftBulkActions from "@/components/app/draft-bulk-actions";
+import StatusBadge, { DocStatus } from "@/components/app/status-badge";
+import { useDateFormat } from "@/lib/date-format";
+import { getDateDisplay } from "@/lib/dates/display";
+import { Plus, ChevronRight, FileText, Download } from "lucide-react";
 import { Link } from "react-router-dom";
 import { useNavigate } from "react-router-dom";
-import {
-    Plus,
-    ChevronRight,
-    ChevronDown,
-    FileSignature,
-    Wallet,
-    FileText,
-    Clock,
-    CheckCircle2
-} from "lucide-react";
-import PageHeader from "@/components/app/page-header";
-import StatusBadge, { DocStatus } from "@/components/app/status-badge";
-import { MoneyText } from "@/components/app/money";
-import { listQuotations, type QuotationRecord } from "@/lib/api/quotations";
-import { getSettings, subscribeSettings } from "@/lib/store/settings";
-import { getDateDisplay } from "@/lib/dates/display";
 import { cn } from "@/lib/utils";
-import { Button } from "@lekhaly/ui";
 import AdvancedFilterBar from "@/components/app/advanced-filter-bar";
+import { getSettings, subscribeSettings } from "@/lib/store/settings";
 
 export default function QuotationsListPage() {
     const navigate = useNavigate();
+    const { dateFormat } = useDateFormat();
     const [settings, setSettings] = React.useState(getSettings());
+    const [loading, setLoading] = React.useState(true);
+    const [data, setData] = React.useState<any[]>([]);
+    const [error, setError] = React.useState<string | null>(null);
+
+    const [filters, setFilters] = React.useState({
+        q: "",
+        status: "all",
+        from: null as Date | null,
+        to: null as Date | null,
+    });
 
     React.useEffect(() => {
         const unsubscribe = subscribeSettings((next) => setSettings(next));
@@ -34,107 +38,69 @@ export default function QuotationsListPage() {
 
     const calendarFmt = settings.calendarPreference.toLowerCase() as "ad" | "bs";
 
-    const [loading, setLoading] = React.useState(true);
-    const [data, setData] = React.useState<any[]>([]);
-    const [filters, setFilters] = React.useState({
-        q: "",
-        status: "all",
-        from: null as Date | null,
-        to: null as Date | null,
-    });
-    const [error, setError] = React.useState<string | null>(null);
-    const [expandedRow, setExpandedRow] = React.useState<string | null>(null);
-
-    /* Pagination State */
-    const [page, setPage] = React.useState(1);
-    const [totalPages, setTotalPages] = React.useState(1);
-    const [pageSize, setPageSize] = React.useState(50);
-    const [totalRecords, setTotalRecords] = React.useState(0);
-
-    /* Density State */
-    const [compactMode, setCompactMode] = React.useState(false);
-
-    /* Column Visibility State */
-    const [visibleColumns, setVisibleColumns] = React.useState<string[]>([
-        "sno", "date", "quotationNo", "customer", "amount", "validUntil", "status"
-    ]);
-
-    const columnOptions = [
-        { key: "sno", label: "S.No", defaultVisible: true },
-        { key: "date", label: "Date", defaultVisible: true },
-        { key: "quotationNo", label: "Proposal No", defaultVisible: true },
-        { key: "customer", label: "Customer / Client", defaultVisible: true },
-        { key: "amount", label: "Proposal Amount", defaultVisible: true },
-        { key: "validUntil", label: "Valid Until", defaultVisible: true },
-        { key: "memo", label: "Short Notes", defaultVisible: false },
-        { key: "status", label: "Status", defaultVisible: true },
-    ];
-
-    /* Client-side filtering for search and status */
-    const filteredQuotations = React.useMemo(() => {
-        return data;
-    }, [data]);
-
-    /* Summary Metrics */
-    const metrics = React.useMemo(() => {
-        const totalAmount = filteredQuotations.reduce((acc, q) => acc + Number(q.total || 0), 0);
-        const acceptedCount = filteredQuotations.filter(q => q.status === "accepted").length;
-        return { totalAmount, acceptedCount };
-    }, [filteredQuotations]);
-
-    async function load() {
+    const load = async () => {
         setLoading(true);
+        setError(null);
         try {
             const res = await listQuotations({
+
                 q: filters.q || undefined,
-                status: filters.status === "all" ? undefined : (filters.status as any),
+                status: filters.status === "all" ? undefined : filters.status as any,
                 from: filters.from || undefined,
                 to: filters.to || undefined,
-                take: pageSize,
-                skip: (page - 1) * pageSize,
+                take: 100
             });
-
-            if (res && res.data && res.meta) {
-                setData(res.data);
-                setTotalRecords(res.meta.total);
-                setTotalPages(res.meta.lastPage);
-            } else {
-                const list = Array.isArray(res) ? res : res?.items ?? res?.data ?? [];
-                setData(list);
-                setTotalRecords(list.length);
-                setTotalPages(1);
-            }
+            const list = Array.isArray(res) ? res : res?.items ?? res?.data ?? [];
+            setData(list);
         } catch (e: any) {
-            setError(e?.message ?? "Failed to load quotations");
+            setError(e?.message ?? "Failed to load sales quotations");
         } finally {
             setLoading(false);
         }
-    }
-
-    React.useEffect(() => {
-        setPage(1);
-    }, [filters, pageSize]);
+    };
 
     React.useEffect(() => {
         const timer = setTimeout(() => {
             load();
         }, 300);
         return () => clearTimeout(timer);
-    }, [filters, page, pageSize]);
+    }, [filters]);
 
     const filterOptions = [
         {
             key: "status",
-            label: "Proposal Status",
+            label: "Quotation Status",
             options: [
                 { value: "draft", label: "Draft" },
-                { value: "sent", label: "Sent" },
-                { value: "accepted", label: "Accepted" },
-                { value: "declined", label: "Declined" },
-                { value: "expired", label: "Expired" },
+                { value: "posted", label: "Sent" },
+                { value: "void", label: "Declined" },
             ]
         }
     ];
+
+    const columnOptions = [
+        { key: "date", label: "Invoice Date", defaultVisible: true },
+        { key: "quotationNo", label: "Invoice No", defaultVisible: true },
+        { key: "refNo", label: "Reference No", defaultVisible: false },
+        { key: "party", label: "Customer Name", defaultVisible: true },
+        { key: "panVat", label: "PAN/VAT Number", defaultVisible: false },
+        { key: "items", label: "Item Details", defaultVisible: true },
+        { key: "qty", label: "Quantity", defaultVisible: true },
+        { key: "rate", label: "Rate", defaultVisible: true },
+        { key: "taxable", label: "Taxable Amount", defaultVisible: false },
+        { key: "nonTaxable", label: "Non Taxable Amount", defaultVisible: false },
+        { key: "amount", label: "Amount", defaultVisible: true },
+        { key: "notes", label: "Memo", defaultVisible: false },
+        { key: "additionalNote", label: "Additional Note", defaultVisible: false },
+        { key: "status", label: "Status", defaultVisible: true },
+        { key: "postedAt", label: "Sent Date/Time", defaultVisible: true },
+    ];
+
+    const [visibleColumns, setVisibleColumns] = React.useState<string[]>(
+        columnOptions.filter(c => c.defaultVisible).map(c => c.key)
+    );
+
+    const [expandedItems, setExpandedItems] = React.useState<Record<string, boolean>>({});
 
     const handleFilterChange = (newFilters: any) => {
         setFilters(prev => ({
@@ -145,260 +111,217 @@ export default function QuotationsListPage() {
         }));
     };
 
+    const isVisible = (key: string) => visibleColumns.includes(key);
+
     return (
-        <div className="space-y-6 pb-20">
-            <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-                <PageHeader
-                    title="Quotations"
-                    description="Manage customer estimates and track business proposals."
-                    actions={
+        <div className="space-y-6">
+            <PageHeader
+                title="Sales Quotations"
+                description="Manage your sales, collections and customer billing."
+                actions={
+                    <div className="flex items-center gap-3">
+                        <Button variant="outline" className="rounded-2xl border-2 h-11 px-6 font-black text-[10px] uppercase tracking-widest hidden sm:flex">
+                            <Download className="mr-2 h-4 w-4" />
+                            Export Data
+                        </Button>
                         <Button
                             onClick={() => navigate("/quotations/create")}
-                            className="rounded-2xl bg-indigo-600 hover:bg-indigo-700 text-white shadow-lg shadow-indigo-500/20 px-8 h-11 transition-all active:scale-95 border-none"
+                            className="rounded-2xl bg-green-700 text-white hover:bg-green-700 shadow-xl shadow-green-700/20 h-11 px-8 font-black text-xs uppercase tracking-widest transition-all active:scale-95 border-none"
                         >
                             <Plus className="mr-2 h-4 w-4" />
-                            New Proposal
+                            New Quotation
                         </Button>
-                    }
-                />
-                <div className="flex items-center gap-2">
-                    <Button
-                        variant={compactMode ? "secondary" : "ghost"}
-                        size="sm"
-                        onClick={() => setCompactMode(!compactMode)}
-                        className="rounded-xl h-9 px-3 text-xs font-bold uppercase tracking-wider hidden md:flex"
-                    >
-                        {compactMode ? "Comfortable" : "Compact"}
-                    </Button>
-                    <div className="h-4 w-px bg-slate-200 dark:bg-slate-800 mx-2 hidden md:block" />
-                    <div className="flex items-center gap-2 bg-slate-100 dark:bg-slate-800 p-1 rounded-xl">
-                        <span className="text-[10px] font-black uppercase tracking-widest text-slate-500 px-2">Total Proposals:</span>
-                        <span className="text-xs font-bold text-slate-900 dark:text-white bg-white dark:bg-slate-700 px-2 py-0.5 rounded-lg shadow-sm">{totalRecords}</span>
                     </div>
-                </div>
-            </div>
-
-            {/* Summary Cards */}
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                <div className="bg-white dark:bg-slate-900/50 p-5 rounded-2xl border border-slate-100 dark:border-slate-800 shadow-sm flex items-center justify-between">
-                    <div className="flex flex-col">
-                        <span className="text-[10px] uppercase font-black tracking-widest text-slate-400">Proposal Value</span>
-                        <span className="text-xl font-black text-slate-900 dark:text-white mt-1"><MoneyText value={metrics.totalAmount} /></span>
-                    </div>
-                    <div className="h-10 w-10 rounded-xl bg-indigo-50 dark:bg-indigo-900/20 flex items-center justify-center text-indigo-600">
-                        <FileSignature className="h-5 w-5" />
-                    </div>
-                </div>
-                <div className="bg-white dark:bg-slate-900/50 p-5 rounded-2xl border border-slate-100 dark:border-slate-800 shadow-sm flex items-center justify-between">
-                    <div className="flex flex-col">
-                        <span className="text-[10px] uppercase font-black tracking-widest text-slate-400">Accepted Proposals</span>
-                        <span className="text-xl font-black text-slate-900 dark:text-white mt-1">{metrics.acceptedCount}</span>
-                    </div>
-                    <div className="h-10 w-10 rounded-xl bg-emerald-50 dark:bg-emerald-900/20 flex items-center justify-center text-emerald-600">
-                        <CheckCircle2 className="h-5 w-5" />
-                    </div>
-                </div>
-                <div className="bg-gradient-to-br from-indigo-600 to-indigo-700 text-white p-5 rounded-2xl shadow-lg shadow-indigo-500/20 flex flex-col justify-center">
-                    <span className="text-[10px] uppercase font-black tracking-widest text-indigo-200">Quote Accuracy</span>
-                    <div className="flex items-center gap-2 mt-2">
-                        <div className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse" />
-                        <span className="font-bold text-sm">Proposal Engine Live</span>
-                    </div>
-                </div>
-            </div>
+                }
+            />
 
             <AdvancedFilterBar
                 onSearch={(q) => setFilters(prev => ({ ...prev, q }))}
                 onFilterChange={handleFilterChange}
                 filterOptions={filterOptions}
+                defaultRange={settings.defaultDateRange}
                 columnOptions={columnOptions}
                 onVisibleColumnsChange={setVisibleColumns}
-                className="border-indigo-100 dark:border-indigo-800/50"
+                className="border-green-100 dark:border-green-900/50"
             />
+            <DraftBulkActions rows={data} onDelete={async (ids) => { await Promise.all(ids.map((id) => deleteQuotationDraft(id))); await load(); }} />
 
             <div className="overflow-hidden rounded-[28px] border border-slate-200 bg-white shadow-xl shadow-slate-200/40 dark:border-slate-800 dark:bg-slate-950 dark:shadow-none">
-                {loading && filteredQuotations.length === 0 ? (
+                {loading && data.length === 0 ? (
                     <div className="flex flex-col items-center justify-center py-24 space-y-4">
                         <div className="relative h-12 w-12">
-                            <div className="absolute inset-0 rounded-full border-4 border-slate-100 dark:border-slate-900/30"></div>
-                            <div className="absolute inset-0 rounded-full border-4 border-indigo-600 border-t-transparent animate-spin"></div>
+                            <div className="absolute inset-0 rounded-full border-4 border-slate-100 dark:border-slate-800"></div>
+                            <div className="absolute inset-0 rounded-full border-4 border-green-700 border-t-transparent animate-spin"></div>
                         </div>
-                        <p className="text-sm font-medium text-slate-500 animate-pulse uppercase tracking-widest text-[10px] font-black">Scanning Registry...</p>
+                        <p className="text-sm font-black text-slate-400 animate-pulse uppercase tracking-widest text-[10px]">Registry Audit...</p>
                     </div>
-                ) : filteredQuotations.length > 0 ? (
+                ) : data.length > 0 ? (
                     <div className="overflow-x-auto">
                         <table className="w-full text-sm text-left">
                             <thead>
                                 <tr className="border-b border-slate-100 dark:border-slate-800 bg-slate-50/30 dark:bg-slate-900/30">
-                                    {visibleColumns.includes("sno") && <th className={cn("px-6 font-black text-slate-400 uppercase tracking-widest text-[10px]", compactMode ? "py-3" : "py-4")}>S.No</th>}
-                                    {visibleColumns.includes("date") && <th className={cn("px-6 font-black text-slate-400 uppercase tracking-widest text-[10px]", compactMode ? "py-3" : "py-4")}>Date ({calendarFmt.toUpperCase()})</th>}
-                                    {visibleColumns.includes("quotationNo") && <th className={cn("px-6 font-black text-slate-400 uppercase tracking-widest text-[10px]", compactMode ? "py-3" : "py-4")}>Proposal No</th>}
-                                    {visibleColumns.includes("customer") && <th className={cn("px-6 font-black text-slate-400 uppercase tracking-widest text-[10px]", compactMode ? "py-3" : "py-4")}>Customer / Client</th>}
-                                    {visibleColumns.includes("amount") && <th className={cn("px-6 font-black text-slate-400 uppercase tracking-widest text-[10px] text-right", compactMode ? "py-3" : "py-4")}>Amount</th>}
-                                    {visibleColumns.includes("validUntil") && <th className={cn("px-6 font-black text-slate-400 uppercase tracking-widest text-[10px]", compactMode ? "py-3" : "py-4")}>Valid Until</th>}
-                                    {visibleColumns.includes("memo") && <th className={cn("px-6 font-black text-slate-400 uppercase tracking-widest text-[10px]", compactMode ? "py-3" : "py-4")}>Short Notes</th>}
-                                    {visibleColumns.includes("status") && <th className={cn("px-6 font-black text-slate-400 uppercase tracking-widest text-[10px] text-center", compactMode ? "py-3" : "py-4")}>Status</th>}
-                                    <th className={cn("px-6 w-10", compactMode ? "py-3" : "py-4")}></th>
+                                    {isVisible("date") && <th className="px-6 py-4 font-black text-slate-400 uppercase tracking-widest text-[10px]">Invoice Date</th>}
+                                    {isVisible("quotationNo") && <th className="px-6 py-4 font-black text-slate-400 uppercase tracking-widest text-[10px]">Invoice No</th>}
+                                    {isVisible("refNo") && <th className="px-6 py-4 font-black text-slate-400 uppercase tracking-widest text-[10px]">Reference No</th>}
+                                    {isVisible("party") && <th className="px-6 py-4 font-black text-slate-400 uppercase tracking-widest text-[10px]">Customer Name</th>}
+                                    {isVisible("panVat") && <th className="px-6 py-4 font-black text-slate-400 uppercase tracking-widest text-[10px]">Pan/Vat Number</th>}
+                                    {isVisible("items") && <th className="px-6 py-4 font-black text-slate-400 uppercase tracking-widest text-[10px]">Item Details</th>}
+                                    {isVisible("qty") && <th className="px-6 py-4 font-black text-slate-400 uppercase tracking-widest text-[10px] text-right">Quantity</th>}
+                                    {isVisible("rate") && <th className="px-6 py-4 font-black text-slate-400 uppercase tracking-widest text-[10px] text-right">Rate</th>}
+                                    {isVisible("taxable") && <th className="px-6 py-4 font-black text-slate-400 uppercase tracking-widest text-[10px] text-right">Taxable Amount</th>}
+                                    {isVisible("nonTaxable") && <th className="px-6 py-4 font-black text-slate-400 uppercase tracking-widest text-[10px] text-right">Non Taxable Amount</th>}
+                                    {isVisible("amount") && <th className="px-6 py-4 font-black text-slate-400 uppercase tracking-widest text-[10px] text-right">Amount</th>}
+                                    {isVisible("notes") && <th className="px-6 py-4 font-black text-slate-400 uppercase tracking-widest text-[10px]">Memo</th>}
+                                    {isVisible("additionalNote") && <th className="px-6 py-4 font-black text-slate-400 uppercase tracking-widest text-[10px]">Additional Note</th>}
+                                    {isVisible("status") && <th className="px-6 py-4 font-black text-slate-400 uppercase tracking-widest text-[10px] text-center">Status</th>}
+                                    {isVisible("postedAt") && <th className="px-6 py-4 font-black text-slate-400 uppercase tracking-widest text-[10px]">Sent Date/Time</th>}
+                                    <th className="px-6 py-4 w-10"></th>
                                 </tr>
                             </thead>
                             <tbody className="divide-y divide-slate-50 dark:divide-slate-800/50">
-                                {filteredQuotations.map((q, index) => {
-                                    const dateInfo = getDateDisplay({ ad: q.quotationDate, bs: q.quotationDateBs, format: calendarFmt });
-                                    const expiryInfo = q.expiryDate ? getDateDisplay({ ad: q.expiryDate, bs: q.expiryDateBs, format: calendarFmt }) : null;
-                                    const sNo = (page - 1) * pageSize + index + 1;
+                                {data.map((item) => {
+                                    const dateInfo = getDateDisplay({ ad: item.quotationDate, bs: item.quotationDateBs, format: calendarFmt });
+                                    const items = item.items || [];
+                                    const firstItem = items[0];
+                                    const itemSummary = items.length > 1
+                                        ? `${firstItem?.item?.name || firstItem?.description || "Mixed"} (+${items.length - 1})`
+                                        : (firstItem?.item?.name || firstItem?.description || "—");
 
-                                    const firstItem = q.partyName || q.quotationNo || `QT-${q.id.slice(0, 6)}`;
-                                    const totalItems = q.items?.length || 0;
+                                    const totalQty = items.reduce((sum: number, i: any) => sum + Number(i.qty || 0), 0);
+                                    const avgRate = items.length === 1 ? Number(firstItem?.rate || 0) : null;
 
-                                    const py = compactMode ? "py-2.5" : "py-5";
-                                    const isExpanded = expandedRow === q.id;
+                                    let taxableAmount = 0;
+                                    let nonTaxableAmount = 0;
+
+                                    items.forEach((i: any) => {
+                                        const lineVal = Number(i.amount || 0);
+                                        const hasTax = Number(i.taxAmount || 0) > 0 || !!i.taxCodeId;
+                                        if (hasTax) taxableAmount += lineVal;
+                                        else nonTaxableAmount += lineVal;
+                                    });
 
                                     return (
-                                        <React.Fragment key={q.id}>
-                                            <tr className="group hover:bg-indigo-50/20 dark:hover:bg-indigo-900/10 transition-colors">
-                                                {visibleColumns.includes("sno") && (
-                                                    <td className={`px-6 ${py} whitespace-nowrap font-bold text-slate-500`}>
-                                                        {sNo}
-                                                    </td>
-                                                )}
-                                                {visibleColumns.includes("date") && (
-                                                    <td className={`px-6 ${py} whitespace-nowrap`}>
-                                                        <div className="flex flex-col">
-                                                            <span className="font-bold text-slate-700 dark:text-slate-200">
-                                                                {dateInfo.primary}
-                                                            </span>
-                                                            <span className="text-[9px] text-slate-400 font-medium tracking-tight">
-                                                                {dateInfo.secondary}
-                                                            </span>
-                                                        </div>
-                                                    </td>
-                                                )}
-                                                {visibleColumns.includes("quotationNo") && (
-                                                    <td className={`px-6 ${py} whitespace-nowrap`}>
-                                                        <span
-                                                            onClick={() => navigate(`/quotations/create?id=${q.id}`)}
-                                                            className="font-black text-slate-900 dark:text-white hover:text-indigo-600 transition-colors cursor-pointer"
-                                                        >
-                                                            {q.quotationNo || `DRAFT-${q.id.slice(0, 4)}`}
-                                                        </span>
-                                                    </td>
-                                                )}
-                                                {visibleColumns.includes("customer") && (
-                                                    <td
-                                                        className={`px-6 ${py} cursor-pointer`}
-                                                        onClick={(e) => {
-                                                            e.stopPropagation();
-                                                            setExpandedRow(isExpanded ? null : q.id);
-                                                        }}
-                                                    >
-                                                        <div className="flex flex-col max-w-[250px]">
-                                                            <span className="truncate font-bold text-slate-900 dark:text-white group-hover:text-indigo-600 transition-colors" title={q.partyName}>
-                                                                {q.partyName || "Unknown Customer"}
-                                                            </span>
-                                                            {totalItems > 0 && (
-                                                                <span className="text-[10px] font-medium text-slate-400 mt-0.5">
-                                                                    {totalItems > 1 ? `+${totalItems - 1} line items` : 'Total 1 line item'}
-                                                                </span>
-                                                            )}
-                                                        </div>
-                                                    </td>
-                                                )}
-                                                {visibleColumns.includes("amount") && (
-                                                    <td className={`px-6 ${py} whitespace-nowrap text-right`}>
-                                                        <span className="font-bold text-slate-900 dark:text-white tabular-nums text-sm">
-                                                            <MoneyText value={q.total} />
-                                                        </span>
-                                                    </td>
-                                                )}
-                                                {visibleColumns.includes("validUntil") && (
-                                                    <td className={`px-6 ${py} whitespace-nowrap`}>
-                                                        {expiryInfo ? (
-                                                            <div className="flex flex-col">
-                                                                <span className={cn("font-bold text-sm", q.status === 'expired' ? "text-rose-500" : "text-slate-700 dark:text-slate-200")}>
-                                                                    {expiryInfo.primary}
-                                                                </span>
-                                                                <span className="text-[9px] text-slate-400 font-medium tracking-tight">
-                                                                    {expiryInfo.secondary}
-                                                                </span>
-                                                            </div>
-                                                        ) : (
-                                                            <span className="text-slate-300 font-black">—</span>
-                                                        )}
-                                                    </td>
-                                                )}
-                                                {visibleColumns.includes("memo") && (
-                                                    <td className={`px-6 ${py}`}>
-                                                        <p className="truncate text-slate-500 dark:text-slate-400 font-medium text-xs max-w-[150px]">
-                                                            {q.memo || "-"}
-                                                        </p>
-                                                    </td>
-                                                )}
-                                                {visibleColumns.includes("status") && (
-                                                    <td className={`px-6 ${py} whitespace-nowrap text-center`}>
-                                                        <StatusBadge status={q.status as DocStatus} />
-                                                    </td>
-                                                )}
-                                                <td className={`px-6 ${py} text-right`}>
-                                                    <div className="text-slate-300 group-hover:text-indigo-400 transition-all">
-                                                        {isExpanded ? (
-                                                            <ChevronDown className="h-4 w-4" />
-                                                        ) : (
-                                                            <ChevronRight className="h-4 w-4" />
-                                                        )}
+                                        <tr
+                                            key={item.id}
+                                            onClick={() => navigate(`/quotations/view/${item.id}`)}
+                                            className="group cursor-pointer hover:bg-green-50/20 dark:hover:bg-green-900/10 transition-colors"
+                                        >
+                                            {isVisible("date") && (
+                                                <td className="px-6 py-5 whitespace-nowrap">
+                                                    <div className="flex flex-col">
+                                                        <span className="font-bold text-slate-800 dark:text-slate-100">{dateInfo.primary}</span>
+                                                        <span className="text-[9px] text-slate-400 font-medium">{dateInfo.secondary}</span>
                                                     </div>
                                                 </td>
-                                            </tr>
-                                            {isExpanded && q.items && q.items.length > 0 && (
-                                                <tr className="bg-slate-50/50 dark:bg-slate-900/20">
-                                                    <td colSpan={visibleColumns.length + 1} className="px-6 py-4">
-                                                        <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-700 p-4">
-                                                            <h4 className="text-[10px] font-black uppercase tracking-widest text-slate-400 mb-3">Item Breakdown</h4>
-                                                            <table className="w-full text-xs">
-                                                                <thead>
-                                                                    <tr className="border-b border-slate-100 dark:border-slate-800">
-                                                                        <th className="text-left py-2 px-3 font-bold text-slate-500 uppercase tracking-wider text-[9px]">Item Name</th>
-                                                                        <th className="text-left py-2 px-3 font-bold text-slate-500 uppercase tracking-wider text-[9px]">Description</th>
-                                                                        <th className="text-center py-2 px-3 font-bold text-slate-500 uppercase tracking-wider text-[9px]">Qty</th>
-                                                                        <th className="text-right py-2 px-3 font-bold text-slate-500 uppercase tracking-wider text-[9px]">Rate</th>
-                                                                        <th className="text-right py-2 px-3 font-bold text-slate-500 uppercase tracking-wider text-[9px]">Amount</th>
-                                                                    </tr>
-                                                                </thead>
-                                                                <tbody className="divide-y divide-slate-50 dark:divide-slate-800">
-                                                                    {q.items.map((item: any, idx: number) => (
-                                                                        <tr key={idx} className="hover:bg-slate-50 dark:hover:bg-slate-800/50">
-                                                                            <td className="py-2 px-3 font-medium text-slate-700 dark:text-slate-300">
-                                                                                {item.itemName || item.itemId}
-                                                                            </td>
-                                                                            <td className="py-2 px-3 text-slate-500 dark:text-slate-400">
-                                                                                {item.description || "-"}
-                                                                            </td>
-                                                                            <td className="py-2 px-3 text-center font-bold text-slate-600 dark:text-slate-400 tabular-nums">
-                                                                                {item.qty}
-                                                                            </td>
-                                                                            <td className="py-2 px-3 text-right font-medium text-slate-600 dark:text-slate-400 tabular-nums">
-                                                                                <MoneyText value={item.rate} />
-                                                                            </td>
-                                                                            <td className="py-2 px-3 text-right font-bold tabular-nums">
-                                                                                <MoneyText value={item.qty * item.rate} />
-                                                                            </td>
-                                                                        </tr>
-                                                                    ))}
-                                                                </tbody>
-                                                            </table>
-
-                                                            {q.memo && (
-                                                                <div className="mt-6 pt-4 border-t border-slate-100 dark:border-slate-800">
-                                                                    <h5 className="text-[9px] font-black uppercase tracking-widest text-slate-400 mb-1.5">Proposal Memo</h5>
-                                                                    <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed font-medium bg-slate-50/50 dark:bg-slate-800/50 p-3 rounded-xl border border-slate-100 dark:border-slate-700/50">
-                                                                        {q.memo}
-                                                                    </p>
-                                                                </div>
-                                                            )}
-                                                        </div>
-                                                    </td>
-                                                </tr>
                                             )}
-                                        </React.Fragment>
+                                            {isVisible("quotationNo") && (
+                                                <td className="px-6 py-5 whitespace-nowrap font-black text-slate-900 dark:text-white uppercase tracking-widest text-[11px]">
+                                                    {item.quotationNo || "DRAFT"}
+                                                </td>
+                                            )}
+                                            {isVisible("refNo") && <td className="px-6 py-5 whitespace-nowrap text-slate-400 text-xs">{item.referenceNo || "—"}</td>}
+                                            {isVisible("party") && (
+                                                <td className="px-6 py-5">
+                                                    <span className="font-bold text-slate-800 dark:text-slate-100 whitespace-nowrap">{item.partyName || item.party?.name || "Unknown Customer"}</span>
+                                                </td>
+                                            )}
+                                            {isVisible("panVat") && (
+                                                <td className="px-6 py-5 whitespace-nowrap text-xs text-slate-500 font-medium">
+                                                    {item.party?.panNumber || item.party?.vatNumber || "—"}
+                                                </td>
+                                            )}
+                                            {isVisible("items") && (
+                                                <td
+                                                    className="px-6 py-5 cursor-pointer hover:bg-slate-100/50 dark:hover:bg-slate-800/50 transition-colors rounded-lg"
+                                                    onClick={(e) => {
+                                                        e.stopPropagation();
+                                                        setExpandedItems(prev => ({ ...prev, [item.id]: !prev[item.id] }));
+                                                    }}
+                                                >
+                                                    {expandedItems[item.id] ? (
+                                                        <div className="flex flex-col gap-1 min-w-[200px]">
+                                                            {items.map((i: any, idx: number) => (
+                                                                <span key={idx} className="text-xs font-medium text-slate-700 dark:text-slate-300 break-words whitespace-normal">
+                                                                    • {i.item?.name || i.description} {Number(i.qty || 0) > 0 && <span className="text-slate-400">x{Number(i.qty)}</span>}
+                                                                </span>
+                                                            ))}
+                                                        </div>
+                                                    ) : (
+                                                        <span className="text-xs font-medium text-slate-600 dark:text-slate-400 truncate max-w-[200px] block" title="Click to expand">
+                                                            {itemSummary}
+                                                        </span>
+                                                    )}
+                                                </td>
+                                            )}
+                                            {isVisible("qty") && (
+                                                <td className="px-6 py-5 text-right font-bold text-slate-700 dark:text-slate-300">
+                                                    {totalQty.toLocaleString()}
+                                                </td>
+                                            )}
+                                            {isVisible("rate") && (
+                                                <td className="px-6 py-5 text-right text-slate-500 whitespace-nowrap">
+                                                    {avgRate !== null ? <MoneyText value={avgRate} /> : <span className="text-[10px] italic">Mixed</span>}
+                                                </td>
+                                            )}
+                                            {isVisible("taxable") && (
+                                                <td className="px-6 py-5 text-right font-medium text-slate-900 dark:text-white">
+                                                    <MoneyText value={taxableAmount} />
+                                                </td>
+                                            )}
+                                            {isVisible("nonTaxable") && (
+                                                <td className="px-6 py-5 text-right text-slate-400">
+                                                    <MoneyText value={nonTaxableAmount} />
+                                                </td>
+                                            )}
+                                            {isVisible("amount") && (
+                                                <td className="px-6 py-5 text-right whitespace-nowrap">
+                                                    <span className="font-black text-green-700 dark:text-green-400 text-base tabular-nums">
+                                                        <MoneyText value={Number(item.total || 0)} />
+                                                    </span>
+                                                </td>
+                                            )}
+                                            {isVisible("notes") && (
+                                                <td className="px-6 py-5">
+                                                    <span className="text-xs text-slate-400 font-medium truncate max-w-[150px] block" title={item.memo || item.voucher?.memo}>
+                                                        {item.memo || item.voucher?.memo || "—"}
+                                                    </span>
+                                                </td>
+                                            )}
+                                            {isVisible("additionalNote") && (
+                                                <td className="px-6 py-5">
+                                                    <span className="text-xs text-slate-400 font-medium truncate max-w-[150px] block" title={item.additionalNote || item.voucher?.additionalNote}>
+                                                        {item.additionalNote || item.voucher?.additionalNote || "—"}
+                                                    </span>
+                                                </td>
+                                            )}
+                                            {isVisible("status") && (
+                                                <td className="px-6 py-5 whitespace-nowrap text-center">
+                                                    <StatusBadge status={item.status as DocStatus} />
+                                                </td>
+                                            )}
+                                            {isVisible("postedAt") && (
+                                                <td className="px-6 py-5 whitespace-nowrap">
+                                                    {item.voucher?.postedAt ? (() => {
+                                                        const postedInfo = getDateDisplay({ ad: item.voucher.postedAt, format: calendarFmt });
+                                                        return (
+                                                            <div className="flex flex-col">
+                                                                <span className="font-bold text-slate-800 dark:text-slate-100 text-xs">
+                                                                    {postedInfo.primary}
+                                                                </span>
+                                                                <span className="text-[9px] text-slate-400 font-medium">
+                                                                    {new Date(item.voucher.postedAt).toLocaleTimeString()}
+                                                                </span>
+                                                            </div>
+                                                        );
+                                                    })() : (
+                                                        <span className="text-slate-300 text-xs">—</span>
+                                                    )}
+                                                </td>
+                                            )}
+                                            <td className="px-6 py-5 text-right">
+                                                <ChevronRight className="h-4 w-4 text-slate-300 group-hover:text-green-400 group-hover:translate-x-1 transition-all" />
+                                            </td>
+                                        </tr>
                                     );
                                 })}
                             </tbody>
@@ -407,62 +330,28 @@ export default function QuotationsListPage() {
                 ) : (
                     <div className="flex flex-col items-center justify-center py-32 px-6 text-center space-y-4">
                         <div className="h-24 w-24 rounded-full bg-slate-50 dark:bg-slate-900 flex items-center justify-center border-4 border-dotted border-slate-200 dark:border-slate-800">
-                            <FileSignature className="h-10 w-10 text-slate-300" />
+                            <FileText className="h-10 w-10 text-slate-200" />
                         </div>
                         <div className="max-w-xs space-y-1">
-                            <h3 className="font-black text-slate-900 dark:text-white uppercase tracking-widest text-sm text-indigo-600">No Quotations Found</h3>
-                            <p className="text-sm text-slate-500 font-medium leading-relaxed">Adjust your filters or create your first proposal to start winning customer orders.</p>
+                            <h3 className="font-black text-slate-900 dark:text-white uppercase tracking-widest text-sm text-green-700">No Invoices Found</h3>
+                            <p className="text-sm text-slate-500 font-medium leading-relaxed">No sales records match your current audit filters. Try searching by customer name or adjusting the date range.</p>
                         </div>
                         <Button
                             onClick={() => setFilters({ q: "", status: "all", from: null, to: null })}
-                            className="bg-indigo-600 rounded-2xl h-11 px-8 font-black text-xs uppercase tracking-widest shadow-xl shadow-indigo-500/20"
+                            className="bg-green-700 rounded-2xl h-11 px-8 font-black text-xs uppercase tracking-widest shadow-xl shadow-green-700/20"
                         >
-                            Reset Registry Filters
+                            Reset Audit Filters
                         </Button>
                     </div>
                 )}
             </div>
 
-            {filteredQuotations.length > 0 && (
-                <div className="border-t border-slate-100 dark:border-slate-800 p-4 bg-slate-50/50 dark:bg-slate-900/30 flex items-center justify-between">
-                    <div className="flex items-center gap-2">
-                        <span className="text-[10px] uppercase font-black tracking-widest text-slate-400">Rows per page:</span>
-                        <select
-                            value={pageSize}
-                            onChange={(e) => setPageSize(Number(e.target.value))}
-                            className="bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-xs font-bold px-2 py-1 outline-none focus:ring-2 ring-indigo-500/50"
-                        >
-                            <option value={10}>10</option>
-                            <option value={20}>20</option>
-                            <option value={50}>50</option>
-                            <option value={100}>100</option>
-                        </select>
-                    </div>
-
-                    <div className="flex items-center gap-4">
-                        <span className="text-[10px] uppercase font-bold tracking-widest text-slate-500">
-                            Page {page} of {totalPages}
-                        </span>
-                        <div className="flex gap-2">
-                            <Button
-                                variant="outline"
-                                size="sm"
-                                onClick={() => setPage(p => Math.max(1, p - 1))}
-                                disabled={page === 1}
-                                className="h-8 w-8 p-0 rounded-lg"
-                            >
-                                <ChevronRight className="h-4 w-4 rotate-180" />
-                            </Button>
-                            <Button
-                                variant="outline"
-                                size="sm"
-                                onClick={() => setPage(p => Math.min(totalPages, p + 1))}
-                                disabled={page === totalPages}
-                                className="h-8 w-8 p-0 rounded-lg"
-                            >
-                                <ChevronRight className="h-4 w-4" />
-                            </Button>
-                        </div>
+            {data.length > 0 && (
+                <div className="flex items-center justify-between text-[10px] font-black text-slate-400 uppercase tracking-widest px-2">
+                    <p>Audit Trail: {data.length} records in view</p>
+                    <div className="flex items-center gap-1.5 font-bold text-green-700">
+                        <span className="h-1.5 w-1.5 rounded-full bg-green-700 animate-pulse"></span>
+                        <span>Verified with Customer Ledger</span>
                     </div>
                 </div>
             )}

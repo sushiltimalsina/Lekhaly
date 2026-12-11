@@ -6,14 +6,15 @@ import PageHeader from "@/components/app/page-header";
 import StatusBadge, { DocStatus } from "@/components/app/status-badge";
 import { MoneyText } from "@/components/app/money";
 import ConfirmDialog from "@/components/app/confirm-dialog";
-import { getInvoice, postInvoice, voidInvoice } from "@/lib/api/invoices";
-import { generateInvoicePdf, getPdfJobUrl } from "@/lib/api/pdf";
+import { getInvoice, postInvoice, voidInvoice, deleteInvoiceDraft } from "@/lib/api/invoices";
+import { openTransactionPrint } from "@/lib/api/pdf";
 import { useDateFormat } from "@/lib/date-format";
 import { getDateDisplay } from "@/lib/dates/display";
 import RegisterBackButton from "@/components/app/register-back-button";
 import { ArrowLeft, Printer, MoreVertical, Trash2, CheckCircle2, Receipt, UserRound, Calendar, FileText, Download } from "lucide-react";
 import { Button } from "@lekhaly/ui";
 import { cn } from "@/lib/utils";
+import { SettlementAllocationPanel } from "@/components/app/settlement-allocation-panel";
 
 export default function SalesReturnDetailPage() {
     const params = useParams();
@@ -51,10 +52,10 @@ export default function SalesReturnDetailPage() {
     const invoiceNumber = invoice?.invoiceNumber || invoice?.invoiceNo || invoice?.voucher?.voucherNumber || "Sales Return Draft";
     const customerName = invoice?.partyName || invoice?.party?.name || invoice?.customer?.name || invoice?.customerName || invoice?.voucher?.party?.name || "—";
     const invoiceDate = getDateDisplay({ ad: invoice?.date, bs: invoice?.dateBs, format: dateFormat });
-    const originalInvoiceDate = getDateDisplay({ ad: invoice?.dueDate, bs: invoice?.dueDateBs, format: dateFormat });
+    const originalInvoiceDate = getDateDisplay({ ad: invoice?.originalInvoice?.date || invoice?.dueDate, bs: invoice?.originalInvoice?.dateBs || invoice?.dueDateBs, format: dateFormat });
     const paymentMethodName = invoice?.paymentMethod?.name || invoice?.paymentMethod || "—";
     const salesReturnTypeName = invoice?.saleType?.name || invoice?.salesType || "—";
-    const originalInvoiceReference = invoice?.referenceNo || "—";
+    const originalInvoiceReference = invoice?.originalInvoice?.invoiceNo || invoice?.referenceNo || "—";
     const taxableTotal = (invoice?.items ?? []).reduce((total: number, item: any) => {
         const isTaxable = Boolean(item.taxCodeId || item.taxBreakdown?.length || item.taxes?.length);
         return total + (isTaxable ? Number(item.amount ?? 0) : 0);
@@ -102,13 +103,7 @@ export default function SalesReturnDetailPage() {
         setActionLoading(true);
         setError(null);
         try {
-            const job: any = await generateInvoicePdf(id);
-            const jobId = job?.id ?? job?.jobId ?? job?.pdfJobId;
-            if (!jobId) throw new Error("PDF job id not returned by server");
-            const urlRes: any = await getPdfJobUrl(jobId);
-            const url = urlRes?.url ?? urlRes?.signedUrl ?? urlRes;
-            if (!url) throw new Error("PDF URL not returned by server");
-            window.open(url, "_blank", "noopener,noreferrer");
+            await openTransactionPrint("invoice", id);
         } catch (e: any) {
             setError(e?.message ?? "Failed to generate PDF");
         } finally {
@@ -159,9 +154,13 @@ export default function SalesReturnDetailPage() {
                             <Printer className="mr-2 h-4 w-4" /> Print
                         </Button>
                         {status === "draft" && (
+                            <>
+                            <Button variant="outline" onClick={() => navigate(`/sales-return/create?id=${id}&edit=1`)}>Edit Draft</Button>
+                            <Button variant="outline" onClick={async () => { if (window.confirm("Delete this draft?")) { await deleteInvoiceDraft(id!); navigate("/sales-return"); } }} className="text-red-600">Delete Draft</Button>
                             <Button onClick={() => setConfirmPost(true)} disabled={actionLoading} className="rounded-full bg-slate-900 text-white hover:bg-slate-800 px-6 shadow-lg shadow-slate-200 dark:shadow-none">
                                 <CheckCircle2 className="mr-2 h-4 w-4" /> Post Return
                             </Button>
+                            </>
                         )}
                         <Button variant="ghost" size="icon" className="h-10 w-10 rounded-full border border-transparent hover:border-slate-200 dark:hover:border-slate-800">
                             <MoreVertical className="h-5 w-5" />
@@ -170,6 +169,10 @@ export default function SalesReturnDetailPage() {
                 </div>
 
                 {error ? <div className="mb-6 rounded-xl border border-red-600/30 bg-red-600/10 px-4 py-3 text-sm text-red-700">{error}</div> : null}
+
+                {status === "posted" && invoice?.voucherId && invoice?.partyId && <SettlementAllocationPanel
+                    partyId={invoice.partyId} targetVoucherId={invoice.voucherId} targetType="sales_return"
+                    currency={invoice.documentCurrency || "NPR"} />}
 
                 <div className="grid gap-6 lg:grid-cols-3">
                     <div className="lg:col-span-2 space-y-6">
@@ -207,6 +210,7 @@ export default function SalesReturnDetailPage() {
                                                             <div className="font-bold text-foreground">{it.itemName || it.name || "—"}</div>
                                                         )}
                                                         <div className="text-xs text-muted-foreground mt-1">{it.description || "Sales return recorded"}</div>
+                                                        {[it.itemSnapshot?.productType ?? it.item?.productType, it.itemSnapshot?.size ?? it.item?.size, it.itemSnapshot?.model ?? it.item?.model, it.itemSnapshot?.brand ?? it.item?.brand, it.itemSnapshot?.hsCode ?? it.item?.hsCode].filter(Boolean).length > 0 && <div className="text-[10px] text-muted-foreground mt-1">{[it.itemSnapshot?.productType ?? it.item?.productType, it.itemSnapshot?.size ?? it.item?.size, it.itemSnapshot?.model ?? it.item?.model, it.itemSnapshot?.brand ?? it.item?.brand, it.itemSnapshot?.hsCode ?? it.item?.hsCode].filter(Boolean).join(" · ")}</div>}
                                                     </td>
                                                     <td className="py-5 text-right font-medium text-foreground">{qty}</td>
                                                     <td className="py-5 text-right font-medium text-foreground"><MoneyText value={rate} /></td>
@@ -279,6 +283,11 @@ export default function SalesReturnDetailPage() {
                         <div className="rounded-3xl border bg-white/90 p-8 shadow-sm dark:bg-slate-900/80">
                             <div className="text-xs font-bold uppercase tracking-wider text-slate-400 mb-6">Return Details</div>
                             <div className="space-y-6">
+                                {invoice?.returnReason && <div>
+                                    <div className="text-xs font-medium text-muted-foreground">Return reason</div>
+                                    <p className="mt-1 text-sm">{invoice.returnReason}</p>
+                                </div>}
+
                                 <div className="flex items-start gap-4">
                                     <div className="h-10 w-10 flex items-center justify-center rounded-xl bg-amber-50 text-amber-600 dark:bg-amber-900/20 dark:text-amber-400 shrink-0"><Calendar className="h-5 w-5" /></div>
                                     <div>
@@ -288,7 +297,7 @@ export default function SalesReturnDetailPage() {
                                     </div>
                                 </div>
 
-                                {(invoice?.dueDate || invoice?.dueDateBs) && (
+                                {(invoice?.originalInvoice?.date || invoice?.dueDate || invoice?.dueDateBs) && (
                                     <div className="flex items-start gap-4">
                                         <div className="h-10 w-10 flex items-center justify-center rounded-xl bg-rose-50 text-rose-600 dark:bg-rose-900/20 dark:text-rose-400 shrink-0"><Calendar className="h-5 w-5" /></div>
                                         <div>

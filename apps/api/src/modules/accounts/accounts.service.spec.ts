@@ -44,6 +44,54 @@ describe("AccountsService", () => {
     ).rejects.toThrow("Account code 1000 is already in use.");
   });
 
+  it("rejects a trade payable purpose on an asset account", async () => {
+    await expect(service.create({ companyId: "company-1" } as any, {
+      name: "Wrong trade account", type: "asset", controlPurpose: "trade_payable", isGroup: false
+    } as any)).rejects.toThrow("Accounting purpose is incompatible with the financial type");
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
+  it("inherits a configured purpose through nested groups without relying on names or codes", async () => {
+    const accounts: Record<string, any> = {
+      nested: { id: "nested", parentId: "receivables", code: "X", level: 2, type: "asset", isGroup: true, controlPurpose: "general", purposeOverride: false },
+      receivables: { id: "receivables", parentId: null, level: 1, type: "asset", isGroup: true, controlPurpose: "trade_receivable", purposeOverride: true }
+    };
+    const tx = {
+      $executeRaw: jest.fn(),
+      chartOfAccount: {
+        findFirst: jest.fn(({ where }: any) => Promise.resolve(accounts[where.id])),
+        findUnique: jest.fn().mockResolvedValue(null),
+        create: jest.fn(({ data }: any) => Promise.resolve(data))
+      }
+    };
+    prisma.$transaction.mockImplementation((callback: any) => callback(tx));
+    const created = await service.create({ companyId: "company-1", perms: ["masters.write"] } as any, {
+      name: "Unrelated label", type: "asset", parentId: "nested", code: "RANDOM", isGroup: false
+    } as any);
+    expect(created.controlPurpose).toBe("trade_receivable");
+    expect(created.purposeOverride).toBe(false);
+  });
+
+  it("rejects an unauthorized purpose override", async () => {
+    await expect(service.create({ companyId: "company-1", perms: [] } as any, {
+      name: "Cash", type: "asset", controlPurpose: "cash"
+    } as any)).rejects.toThrow("requires masters.write permission");
+  });
+
+  it("preserves historical accounting-purpose mappings on referenced ledgers", async () => {
+    prisma.chartOfAccount.findFirst
+      .mockResolvedValueOnce({
+        id: "ar-1", companyId: "company-1", parentId: null, type: "asset", isGroup: false,
+        isContra: false, controlPurpose: "trade_receivable", purposeOverride: true
+      })
+      .mockResolvedValueOnce({ _count: { voucherLines: 1 } });
+
+    await expect(service.update({ companyId: "company-1", perms: ["masters.write"] } as any, "ar-1", {
+      controlPurpose: "inventory"
+    } as any)).rejects.toThrow("control purpose, parent or contra status cannot change while the account is referenced");
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
   it("rejects moving an account under one of its descendants", async () => {
     prisma.chartOfAccount.findFirst
       .mockResolvedValueOnce({ id: "child", companyId: "company-1", parentId: null, type: "asset", isGroup: false })
@@ -63,7 +111,7 @@ describe("AccountsService", () => {
     prisma.chartOfAccount.findFirst.mockResolvedValue({
       id: "group-1",
       companyId: "company-1",
-      _count: { children: 1, voucherLines: 0, incomeItems: 0, expenseItems: 0, inputTaxCodes: 0, outputTaxCodes: 0, bankAccounts: 0, invoices: 0, billSundries: 0, invoiceSundries: 0, quotationSundries: 0, salesOrderSundries: 0, purchaseOrderSundries: 0 }
+      _count: { children: 1, voucherLines: 0, incomeItems: 0, expenseItems: 0, inputTaxCodes: 0, outputTaxCodes: 0, bankAccounts: 0, partyReceivables: 0, partyPayables: 0, invoices: 0, billSundries: 0, invoiceSundries: 0, quotationSundries: 0, salesOrderSundries: 0, purchaseOrderSundries: 0 }
     });
 
     await expect(service.remove({ companyId: "company-1" } as any, "group-1")).rejects.toThrow(
@@ -75,7 +123,7 @@ describe("AccountsService", () => {
     prisma.chartOfAccount.findFirst.mockResolvedValue({
       id: "ledger-1",
       companyId: "company-1",
-      _count: { children: 0, voucherLines: 2, incomeItems: 0, expenseItems: 0, inputTaxCodes: 0, outputTaxCodes: 0, bankAccounts: 0, invoices: 0, billSundries: 0, invoiceSundries: 0, quotationSundries: 0, salesOrderSundries: 0, purchaseOrderSundries: 0 }
+      _count: { children: 0, voucherLines: 2, incomeItems: 0, expenseItems: 0, inputTaxCodes: 0, outputTaxCodes: 0, bankAccounts: 0, partyReceivables: 0, partyPayables: 0, invoices: 0, billSundries: 0, invoiceSundries: 0, quotationSundries: 0, salesOrderSundries: 0, purchaseOrderSundries: 0 }
     });
 
     await service.remove({ companyId: "company-1" } as any, "ledger-1");

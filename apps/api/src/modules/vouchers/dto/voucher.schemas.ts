@@ -1,6 +1,8 @@
 import { z } from "zod";
+import { ReturnStockModeSchema } from "../../../common/transactions/return-allocation";
 
 export const VoucherLineSchema = z.object({
+  originalLineId: z.string().uuid().optional(),
   accountId: z.string().uuid(),
   partyId: z.string().uuid().optional(),
   itemId: z.string().uuid().optional(),
@@ -10,6 +12,7 @@ export const VoucherLineSchema = z.object({
   qty: z.coerce.number().default(0),
   taxCodeId: z.string().uuid().optional(),
   taxAmount: z.number().nonnegative().default(0),
+  inputVatRecoveryPercent: z.number().min(0).max(100).optional(),
   warehouseId: z.string().uuid().optional().nullable(),
   binId: z.string().uuid().optional().nullable(),
   batchNo: z.string().trim().max(120).optional(),
@@ -17,10 +20,6 @@ export const VoucherLineSchema = z.object({
   expiryDate: z.coerce.date().optional(),
   expiryDateBs: z.string().trim().max(20).optional(),
   serialNumbers: z.array(z.string().trim().min(1).max(120)).optional()
-}).superRefine((data, ctx) => {
-  if (data.taxCodeId && (!data.taxAmount || data.taxAmount <= 0)) {
-    ctx.addIssue({ code: "custom", message: "Tax amount required when tax code is set", path: ["taxAmount"] });
-  }
 });
 
 const VoucherDraftBaseSchema = z.object({
@@ -38,9 +37,20 @@ const VoucherDraftBaseSchema = z.object({
   ]),
   voucherDate: z.coerce.date().optional(),
   voucherDateBs: z.string().trim().max(20).optional(),
+  dueDate: z.coerce.date().optional().nullable(),
+  dueDateBs: z.string().trim().max(20).optional().nullable(),
   referenceNo: z.string().trim().max(100).optional(),
   vendorInvoiceNo: z.string().trim().max(100).optional(),
   vendorInvoiceDate: z.coerce.date().optional(),
+  purchaseDocumentKind: z.enum(["supplier_invoice", "alternative"]).optional(),
+  customsDeclarationNo: z.string().trim().max(100).optional().nullable(),
+  customsDeclarationDate: z.coerce.date().optional().nullable(),
+  goodsReceiptId: z.string().uuid().nullable().optional(),
+  originalPurchaseId: z.string().uuid().optional(),
+  returnReason: z.string().trim().max(500).optional(),
+  returnStockMode: ReturnStockModeSchema.exclude(["no_restock"]).optional(),
+  supplierCreditNoteNo: z.string().trim().min(1).max(100).optional(),
+  supplierCreditNoteDate: z.coerce.date().optional(),
   paymentMethod: z.string().trim().max(120).optional(),
   paymentMethodId: z.string().uuid().optional(),
   purchaseType: z.string().trim().max(120).optional(),
@@ -48,6 +58,9 @@ const VoucherDraftBaseSchema = z.object({
   partyId: z.string().uuid().optional(),
   memo: z.string().trim().max(500).optional(),
   additionalNote: z.string().trim().max(2000).optional(),
+  termsText: z.string().trim().max(10000).optional(),
+  documentCurrency: z.string().trim().regex(/^[A-Z]{3}$/).optional(),
+  documentExchangeRate: z.number().finite().positive().max(999999999999.99999999).optional(),
   lines: z.array(VoucherLineSchema).min(1)
 });
 
@@ -68,6 +81,72 @@ export const CreateVoucherDraftSchema = VoucherDraftBaseSchema.superRefine((data
 export const UpdateVoucherDraftSchema = VoucherDraftBaseSchema.partial().extend({
   lines: z.array(VoucherLineSchema).min(1).optional()
 });
+
+const SettlementAmountSchema = z.number().finite().positive().max(999999999999.99)
+  .refine((amount) => /^\d+(?:\.\d{1,2})?$/.test(String(amount)), {
+    message: "Use no more than two decimal places."
+  });
+
+export const CreateVoucherSettlementAllocationSchema = z.object({
+  targetVoucherId: z.string().uuid(),
+  amount: SettlementAmountSchema,
+  allocationMode: z.enum(["automatic", "explicit", "unaged"]).optional(),
+  detailAllocations: z.array(z.object({
+    detailId: z.string().uuid(),
+    amount: SettlementAmountSchema
+  })).max(500).optional(),
+  reassignmentOfAllocationId: z.string().uuid().optional()
+}).superRefine((input, ctx) => {
+  if (input.allocationMode === "explicit" && !input.detailAllocations?.length) {
+    ctx.addIssue({ code: "custom", message: "Select at least one invoice detail for explicit allocation.", path: ["detailAllocations"] });
+  }
+  if (input.allocationMode === "unaged" && input.detailAllocations?.length) {
+    ctx.addIssue({ code: "custom", message: "An unaged allocation cannot include invoice details.", path: ["detailAllocations"] });
+  }
+  const detailIds = input.detailAllocations?.map((row) => row.detailId) ?? [];
+  if (new Set(detailIds).size !== detailIds.length) {
+    ctx.addIssue({ code: "custom", message: "An invoice detail can only be selected once.", path: ["detailAllocations"] });
+  }
+});
+
+export const ReverseVoucherSettlementAllocationSchema = z.object({
+  reason: z.string().trim().min(8).max(500),
+  voucherDate: z.coerce.date().optional()
+});
+
+const AdvanceAmountSchema = z.number().finite().positive().max(999999999999.99)
+  .refine((amount) => /^\d+(?:\.\d{1,2})?$/.test(String(amount)), {
+    message: "Use no more than two decimal places."
+  });
+
+export const CreatePartyAdvanceApplicationSchema = z.object({
+  partyId: z.string().uuid(),
+  partyRole: z.enum(["customer", "supplier"]).optional(),
+  advanceAccountId: z.string().uuid().optional(),
+  voucherDate: z.coerce.date().optional(),
+  allocations: z.array(z.object({
+    targetVoucherId: z.string().uuid(),
+    openingDetailId: z.string().uuid().optional(),
+    amount: AdvanceAmountSchema
+  })).min(1).max(500)
+}).superRefine((input, ctx) => {
+  const targets = input.allocations.map((entry) => `${entry.targetVoucherId}:${entry.openingDetailId ?? "unaged"}`);
+  if (new Set(targets).size !== targets.length) {
+    ctx.addIssue({ code: "custom", message: "An invoice or opening detail can only appear once.", path: ["allocations"] });
+  }
+});
+
+export const ReversePartyAdvanceApplicationSchema = z.object({
+  reason: z.string().trim().min(8).max(500),
+  voucherDate: z.coerce.date().optional()
+});
+
+export const ListPartyAdvanceApplicationsSchema = z.object({
+  partyId: z.string().uuid(),
+  asOf: z.coerce.date().optional()
+});
+
+export const ListOpenVoucherBalancesSchema = z.object({ partyId: z.string().uuid() });
 
 export const ListVoucherQuerySchema = z.object({
   status: z.enum(["draft", "posted", "void"]).optional(),

@@ -8,6 +8,12 @@ export const CreatePartySchema = z.object({
   address: z.string().trim().max(200).optional(),
   panNumber: z.string().trim().max(40).optional(),
   vatNumber: z.string().trim().max(40).optional(),
+  taxRegistrationStatus: z.enum(["unknown", "vat_registered", "pan_registered", "unregistered_business", "unregistered_individual", "foreign"]).optional(),
+  creditDays: z.number().int().min(0).max(3650).optional().nullable(),
+  creditLimit: z.number().finite().nonnegative().max(999999999999.99).optional().nullable(),
+  relatedPartyType: z.enum(["none", "subsidiary", "associate", "joint_venture", "key_management", "close_family", "other"]).optional().nullable(),
+  relatedPartyFrom: z.coerce.date().optional().nullable(),
+  relatedPartyTo: z.coerce.date().optional().nullable(),
   receivableAccountId: z.string().uuid().optional(),
   payableAccountId: z.string().uuid().optional()
 });
@@ -22,5 +28,56 @@ export const ListPartyQuerySchema = z.object({
   q: z.string().trim().max(120).optional(),
   skip: z.coerce.number().int().min(0).optional(),
   take: z.coerce.number().int().min(1).max(1000).optional(),
-  includeBalance: z.coerce.boolean().optional()
+  includeBalance: z.coerce.boolean().optional(),
+  financialPosition: z.enum(["net_debit", "net_credit", "net_zero"]).optional(),
+  asOf: z.coerce.date().optional()
+});
+
+export const PartyStatementQuerySchema = z.object({
+  from: z.coerce.date().optional(),
+  to: z.coerce.date().optional(),
+  type: z.enum(["receivable", "payable"]).optional()
+}).refine((value) => !value.from || !value.to || value.from <= value.to, {
+  message: "Statement start date must be on or before end date."
+});
+
+export const PartyOpeningBalanceSchema = z.object({
+  openingDate: z.coerce.date(),
+  openingDateBs: z.string().trim().max(20).optional(),
+  referenceNo: z.string().trim().min(1).max(100),
+  currency: z.string().trim().regex(/^[A-Z]{3}$/).optional(),
+  exchangeRate: z.number().finite().positive().max(999999999999.99999999).default(1),
+  counterpartAccountId: z.string().uuid(),
+  receivableAmount: z.number().finite().nonnegative().default(0),
+  payableAmount: z.number().finite().nonnegative().default(0),
+  customerAdvanceAmount: z.number().finite().nonnegative().default(0),
+  supplierAdvanceAmount: z.number().finite().nonnegative().default(0)
+}).refine((value) =>
+  value.receivableAmount > 0 ||
+  value.payableAmount > 0 ||
+  value.customerAdvanceAmount > 0 ||
+  value.supplierAdvanceAmount > 0,
+{
+  message: "Enter at least one opening balance amount.",
+  path: ["receivableAmount"]
+});
+
+export const PartyAgingQuerySchema = z.object({
+  asOf: z.coerce.date().optional()
+});
+
+export const PartyOpeningBalanceDetailsSchema = z.object({
+  details: z.array(z.object({
+    accountId: z.string().uuid(),
+    referenceNo: z.string().trim().min(1).max(100),
+    documentDate: z.coerce.date(),
+    dueDate: z.coerce.date(),
+    amount: z.number().finite().positive().max(999999999999.99)
+      .refine((amount) => /^\d+(?:\.\d{1,2})?$/.test(String(amount)), {
+        message: "Use no more than two decimal places."
+      })
+  }).refine((detail) => detail.dueDate >= detail.documentDate, {
+    message: "Due date must be on or after document date.",
+    path: ["dueDate"]
+  })).min(1).max(500)
 });

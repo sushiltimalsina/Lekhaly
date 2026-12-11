@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Headers, Param, Post, Query } from "@nestjs/common";
+import { Body, Controller, Delete, Get, Headers, Param, Post, Query } from "@nestjs/common";
 import { Audit } from "../../common/audit/audit.decorator";
 import { CurrentUser, RequirePerm, RequireStep } from "../../common/auth/auth.decorator";
 import { ZodValidationPipe } from "../../common/zod/zod.pipe";
@@ -22,7 +22,7 @@ export class InvoicesController {
   }
 
   @Post(":id/draft")
-  @RequirePerm("voucher.draft.update")
+  @RequirePerm("voucher.draft.edit")
   updateDraft(
     @CurrentUser() user: AuthUser,
     @Param("id") id: string,
@@ -44,6 +44,12 @@ export class InvoicesController {
   @RequirePerm("voucher.post")
   post(@CurrentUser() user: AuthUser, @Param("id") id: string) {
     return this.invoices.post(user, id);
+  }
+
+  @Delete(":id/draft")
+  @RequirePerm("voucher.draft.edit")
+  deleteDraft(@CurrentUser() user: AuthUser, @Param("id") id: string) {
+    return this.invoices.deleteDraft(user, id);
   }
 
   @Post(":id/void")

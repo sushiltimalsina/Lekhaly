@@ -8,6 +8,11 @@ type ItemInput = {
   name?: string;
   sku?: string;
   hsCode?: string;
+  productType?: string;
+  size?: string;
+  model?: string;
+  brand?: string;
+  origin?: "unknown" | "domestic" | "imported";
   unit?: string;
   baseUnit?: string;
   uomConversions?: Array<{ unit: string; factor: number; isBase?: boolean }>;
@@ -82,6 +87,11 @@ export class ItemsService {
           name,
           sku: this.clean(input.sku),
           hsCode: this.clean(input.hsCode),
+          productType: this.clean(input.productType),
+          size: this.clean(input.size),
+          model: this.clean(input.model),
+          brand: this.clean(input.brand),
+          origin: input.origin ?? "unknown",
           unit: this.clean(input.unit),
           baseUnit: this.clean(input.baseUnit ?? input.unit),
           type: type as ItemType,
@@ -555,6 +565,11 @@ export class ItemsService {
       name: input.name?.trim(),
       sku: input.sku !== undefined ? this.clean(input.sku) : undefined,
       hsCode: input.hsCode !== undefined ? this.clean(input.hsCode) : undefined,
+      productType: input.productType !== undefined ? this.clean(input.productType) : undefined,
+      size: input.size !== undefined ? this.clean(input.size) : undefined,
+      model: input.model !== undefined ? this.clean(input.model) : undefined,
+      brand: input.brand !== undefined ? this.clean(input.brand) : undefined,
+      origin: input.origin,
       unit: input.unit !== undefined ? this.clean(input.unit) : undefined,
       baseUnit: input.baseUnit !== undefined ? this.clean(input.baseUnit) : undefined,
       type: input.type as ItemType | undefined,

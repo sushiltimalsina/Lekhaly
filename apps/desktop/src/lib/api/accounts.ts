@@ -18,6 +18,8 @@ export type AccountRecord = {
   code: string;
   name: string;
   type: AccountType;
+  controlPurpose?: "general" | "general_asset" | "general_liability" | "general_income" | "general_expense" | "cash" | "bank" | "inventory" | "fixed_asset" | "trade_receivable" | "trade_payable" | "customer_advance" | "supplier_advance";
+  purposeOverride?: boolean;
   isActive?: boolean;
   isPostable?: boolean;
   isGroup?: boolean;

@@ -7,14 +7,15 @@ import PageHeader from "@/components/app/page-header";
 import StatusBadge, { DocStatus } from "@/components/app/status-badge";
 import { MoneyText } from "@/components/app/money";
 import ConfirmDialog from "@/components/app/confirm-dialog";
-import { getInvoice, postInvoice, voidInvoice } from "@/lib/api/invoices";
-import { generateInvoicePdf, getPdfJobUrl } from "@/lib/api/pdf";
+import { deleteInvoiceDraft, getInvoice, postInvoice, voidInvoice } from "@/lib/api/invoices";
+import { openTransactionPrint } from "@/lib/api/pdf";
 import { useDateFormat } from "@/lib/date-format";
 import { getDateDisplay, getDateLabel } from "@/lib/dates/display";
 import RegisterBackButton from "@/components/app/register-back-button";
 import { ArrowLeft, Printer, MoreVertical, Trash2, CheckCircle2, Receipt, UserRound, Calendar, FileText, Download } from "lucide-react";
 import { Button } from "@lekhaly/ui";
 import { cn } from "@/lib/utils";
+import { SettlementAllocationPanel } from "@/components/app/settlement-allocation-panel";
 
 export default function SalesDetailPage() {
     const params = useParams<{ id: string }>();
@@ -30,6 +31,7 @@ export default function SalesDetailPage() {
 
     const [confirmPost, setConfirmPost] = React.useState(false);
     const [confirmVoid, setConfirmVoid] = React.useState(false);
+    const [confirmDelete, setConfirmDelete] = React.useState(false);
 
     async function load() {
         if (!id) return;
@@ -92,20 +94,26 @@ export default function SalesDetailPage() {
         }
     }
 
+    async function onDeleteDraft() {
+        if (!id || status !== "draft") return;
+        setActionLoading(true);
+        try {
+            await deleteInvoiceDraft(id);
+            router.push("/sales");
+        } catch (e: any) {
+            setError(e?.message ?? "Failed to delete draft");
+        } finally {
+            setActionLoading(false);
+            setConfirmDelete(false);
+        }
+    }
+
     async function onPdf() {
         if (!id) return;
         setActionLoading(true);
         setError(null);
         try {
-            const job: any = await generateInvoicePdf(id);
-            const jobId = job?.id ?? job?.jobId ?? job?.pdfJobId;
-            if (!jobId) throw new Error("PDF job id not returned by server");
-
-            const urlRes: any = await getPdfJobUrl(jobId);
-            const url = urlRes?.url ?? urlRes?.signedUrl ?? urlRes;
-            if (!url) throw new Error("PDF URL not returned by server");
-
-            window.open(url, "_blank", "noopener,noreferrer");
+            await openTransactionPrint("invoice", id);
         } catch (e: any) {
             setError(e?.message ?? "Failed to generate PDF");
         } finally {
@@ -182,6 +190,11 @@ export default function SalesDetailPage() {
                     </div>
                 ) : null}
 
+                {invoice?.status === "posted" && invoice?.voucherId && invoice?.partyId && <SettlementAllocationPanel
+                    partyId={invoice.partyId} targetVoucherId={invoice.voucherId}
+                    targetType={invoice.type === "sales_return" ? "sales_return" : "sales_invoice"}
+                    currency={invoice.documentCurrency || "NPR"} />}
+
                 <div className="grid gap-6 lg:grid-cols-3">
                     {/* Main Content */}
                     <div className="lg:col-span-2 space-y-6">
@@ -222,6 +235,7 @@ export default function SalesDetailPage() {
                                                             <div className="font-bold text-foreground">{it.itemName || it.name || it.itemId || "—"}</div>
                                                         )}
                                                         <div className="text-xs text-muted-foreground mt-1">{it.description || "Product/Service"}</div>
+                                                        {[it.itemSnapshot?.productType ?? it.item?.productType, it.itemSnapshot?.size ?? it.item?.size, it.itemSnapshot?.model ?? it.item?.model, it.itemSnapshot?.brand ?? it.item?.brand, it.itemSnapshot?.hsCode ?? it.item?.hsCode].filter(Boolean).length > 0 && <div className="text-[10px] text-muted-foreground mt-1">{[it.itemSnapshot?.productType ?? it.item?.productType, it.itemSnapshot?.size ?? it.item?.size, it.itemSnapshot?.model ?? it.item?.model, it.itemSnapshot?.brand ?? it.item?.brand, it.itemSnapshot?.hsCode ?? it.item?.hsCode].filter(Boolean).join(" · ")}</div>}
                                                     </td>
                                                     <td className="py-5 text-right font-medium text-foreground">{qty}</td>
                                                     <td className="py-5 text-right font-medium text-foreground">
@@ -387,11 +401,11 @@ export default function SalesDetailPage() {
                         {status === "draft" && (
                             <Button
                                 variant="outline"
-                                onClick={() => setConfirmVoid(true)}
+                                onClick={() => setConfirmDelete(true)}
                                 className="w-full rounded-2xl h-12 border-red-100/50 text-red-600 hover:bg-red-50 hover:border-red-200 transition-all font-semibold dark:border-red-900/20 dark:hover:bg-red-900/10"
                             >
                                 <Trash2 className="mr-2 h-4 w-4" />
-                                Void Invoice
+                                Delete Draft
                             </Button>
                         )}
                     </div>
@@ -410,13 +424,13 @@ export default function SalesDetailPage() {
 
             {status === "draft" && (
                 <ConfirmDialog
-                    open={confirmVoid}
-                    title="Void Invoice?"
-                    description="Voiding will revert the accounting impact. This action is irreversible."
-                    confirmText="Void Invoice"
+                    open={confirmDelete}
+                    title="Delete Draft?"
+                    description="This permanently deletes the draft invoice. Posted invoices cannot be deleted."
+                    confirmText="Delete Draft"
                     variant="danger"
-                    onConfirm={onVoid}
-                    onCancel={() => setConfirmVoid(false)}
+                    onConfirm={onDeleteDraft}
+                    onCancel={() => setConfirmDelete(false)}
                     loading={actionLoading}
                 />
             )}

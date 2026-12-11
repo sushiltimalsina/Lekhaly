@@ -4,17 +4,29 @@ import { apiRequest } from "./client";
 export type SalesOrderStatus = "draft" | "open" | "fulfilled" | "cancelled";
 
 export type SalesOrderItemInput = {
-    itemId: string;
+    itemId?: string;
     description?: string;
     qty: number;
     rate: number;
     taxCodeId?: string;
+    warehouseId?: string;
+    binId?: string;
+    batchNo?: string;
+    lotNo?: string;
+    expiryDate?: string;
+    expiryDateBs?: string;
+    serialNumbers?: string[];
 };
 
 export type SalesOrderInput = {
+    status?: "draft" | "open";
+    paymentMethodId?: string | null;
+    saleTypeId?: string | null;
     partyId: string;
     orderDate?: string; // ISO
     orderDateBs?: string; // BS string
+    dueDate?: string | null;
+    dueDateBs?: string | null;
     expectedDelivery?: string; // ISO
     expectedDeliveryBs?: string; // BS string
     customerPoRef?: string;
@@ -58,6 +70,8 @@ export type SalesOrderRecord = {
     party?: SalesOrderParty | null;
     orderDate: string;
     orderDateBs: string;
+    dueDate?: string | null;
+    dueDateBs?: string | null;
     expectedDelivery?: string;
     expectedDeliveryBs?: string;
     customerPoRef?: string;
@@ -70,11 +84,12 @@ export type SalesOrderRecord = {
     items?: SalesOrderLine[];
 };
 
-export async function createSalesOrder(input: SalesOrderInput) {
+export async function createSalesOrder(input: SalesOrderInput, idempotencyKey?: string) {
     return apiRequest<any>({
         method: "POST",
         path: "/sales-orders",
         body: input,
+        headers: idempotencyKey ? { "Idempotency-Key": idempotencyKey } : undefined,
     });
 }
 
@@ -106,6 +121,10 @@ export async function listSalesOrders(params?: {
         path: "/sales-orders",
         query: params as any,
     });
+}
+
+export async function deleteSalesOrderDraft(id: string) {
+    return apiRequest<any>({ method: "DELETE", path: `/sales-orders/${id}/draft` });
 }
 
 export async function cancelSalesOrder(id: string) {

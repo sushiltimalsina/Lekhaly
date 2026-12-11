@@ -7,14 +7,15 @@ import PageHeader from "@/components/app/page-header";
 import StatusBadge, { DocStatus } from "@/components/app/status-badge";
 import { MoneyText } from "@/components/app/money";
 import ConfirmDialog from "@/components/app/confirm-dialog";
-import { getVoucher, postVoucher, voidVoucher } from "@/lib/api/vouchers";
-import { generateInvoicePdf, getPdfJobUrl } from "@/lib/api/pdf";
+import { getVoucher, postVoucher, voidVoucher, deleteVoucherDraft } from "@/lib/api/vouchers";
+import { openTransactionPrint } from "@/lib/api/pdf";
 import { useDateFormat } from "@/lib/date-format";
 import { getDateDisplay } from "@/lib/dates/display";
 import RegisterBackButton from "@/components/app/register-back-button";
 import { ArrowLeft, Printer, MoreVertical, CheckCircle2, Receipt, UserRound, Calendar, FileText, Truck, Banknote } from "lucide-react";
 import { Button } from "@lekhaly/ui";
 import { cn } from "@/lib/utils";
+import { SettlementAllocationPanel } from "@/components/app/settlement-allocation-panel";
 
 export default function PurchaseReturnDetailPage() {
     const params = useParams<{ id: string }>();
@@ -28,6 +29,8 @@ export default function PurchaseReturnDetailPage() {
     const [voucher, setVoucher] = React.useState<any>(null);
     const [error, setError] = React.useState<string | null>(null);
     const [confirmPost, setConfirmPost] = React.useState(false);
+    const [confirmDelete, setConfirmDelete] = React.useState(false);
+    async function onDeleteDraft() { if (!id) return; setActionLoading(true); try { await deleteVoucherDraft(id); router.push("/purchase-return"); } catch (e: any) { setError(e?.message ?? "Failed to delete draft"); } finally { setActionLoading(false); setConfirmDelete(false); } }
 
     async function load() {
         if (!id) return;
@@ -49,11 +52,11 @@ export default function PurchaseReturnDetailPage() {
     const status: DocStatus = (voucher?.status ?? "draft") as DocStatus;
     const voucherNumber = voucher?.voucherNumber || voucher?.invoiceNumber || voucher?.number || "Purchase Return Draft";
     const vendorName = voucher?.partyName || voucher?.party?.name || voucher?.vendor?.name || voucher?.supplier?.name || "—";
-    const originalInvoiceReference = voucher?.vendorInvoiceNo || voucher?.referenceNo || "—";
+    const originalInvoiceReference = voucher?.vendorInvoiceNo || voucher?.originalPurchase?.voucherNumber || voucher?.referenceNo || "—";
     const purchaseReturnType = voucher?.purchaseType || "—";
     const paymentMethod = voucher?.paymentMethod || "—";
     const returnDate = getDateDisplay({ ad: voucher?.voucherDate, bs: voucher?.voucherDateBs, format: dateFormat });
-    const originalInvoiceDateValue = voucher?.vendorInvoiceDate || voucher?.voucherDate;
+    const originalInvoiceDateValue = voucher?.vendorInvoiceDate || voucher?.originalPurchase?.voucherDate;
     const originalInvoiceDate = originalInvoiceDateValue
         ? getDateDisplay({ ad: originalInvoiceDateValue, bs: voucher?.vendorInvoiceDate ? voucher?.vendorInvoiceDateBs : voucher?.voucherDateBs, format: dateFormat })
         : null;
@@ -102,13 +105,7 @@ export default function PurchaseReturnDetailPage() {
         setActionLoading(true);
         setError(null);
         try {
-            const job: any = await generateInvoicePdf(id);
-            const jobId = job?.id ?? job?.jobId ?? job?.pdfJobId;
-            if (!jobId) throw new Error("PDF job id not returned by server");
-            const urlRes: any = await getPdfJobUrl(jobId);
-            const url = urlRes?.url ?? urlRes?.signedUrl ?? urlRes;
-            if (!url) throw new Error("PDF URL not returned by server");
-            window.open(url, "_blank", "noopener,noreferrer");
+            await openTransactionPrint("voucher", id);
         } catch (e: any) {
             setError(e?.message ?? "Failed to generate PDF");
         } finally {
@@ -159,9 +156,13 @@ export default function PurchaseReturnDetailPage() {
                             <Printer className="mr-2 h-4 w-4" /> Print
                         </Button>
                         {status === "draft" && (
+                            <>
+                            <Button variant="outline" onClick={() => router.push(`/purchase-return/create?id=${id}`)} disabled={actionLoading} className="rounded-full">Edit Draft</Button>
+                            <Button variant="outline" onClick={() => setConfirmDelete(true)} disabled={actionLoading} className="rounded-full text-red-600">Delete Draft</Button>
                             <Button onClick={() => setConfirmPost(true)} disabled={actionLoading} className="rounded-full bg-slate-900 text-white hover:bg-slate-800 px-6 shadow-lg shadow-slate-200 dark:shadow-none">
                                 <CheckCircle2 className="mr-2 h-4 w-4" /> Post Return
                             </Button>
+                            </>
                         )}
                         <Button variant="ghost" size="icon" className="h-10 w-10 rounded-full border border-transparent hover:border-slate-200 dark:hover:border-slate-800">
                             <MoreVertical className="h-5 w-5" />
@@ -170,6 +171,11 @@ export default function PurchaseReturnDetailPage() {
                 </div>
 
                 {error ? <div className="mb-6 rounded-xl border border-red-600/30 bg-red-600/10 px-4 py-3 text-sm text-red-700">{error}</div> : null}
+                <ConfirmDialog open={confirmDelete} title="Delete draft?" description="This permanently deletes the draft return." confirmText="Delete Draft" variant="danger" onConfirm={onDeleteDraft} onCancel={() => setConfirmDelete(false)} loading={actionLoading} />
+
+                {status === "posted" && voucher?.partyId && <SettlementAllocationPanel
+                    partyId={voucher.partyId} targetVoucherId={voucher.id} targetType="purchase_return"
+                    currency={voucher.documentCurrency || "NPR"} />}
 
                 <div className="grid gap-6 lg:grid-cols-3">
                     <div className="lg:col-span-2 space-y-6">
@@ -211,6 +217,7 @@ export default function PurchaseReturnDetailPage() {
                                                         {description && description.toLowerCase() !== itemName.trim().toLowerCase() && (
                                                             <div className="text-xs text-muted-foreground mt-1">{description}</div>
                                                         )}
+                                                        {[it.itemSnapshot?.productType ?? it.item?.productType, it.itemSnapshot?.size ?? it.item?.size, it.itemSnapshot?.model ?? it.item?.model, it.itemSnapshot?.brand ?? it.item?.brand, it.itemSnapshot?.hsCode ?? it.item?.hsCode].filter(Boolean).length > 0 && <div className="text-[10px] text-muted-foreground mt-1">{[it.itemSnapshot?.productType ?? it.item?.productType, it.itemSnapshot?.size ?? it.item?.size, it.itemSnapshot?.model ?? it.item?.model, it.itemSnapshot?.brand ?? it.item?.brand, it.itemSnapshot?.hsCode ?? it.item?.hsCode].filter(Boolean).join(" · ")}</div>}
                                                     </td>
                                                     <td className="py-5 text-right font-medium text-foreground">{qty}</td>
                                                     <td className="py-5 text-right font-medium text-foreground"><MoneyText value={rate} /></td>
@@ -264,6 +271,11 @@ export default function PurchaseReturnDetailPage() {
                         <div className="rounded-3xl border bg-white/90 p-8 shadow-sm dark:bg-slate-900/80">
                             <div className="text-xs font-bold uppercase tracking-wider text-slate-400 mb-6">Purchase Return Details</div>
                             <div className="space-y-6">
+                                {voucher?.returnReason && <div>
+                                    <div className="text-xs font-medium text-muted-foreground">Return reason</div>
+                                    <p className="mt-1 text-sm">{voucher.returnReason}</p>
+                                </div>}
+
                                 <div className="flex items-start gap-4">
                                     <div className="h-10 w-10 flex items-center justify-center rounded-xl bg-amber-50 text-amber-600 dark:bg-amber-900/20 dark:text-amber-400 shrink-0"><Calendar className="h-5 w-5" /></div>
                                     <div>

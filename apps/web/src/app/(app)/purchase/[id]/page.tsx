@@ -1,5 +1,6 @@
 "use client";
 
+import { openTransactionPrint } from "@/lib/api/pdf";
 import * as React from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
@@ -19,6 +20,7 @@ import RegisterBackButton from "@/components/app/register-back-button";
 import { ArrowLeft, Printer, MoreVertical, Trash2, CheckCircle2, Receipt, Store, Calendar, FileText } from "lucide-react";
 import { Button } from "@lekhaly/ui";
 import { cn } from "@/lib/utils";
+import { SettlementAllocationPanel } from "@/components/app/settlement-allocation-panel";
 
 export default function PurchaseDetailPage() {
     const params = useParams<{ id: string }>();
@@ -81,6 +83,16 @@ export default function PurchaseDetailPage() {
         }
         return dr;
     }, [voucher]);
+
+    async function printDocument() {
+        if (!id) return;
+        setError(null);
+        try {
+            await openTransactionPrint("voucher", id);
+        } catch (error) {
+            setError(error instanceof Error ? error.message : "Failed to open print preview");
+        }
+    }
 
     async function onPost() {
         if (!id) return;
@@ -157,7 +169,7 @@ export default function PurchaseDetailPage() {
                     </div>
 
                     <div className="flex items-center gap-2">
-                        <Button variant="outline" className="rounded-full border-slate-200 dark:border-slate-800">
+                        <Button variant="outline" className="rounded-full border-slate-200 dark:border-slate-800" onClick={printDocument}>
                             <Printer className="mr-2 h-4 w-4" />
                             Print
                         </Button>
@@ -181,6 +193,10 @@ export default function PurchaseDetailPage() {
                         {error}
                     </div>
                 ) : null}
+
+                {status === "posted" && voucher?.voucherType === "purchase" && voucher?.partyId && <SettlementAllocationPanel
+                    partyId={voucher.partyId} targetVoucherId={voucher.id} targetType="purchase"
+                    currency={voucher.documentCurrency || "NPR"} />}
 
                 <div className="grid gap-6 lg:grid-cols-3">
                     {/* Main Content */}
@@ -222,6 +238,7 @@ export default function PurchaseDetailPage() {
                                                             <div className="font-bold text-foreground">{l.accountName || "Inventory Item"}</div>
                                                         )}
                                                         <div className="text-xs text-muted-foreground mt-1">{l.description || "Purchase recorded"}</div>
+                                                        {[l.itemSnapshot?.productType ?? l.item?.productType, l.itemSnapshot?.size ?? l.item?.size, l.itemSnapshot?.model ?? l.item?.model, l.itemSnapshot?.brand ?? l.item?.brand, l.itemSnapshot?.hsCode ?? l.item?.hsCode].filter(Boolean).length > 0 && <div className="text-[10px] text-muted-foreground mt-1">{[l.itemSnapshot?.productType ?? l.item?.productType, l.itemSnapshot?.size ?? l.item?.size, l.itemSnapshot?.model ?? l.item?.model, l.itemSnapshot?.brand ?? l.item?.brand, l.itemSnapshot?.hsCode ?? l.item?.hsCode].filter(Boolean).join(" · ")}</div>}
                                                     </td>
                                                     <td className="py-5 text-right font-medium text-foreground">{qty || 1}</td>
                                                     <td className="py-5 text-right font-medium text-foreground">
@@ -346,6 +363,15 @@ export default function PurchaseDetailPage() {
                                     </div>
                                 </div>
 
+                                {(voucher?.customsDeclarationNo || voucher?.customsDeclarationDate) && <div className="flex items-start gap-4">
+                                    <div className="h-10 w-10 flex items-center justify-center rounded-xl bg-amber-50 text-amber-600 dark:bg-amber-900/20 dark:text-amber-400 shrink-0"><FileText className="h-5 w-5" /></div>
+                                    <div>
+                                        <div className="text-[10px] font-bold text-slate-400 uppercase tracking-tight">Customs Declaration</div>
+                                        <div className="text-sm font-bold text-foreground mt-0.5 break-all">{voucher.customsDeclarationNo || "Reference not provided"}</div>
+                                        {voucher.customsDeclarationDate && <div className="text-xs text-muted-foreground">{new Date(voucher.customsDeclarationDate).toLocaleDateString()}</div>}
+                                    </div>
+                                </div>}
+
                                 <div className="flex items-start gap-4">
                                     <div className="h-10 w-10 flex items-center justify-center rounded-xl bg-emerald-50 text-emerald-600 dark:bg-emerald-900/20 dark:text-emerald-400 shrink-0"><Receipt className="h-5 w-5" /></div>
                                     <div>
@@ -373,6 +399,13 @@ export default function PurchaseDetailPage() {
                                 {voucher?.memo || "No memo provided for this purchase."}
                             </div>
                         </div>
+                        {voucher?.termsText && (
+                            <div className="rounded-3xl border bg-slate-50/50 p-6 dark:bg-slate-800/20">
+                                <h3 className="mb-3 text-sm font-semibold">Terms &amp; Conditions</h3>
+                                <p className="whitespace-pre-wrap text-sm text-muted-foreground">{voucher.termsText}</p>
+                            </div>
+                        )}
+
 
                         <div className="rounded-3xl border bg-slate-50/50 p-6 dark:bg-slate-800/20">
                             <div className="flex items-center gap-2 text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-4 px-2">

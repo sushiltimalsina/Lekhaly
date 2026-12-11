@@ -4,17 +4,29 @@ import { apiRequest } from "./client";
 export type PurchaseOrderStatus = "draft" | "open" | "received" | "cancelled";
 
 export type PurchaseOrderItemInput = {
-    itemId: string;
+    itemId?: string;
     description?: string;
     qty: number;
     rate: number;
     taxCodeId?: string;
+    warehouseId?: string;
+    binId?: string;
+    batchNo?: string;
+    lotNo?: string;
+    expiryDate?: string;
+    expiryDateBs?: string;
+    serialNumbers?: string[];
 };
 
 export type PurchaseOrderInput = {
+    status?: "draft" | "open";
+    paymentMethodId?: string | null;
+    purchaseTypeId?: string | null;
     partyId: string;
     orderDate?: string; // ISO
     orderDateBs?: string; // BS string
+    dueDate?: string | null;
+    dueDateBs?: string | null;
     expectedDelivery?: string; // ISO
     expectedDeliveryBs?: string; // BS string
     vendorRef?: string;
@@ -39,6 +51,8 @@ export type PurchaseOrderRecord = {
     partyName?: string;
     orderDate: string;
     orderDateBs: string;
+    dueDate?: string | null;
+    dueDateBs?: string | null;
     expectedDelivery?: string;
     expectedDeliveryBs?: string;
     vendorRef?: string;
@@ -50,11 +64,12 @@ export type PurchaseOrderRecord = {
     updatedAt: string;
 };
 
-export async function createPurchaseOrder(input: PurchaseOrderInput) {
+export async function createPurchaseOrder(input: PurchaseOrderInput, idempotencyKey?: string) {
     return apiRequest<any>({
         method: "POST",
         path: "/purchase-orders",
         body: input,
+        headers: idempotencyKey ? { "Idempotency-Key": idempotencyKey } : undefined,
     });
 }
 
@@ -86,6 +101,10 @@ export async function listPurchaseOrders(params?: {
         path: "/purchase-orders",
         query: params as any,
     });
+}
+
+export async function deletePurchaseOrderDraft(id: string) {
+    return apiRequest<any>({ method: "DELETE", path: `/purchase-orders/${id}/draft` });
 }
 
 export async function cancelPurchaseOrder(id: string) {

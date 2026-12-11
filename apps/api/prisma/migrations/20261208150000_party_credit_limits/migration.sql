@@ -1,0 +1,2 @@
+ALTER TABLE "Party"
+  ADD COLUMN IF NOT EXISTS "creditLimit" DECIMAL(14,2);

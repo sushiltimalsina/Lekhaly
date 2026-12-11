@@ -8,7 +8,8 @@ dotenv.config({ path: path.resolve(__dirname, ".env") });
 export default defineConfig({
   schema: "prisma/schema.prisma",
   datasource: {
-    url: process.env.DATABASE_URL
+    url: process.env.DATABASE_URL,
+    shadowDatabaseUrl: process.env.SHADOW_DATABASE_URL
   },
   migrations: {
     seed: "pnpm ts-node prisma/seed.ts"

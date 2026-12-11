@@ -283,6 +283,21 @@ Due to space constraints, remaining files follow these transformations:
 65. web/src/app/(app)/reports/ratios/page.tsx → pages/reports/ratios.tsx
 66. web/src/app/(app)/reports/other/page.tsx → pages/reports/other.tsx
 
+## Order Pages — Completed
+
+| Page | Web implementation | Desktop implementation |
+|---|---|---|
+| Sales order creation | `apps/web/src/app/(app)/sales-orders/create/page.tsx` → `SalesDocumentEditor` | `apps/desktop/src/pages/sales-orders/create.tsx` → `SalesDocumentEditor` |
+| Purchase order creation | `apps/web/src/app/(app)/purchase-orders/create/page.tsx` → `PurchaseDocumentEditor` | `apps/desktop/src/pages/purchase-orders/create.tsx` → `PurchaseDocumentEditor` |
+| Sales order list | `apps/web/src/app/(app)/sales-orders/page.tsx` → `OrderRegistry` (`sales`) | `apps/desktop/src/pages/sales-orders/index.tsx` → `OrderRegistry` (`sales`) |
+| Purchase order list | `apps/web/src/app/(app)/purchase-orders/page.tsx` → `OrderRegistry` (`purchase`) | `apps/desktop/src/pages/purchase-orders/index.tsx` → `OrderRegistry` (`purchase`) |
+
+### Recommended order fields
+
+Keep the current creation fields: customer/vendor, order date, expected delivery, customer/vendor reference, item lines with quantity/rate/tax, bill sundries, terms, memo, and notes. Retain the existing payment/type and inventory-tracking fields where configured (warehouse/bin, batch/lot, expiry, and serials).
+
+Keep the list focused by default on order number/date, customer/vendor, item details, quantity, amount, expected delivery, status, and the invoice action. Leave reference, PAN/VAT, rate, received/fulfilled quantity, memo, and notes available through the column picker.
+
 ---
 
 ## Example Full Transform - LOGIN PAGE:

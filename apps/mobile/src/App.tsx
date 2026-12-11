@@ -63,7 +63,48 @@ type Stats = {
   overdueCustomers?: { id: string; name: string; amount: number }[];
 };
 type RecordRow = Record<string, any>;
-type ReportKind = "trial-balance" | "profit-loss" | "balance-sheet" | "party-aging" | "ledger" | "stock-summary";
+type MobileOpenBalance = {
+  id: string;
+  voucherNumber: string | null;
+  voucherType: string;
+  voucherDate: string;
+  accountId: string;
+  documentCurrency: string;
+  balanceSide: "debit" | "credit";
+  remainingAmount: number | string;
+};
+type MobileOpeningDetail = {
+  id: string;
+  accountId: string;
+  referenceNo: string;
+  documentDate?: string;
+  amount?: number | string;
+  allocatedAmount?: number | string;
+  dueDate: string;
+  remainingAmount: number | string;
+  account: { id?: string; code?: string; name?: string; controlPurpose: string | null };
+};
+type MobileAdvanceAccount = {
+  id: string;
+  code: string;
+  name: string;
+  controlPurpose?: string;
+  isActive?: boolean;
+  isPostable?: boolean;
+};
+type MobileAdvanceHistoryRow = {
+  id: string;
+  applicationVoucherId: string;
+  targetVoucherId: string;
+  amount: number | string;
+  openingDetail: { referenceNo: string } | null;
+  reversedAt: string | null;
+  reversalReason: string | null;
+  reversalVoucherId: string | null;
+  applicationVoucher: { id: string; voucherNumber: string | null; voucherDate: string; status: string };
+  targetVoucher: { id: string; voucherNumber: string | null; voucherType: string };
+};
+type ReportKind = "trial-balance" | "profit-loss" | "balance-sheet" | "party-aging" | "ledger" | "stock-summary" | "stock-valuation" | "vat";
 type OrderKind = "quotation" | "sales-order" | "purchase-order";
 type TransactionCategory = "sales" | "purchases" | "quotations" | "sales-orders" | "purchase-orders" | "vouchers";
 type SaleLine = { item: RecordRow; qty: number; rate: number; taxCodeIds: string[] };
@@ -72,8 +113,13 @@ type InvoiceDraftInput = {
   partyId: string;
   date: string;
   dateBs?: string;
+  dueDate?: string;
+  dueDateBs?: string;
   receivableAccountId: string;
-  items: Array<{ itemId: string; description: string; qty: number; rate: number; taxCodeIds?: string[] }>;
+  originalInvoiceId?: string;
+  returnReason?: string;
+  returnStockMode?: "financial_only";
+  items: Array<{ itemId: string; description: string; qty: number; rate: number; taxCodeIds?: string[]; originalLineId?: string }>;
   sundries?: Array<{ billSundryId: string; name: string; type: "less"; amount: number }>;
   memo?: string;
   additionalNote?: string;
@@ -103,6 +149,14 @@ function money(value: number | string | null | undefined) {
 }
 function localIsoDate(date = new Date()) {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+}
+async function listMobileAccounts(type: "asset" | "liability", token: string) {
+  const accounts: MobileAdvanceAccount[] = [];
+  for (let skip = 0; ; skip += 100) {
+    const page = await api<MobileAdvanceAccount[]>(`/accounts?type=${type}&isActive=true&skip=${skip}&take=100`, {}, token);
+    accounts.push(...page);
+    if (page.length < 100) return accounts;
+  }
 }
 function bsDateForAd(value: string) {
   return new NepaliDate(new Date(`${value}T12:00:00.000Z`)).format("YYYY-MM-DD", "en");
@@ -159,9 +213,12 @@ export default function App() {
   const [saleDocumentType, setSaleDocumentType] = useState<InvoiceDraftInput["type"]>("sales");
   const [transactionOpen, setTransactionOpen] = useState(false);
   const [transactionKind, setTransactionKind] = useState<"receipt" | "payment" | "purchase">("receipt");
+  const [purchaseReturnOpen, setPurchaseReturnOpen] = useState(false);
   const [orderKind, setOrderKind] = useState<OrderKind>("quotation");
   const [orderOpen, setOrderOpen] = useState(false);
   const [savingOrder, setSavingOrder] = useState(false);
+  const orderCreateAttempt = useRef<{ fingerprint: string; key: string } | null>(null);
+  const orderCreateInFlight = useRef(false);
   const [saleCatalog, setSaleCatalog] = useState<SaleCatalog | null>(null);
   const [partyList, setPartyList] = useState<RecordRow[]>([]);
   const [itemList, setItemList] = useState<RecordRow[]>([]);
@@ -190,6 +247,8 @@ export default function App() {
   const [syncNotice, setSyncNotice] = useState("");
   const [selectedRecord, setSelectedRecord] = useState<RecordRow | null>(null);
   const [selectedCustomer, setSelectedCustomer] = useState<RecordRow | null>(null);
+  const [advanceParty, setAdvanceParty] = useState<RecordRow | null>(null);
+  const [openingBalanceParty, setOpeningBalanceParty] = useState<RecordRow | null>(null);
   const [partyDirectoryOpen, setPartyDirectoryOpen] = useState(false);
   const [reportInitialPartyId, setReportInitialPartyId] = useState("");
   const [reportInitialKind, setReportInitialKind] = useState<ReportKind | null>(null);
@@ -199,6 +258,8 @@ export default function App() {
   const [partyVouchers, setPartyVouchers] = useState<RecordRow[]>([]);
   const [selectedItem, setSelectedItem] = useState<RecordRow | null>(null);
   const syncLock = useRef(false);
+  const purchaseReturnInFlight = useRef(false);
+  const purchaseReturnAttempt = useRef<{ fingerprint: string; key: string } | null>(null);
   const previousLowStockIds = useRef<Set<string>>(new Set());
   const [loginEmail, setLoginEmail] = useState("");
   const [loginPassword, setLoginPassword] = useState("");
@@ -218,7 +279,7 @@ export default function App() {
   };
 
   useEffect(() => {
-    Promise.all([readToken(), loadPreferences()]).then(async ([stored, savedPreferences]) => {
+    Promise.all([readToken(), loadPreferences().catch(() => DEFAULT_PREFERENCES)]).then(async ([stored, savedPreferences]) => {
       setPreferences(savedPreferences);
       if (!stored) return;
       const shouldLock = await SecureStore.getItemAsync(BIOMETRIC_LOCK_KEY) === "true";
@@ -235,8 +296,6 @@ export default function App() {
       }
       if (shouldLock) setLocked(true);
       setToken(stored);
-    }).catch((error) => {
-      setAuthError(apiMessage(error));
     }).catch((error) => {
       setAuthError(apiMessage(error));
     }).finally(() => setBooting(false));
@@ -727,28 +786,66 @@ export default function App() {
     setReportsStepUpRequired(false);
   };
 
-  const createParty = async (payload: { type: "customer" | "supplier"; name: string; phone?: string; email?: string; address?: string }) => {
+  const createParty = async (payload: {
+    id?: string;
+    type: "customer" | "supplier" | "both";
+    name: string;
+    phone?: string;
+    email?: string;
+    address?: string;
+    panNumber?: string;
+    vatNumber?: string;
+    creditDays?: number;
+    creditLimit?: number;
+    receivableAccountId?: string;
+    payableAccountId?: string;
+  }) => {
     if (!token || !isOnline) throw new Error("Connect to the internet to add a customer or vendor.");
     if (!hasPermission("masters.write")) throw new Error("Your role does not allow adding customers or suppliers.");
-    const created = await api<RecordRow>("/parties", { method: "POST", body: JSON.stringify(payload) }, token);
+    const { id, ...body } = payload;
+    const created = await api<RecordRow>(id ? `/parties/${encodeURIComponent(id)}` : "/parties", {
+      method: id ? "PUT" : "POST",
+      body: JSON.stringify(body),
+    }, token);
     const refreshed = await api<any>("/parties?isActive=true&includeBalance=true&take=1000", {}, token);
     setPartyList(Array.isArray(refreshed) ? refreshed : refreshed?.items || []);
-    Alert.alert("Party added", `${created.name || payload.name} is ready to use.`);
+    Alert.alert(id ? "Party updated" : "Party added", `${created.name || payload.name} is ready to use.`);
+    return !id && Array.isArray(created.duplicateWarnings) ? created.duplicateWarnings : [];
   };
 
   const previewReport = async (report: ReportKind, from?: string, to?: string, filters?: { partyId?: string; accountId?: string }) => {
     if (!token) throw new Error("Sign in again to load report data.");
     const params = new URLSearchParams();
-    if (from) params.set("from", `${from}T00:00:00.000Z`);
-    if (to) params.set("to", `${to}T23:59:59.999Z`);
-    if (filters?.partyId) params.set("partyId", filters.partyId);
-    if (filters?.accountId) params.set("accountId", filters.accountId);
-    return api<RecordRow>(`/reports/${report}${params.size ? `?${params.toString()}` : ""}`, {}, token);
+    if (report === "party-aging") {
+      params.set("asOf", to || localIsoDate());
+    } else if (report !== "stock-valuation") {
+      if (from) params.set("from", `${from}T00:00:00.000Z`);
+      if (to) params.set("to", `${to}T23:59:59.999Z`);
+    }
+    if (report === "ledger") {
+      if (filters?.partyId) params.set("partyId", filters.partyId);
+      if (filters?.accountId) params.set("accountId", filters.accountId);
+    }
+    if (report === "stock-summary") {
+      if (selectedWarehouseId) params.set("warehouseId", selectedWarehouseId);
+      const rows = await api<RecordRow[]>(`/inventory/report${params.size ? `?${params.toString()}` : ""}`, {}, token);
+      return { rows };
+    }
+    if (report === "stock-valuation") {
+      if (selectedWarehouseId) params.set("warehouseId", selectedWarehouseId);
+      return api<RecordRow>(`/inventory/valuation${params.size ? `?${params.toString()}` : ""}`, {}, token);
+    }
+    const path = report === "vat" ? "/taxes/reports/vat" : `/reports/${report}`;
+    return api<RecordRow>(`${path}${params.size ? `?${params.toString()}` : ""}`, {}, token);
   };
 
   const exportReport = async (report: ReportKind, stepUpCode: string, from?: string, to?: string, filters?: { partyId?: string; accountId?: string }, action: "export" | "share" = "export") => {
     if (!hasPermission("export.pdf")) {
       setReportsError("Your role does not allow PDF exports.");
+      return;
+    }
+    if (report === "vat" || report === "stock-valuation") {
+      setReportsError("The current backend export contract does not support PDF export for this report. Use the live preview instead.");
       return;
     }
     if (!isOnline || !token) {
@@ -997,7 +1094,7 @@ export default function App() {
     setSaleAttemptId(Crypto.randomUUID());
     setSaleAttemptedOnline(false);
     setActionOpen(false); setSaleOpen(true);
-    if (!companyId) return;
+    if (!companyId || documentType === "sales_return") return;
     try {
       const cached = await loadSaleCatalog(companyId);
       if (cached) {
@@ -1043,17 +1140,33 @@ export default function App() {
       Alert.alert("Connection required", "Connect to the internet before saving this document.");
       return;
     }
+    if (orderCreateInFlight.current) return;
+    orderCreateInFlight.current = true;
     setSavingOrder(true);
     const endpoint = orderKind === "quotation" ? "/quotations" :
       orderKind === "sales-order" ? "/sales-orders" : "/purchase-orders";
     try {
-      const saved = await api<RecordRow>(endpoint, { method: "POST", body: JSON.stringify(payload) }, token);
+      const fingerprint = JSON.stringify(payload);
+      if (orderCreateAttempt.current?.fingerprint !== fingerprint) {
+        orderCreateAttempt.current = { fingerprint, key: Crypto.randomUUID() };
+      }
+      const saved = await api<RecordRow>(endpoint, {
+        method: "POST",
+        headers: { "Idempotency-Key": orderCreateAttempt.current.key },
+        body: JSON.stringify(payload)
+      }, token);
+      orderCreateAttempt.current = null;
       setOrderOpen(false);
       await loadInvoices();
       Alert.alert(`${orderTitle(orderKind)} saved`, `Created ${saved.quotationNo || saved.orderNo || "draft"}.`);
     } catch (error) {
-      Alert.alert(`Couldn't save ${orderTitle(orderKind).toLowerCase()}`, `${apiMessage(error)} If the connection dropped, refresh the list before trying again.`);
+      const message = apiMessage(error);
+      const conflict = /conflict|409/i.test(message)
+        ? "The idempotency key was reused for changed order data. Start a new operation."
+        : message;
+      Alert.alert(`Couldn't save ${orderTitle(orderKind).toLowerCase()}`, `${conflict} If the connection dropped, keep this operation and retry only after refreshing the list.`);
     } finally {
+      orderCreateInFlight.current = false;
       setSavingOrder(false);
     }
   };
@@ -1062,6 +1175,7 @@ export default function App() {
     if (!companyId) return;
     setSavingSale(true);
     const id = saleAttemptId;
+    let savedReturnDraft: RecordRow | null = null;
     try {
       if (!isOnline || !token) {
         if (draft.type !== "sales") {
@@ -1088,16 +1202,31 @@ export default function App() {
       }
 
       setSaleAttemptedOnline(true);
-      await api("/invoices/draft", {
+      const savedDraft = await api<RecordRow>("/invoices/draft", {
         method: "POST",
         headers: { "Idempotency-Key": id },
         body: JSON.stringify(draft)
       }, token);
+      if (draft.type === "sales_return") savedReturnDraft = savedDraft;
+      if (draft.type === "sales_return" && hasPermission("voucher.post")) {
+        const posted = await api<RecordRow>(`/invoices/${savedDraft.id}/post`, { method: "POST" }, token);
+        setSaleOpen(false);
+        await loadInvoices();
+        Alert.alert("Sales return posted", `The server confirmed credit note ${posted.invoiceNo || posted.invoiceNumber || ""}.`);
+        setTab("Sales");
+        return;
+      }
       setSaleOpen(false);
       await loadInvoices();
-      Alert.alert("Draft saved", "Your sales invoice is ready to review and post.");
+      Alert.alert("Draft saved", draft.type === "sales_return" ? "Your sales return is ready to review and post." : "Your sales invoice is ready to review and post.");
       setTab("Sales");
     } catch (error) {
+      if (savedReturnDraft) {
+        setSaleOpen(false);
+        await loadInvoices();
+        Alert.alert("Sales return draft saved", `Posting did not complete: ${apiMessage(error)}. Reopen the draft to retry.`);
+        return;
+      }
       const status = error instanceof Error && "status" in error
         ? (error as Error & { status?: number }).status
         : undefined;
@@ -1131,6 +1260,84 @@ export default function App() {
     setTransactionAttemptedOnline(false);
     setTransactionKind(kind);
     setTransactionOpen(true);
+  };
+
+  const openPurchaseReturn = () => {
+    if (!hasPermission("voucher.draft.create")) {
+      Alert.alert("Permission required", "Your role does not allow creating return drafts.");
+      return;
+    }
+    if (!isOnline || !token) {
+      Alert.alert("Connection required", "Purchase returns require an internet connection.");
+      return;
+    }
+    setActionOpen(false);
+    setPurchaseReturnOpen(true);
+  };
+
+  const savePurchaseReturn = async (payload: RecordRow) => {
+    if (purchaseReturnInFlight.current) return;
+    if (!token || !isOnline) {
+      Alert.alert("Connection required", "Connect to the internet before saving a purchase return.");
+      return;
+    }
+    if (!hasPermission("voucher.draft.create")) {
+      Alert.alert("Permission required", "Your role does not allow creating return drafts.");
+      return;
+    }
+    const fingerprint = JSON.stringify(payload);
+    const currentAttempt = purchaseReturnAttempt.current;
+    const attempt = currentAttempt?.fingerprint === fingerprint
+      ? currentAttempt
+      : { fingerprint, key: Crypto.randomUUID() };
+    purchaseReturnAttempt.current = attempt;
+    purchaseReturnInFlight.current = true;
+    setSavingTransaction(true);
+    const key = attempt.key;
+    let saved: RecordRow | null = null;
+    try {
+      saved = await api<RecordRow>("/vouchers/draft", {
+        method: "POST", headers: { "Idempotency-Key": key }, body: JSON.stringify(payload)
+      }, token);
+      if (!saved?.id) throw new Error("The server did not return the saved draft ID. Retry this same return before starting another.");
+      if (hasPermission("voucher.post")) {
+        const posted = await api<RecordRow>(`/vouchers/${saved.id}/post`, {
+          method: "POST", headers: { "Idempotency-Key": `${key}-post` }
+        }, token);
+        purchaseReturnAttempt.current = null;
+        setPurchaseReturnOpen(false);
+        await loadInvoices();
+        Alert.alert("Purchase return posted", `The server confirmed ${posted.voucherNumber || "the return"}.`);
+      } else {
+        purchaseReturnAttempt.current = null;
+        setPurchaseReturnOpen(false);
+        setSelectedRecord({ ...saved, isVoucherDraft: true, kind: "purchase_return", items: saved.lines || payload.lines, idempotencyKey: key });
+        await loadInvoices();
+        Alert.alert("Purchase return draft saved", "Your role can create the draft but cannot post it.");
+      }
+    } catch (error) {
+      if (saved?.id) {
+        purchaseReturnAttempt.current = null;
+        setPurchaseReturnOpen(false);
+        setSelectedRecord({ ...saved, isVoucherDraft: true, kind: "purchase_return", items: saved.lines || payload.lines, idempotencyKey: key });
+        await loadInvoices();
+        Alert.alert("Purchase return draft saved", `Posting did not complete: ${apiMessage(error)}. Open the draft and retry.`);
+      } else {
+        const status = error instanceof Error && "status" in error
+          ? (error as Error & { status?: number }).status
+          : undefined;
+        if (status && status < 500) purchaseReturnAttempt.current = null;
+        Alert.alert(
+          status ? "Couldn't save purchase return" : "Purchase return save not confirmed",
+          status
+            ? apiMessage(error)
+            : `${apiMessage(error)} Retry the same return to safely reuse its request key.`
+        );
+      }
+    } finally {
+      setSavingTransaction(false);
+      purchaseReturnInFlight.current = false;
+    }
   };
 
   const saveTransaction = async (payload: RecordRow) => {
@@ -1287,6 +1494,42 @@ export default function App() {
     }
   };
 
+  const openPartyAdvanceApplications = (party: RecordRow) => {
+    if (!token || !isOnline) {
+      Alert.alert("Connection required", "Advance applications use current server balances and cannot be created offline.");
+      return;
+    }
+    if (!hasPermission("voucher.preview")) {
+      Alert.alert("Permission required", "Your role needs voucher.preview permission to load eligible invoices and application history.");
+      return;
+    }
+    setSelectedCustomer(null);
+    setAdvanceParty(party);
+  };
+
+  const openPartyOpeningBalance = (party: RecordRow) => {
+    if (!hasPermission("masters.write")) {
+      Alert.alert("Permission required", "Your role does not allow creating or managing party opening balances.");
+      return;
+    }
+    if (!token || !isOnline) {
+      Alert.alert("Connection required", "Connect to the internet to manage party opening balances.");
+      return;
+    }
+    setSelectedCustomer(null);
+    setOpeningBalanceParty(party);
+  };
+
+  const refreshAdvanceParty = useCallback((updated: RecordRow) => {
+    setAdvanceParty(updated);
+    setPartyList((current) => current.map((party) => party.id === updated.id ? { ...party, ...updated } : party));
+  }, []);
+
+  const refreshOpeningBalanceParty = useCallback((updated: RecordRow) => {
+    setOpeningBalanceParty(updated);
+    setPartyList((current) => current.map((party) => party.id === updated.id ? { ...party, ...updated } : party));
+  }, []);
+
   const openPartyLedger = async (party: RecordRow) => {
     if (!hasPermission("reports.view")) { Alert.alert("Permission required", "Your role does not allow viewing ledgers."); return; }
     if (!token || !isOnline) { Alert.alert("Connection required", "Connect to load the latest party ledger."); return; }
@@ -1342,29 +1585,47 @@ export default function App() {
     }
   };
 
-  const maintainTransaction = async () => {
-    if (!selectedRecord?.id || !token || !isOnline) {
+  const orderConversionInFlight = useRef(false);
+  const [convertingOrderId, setConvertingOrderId] = useState<string | null>(null);
+
+  const maintainTransaction = async (record = selectedRecord) => {
+    if (!record?.id || !token || !isOnline) {
       Alert.alert("Connection required", "Connect to the internet to update this document.");
+      return;
+    }
+    const category = (record.transactionCategory || record.category) as TransactionCategory | undefined;
+    const invoiceCategory = category === "sales-orders" ? "sales" : category === "purchase-orders" ? "purchases" : null;
+    if (invoiceCategory && record.invoice?.id) {
+      await openTransactionRecord({ ...record.invoice, category: invoiceCategory });
       return;
     }
     if (!hasPermission("voucher.draft.create")) {
       Alert.alert("Permission required", "Your role does not allow converting transaction documents.");
       return;
     }
-    const category = selectedRecord.transactionCategory as TransactionCategory | undefined;
-    const route = category === "quotations" ? `/quotations/${selectedRecord.id}/convert-to-sales-order`
-      : category === "sales-orders" ? `/sales-orders/${selectedRecord.id}/convert-to-invoice`
-        : category === "purchase-orders" ? `/purchase-orders/${selectedRecord.id}/convert-to-purchase`
+    const route = category === "quotations" ? `/quotations/${record.id}/convert-to-sales-order`
+      : category === "sales-orders" ? `/sales-orders/${record.id}/convert-to-invoice`
+        : category === "purchase-orders" ? `/purchase-orders/${record.id}/convert-to-purchase`
           : null;
-    if (!route) return;
+    if (!route || orderConversionInFlight.current) return;
+    orderConversionInFlight.current = true;
+    if (invoiceCategory) setConvertingOrderId(record.id);
     try {
       const result = await api<RecordRow>(route, { method: "POST" }, token);
+      if (invoiceCategory) {
+        await openTransactionRecord({ ...result, category: invoiceCategory });
+        await loadInvoices();
+        return;
+      }
       await loadInvoices();
       setSelectedRecord(null);
       const reference = result.quotationNo || result.orderNo || result.voucherNumber || result.invoiceNo;
       Alert.alert("Document converted", reference ? `Created ${reference}.` : "The server created the next document.");
     } catch (error) {
       Alert.alert("Couldn't convert document", apiMessage(error));
+    } finally {
+      orderConversionInFlight.current = false;
+      setConvertingOrderId(null);
     }
   };
 
@@ -1523,6 +1784,8 @@ export default function App() {
           hasMore={hasMoreSales} loadingMore={loadingMoreSales} onLoadMore={() => void loadMoreSales()}
           onCreate={openSale} onRefresh={refresh}
           onOpenRecord={openTransactionRecord} onSync={() => void syncNow(false)}
+          onOrderInvoice={(record) => void maintainTransaction(record)} convertingOrderId={convertingOrderId}
+          canCreateDraft={hasPermission("voucher.draft.create")}
           onCreateTransaction={() => setActionOpen(true)} />}
         {tab === "Stock" && <StockScreen items={items} warehouses={warehouses} selectedWarehouseId={selectedWarehouseId}
           canCount={hasPermission("masters.write")} loading={loading} onWarehouseChange={setSelectedWarehouseId}
@@ -1565,14 +1828,21 @@ export default function App() {
         onLogout={() => { setDrawerOpen(false); doLogout(); }} />
       <ActionSheet visible={actionOpen} onClose={() => setActionOpen(false)} onSale={openSale}
         onSalesReturn={() => void openSale("sales_return")}
+        onPurchaseReturn={openPurchaseReturn}
         onPurchase={() => openTransaction("purchase")} onReceipt={() => openTransaction("receipt")}
         onPayment={() => openTransaction("payment")} onQuotation={() => void openOrder("quotation")}
         onSalesOrder={() => void openOrder("sales-order")} onPurchaseOrder={() => void openOrder("purchase-order")}
         onJournal={() => void openVoucher("journal")} onContra={() => void openVoucher("contra")}
         onStockAdjustment={() => { setActionOpen(false); setInventoryAction("adjustment"); }}
         onStockTransfer={() => { setActionOpen(false); setInventoryAction("transfer"); }} />
-      <SaleSheet visible={saleOpen} documentType={saleDocumentType} calendar={preferences.calendar} language={preferences.language} devanagariDigits={preferences.devanagariDigits} palette={{ ...C }} onClose={() => setSaleOpen(false)} catalog={saleCatalog} parties={partyList} items={itemList}
-        online={isOnline} saving={savingSale} onSave={createSaleDraft} />
+      {saleDocumentType === "sales_return" && saleOpen && token
+        ? <SalesReturnSheet token={token} saving={savingSale} calendar={preferences.calendar} language={preferences.language}
+          devanagariDigits={preferences.devanagariDigits} onClose={() => setSaleOpen(false)} onSave={createSaleDraft} />
+        : <SaleSheet visible={saleOpen} documentType="sales" calendar={preferences.calendar} language={preferences.language} devanagariDigits={preferences.devanagariDigits} palette={{ ...C }}
+          onClose={() => setSaleOpen(false)} catalog={saleCatalog} parties={partyList} items={itemList} online={isOnline} saving={savingSale} onSave={createSaleDraft} />}
+      {purchaseReturnOpen && token && <PurchaseReturnSheet token={token} saving={savingTransaction}
+        calendar={preferences.calendar} language={preferences.language} devanagariDigits={preferences.devanagariDigits}
+        onClose={() => setPurchaseReturnOpen(false)} onSave={savePurchaseReturn} />}
       <TransactionSheet visible={transactionOpen} onClose={() => setTransactionOpen(false)} kind={transactionKind}
         calendar={preferences.calendar} language={preferences.language} devanagariDigits={preferences.devanagariDigits} palette={{ ...C }} catalog={saleCatalog} parties={partyList} online={isOnline} saving={savingTransaction}
         canPost={hasPermission("voucher.post")} onSave={saveTransaction} />
@@ -1595,9 +1865,23 @@ export default function App() {
         invoices={invoices.filter((invoice) => invoice.partyId === selectedCustomer.id || invoice.party?.id === selectedCustomer.id)}
         vouchers={partyVouchers}
         onClose={() => setSelectedCustomer(null)} onOpenInvoice={openInvoice}
-        onLedger={() => { const party = selectedCustomer; setSelectedCustomer(null); void openPartyLedger(party); }} />}
+        onLedger={() => { const party = selectedCustomer; setSelectedCustomer(null); void openPartyLedger(party); }}
+        onAdvanceApplications={() => openPartyAdvanceApplications(selectedCustomer)}
+        onOpeningBalance={() => openPartyOpeningBalance(selectedCustomer)}
+        canManageOpeningBalance={hasPermission("masters.write")} />}
+      {advanceParty && token && <AdvanceApplicationsSheet party={advanceParty} token={token}
+        online={isOnline} canPost={hasPermission("voucher.post")} canPreview={hasPermission("voucher.preview")}
+        baseCurrency={String(company?.baseCurrency || company?.currency || "").toUpperCase()}
+        onClose={() => setAdvanceParty(null)}
+        onPartyRefresh={refreshAdvanceParty} />}
+      {openingBalanceParty && token && <PartyOpeningBalanceSheet party={openingBalanceParty} token={token}
+        baseCurrency={String(company?.baseCurrency || company?.currency || "").toUpperCase()}
+        online={isOnline} canWrite={hasPermission("masters.write")} canPreview={hasPermission("voucher.preview")}
+        accounts={saleCatalog?.accounts || []} calendar={preferences.calendar} language={preferences.language}
+        devanagariDigits={preferences.devanagariDigits} onClose={() => setOpeningBalanceParty(null)}
+        onPartyRefresh={refreshOpeningBalanceParty} />}
       {ledgerOpen && ledgerParty && <PartyLedgerSheet party={ledgerParty} data={ledgerData} onClose={() => setLedgerOpen(false)} onExport={() => { setLedgerOpen(false); setReportInitialPartyId(ledgerParty.id); setReportsOpen(true); setReportsError(""); }} />}
-      {partyDirectoryOpen && <PartyDirectorySheet parties={partyList} online={isOnline} canCreate={hasPermission("masters.write")} onCreate={createParty} onClose={() => setPartyDirectoryOpen(false)}
+      {partyDirectoryOpen && <PartyDirectorySheet parties={partyList} accounts={saleCatalog?.accounts || []} online={isOnline} canCreate={hasPermission("masters.write")} onCreate={createParty} onClose={() => setPartyDirectoryOpen(false)}
         onSelect={(party) => { setPartyDirectoryOpen(false); void openCustomer(party); }} onLedger={(party) => { setPartyDirectoryOpen(false); void openPartyLedger(party); }} />}
       {alertsOpen && <AlertCenterSheet preferences={alertPreferences} lowStockItems={items.filter((item) => item.isLowStock)}
         overdueCustomers={stats?.overdueCustomers || []} approvals={pendingApprovals}
@@ -1607,7 +1891,7 @@ export default function App() {
         onOpenPending={(record) => { setAlertsOpen(false); openPendingRecord(record); }} />}
       {collectionsOpen && <CollectionsSheet rows={collectionRows} onClose={() => setCollectionsOpen(false)}
         onOpenParty={(party) => { setCollectionsOpen(false); void openCustomer(party); }} />}
-      {reportsOpen && <ReportsSheet calendar={preferences.calendar} language={preferences.language} devanagariDigits={preferences.devanagariDigits} palette={{ ...C }} online={isOnline} canExport={hasPermission("export.pdf")}
+      {reportsOpen && <ReportsSheet calendar={preferences.calendar} language={preferences.language} devanagariDigits={preferences.devanagariDigits} palette={{ ...C }} online={isOnline} canExport={hasPermission("export.pdf")} canViewInventory={hasPermission("masters.read")}
         parties={partyList} accounts={saleCatalog?.accounts || []}
         exporting={reportsExporting} stepUpRequired={reportsStepUpRequired} error={reportsError}
         updatedAt={reportsUpdatedAt} initialPartyId={reportInitialPartyId} initialReport={reportInitialKind} onClose={() => { setReportsOpen(false); setReportInitialPartyId(""); setReportInitialKind(null); }}
@@ -1793,10 +2077,11 @@ function recentWithinDays<T extends RecordRow>(rows: T[], days: number, now = Da
   });
 }
 
-function SalesScreen({ records, stats, loading, online, cachedAt, hasMore, loadingMore, onLoadMore, onCreate, onRefresh, onOpenRecord, onSync, onCreateTransaction }: {
+function SalesScreen({ records, stats, loading, online, cachedAt, hasMore, loadingMore, onLoadMore, onCreate, onRefresh, onOpenRecord, onSync, onCreateTransaction, onOrderInvoice, convertingOrderId, canCreateDraft }: {
   records: RecordRow[]; stats: Stats | null; loading: boolean; online: boolean; cachedAt: string | null;
   hasMore: boolean; loadingMore: boolean; onLoadMore: () => void; onCreate: () => void; onRefresh: () => void;
   onOpenRecord: (record: RecordRow) => void; onSync: () => void; onCreateTransaction: () => void;
+  onOrderInvoice: (record: RecordRow) => void; convertingOrderId: string | null; canCreateDraft: boolean;
 }) {
   const [filter, setFilter] = useState("All");
   const [query, setQuery] = useState("");
@@ -1829,7 +2114,27 @@ function SalesScreen({ records, stats, loading, online, cachedAt, hasMore, loadi
     <View style={s.sectionHeading}><Text style={s.sectionTitle}>Documents</Text><Text style={s.caption}>{filtered.length} shown</Text></View>
     <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.filterRow}>{filters.map((value) => <Pressable onPress={() => setFilter(value.key)} key={value.key} style={[s.filterChip, filter === value.key && s.filterChipActive]}><Text style={[s.filterText, filter === value.key && s.filterTextActive]}>{value.label}</Text></Pressable>)}</ScrollView>
     {retryCount > 0 && <Pressable style={s.retryBanner} onPress={onSync}><Ionicons name="alert-circle-outline" size={17} color={C.red} /><Text style={s.retryText}>{retryCount} proforma{retryCount === 1 ? "" : "s"} need retry</Text><Text style={s.retryAction}>Sync now</Text></Pressable>}
-    <View style={s.listCard}>{loading ? <LoadingBlock label="Loading transactions…" /> : filtered.length ? filtered.map((row, i) => <TransactionRow key={`${row.category}-${row.id || i}`} row={row} last={i === filtered.length - 1} onPress={() => onOpenRecord(row)} />) : <EmptyBlock icon="receipt-outline" title="No documents to show" copy="Create a transaction or switch to another category." />}</View>
+    <View style={s.listCard}>
+      {loading ? <LoadingBlock label="Loading transactions…" /> : filtered.length ? filtered.map((row, i) => {
+        const label = orderInvoiceActionLabel(row);
+        const showInvoiceAction = label && (row.invoice || canCreateDraft);
+        return <View key={`${row.category}-${row.id || i}`}>
+          <TransactionRow row={row} last={i === filtered.length - 1 || Boolean(showInvoiceAction)} onPress={() => onOpenRecord(row)} />
+          {showInvoiceAction ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`${label} for ${transactionNumber(row)}`}
+              disabled={!online || convertingOrderId !== null}
+              onPress={() => onOrderInvoice(row)}
+              style={[s.refreshLink, (!online || convertingOrderId !== null) && { opacity: 0.55 }]}
+            >
+              <Ionicons name="receipt-outline" size={15} color={C.blue} />
+              <Text style={s.refreshLinkText}>{convertingOrderId === row.id ? "Creating invoice…" : label}</Text>
+            </Pressable>
+          ) : null}
+        </View>;
+      }) : <EmptyBlock icon="receipt-outline" title="No documents to show" copy="Create a transaction or switch to another category." />}
+    </View>
     {hasMore && <Pressable onPress={onLoadMore} disabled={loadingMore} style={s.refreshLink}>{loadingMore ? <ActivityIndicator size="small" color={C.blue} /> : <Ionicons name="chevron-down-outline" size={15} color={C.blue} />}<Text style={s.refreshLinkText}>{loadingMore ? "Loading…" : "Load more sales history"}</Text></Pressable>}
     <Pressable onPress={onCreate} style={s.refreshLink}><Ionicons name="add-circle-outline" size={15} color={C.blue} /><Text style={s.refreshLinkText}>Create sales invoice</Text></Pressable>
   </>;
@@ -1877,11 +2182,17 @@ function invoiceState(row: RecordRow) {
   return String(row.status || "draft").toLowerCase() === "posted" ? "Posted" : "Draft";
 }
 
+function orderInvoiceActionLabel(record: RecordRow) {
+  const category = record.transactionCategory || record.category;
+  if (category !== "sales-orders" && category !== "purchase-orders") return "";
+  if (record.invoice) return "Open invoice";
+  if (record.status === "cancelled") return "";
+  return category === "sales-orders" ? "Create sales invoice" : "Create purchase invoice";
+}
+
 function transactionActionLabel(record: RecordRow) {
   if (record.transactionCategory === "quotations") return "Create sales order";
-  if (record.transactionCategory === "sales-orders") return "Create invoice";
-  if (record.transactionCategory === "purchase-orders") return "Create purchase bill";
-  return "";
+  return orderInvoiceActionLabel(record);
 }
 
 function InvoiceRow({ row, last, onPress }: { row: RecordRow; last: boolean; onPress: () => void }) {
@@ -2212,28 +2523,112 @@ function DeviceLockScreen({ message, onUnlock, onSignOut }: { message: string; o
   </SafeAreaView>;
 }
 
-function PartyDirectorySheet({ parties, online, canCreate, onCreate, onLedger, onClose, onSelect }: {
-  parties: RecordRow[]; online: boolean; canCreate: boolean;
-  onCreate: (payload: { type: "customer" | "supplier"; name: string; phone?: string; email?: string; address?: string }) => Promise<void>;
+function PartyDirectorySheet({ parties, accounts, online, canCreate, onCreate, onLedger, onClose, onSelect }: {
+  parties: RecordRow[]; accounts: RecordRow[]; online: boolean; canCreate: boolean;
+  onCreate: (payload: {
+    id?: string;
+    type: "customer" | "supplier" | "both";
+    name: string;
+    phone?: string;
+    email?: string;
+    address?: string;
+    panNumber?: string;
+    vatNumber?: string;
+    creditDays?: number;
+    creditLimit?: number;
+    receivableAccountId?: string;
+    payableAccountId?: string;
+  }) => Promise<RecordRow[]>;
   onLedger: (party: RecordRow) => void; onClose: () => void; onSelect: (party: RecordRow) => void;
 }) {
   const [query, setQuery] = useState("");
   const [creating, setCreating] = useState(false);
-  const [kind, setKind] = useState<"customer" | "supplier">("customer");
-  const [name, setName] = useState(""); const [phone, setPhone] = useState(""); const [email, setEmail] = useState(""); const [address, setAddress] = useState(""); const [saving, setSaving] = useState(false);
+  const [editingId, setEditingId] = useState("");
+  const [kind, setKind] = useState<"customer" | "supplier" | "both">("customer");
+  const [name, setName] = useState(""); const [phone, setPhone] = useState(""); const [email, setEmail] = useState(""); const [address, setAddress] = useState("");
+  const [panNumber, setPanNumber] = useState(""); const [vatNumber, setVatNumber] = useState("");
+  const [creditDays, setCreditDays] = useState(""); const [creditLimit, setCreditLimit] = useState("");
+  const [receivableAccountId, setReceivableAccountId] = useState(""); const [payableAccountId, setPayableAccountId] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [createdDuplicateWarnings, setCreatedDuplicateWarnings] = useState<RecordRow[] | null>(null);
+  const normalize = (value: string) => value.toLowerCase().replace(/[^a-z0-9]/g, "");
+  const duplicateMatches = useMemo(() => {
+    const normalizedName = normalize(name.trim());
+    const normalizedPan = normalize(panNumber);
+    const normalizedVat = normalize(vatNumber);
+    if (!normalizedName && !normalizedPan && !normalizedVat) return [] as RecordRow[];
+    return parties.filter((party) => {
+      if (party.id === editingId) return false;
+      const reasons = [
+        normalizedName && normalize(party.name || "") === normalizedName,
+        normalizedPan && normalize(party.panNumber || party.pan || "") === normalizedPan,
+        normalizedVat && normalize(party.vatNumber || "") === normalizedVat,
+      ];
+      return reasons.some(Boolean);
+    }).slice(0, 5);
+  }, [name, panNumber, vatNumber, parties, editingId]);
+  const receivableAccounts = accounts.filter((account) => account.controlPurpose === "trade_receivable" && account.isPostable !== false);
+  const payableAccounts = accounts.filter((account) => account.controlPurpose === "trade_payable" && account.isPostable !== false);
+  const resetForm = () => {
+    setCreating(false); setEditingId(""); setKind("customer"); setName(""); setPhone(""); setEmail(""); setAddress("");
+    setPanNumber(""); setVatNumber(""); setCreditDays(""); setCreditLimit(""); setReceivableAccountId(""); setPayableAccountId("");
+    setCreatedDuplicateWarnings(null);
+  };
+  const editParty = (party: RecordRow) => {
+    setCreating(true); setEditingId(party.id); setKind(party.type || "customer");
+    setName(party.name || ""); setPhone(party.phone || party.mobile || ""); setEmail(party.email || "");
+    setAddress(party.address || ""); setPanNumber(party.panNumber || party.pan || "");
+    setVatNumber(party.vatNumber || ""); setCreditDays(party.creditDays != null ? String(party.creditDays) : "");
+    setCreditLimit(party.creditLimit != null ? String(party.creditLimit) : "");
+    setReceivableAccountId(party.receivableAccountId || "");
+    setPayableAccountId(party.payableAccountId || "");
+  };
   const filtered = parties.filter((party) => `${party.name} ${party.email || ""} ${party.phone || ""}`
     .toLowerCase().includes(query.trim().toLowerCase()));
   return <Modal transparent visible animationType="slide" onRequestClose={onClose}>
     <View style={s.formModal}><View style={s.detailsSheet}><View style={s.sheetHandle} />
       <View style={s.sheetHeading}><View><Text style={s.sheetTitle}>Customers & suppliers</Text><Text style={s.sheetSubtitle}>Open a party to review activity and balances.</Text></View><Pressable onPress={onClose} style={s.closeButton}><Ionicons name="close" size={19} color={C.muted} /></Pressable></View>
       {!creating && canCreate && <Pressable style={[s.secondaryAction, { marginBottom: 10, minHeight: 44, flex: 0 }]} onPress={() => setCreating(true)} disabled={!online}><Ionicons name="person-add-outline" size={17} color={C.blue} /><Text style={s.secondaryActionText}>Add customer or vendor</Text></Pressable>}
-      {creating && <View style={s.preferencesCard}><Text style={s.formSection}>NEW PARTY</Text><View style={s.choiceRail}>{(["customer", "supplier"] as const).map((value) => <Pressable key={value} onPress={() => setKind(value)} style={[s.choiceChip, kind === value && s.choiceChipActive]}><Text style={[s.choiceText, kind === value && s.choiceTextActive]}>{value === "customer" ? "Customer" : "Vendor"}</Text></Pressable>)}</View><TextInput value={name} onChangeText={setName} style={s.searchInput} placeholder="Name *" placeholderTextColor={C.muted} /><TextInput value={phone} onChangeText={setPhone} style={s.searchInput} placeholder="Phone" keyboardType="phone-pad" placeholderTextColor={C.muted} /><TextInput value={email} onChangeText={setEmail} style={s.searchInput} placeholder="Email" keyboardType="email-address" autoCapitalize="none" placeholderTextColor={C.muted} /><TextInput value={address} onChangeText={setAddress} style={s.searchInput} placeholder="Address" placeholderTextColor={C.muted} /><View style={{ flexDirection: "row", gap: 8 }}><Pressable style={[s.secondaryAction, { flex: 1, minHeight: 44 }]} onPress={() => setCreating(false)}><Text style={s.secondaryActionText}>Cancel</Text></Pressable><Pressable style={[s.primaryWide, { flex: 1, minHeight: 44, marginTop: 0 }]} disabled={saving || !name.trim() || !online} onPress={() => { setSaving(true); void onCreate({ type: kind, name: name.trim(), phone: phone.trim() || undefined, email: email.trim() || undefined, address: address.trim() || undefined }).then(() => { setCreating(false); setName(""); setPhone(""); setEmail(""); setAddress(""); }).catch((error) => Alert.alert("Could not add party", apiMessage(error))).finally(() => setSaving(false)); }}><Text style={s.primaryWideText}>{saving ? "Saving…" : "Save"}</Text></Pressable></View></View>}
+      {creating && <View style={s.preferencesCard}>
+        <Text style={s.formSection}>{editingId ? "EDIT PARTY" : "NEW PARTY"}</Text>
+        <View style={s.choiceRail}>{(["customer", "supplier", "both"] as const).map((value) => <Pressable key={value} onPress={() => setKind(value)} style={[s.choiceChip, kind === value && s.choiceChipActive]}><Text style={[s.choiceText, kind === value && s.choiceTextActive]}>{value === "customer" ? "Customer" : value === "supplier" ? "Vendor" : "Both"}</Text></Pressable>)}</View>
+        <TextInput value={name} onChangeText={setName} style={s.searchInput} placeholder="Name *" placeholderTextColor={C.muted} />
+        {(createdDuplicateWarnings ?? duplicateMatches).length > 0 && <View accessibilityRole="alert" style={{ borderWidth: 1, borderColor: C.amber, borderRadius: 10, padding: 10, marginBottom: 8 }}><Text style={[s.fieldLabel, { color: C.amber }]}>{createdDuplicateWarnings ? "SERVER-IDENTIFIED POSSIBLE DUPLICATES" : "POSSIBLE DUPLICATE · ADVISORY"}</Text>{(createdDuplicateWarnings ?? duplicateMatches).map((party) => <Text key={party.id} style={s.activitySubtitle}>{party.name} · {Array.isArray(party.reasons) ? party.reasons.join(", ") : "review the existing party"}</Text>)}{createdDuplicateWarnings && <Text style={s.activitySubtitle}>The party was created; this warning does not block creation or merge records.</Text>}</View>}
+        <TextInput value={phone} onChangeText={setPhone} style={s.searchInput} placeholder="Phone" keyboardType="phone-pad" placeholderTextColor={C.muted} />
+        <TextInput value={email} onChangeText={setEmail} style={s.searchInput} placeholder="Email" keyboardType="email-address" autoCapitalize="none" placeholderTextColor={C.muted} />
+        <TextInput value={address} onChangeText={setAddress} style={s.searchInput} placeholder="Address" placeholderTextColor={C.muted} />
+        <TextInput value={panNumber} onChangeText={setPanNumber} style={s.searchInput} placeholder="PAN number" placeholderTextColor={C.muted} />
+        <TextInput value={vatNumber} onChangeText={setVatNumber} style={s.searchInput} placeholder="VAT number" placeholderTextColor={C.muted} />
+        <TextInput value={creditDays} onChangeText={setCreditDays} style={s.searchInput} placeholder="Credit days" keyboardType="number-pad" placeholderTextColor={C.muted} />
+        <TextInput value={creditLimit} onChangeText={setCreditLimit} style={s.searchInput} placeholder="Credit limit" keyboardType="decimal-pad" placeholderTextColor={C.muted} />
+        {(kind === "customer" || kind === "both") && <View style={{ marginBottom: 8 }}><Text style={s.fieldLabel}>TRADE RECEIVABLE ACCOUNT</Text><ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.choiceRail}>
+          <Pressable onPress={() => setReceivableAccountId("")} style={[s.choiceChip, !receivableAccountId && s.choiceChipActive]}><Text style={[s.choiceText, !receivableAccountId && s.choiceTextActive]}>Company default</Text></Pressable>
+          {receivableAccounts.map((account) => <Pressable key={account.id} onPress={() => setReceivableAccountId(account.id)} style={[s.choiceChip, receivableAccountId === account.id && s.choiceChipActive]}><Text style={[s.choiceText, receivableAccountId === account.id && s.choiceTextActive]}>{account.code ? `${account.code} ` : ""}{account.name}</Text></Pressable>)}
+        </ScrollView></View>}
+        {(kind === "supplier" || kind === "both") && <View style={{ marginBottom: 8 }}><Text style={s.fieldLabel}>TRADE PAYABLE ACCOUNT</Text><ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.choiceRail}>
+          <Pressable onPress={() => setPayableAccountId("")} style={[s.choiceChip, !payableAccountId && s.choiceChipActive]}><Text style={[s.choiceText, !payableAccountId && s.choiceTextActive]}>Company default</Text></Pressable>
+          {payableAccounts.map((account) => <Pressable key={account.id} onPress={() => setPayableAccountId(account.id)} style={[s.choiceChip, payableAccountId === account.id && s.choiceChipActive]}><Text style={[s.choiceText, payableAccountId === account.id && s.choiceTextActive]}>{account.code ? `${account.code} ` : ""}{account.name}</Text></Pressable>)}
+        </ScrollView></View>}
+        <View style={{ flexDirection: "row", gap: 8 }}><Pressable style={[s.secondaryAction, { flex: 1, minHeight: 44 }]} onPress={resetForm}><Text style={s.secondaryActionText}>Cancel</Text></Pressable><Pressable style={[s.primaryWide, { flex: 1, minHeight: 44, marginTop: 0 }]} disabled={saving || (!createdDuplicateWarnings && !name.trim()) || !online} onPress={() => {
+          if (createdDuplicateWarnings) { resetForm(); return; }
+          setSaving(true);
+          void onCreate({
+            id: editingId || undefined, type: kind, name: name.trim(), phone: phone.trim() || undefined, email: email.trim() || undefined, address: address.trim() || undefined,
+            panNumber: panNumber.trim() || undefined, vatNumber: vatNumber.trim() || undefined,
+            creditDays: creditDays.trim() ? Number(creditDays) : undefined, creditLimit: creditLimit.trim() ? Number(creditLimit) : undefined,
+            receivableAccountId: receivableAccountId || undefined, payableAccountId: payableAccountId || undefined,
+          }).then((warnings) => {
+            if (editingId || warnings.length === 0) resetForm();
+            else setCreatedDuplicateWarnings(warnings);
+          }).catch((error) => Alert.alert(editingId ? "Could not update party" : "Could not add party", apiMessage(error))).finally(() => setSaving(false));
+        }}><Text style={s.primaryWideText}>{saving ? "Saving…" : createdDuplicateWarnings ? "Done" : editingId ? "Save changes" : "Save"}</Text></Pressable></View>
+      </View>}
       <TextInput value={query} onChangeText={setQuery} style={s.searchInput} placeholder="Search parties" placeholderTextColor="#A7B0BF" />
       <ScrollView showsVerticalScrollIndicator={false}>
         {filtered.length ? filtered.map((party) => <View key={party.id} style={[s.documentLine, { gap: 8 }]}><Pressable onPress={() => onSelect(party)} style={{ flex: 1, flexDirection: "row", alignItems: "center" }}>
           <View style={s.documentLineCopy}><Text style={s.itemChoiceName}>{party.name}</Text><Text style={s.activitySubtitle}>{party.type === "supplier" ? "Supplier" : party.type === "both" ? "Customer & supplier" : "Customer"}</Text></View>
           <Text style={s.activityValue}>{money(Math.abs(Number(party.closingBalance || 0)))}</Text>
-        </Pressable><Pressable accessibilityLabel={`Open ${party.name} ledger`} onPress={() => onLedger(party)} style={s.closeButton}><Ionicons name="book-outline" size={18} color={C.blue} /></Pressable></View>) : <Text style={s.emptyFieldHint}>No matching parties. Connect to refresh cached party data.</Text>}
+        </Pressable>{canCreate && <Pressable accessibilityLabel={`Edit ${party.name}`} onPress={() => editParty(party)} style={s.closeButton}><Ionicons name="create-outline" size={18} color={C.blue} /></Pressable>}<Pressable accessibilityLabel={`Open ${party.name} ledger`} onPress={() => onLedger(party)} style={s.closeButton}><Ionicons name="book-outline" size={18} color={C.blue} /></Pressable></View>) : <Text style={s.emptyFieldHint}>No matching parties. Connect to refresh cached party data.</Text>}
       </ScrollView>
     </View></View>
   </Modal>;
@@ -2269,9 +2664,9 @@ function CollectionsSheet({ rows, onClose, onOpenParty }: {
   </Modal>;
 }
 
-function ReportsSheet({ calendar, language, devanagariDigits, palette, online, canExport, exporting, stepUpRequired, error, updatedAt, initialPartyId, initialReport, parties, accounts, onClose, onPreview, onExport }: {
+function ReportsSheet({ calendar, language, devanagariDigits, palette, online, canExport, canViewInventory, exporting, stepUpRequired, error, updatedAt, initialPartyId, initialReport, parties, accounts, onClose, onPreview, onExport }: {
   calendar: AppPreferences["calendar"]; language: AppPreferences["language"]; devanagariDigits: boolean; palette: typeof C;
-  online: boolean; canExport: boolean; exporting: boolean; stepUpRequired: boolean; error: string;
+  online: boolean; canExport: boolean; canViewInventory: boolean; exporting: boolean; stepUpRequired: boolean; error: string;
   updatedAt: string | null; initialPartyId: string; initialReport: ReportKind | null; parties: RecordRow[]; accounts: RecordRow[]; onClose: () => void;
   onPreview: (report: ReportKind, from?: string, to?: string, filters?: { partyId?: string; accountId?: string }) => Promise<RecordRow>;
   onExport: (report: ReportKind, stepUpCode: string, from?: string, to?: string, filters?: { partyId?: string; accountId?: string }, action?: "export" | "share") => void;
@@ -2293,12 +2688,50 @@ function ReportsSheet({ calendar, language, devanagariDigits, palette, online, c
   useEffect(() => { if (initialReport) setReport(initialReport); }, [initialReport]);
   const previewRows = useMemo<Array<{ section: string; name: string; value: string }>>(() => {
     if (!previewData) return [];
+    if (report === "stock-summary") return (previewData.rows || []).map((row: RecordRow) => ({
+      section: row.parentGroup || "Stock",
+      name: row.name || row.sku || "Inventory item",
+      value: `${Number(row.closingQty ?? 0).toLocaleString()} ${row.unit || "units"} · ${money(row.closingAmt)}`
+    }));
+    if (report === "stock-valuation") return (previewData.rows || []).map((row: RecordRow) => ({
+      section: row.group || "Stock valuation",
+      name: `${row.name || "Inventory item"}${row.sku ? ` · ${row.sku}` : ""}`,
+      value: `${Number(row.totalQty ?? 0).toLocaleString()} ${row.unit || "units"} · ${money(row.totalValue)}`
+    }));
+    if (report === "vat") return (previewData.rows || []).map((row: RecordRow) => ({
+      section: `${row.type || "Tax"}${row.taxCodeId ? ` · ${row.taxCodeId}` : ""}`,
+      name: `${String(row.date || "").slice(0, 10)} ${row.voucherNumber || row.voucherId || row.partyName || row.partyId || ""}`.trim(),
+      value: `Taxable ${money(row.taxableAmount)} · VAT ${money(row.vatAmount)}`
+    }));
     if (report === "trial-balance") return (previewData.rows || []).map((row: RecordRow) => ({ section: "", name: `${row.accountCode || ""} ${row.accountName || ""}`.trim(), value: `${money(row.debit)} / ${money(row.credit)}` }));
     if (report === "profit-loss") return [
       ...(previewData.income || []).map((row: RecordRow) => ({ section: "Income", name: row.label, value: money(row.amount) })),
       ...(previewData.expense || []).map((row: RecordRow) => ({ section: "Expense", name: row.label, value: money(row.amount) })),
     ];
-    if (report === "party-aging") return (previewData.rows || []).map((row: RecordRow) => ({ section: "Party aging", name: row.partyName, value: money(row.total) }));
+    if (report === "party-aging") return (previewData.rows || []).flatMap((row: RecordRow) => {
+      const buckets = [
+        ["Current", "current"],
+        ["1-30", "1_30"],
+        ["31-60", "31_60"],
+        ["61-90", "61_90"],
+        ["Over 90", "over_90"],
+        ["Undated", "undated"],
+      ] as const;
+      return [
+        ...(["receivable", "payable"] as const).flatMap((side) =>
+          buckets.map(([label, key]) => ({
+            section: `${row.partyName || "Party"} · ${side === "receivable" ? "Receivable" : "Payable"}`,
+            name: label,
+            value: money(row[side]?.totals?.[key])
+          }))
+        ),
+        ...(["receivable", "payable"] as const).flatMap((side) => [
+          { section: `${row.partyName || "Party"} · ${side}`, name: "Unaged opening", value: money(row[side]?.unagedOpeningBalance) },
+          { section: `${row.partyName || "Party"} · ${side}`, name: "Gross control balance", value: money(row[side]?.controlBalance) },
+          { section: `${row.partyName || "Party"} · ${side}`, name: "Unapplied credits", value: money(row[side]?.unappliedCreditTotal) }
+        ])
+      ];
+    });
     if (report === "ledger") return [
       { section: "Opening balance", name: "Opening balance", value: money(previewData.openingBalance) },
       ...(previewData.rows || []).map((row: RecordRow) => ({ section: row.ref || "Ledger entry", name: `${row.date ? new Date(row.date).toLocaleDateString() : ""} ${row.partyName || ""} ${row.memo || ""}`.trim(), value: `${money(row.debit)} / ${money(row.credit)} · ${money(row.balance)}` })),
@@ -2315,10 +2748,15 @@ function ReportsSheet({ calendar, language, devanagariDigits, palette, online, c
     { key: "profit-loss", title: "Profit & loss", detail: "Income, expenses and net profit" },
     { key: "trial-balance", title: "Trial balance", detail: "Debits and credits by account" },
     { key: "balance-sheet", title: "Balance sheet", detail: "Assets, liabilities and equity" },
-    { key: "party-aging", title: "Receivable aging", detail: "Customer balances by age" },
+    { key: "party-aging", title: "Party aging", detail: "Server invoice-due aging for receivables and payables" },
     { key: "ledger", title: "Ledger", detail: "Account or party transactions" },
-    { key: "stock-summary", title: "Stock summary", detail: "Current quantities, valuation and reorder status" }
+    { key: "stock-summary", title: "Stock summary", detail: "Server quantities, movements and availability" },
+    { key: "stock-valuation", title: "Inventory valuation", detail: "Server-valued on-hand quantities and costs" },
+    { key: "vat", title: "VAT register", detail: "Posted sales/purchases and recorded taxable/VAT amounts" }
   ];
+  const inventoryReport = report === "stock-summary" || report === "stock-valuation";
+  const canPreviewSelected = !inventoryReport || canViewInventory;
+  const canExportSelected = canExport && report !== "vat" && report !== "stock-valuation";
   const setRangePresetDates = (preset: string) => {
     setRangePreset(preset);
     const dateString = (date: Date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
@@ -2349,12 +2787,12 @@ function ReportsSheet({ calendar, language, devanagariDigits, palette, online, c
     }
     setValidationError("");
     if (report === "ledger" && !partyId && !accountId) { setValidationError("Choose a party or account for the ledger."); return; }
-    onExport(report, stepUpCode, from || undefined, to || undefined, { partyId: partyId || undefined, accountId: accountId || undefined }, action);
+    onExport(report, stepUpCode, report === "party-aging" ? undefined : from || undefined, to || undefined, { partyId: partyId || undefined, accountId: accountId || undefined }, action);
   };
   const showPreview = async () => {
     setValidationError(""); setPreviewError(""); setPreviewBusy(true); setPreviewData(null); setPreviewLimit(20);
     if (report === "ledger" && !partyId && !accountId) { setValidationError("Choose a party or account for the ledger."); setPreviewBusy(false); return; }
-    try { setPreviewData(await onPreview(report, from || undefined, to || undefined, { partyId: partyId || undefined, accountId: accountId || undefined })); }
+    try { setPreviewData(await onPreview(report, report === "party-aging" ? undefined : from || undefined, to || undefined, { partyId: partyId || undefined, accountId: accountId || undefined })); }
     catch (previewFailure) { setPreviewError(apiMessage(previewFailure)); }
     finally { setPreviewBusy(false); }
   };
@@ -2365,36 +2803,48 @@ function ReportsSheet({ calendar, language, devanagariDigits, palette, online, c
         {!online && <View style={s.offlineNotice}><Ionicons name="cloud-offline-outline" size={18} color={C.amber} /><View style={{ flex: 1 }}><Text style={s.offlineNoticeTitle}>Reports need an internet connection</Text><Text style={s.offlineNoticeText}>Offline report data is not used. Reconnect to fetch current figures and export.</Text></View></View>}
         {!canExport && <View style={s.offlineNotice}><Ionicons name="lock-closed-outline" size={17} color={C.amber} /><View style={{ flex: 1 }}><Text style={s.offlineNoticeTitle}>Export permission required</Text><Text style={s.offlineNoticeText}>Ask your company administrator to grant PDF export access.</Text></View></View>}
         <Text style={s.formSection}>CHOOSE REPORT</Text>
-        <View style={s.reportOptionList}>{reportOptions.map((option) => <Pressable key={option.key} onPress={() => { setReport(option.key); setPreviewData(null); }}
+        <View style={s.reportOptionList}>{reportOptions.map((option) => <Pressable key={option.key} onPress={() => {
+          if (option.key === "party-aging" && report !== "party-aging") { setFrom(""); setTo(localIsoDate()); setRangePreset("Custom"); }
+          setReport(option.key); setPreviewData(null);
+        }}
           style={[s.reportOption, report === option.key && s.reportOptionActive]}>
           <View style={[s.reportOptionIcon, report === option.key && s.reportOptionIconActive]}><Ionicons name={report === option.key ? "checkmark" : "document-text-outline"} size={16} color={report === option.key ? C.white : C.blue} /></View>
           <View style={s.moreCopy}><Text style={s.moreTitle}>{option.title}</Text><Text style={s.moreSubtitle}>{option.detail}</Text></View>
         </Pressable>)}</View>
         {report === "ledger" && <View style={{ marginTop: 12 }}><Text style={s.fieldLabel}>PARTY (OPTIONAL)</Text><ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.choiceRail}><Pressable onPress={() => setPartyId("")} style={[s.choiceChip, !partyId && s.choiceChipActive]}><Text style={[s.choiceText, !partyId && s.choiceTextActive]}>Any party</Text></Pressable>{parties.map((party) => <Pressable key={party.id} onPress={() => setPartyId(party.id)} style={[s.choiceChip, partyId === party.id && s.choiceChipActive]}><Text style={[s.choiceText, partyId === party.id && s.choiceTextActive]}>{party.name}</Text></Pressable>)}</ScrollView><Text style={[s.fieldLabel, { marginTop: 10 }]}>ACCOUNT (OPTIONAL)</Text><ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.choiceRail}><Pressable onPress={() => setAccountId("")} style={[s.choiceChip, !accountId && s.choiceChipActive]}><Text style={[s.choiceText, !accountId && s.choiceTextActive]}>Any account</Text></Pressable>{accounts.map((account) => <Pressable key={account.id} onPress={() => setAccountId(account.id)} style={[s.choiceChip, accountId === account.id && s.choiceChipActive]}><Text style={[s.choiceText, accountId === account.id && s.choiceTextActive]}>{account.code ? `${account.code} ` : ""}{account.name}</Text></Pressable>)}</ScrollView></View>}
-        <Text style={[s.formSection, { marginTop: 17 }]}>DATE RANGE · OPTIONAL</Text>
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={[s.choiceRail, { marginBottom: 10 }]}>{["Today", "This week", "This month", "Last month", "This quarter", "This fiscal year", "Custom"].map((preset) => <Pressable key={preset} onPress={() => preset === "Custom" ? setRangePreset(preset) : setRangePresetDates(preset)} style={[s.choiceChip, rangePreset === preset && s.choiceChipActive]}><Text style={[s.choiceText, rangePreset === preset && s.choiceTextActive]}>{preset}</Text></Pressable>)}</ScrollView>
-        <View style={{ flexDirection: "row", gap: 9 }}>
-          <View style={{ flex: 1 }}><CalendarDatePicker value={from} calendar={calendar} language={language} devanagariDigits={devanagariDigits} palette={palette} label="From" onChange={(value) => { setFrom(value); setRangePreset("Custom"); setPreviewData(null); }} /></View>
-          <View style={{ flex: 1 }}><CalendarDatePicker value={to} calendar={calendar} language={language} devanagariDigits={devanagariDigits} palette={palette} label="To" onChange={(value) => { setTo(value); setRangePreset("Custom"); setPreviewData(null); }} /></View>
-        </View>
-        <View style={s.offlineNotice}><Ionicons name="document-text-outline" size={17} color={C.blue} /><View style={{ flex: 1 }}><Text style={s.offlineNoticeTitle}>PDF report</Text><Text style={s.offlineNoticeText}>Mobile exports use the report data and company print settings. Preview is available in browser or desktop.</Text></View></View>
-        {false && <Pressable onPress={() => void showPreview()} disabled={!online || previewBusy} style={[s.secondaryAction, { marginTop: 10, minHeight: 44, flex: 0 }]}>{previewBusy ? <ActivityIndicator size="small" color={C.blue} /> : <Ionicons name="eye-outline" size={17} color={C.blue} />}<Text style={s.secondaryActionText}>{previewBusy ? "Loading preview..." : "Preview report"}</Text></Pressable>}
-        {false && !!previewError && <Text style={[s.errorText, { marginTop: 8 }]}>{previewError}</Text>}
-        {previewData && <View style={{ marginTop: 14 }}><Text style={s.formSection}>REPORT PREVIEW · {filteredPreviewRows.length} ROWS</Text><TextInput value={previewSearch} onChangeText={(value) => { setPreviewSearch(value); setPreviewLimit(20); }} placeholder="Search this report" placeholderTextColor={C.muted} style={s.searchInput} />
+        {report === "party-aging" ? <View style={{ marginTop: 17 }}>
+          <Text style={s.formSection}>AS OF DATE</Text>
+          <CalendarDatePicker value={to || localIsoDate()} calendar={calendar} language={language} devanagariDigits={devanagariDigits} palette={palette} label="As of date" onChange={(value) => { setTo(value); setPreviewData(null); }} />
+        </View> : report !== "stock-valuation" && <>
+          <Text style={[s.formSection, { marginTop: 17 }]}>DATE RANGE · OPTIONAL</Text>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={[s.choiceRail, { marginBottom: 10 }]}>{["Today", "This week", "This month", "Last month", "This quarter", "This fiscal year", "Custom"].map((preset) => <Pressable key={preset} onPress={() => preset === "Custom" ? setRangePreset(preset) : setRangePresetDates(preset)} style={[s.choiceChip, rangePreset === preset && s.choiceChipActive]}><Text style={[s.choiceText, rangePreset === preset && s.choiceTextActive]}>{preset}</Text></Pressable>)}</ScrollView>
+          <View style={{ flexDirection: "row", gap: 9 }}>
+            <View style={{ flex: 1 }}><CalendarDatePicker value={from} calendar={calendar} language={language} devanagariDigits={devanagariDigits} palette={palette} label="From" onChange={(value) => { setFrom(value); setRangePreset("Custom"); setPreviewData(null); }} /></View>
+            <View style={{ flex: 1 }}><CalendarDatePicker value={to} calendar={calendar} language={language} devanagariDigits={devanagariDigits} palette={palette} label="To" onChange={(value) => { setTo(value); setRangePreset("Custom"); setPreviewData(null); }} /></View>
+          </View>
+        </>}
+        <View style={s.offlineNotice}><Ionicons name="document-text-outline" size={17} color={C.blue} /><View style={{ flex: 1 }}><Text style={s.offlineNoticeTitle}>Server report data</Text><Text style={s.offlineNoticeText}>Preview and supported exports use current results from your company APIs.</Text></View></View>
+        {inventoryReport && !canViewInventory && <Text style={[s.errorText, { marginTop: 8 }]}>Inventory reports require masters.read permission.</Text>}
+        <Pressable onPress={() => void showPreview()} disabled={!online || previewBusy || !canPreviewSelected} style={[s.secondaryAction, { marginTop: 10, minHeight: 44, flex: 0 }, (!online || previewBusy || !canPreviewSelected) && { opacity: 0.5 }]}>{previewBusy ? <ActivityIndicator size="small" color={C.blue} /> : <Ionicons name="eye-outline" size={17} color={C.blue} />}<Text style={s.secondaryActionText}>{previewBusy ? "Loading preview..." : "Preview report"}</Text></Pressable>
+        {!!previewError && <Text style={[s.errorText, { marginTop: 8 }]}>{previewError}</Text>}
+        {!canExportSelected && <Text style={[s.activitySubtitle, { marginTop: 10, color: C.amber }]}>The backend export contract does not support PDF export for {report === "vat" ? "VAT registers" : "inventory valuation"}; preview is available.</Text>}
+        {previewData && <View style={{ marginTop: 14 }}>
+          {report === "stock-valuation" && previewData.meta?.valuationSource === "disabled" && <Text style={[s.activitySubtitle, { color: C.amber }]}>Inventory tracking is disabled by company settings; the server returned no valuation rows.</Text>}
+          {report === "party-aging" && previewData.asOf && <Text style={s.activitySubtitle}>As of {String(previewData.asOf).slice(0, 10)} · server-reported buckets</Text>}
+          <Text style={s.formSection}>REPORT PREVIEW · {filteredPreviewRows.length} ROWS</Text><TextInput value={previewSearch} onChangeText={(value) => { setPreviewSearch(value); setPreviewLimit(20); }} placeholder="Search this report" placeholderTextColor={C.muted} style={s.searchInput} />
           <View style={s.reportOptionList}>{filteredPreviewRows.slice(0, previewLimit).map((row, index) => <View key={`${row.section}-${row.name}-${index}`} style={s.documentLine}><View style={s.documentLineCopy}><Text style={s.itemChoiceName}>{row.name || "—"}</Text>{!!row.section && <Text style={s.activitySubtitle}>{row.section}</Text>}</View><Text style={s.activityValue}>{row.value}</Text></View>)}</View>
           {filteredPreviewRows.length > previewLimit && <Pressable style={s.refreshLink} onPress={() => setPreviewLimit((limit) => limit + 20)}><Text style={s.refreshLinkText}>Load more rows</Text></Pressable>}
         </View>}
-        {false && <View><Text style={[s.formSection, { marginTop: 16 }]}>FILE FORMAT</Text><View style={s.choiceRail}><Text>PDF</Text></View></View>}
         {stepUpRequired && <View style={{ marginTop: 14 }}><Text style={s.fieldLabel}>AUTHENTICATOR CODE</Text><TextInput value={stepUpCode} onChangeText={setStepUpCode} placeholder="Enter your 6-digit code" placeholderTextColor="#A7B0BF" style={s.input} keyboardType="number-pad" maxLength={10} /></View>}
         {!!validationError && <Text style={[s.errorText, { marginTop: 8 }]}>{validationError}</Text>}
         {!!error && <Text style={[s.errorText, { marginTop: 8 }]}>{error}</Text>}
         {updatedAt && <Text style={[s.caption, { marginTop: 12 }]}>Last exported {new Date(updatedAt).toLocaleString()}</Text>}
         <Text style={s.reportFootnote}>Exports are recorded to your company audit log with your user account.</Text>
         <View style={{ flexDirection: "row", gap: 9, marginTop: 16 }}>
-          <Pressable onPress={() => submit("export")} disabled={!online || !canExport || exporting || (stepUpRequired && !stepUpCode.trim())} style={[s.reportExportButton, { flex: 1 }, (!online || !canExport || exporting || (stepUpRequired && !stepUpCode.trim())) && { opacity: 0.5 }]}>
+          <Pressable onPress={() => submit("export")} disabled={!online || !canExportSelected || exporting || (stepUpRequired && !stepUpCode.trim())} style={[s.reportExportButton, { flex: 1 }, (!online || !canExportSelected || exporting || (stepUpRequired && !stepUpCode.trim())) && { opacity: 0.5 }]}>
             {exporting ? <ActivityIndicator size="small" color={C.white} /> : <Ionicons name="download-outline" size={17} color={C.white} />}<Text style={s.reportExportButtonText}>{exporting ? "Preparing PDF..." : "Export PDF"}</Text>
           </Pressable>
-          <Pressable onPress={() => submit("share")} disabled={!online || !canExport || exporting || (stepUpRequired && !stepUpCode.trim())} style={[s.secondaryAction, { flex: 1, marginTop: 0, minHeight: 48, opacity: (!online || !canExport || exporting || (stepUpRequired && !stepUpCode.trim())) ? 0.5 : 1 }]}><Ionicons name="share-outline" size={17} color={C.blue} /><Text style={s.secondaryActionText}>Share PDF</Text></Pressable>
+          <Pressable onPress={() => submit("share")} disabled={!online || !canExportSelected || exporting || (stepUpRequired && !stepUpCode.trim())} style={[s.secondaryAction, { flex: 1, marginTop: 0, minHeight: 48, opacity: (!online || !canExportSelected || exporting || (stepUpRequired && !stepUpCode.trim())) ? 0.5 : 1 }]}><Ionicons name="share-outline" size={17} color={C.blue} /><Text style={s.secondaryActionText}>Share PDF</Text></Pressable>
         </View>
       </ScrollView>
     </View></View>
@@ -2444,16 +2894,17 @@ function AlertCenterSheet({ preferences, lowStockItems, overdueCustomers, approv
   </Modal>;
 }
 
-function ActionSheet({ visible, onClose, onSale, onSalesReturn, onPurchase, onReceipt, onPayment, onQuotation, onSalesOrder, onPurchaseOrder, onJournal, onContra, onStockAdjustment, onStockTransfer }: {
+function ActionSheet({ visible, onClose, onSale, onSalesReturn, onPurchaseReturn, onPurchase, onReceipt, onPayment, onQuotation, onSalesOrder, onPurchaseOrder, onJournal, onContra, onStockAdjustment, onStockTransfer }: {
   visible: boolean; onClose: () => void; onSale: () => void; onPurchase: () => void;
   onReceipt: () => void; onPayment: () => void; onQuotation: () => void;
   onSalesOrder: () => void; onPurchaseOrder: () => void;
   onJournal: () => void; onContra: () => void; onStockAdjustment: () => void; onStockTransfer: () => void;
-  onSalesReturn: () => void;
+  onSalesReturn: () => void; onPurchaseReturn: () => void;
 }) {
   const actions = [
     { title: "Sales invoice", note: "Bill a customer", icon: "receipt-outline" as const, color: C.blue, tint: C.blueSoft, press: onSale },
     { title: "Sales return", note: "Credit a customer for returned goods", icon: "return-down-back-outline" as const, color: C.purple, tint: C.blueSoft, press: onSalesReturn },
+    { title: "Purchase return", note: "Record a supplier credit for returned goods", icon: "return-up-forward-outline" as const, color: C.amber, tint: C.amberSoft, press: onPurchaseReturn },
     { title: "Purchase bill", note: "Record a supplier bill", icon: "bag-add-outline" as const, color: C.amber, tint: C.amberSoft, press: onPurchase },
     { title: "Quotation", note: "Prepare a customer quote", icon: "document-text-outline" as const, color: C.purple, tint: "#FDEBF3", press: onQuotation },
     { title: "Sales order", note: "Track a customer order", icon: "cart-outline" as const, color: C.green, tint: C.greenSoft, press: onSalesOrder },
@@ -2481,6 +2932,7 @@ function OrderDraftSheet({ visible, kind, calendar, language, devanagariDigits, 
 }) {
   const [partyId, setPartyId] = useState("");
   const [date, setDate] = useState(localIsoDate());
+  const [dueDate, setDueDate] = useState("");
   const [search, setSearch] = useState("");
   const [scannerOpen, setScannerOpen] = useState(false);
   const [memo, setMemo] = useState("");
@@ -2497,6 +2949,7 @@ function OrderDraftSheet({ visible, kind, calendar, language, devanagariDigits, 
     if (visible) return;
     setPartyId("");
     setDate(localIsoDate());
+    setDueDate("");
     setSearch("");
     setMemo("");
     setLines([]);
@@ -2512,6 +2965,10 @@ function OrderDraftSheet({ visible, kind, calendar, language, devanagariDigits, 
     setLines((current) => current.map((line, i) => i === index ? { ...line, ...patch } : line));
   const submit = () => {
     if (!partyId || !lines.length) return;
+    if (kind !== "quotation" && dueDate && dueDate < date) {
+      Alert.alert("Check due date", "The due date cannot be before the order date.");
+      return;
+    }
     if (lines.some((line) => !Number.isFinite(line.qty) || line.qty <= 0 || !Number.isFinite(line.rate) || line.rate < 0)) {
       Alert.alert("Check item quantities", "Each item needs a positive quantity and a valid price.");
       return;
@@ -2521,6 +2978,7 @@ function OrderDraftSheet({ visible, kind, calendar, language, devanagariDigits, 
       partyId,
       [dateKey]: new Date(`${date}T12:00:00.000Z`).toISOString(),
       [`${dateKey}Bs`]: bsDateForAd(date),
+      ...(kind !== "quotation" && dueDate ? { dueDate: new Date(`${dueDate}T12:00:00.000Z`).toISOString(), dueDateBs: bsDateForAd(dueDate) } : {}),
       ...(memo.trim() ? { memo: memo.trim() } : {}),
       items: lines.map((line) => {
         const taxCodeId = line.item.taxCodeId || line.item.taxCodeIds?.[0];
@@ -2541,6 +2999,10 @@ function OrderDraftSheet({ visible, kind, calendar, language, devanagariDigits, 
         <View style={s.sheetHeading}><View><Text style={s.sheetTitle}>New {orderTitle(kind).toLowerCase()}</Text><Text style={s.sheetSubtitle}>Choose a {supplierFlow ? "supplier" : "customer"} and add items.</Text></View><Pressable onPress={onClose} style={s.closeButton}><Ionicons name="close" size={19} color={C.muted} /></Pressable></View>
         <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={s.formScroll}>
           <CalendarDatePicker value={date} calendar={calendar} language={language} devanagariDigits={devanagariDigits} palette={palette} label={`${orderTitle(kind)} date`} onChange={setDate} />
+          {kind !== "quotation" && <>
+            <Pressable style={[s.choiceChip, { alignSelf: "flex-start", marginTop: 8 }]} onPress={() => setDueDate((value) => value ? "" : localIsoDate())}><Text style={s.choiceText}>{dueDate ? "Clear due date" : "Set due date (optional)"}</Text></Pressable>
+            {!!dueDate && <CalendarDatePicker value={dueDate} calendar={calendar} language={language} devanagariDigits={devanagariDigits} palette={palette} onChange={setDueDate} label="Due date" />}
+          </>}
           <Text style={s.formSection}>{partyLabel}</Text>
           {eligibleParties.length ? <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.choiceRail}>
             {eligibleParties.map((party) => <Pressable key={party.id} onPress={() => setPartyId(party.id)} style={[s.choiceChip, partyId === party.id && s.choiceChipActive]}><Text numberOfLines={1} style={[s.choiceText, partyId === party.id && s.choiceTextActive]}>{party.name}</Text></Pressable>)}
@@ -2643,6 +3105,223 @@ function InventoryMovementSheet({ visible, kind, calendar, language, devanagariD
   </ScrollView></View></KeyboardAvoidingView></View></Modal>;
 }
 
+function SalesReturnSheet({ token, saving, calendar, language, devanagariDigits, onClose, onSave }: {
+  token: string;
+  saving: boolean;
+  calendar: AppPreferences["calendar"];
+  language: AppPreferences["language"];
+  devanagariDigits: boolean;
+  onClose: () => void;
+  onSave: (draft: InvoiceDraftInput) => void;
+}) {
+  const [query, setQuery] = useState("");
+  const [options, setOptions] = useState<RecordRow[]>([]);
+  const [invoice, setInvoice] = useState<RecordRow | null>(null);
+  const [quantities, setQuantities] = useState<Record<string, string>>({});
+  const [reason, setReason] = useState("");
+  const [date, setDate] = useState(localIsoDate());
+  const [error, setError] = useState("");
+  const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    const timer = setTimeout(() => {
+      void api<{ items: RecordRow[] }>(
+        `/invoices?type=sales&status=posted&take=30&q=${encodeURIComponent(query.trim())}`, {}, token
+      ).then((data) => {
+        if (active) setOptions(data.items ?? []);
+      }).catch((err) => { if (active) setError(apiMessage(err)); });
+    }, 250);
+    return () => { active = false; clearTimeout(timer); };
+  }, [token, query]);
+
+  async function select(originalId: string) {
+    setLoading(true);
+    setError("");
+    setInvoice(null);
+    setQuantities({});
+    try {
+      setInvoice(await api<RecordRow>(`/invoices/${originalId}`, {}, token));
+    } catch (err) {
+      setError(apiMessage(err));
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  function save() {
+    if (!invoice || saving || !date) return;
+    setError("");
+    if (!reason.trim() || /^other[\s.:,-]*$/i.test(reason.trim())) {
+      setError("Enter a reason for this return.");
+      return;
+    }
+    const items: InvoiceDraftInput["items"] = [];
+    for (const line of invoice.items as RecordRow[]) {
+      const entered = quantities[line.id];
+      if (!entered || Number(entered) === 0) continue;
+      const qty = Number(entered);
+      if (!Number.isFinite(qty) || qty < 0 || qty > Number(line.returnableQty ?? line.qty)) {
+        setError(`Check the available quantity for ${line.description || line.itemName || "the selected item"}.`);
+        return;
+      }
+      items.push({ originalLineId: line.id, itemId: line.itemId, description: line.description ?? "", qty, rate: Number(line.rate) });
+    }
+    if (!items.length) {
+      setError("Enter a quantity on at least one original invoice line.");
+      return;
+    }
+    void onSave({
+      type: "sales_return", partyId: invoice.partyId, receivableAccountId: invoice.receivableAccountId,
+      originalInvoiceId: invoice.id, returnReason: reason, returnStockMode: "financial_only", date, items
+    });
+  }
+
+  return <Modal transparent visible animationType="slide" onRequestClose={onClose}>
+    <View style={s.formModal}><KeyboardAvoidingView style={s.formKeyboard} behavior={Platform.OS === "ios" ? "padding" : undefined}>
+      <View style={s.formSheet}>
+        <View style={s.sheetHandle} />
+        <View style={s.sheetHeading}><View><Text style={s.sheetTitle}>Sales return</Text>
+          <Text style={s.sheetSubtitle}>Create a financial credit against a posted invoice.</Text></View>
+          <Pressable accessibilityLabel="Close sales return" onPress={onClose} style={s.closeButton}><Ionicons name="close" size={19} color={C.muted} /></Pressable>
+        </View>
+        <ScrollView contentContainerStyle={s.formScroll} keyboardShouldPersistTaps="handled">
+          <CalendarDatePicker value={date} calendar={calendar} language={language} devanagariDigits={devanagariDigits}
+            palette={{ ...C }} onChange={setDate} label="Return date" />
+          <Field label="Original invoice" value={query} onChangeText={setQuery} placeholder="Search by invoice number" />
+          {loading && <ActivityIndicator color={C.blue} />}
+          <View style={s.itemChoices}>{options.map((option) => <Pressable key={option.id} style={s.itemChoice} disabled={loading || saving}
+            onPress={() => void select(option.id)}>
+            <Ionicons name={invoice?.id === option.id ? "checkmark-circle" : "document-text-outline"} size={18} color={C.blue} />
+            <View style={s.itemChoiceCopy}><Text style={s.itemChoiceName}>{option.invoiceNo || "Invoice"}</Text>
+              <Text style={s.itemChoicePrice}>{option.party?.name}</Text></View>
+            <Text style={s.itemChoicePrice}>{money(option.total)}</Text>
+          </Pressable>)}</View>
+          {invoice && <>
+            <Text style={s.formSection}>{invoice.invoiceNumber} · {invoice.party?.name}</Text>
+            {(invoice.items as RecordRow[]).filter((line) => line.itemId).map((line) => <View key={line.id} style={s.saleLineCard}>
+              <Text style={s.itemChoiceName}>{line.description || line.itemName}</Text>
+              <Text style={s.itemChoicePrice}>{line.returnableQty ?? line.qty} available · {money(line.rate)} per unit</Text>
+              <Field label="Return quantity" value={quantities[line.id] ?? ""} keyboardType="decimal-pad" placeholder="0"
+                onChangeText={(qty) => setQuantities((previous) => ({ ...previous, [line.id]: qty }))} />
+            </View>)}
+            <Field label="Return reason" value={reason} onChangeText={setReason} placeholder="Reason for the adjustment" />
+          </>}
+          {!!error && <Text accessibilityRole="alert" style={{ color: C.red }}>{error}</Text>}
+          <Pressable accessibilityRole="button" style={s.primaryButton} disabled={!invoice || loading || saving} onPress={save}>
+            <Text style={{ color: "#fff", fontWeight: "700" }}>{saving ? "Saving…" : "Save return draft"}</Text>
+          </Pressable>
+        </ScrollView>
+      </View>
+    </KeyboardAvoidingView></View>
+  </Modal>;
+}
+
+function PurchaseReturnSheet({ token, saving, calendar, language, devanagariDigits, onClose, onSave }: {
+  token: string;
+  saving: boolean;
+  calendar: AppPreferences["calendar"];
+  language: AppPreferences["language"];
+  devanagariDigits: boolean;
+  onClose: () => void;
+  onSave: (payload: RecordRow) => void;
+}) {
+  const [query, setQuery] = useState("");
+  const [options, setOptions] = useState<RecordRow[]>([]);
+  const [purchase, setPurchase] = useState<RecordRow | null>(null);
+  const [quantities, setQuantities] = useState<Record<string, string>>({});
+  const [reason, setReason] = useState("");
+  const [creditNo, setCreditNo] = useState("");
+  const [creditDate, setCreditDate] = useState(localIsoDate());
+  const [date, setDate] = useState(localIsoDate());
+  const [error, setError] = useState("");
+  const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    const timer = setTimeout(() => {
+      void api<{ items?: RecordRow[]; data?: RecordRow[] }>(
+        `/vouchers?voucherType=purchase&status=posted&take=30&q=${encodeURIComponent(query.trim())}`, {}, token
+      ).then((data) => { if (active) setOptions(data.data ?? data.items ?? []); })
+        .catch((err) => { if (active) setError(apiMessage(err)); });
+    }, 250);
+    return () => { active = false; clearTimeout(timer); };
+  }, [token, query]);
+
+  const requiresCreditNote = Boolean(purchase && (purchase.lines as RecordRow[]).some((line) =>
+    Number(quantities[line.id] || 0) > 0 && Number(line.taxAmount) > 0
+  ));
+
+  async function select(id: string) {
+    setLoading(true); setError(""); setPurchase(null); setQuantities({});
+    try { setPurchase(await api<RecordRow>(`/vouchers/${id}`, {}, token)); }
+    catch (err) { setError(apiMessage(err)); }
+    finally { setLoading(false); }
+  }
+
+  function save() {
+    if (!purchase || saving || !date) return;
+    setError("");
+    if (!reason.trim() || /^other[\s.:,-]*$/i.test(reason.trim())) {
+      setError("Enter a reason for this return."); return;
+    }
+    const lines: RecordRow[] = [];
+    for (const line of purchase.lines as RecordRow[]) {
+      const entered = quantities[line.id];
+      if (!entered || Number(entered) === 0) continue;
+      const qty = Number(entered);
+      if (!Number.isFinite(qty) || qty <= 0 || qty > Number(line.returnableQty ?? line.qty)) {
+        setError(`Check the available quantity for ${line.description || line.item?.name || "the selected item"}.`); return;
+      }
+      lines.push({ originalLineId: line.id, itemId: line.itemId, qty });
+    }
+    if (!lines.length) { setError("Enter a quantity on at least one original purchase line."); return; }
+    if (requiresCreditNote && !creditNo.trim()) {
+      setError("Enter the supplier credit note number and date for the VAT adjustment."); return;
+    }
+    onSave({
+      voucherType: "purchase_return", partyId: purchase.partyId, originalPurchaseId: purchase.id,
+      returnReason: reason.trim(), returnStockMode: "financial_only", voucherDate: new Date(`${date}T12:00:00.000Z`).toISOString(),
+      voucherDateBs: bsDateForAd(date), lines,
+      ...(requiresCreditNote ? { supplierCreditNoteNo: creditNo.trim(), supplierCreditNoteDate: new Date(`${creditDate}T12:00:00.000Z`).toISOString() } : {})
+    });
+  }
+
+  return <Modal transparent visible animationType="slide" onRequestClose={onClose}>
+    <View style={s.formModal}><KeyboardAvoidingView style={s.formKeyboard} behavior={Platform.OS === "ios" ? "padding" : undefined}>
+      <View style={s.formSheet}><View style={s.sheetHandle} />
+        <View style={s.sheetHeading}><View><Text style={s.sheetTitle}>Purchase return</Text><Text style={s.sheetSubtitle}>Create a financial supplier credit against a posted purchase.</Text></View>
+          <Pressable accessibilityLabel="Close purchase return" onPress={onClose} style={s.closeButton}><Ionicons name="close" size={19} color={C.muted} /></Pressable></View>
+        <ScrollView contentContainerStyle={s.formScroll} keyboardShouldPersistTaps="handled">
+          <CalendarDatePicker value={date} calendar={calendar} language={language} devanagariDigits={devanagariDigits} palette={{ ...C }} onChange={setDate} label="Return date" />
+          <Field label="Original purchase" value={query} onChangeText={setQuery} placeholder="Search by purchase number, supplier, or memo" />
+          {loading && <ActivityIndicator color={C.blue} />}
+          <View style={s.itemChoices}>{options.map((option) => <Pressable key={option.id} style={s.itemChoice} disabled={loading || saving} onPress={() => void select(option.id)}>
+            <Ionicons name={purchase?.id === option.id ? "checkmark-circle" : "document-text-outline"} size={18} color={C.blue} />
+            <View style={s.itemChoiceCopy}><Text style={s.itemChoiceName}>{option.voucherNumber || option.vendorInvoiceNo || "Purchase"}</Text><Text style={s.itemChoicePrice}>{option.party?.name}</Text></View>
+            <Text style={s.itemChoicePrice}>{money(option.total || option.grandTotal)}</Text>
+          </Pressable>)}</View>
+          {purchase && <>
+            <Text style={s.formSection}>{purchase.voucherNumber} · {purchase.party?.name}</Text>
+            {(purchase.lines as RecordRow[]).filter((line) => line.itemId && Number(line.qty) > 0).map((line) => <View key={line.id} style={s.saleLineCard}>
+              <Text style={s.itemChoiceName}>{line.description || line.item?.name || "Item"}</Text>
+              <Text style={s.itemChoicePrice}>{line.returnableQty ?? line.qty} available</Text>
+              <Field label="Return quantity" value={quantities[line.id] ?? ""} keyboardType="decimal-pad" placeholder="0" onChangeText={(qty) => setQuantities((previous) => ({ ...previous, [line.id]: qty }))} />
+            </View>)}
+            <Field label="Return reason" value={reason} onChangeText={setReason} placeholder="Reason for the supplier credit" />
+            {requiresCreditNote && <>
+              <Field label="Supplier credit note number (if VAT is returned)" value={creditNo} onChangeText={setCreditNo} placeholder="Credit note reference" />
+              <CalendarDatePicker value={creditDate} calendar={calendar} language={language} devanagariDigits={devanagariDigits} palette={{ ...C }} onChange={setCreditDate} label="Supplier credit note date" />
+            </>}
+          </>}
+          {!!error && <Text accessibilityRole="alert" style={{ color: C.red }}>{error}</Text>}
+          <Pressable accessibilityRole="button" style={s.primaryButton} disabled={!purchase || loading || saving} onPress={save}><Text style={{ color: "#fff", fontWeight: "700" }}>{saving ? "Saving…" : "Save purchase return"}</Text></Pressable>
+        </ScrollView>
+      </View>
+    </KeyboardAvoidingView></View>
+  </Modal>;
+}
+
 function SaleSheet({ visible, documentType, calendar, language, devanagariDigits, palette, onClose, catalog, parties, items, online, saving, onSave }: {
   documentType: InvoiceDraftInput["type"];
   calendar: AppPreferences["calendar"]; language: AppPreferences["language"]; devanagariDigits: boolean; palette: typeof C;
@@ -2651,6 +3330,7 @@ function SaleSheet({ visible, documentType, calendar, language, devanagariDigits
 }) {
   const [party, setParty] = useState<RecordRow | null>(null);
   const [date, setDate] = useState(localIsoDate());
+  const [dueDate, setDueDate] = useState("");
   const [lines, setLines] = useState<SaleLine[]>([]);
   const [itemSearch, setItemSearch] = useState("");
   const [scannerOpen, setScannerOpen] = useState(false);
@@ -2670,6 +3350,7 @@ function SaleSheet({ visible, documentType, calendar, language, devanagariDigits
     if (visible) return;
     setParty(null);
     setDate(localIsoDate());
+    setDueDate("");
     setLines([]);
     setItemSearch("");
     setScannerOpen(false);
@@ -2705,6 +3386,14 @@ function SaleSheet({ visible, documentType, calendar, language, devanagariDigits
 
   const submit = () => {
     if (!party || !lines.length) return;
+    if (dueDate && dueDate < date) {
+      Alert.alert("Check due date", "The due date cannot be before the invoice date.");
+      return;
+    }
+    if (documentType === "sales" && !paymentMethodId) {
+      Alert.alert("Payment method required", "Choose the payment method classification for this sales invoice.");
+      return;
+    }
     const receivableAccountId = party.receivableAccountId || catalog?.accounts.find((account) => account.code === "1121" || /accounts receivable/i.test(account.name || ""))?.id;
     if (!receivableAccountId) {
       Alert.alert("Customer account required", "Add a receivable account to this customer in Lekhaly before creating a sale.");
@@ -2729,6 +3418,7 @@ function SaleSheet({ visible, documentType, calendar, language, devanagariDigits
       partyId: party.id,
       date: new Date(`${date}T12:00:00.000Z`).toISOString(),
       dateBs: bsDateForAd(date),
+      ...(dueDate ? { dueDate: new Date(`${dueDate}T12:00:00.000Z`).toISOString(), dueDateBs: bsDateForAd(dueDate) } : {}),
       receivableAccountId,
       items: lines.map((line) => ({
         itemId: line.item.id,
@@ -2751,6 +3441,8 @@ function SaleSheet({ visible, documentType, calendar, language, devanagariDigits
     <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={s.formScroll}>
       {!online && <View style={s.offlineFormNotice}><Ionicons name="cloud-offline-outline" size={16} color={C.amber} /><Text style={s.offlineFormText}>Prices and tax options are from the last successful cache.</Text></View>}
     <CalendarDatePicker value={date} calendar={calendar} language={language} devanagariDigits={devanagariDigits} palette={palette} onChange={setDate} label="Invoice date" />
+    <Pressable style={[s.choiceChip, { alignSelf: "flex-start", marginTop: 8 }]} onPress={() => setDueDate((value) => value ? "" : localIsoDate())}><Text style={s.choiceText}>{dueDate ? "Clear due date" : "Set due date (optional)"}</Text></Pressable>
+    {!!dueDate && <CalendarDatePicker value={dueDate} calendar={calendar} language={language} devanagariDigits={devanagariDigits} palette={palette} onChange={setDueDate} label="Due date" />}
     <Text style={[s.formSection, { marginTop: 14 }]}>CUSTOMER</Text>
       {customers.length ? <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.choiceRail}>{customers.map((entry) => <Pressable key={entry.id} onPress={() => setParty(entry)} style={[s.choiceChip, party?.id === entry.id && s.choiceChipActive]}><Text numberOfLines={1} style={[s.choiceText, party?.id === entry.id && s.choiceTextActive]}>{entry.name}</Text></Pressable>)}</ScrollView> : <Text style={s.emptyFieldHint}>No cached customers. Connect once to load sale options.</Text>}
       <Text style={[s.formSection, { marginTop: 19 }]}>ITEMS</Text>
@@ -2768,7 +3460,7 @@ function SaleSheet({ visible, documentType, calendar, language, devanagariDigits
       <Text style={[s.formSection, { marginTop: 18 }]}>DISCOUNT</Text>
       {discounts.length ? <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.choiceRail}>{discounts.map((entry) => <Pressable key={entry.id} onPress={() => setDiscountId(entry.id)} style={[s.choiceChip, discountId === entry.id && s.choiceChipActive]}><Text style={[s.choiceText, discountId === entry.id && s.choiceTextActive]}>{entry.name}</Text></Pressable>)}</ScrollView> : <Text style={s.emptyFieldHint}>Configure a discount account to apply invoice discounts.</Text>}
       {!!discountId && <Field label="DISCOUNT AMOUNT" value={discountAmount} onChangeText={setDiscountAmount} placeholder="0.00" keyboardType="decimal-pad" />}
-      <Text style={[s.formSection, { marginTop: 16 }]}>PAYMENT METHOD</Text>
+      <Text style={[s.formSection, { marginTop: 16 }]}>{documentType === "sales" ? "PAYMENT METHOD *" : "PAYMENT METHOD"}</Text>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.choiceRail}>
         {(catalog?.paymentMethods || []).map((method) => <Pressable key={method.id} onPress={() => setPaymentMethodId(method.id)} style={[s.choiceChip, paymentMethodId === method.id && s.choiceChipActive]}><Text style={[s.choiceText, paymentMethodId === method.id && s.choiceTextActive]}>{method.name}</Text></Pressable>)}
         {!!paymentMethodId && <Pressable onPress={() => setPaymentMethodId("")} style={s.choiceChip}><Text style={s.choiceText}>Clear</Text></Pressable>}
@@ -2803,10 +3495,15 @@ function TransactionSheet({ visible, onClose, kind, calendar, language, devanaga
 }) {
   const [party, setParty] = useState<RecordRow | null>(null);
   const [date, setDate] = useState(localIsoDate());
+  const [dueDate, setDueDate] = useState("");
   const [cashAccountId, setCashAccountId] = useState("");
   const [expenseAccountId, setExpenseAccountId] = useState("");
   const [amount, setAmount] = useState("");
   const [memo, setMemo] = useState("");
+  const [purchaseEvidence, setPurchaseEvidence] = useState("");
+  const [paymentMethodId, setPaymentMethodId] = useState("");
+  const [supplierInvoiceDate, setSupplierInvoiceDate] = useState(localIsoDate());
+  const [alternativeEvidence, setAlternativeEvidence] = useState(false);
   const accounts = catalog?.accounts || [];
   const controlCode = kind === "receipt" ? "1121" : "3111";
   const controlAccount = accounts.find((account) => account.code === controlCode);
@@ -2828,10 +3525,15 @@ function TransactionSheet({ visible, onClose, kind, calendar, language, devanaga
     if (visible) return;
     setParty(null);
     setDate(localIsoDate());
+    setDueDate("");
     setCashAccountId("");
     setExpenseAccountId("");
     setAmount("");
     setMemo("");
+    setPurchaseEvidence("");
+    setPaymentMethodId("");
+    setSupplierInvoiceDate(localIsoDate());
+    setAlternativeEvidence(false);
   }, [visible, kind]);
 
   const submit = () => {
@@ -2840,17 +3542,29 @@ function TransactionSheet({ visible, onClose, kind, calendar, language, devanaga
       Alert.alert("Check amount", "Enter an amount greater than zero.");
       return;
     }
+    if (kind === "purchase" && dueDate && dueDate < date) {
+      Alert.alert("Check due date", "The due date cannot be before the supplier invoice date.");
+      return;
+    }
     const cashAccount = cashAccounts.find((account) => account.id === cashAccountId);
-    if (!cashAccount) {
+    if (kind !== "purchase" && !cashAccount) {
       Alert.alert("Cash or bank account required", "Choose the account where money is received or paid.");
       return;
     }
     if ((kind === "receipt" || kind === "purchase") && !party) {
-      Alert.alert("Customer required", "Choose the customer who made this payment.");
+      Alert.alert(kind === "purchase" ? "Supplier required" : "Customer required", "Choose the party for this transaction.");
       return;
     }
     if (kind === "purchase" && !expenseAccountId) {
       Alert.alert("Purchase account required", "Choose an expense or inventory account for the supplier bill.");
+      return;
+    }
+    if (kind === "purchase" && !paymentMethodId) {
+      Alert.alert("Payment method required", "Choose the payment method classification for this supplier invoice.");
+      return;
+    }
+    if (kind === "purchase" && (!purchaseEvidence.trim() || (!alternativeEvidence && !supplierInvoiceDate))) {
+      Alert.alert("Purchase evidence required", "Enter the supplier invoice number and date or an alternative evidence reference.");
       return;
     }
     if (kind === "receipt" && !controlAccount?.id && !party?.receivableAccountId) {
@@ -2871,7 +3585,7 @@ function TransactionSheet({ visible, onClose, kind, calendar, language, devanaga
       : party?.payableAccountId || controlAccount?.id;
     const lines = kind === "receipt"
       ? [
-          { accountId: cashAccount.id, debit: value, credit: 0, description: "Customer receipt" },
+          { accountId: cashAccount!.id, debit: value, credit: 0, description: "Customer receipt" },
           { accountId: partyAccountId, partyId: party?.id, debit: 0, credit: value, description: `Receipt from ${party?.name}` }
         ]
       : kind === "purchase"
@@ -2882,17 +3596,23 @@ function TransactionSheet({ visible, onClose, kind, calendar, language, devanaga
         : party
         ? [
             { accountId: partyAccountId, partyId: party.id, debit: value, credit: 0, description: `Payment to ${party.name}` },
-            { accountId: cashAccount.id, debit: 0, credit: value, description: "Vendor payment" }
+            { accountId: cashAccount!.id, debit: 0, credit: value, description: "Vendor payment" }
           ]
         : [
             { accountId: expenseAccountId, debit: value, credit: 0, description: "Expense" },
-            { accountId: cashAccount.id, debit: 0, credit: value, description: "Expense payment" }
+            { accountId: cashAccount!.id, debit: 0, credit: value, description: "Expense payment" }
           ];
     onSave({
       voucherType: kind,
       voucherDate: new Date(`${date}T12:00:00.000Z`).toISOString(),
       voucherDateBs: bsDateForAd(date),
+      ...(kind === "purchase" && dueDate ? { dueDate: new Date(`${dueDate}T12:00:00.000Z`).toISOString(), dueDateBs: bsDateForAd(dueDate) } : {}),
       ...(party ? { partyId: party.id } : {}),
+      ...(kind === "purchase" ? { paymentMethodId } : {}),
+      ...(kind === "purchase" ? alternativeEvidence
+        ? { purchaseDocumentKind: "alternative", referenceNo: purchaseEvidence.trim() }
+        : { purchaseDocumentKind: "supplier_invoice", vendorInvoiceNo: purchaseEvidence.trim(), vendorInvoiceDate: supplierInvoiceDate }
+        : {}),
       memo: memo.trim() || (kind === "receipt" ? "Customer receipt" : kind === "purchase" ? "Supplier purchase" : party ? "Vendor payment" : "Expense payment"),
       lines
     });
@@ -2908,6 +3628,28 @@ function TransactionSheet({ visible, onClose, kind, calendar, language, devanaga
         <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={s.formScroll}>
           {!online && <View style={s.offlineFormNotice}><Ionicons name="cloud-offline-outline" size={16} color={C.amber} /><Text style={s.offlineFormText}>This transaction will not affect balances until the server confirms the sync.</Text></View>}
         <CalendarDatePicker value={date} calendar={calendar} language={language} devanagariDigits={devanagariDigits} palette={palette} onChange={setDate} label="Transaction date" />
+        {kind === "purchase" && <>
+          <Pressable style={[s.choiceChip, { alignSelf: "flex-start", marginTop: 8 }]} onPress={() => setDueDate((value) => value ? "" : localIsoDate())}><Text style={s.choiceText}>{dueDate ? "Clear due date" : "Set due date (optional)"}</Text></Pressable>
+          {!!dueDate && <CalendarDatePicker value={dueDate} calendar={calendar} language={language} devanagariDigits={devanagariDigits} palette={palette} onChange={setDueDate} label="Due date" />}
+        </>}
+        {kind === "purchase" && <>
+          <Text style={s.formSection}>PAYMENT METHOD *</Text>
+          {(catalog?.paymentMethods || []).length ? <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.choiceRail}>
+            {(catalog?.paymentMethods || []).map((method) => <Pressable key={method.id} onPress={() => setPaymentMethodId(method.id)} style={[s.choiceChip, paymentMethodId === method.id && s.choiceChipActive]}><Text style={[s.choiceText, paymentMethodId === method.id && s.choiceTextActive]}>{method.name}</Text></Pressable>)}
+          </ScrollView> : <Text style={s.emptyFieldHint}>No active payment methods are available. Configure one before posting a supplier invoice.</Text>}
+          <View style={s.choiceRail}>
+            <Pressable style={[s.choiceChip, !alternativeEvidence && s.choiceChipActive]} onPress={() => setAlternativeEvidence(false)}>
+              <Text style={[s.choiceText, !alternativeEvidence && s.choiceTextActive]}>Supplier invoice</Text>
+            </Pressable>
+            <Pressable style={[s.choiceChip, alternativeEvidence && s.choiceChipActive]} onPress={() => setAlternativeEvidence(true)}>
+              <Text style={[s.choiceText, alternativeEvidence && s.choiceTextActive]}>Alternative evidence</Text>
+            </Pressable>
+          </View>
+          <Field label={alternativeEvidence ? "Evidence reference" : "Supplier invoice number"} value={purchaseEvidence}
+            onChangeText={setPurchaseEvidence} placeholder={alternativeEvidence ? "Document reference" : "Number on the supplier invoice"} />
+          {!alternativeEvidence && <CalendarDatePicker value={supplierInvoiceDate} calendar={calendar} language={language}
+            devanagariDigits={devanagariDigits} palette={palette} onChange={setSupplierInvoiceDate} label="Supplier invoice date" />}
+        </>}
         <Text style={s.formSection}>{kind === "receipt" ? "CUSTOMER" : kind === "purchase" ? "SUPPLIER" : "VENDOR · OPTIONAL FOR EXPENSES"}</Text>
           {eligibleParties.length ? <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.choiceRail}>
             {eligibleParties.map((entry) => <Pressable key={entry.id} onPress={() => setParty(party?.id === entry.id ? null : entry)} style={[s.choiceChip, party?.id === entry.id && s.choiceChipActive]}><Text numberOfLines={1} style={[s.choiceText, party?.id === entry.id && s.choiceTextActive]}>{entry.name}</Text></Pressable>)}
@@ -2968,7 +3710,7 @@ function InvoiceDetailsSheet({ record, online, onClose, onPost, onShare, onRetry
   onAction: () => void; actionLabel: string;
 }) {
   const local = Boolean(record.isLocalProforma);
-  const sales = record.kind === "sales" || (!record.kind && !record.voucherType);
+  const sales = record.kind === "sales" || (!record.kind && !record.voucherType) || record.type === "sales_return";
   const lines = local
     ? sales ? record.payload.items || [] : record.payload.lines || []
     : record.items || record.lines || [];
@@ -2988,7 +3730,9 @@ function InvoiceDetailsSheet({ record, online, onClose, onPost, onShare, onRetry
     : record.transactionCategory === "sales-orders" ? "Sales order"
       : record.transactionCategory === "purchase-orders" ? "Purchase order"
         : record.transactionCategory === "purchases" ? "Purchase bill"
-          : record.kind === "receipt" ? "Receipt" : record.kind === "payment" ? "Payment" : "Sales invoice";
+          : record.voucherType === "purchase_return" || record.kind === "purchase_return" ? "Purchase return"
+            : record.type === "sales_return" ? "Sales return"
+              : record.kind === "receipt" ? "Receipt" : record.kind === "payment" ? "Payment" : "Sales invoice";
   return <Modal transparent visible animationType="slide" onRequestClose={onClose}><View style={s.formModal}><View style={s.detailsSheet}>
     <View style={s.sheetHandle} />
     <View style={s.sheetHeading}><View><Text style={s.sheetTitle}>{local ? `${documentTitle} proforma` : record.isVoucherDraft ? `${documentTitle} draft` : documentTitle}</Text><Text style={s.sheetSubtitle}>{number}</Text></View><Pressable onPress={onClose} style={s.closeButton}><Ionicons name="close" size={19} color={C.muted} /></Pressable></View>
@@ -3014,30 +3758,744 @@ function InvoiceDetailsSheet({ record, online, onClose, onPost, onShare, onRetry
   </View></View></Modal>;
 }
 
-function CustomerActivitySheet({ customer, invoices, vouchers, onClose, onOpenInvoice, onLedger }: {
-  customer: RecordRow; invoices: RecordRow[]; vouchers: RecordRow[]; onClose: () => void; onOpenInvoice: (invoice: RecordRow) => void; onLedger: () => void;
+function AdvanceApplicationsSheet({ party, token, online, canPost, canPreview, baseCurrency, onClose, onPartyRefresh }: {
+  party: RecordRow; token: string; online: boolean; canPost: boolean; canPreview: boolean;
+  baseCurrency: string; onClose: () => void; onPartyRefresh: (party: RecordRow) => void;
+}) {
+  type Target = {
+    key: string; targetVoucherId: string; openingDetailId?: string;
+    label: string; currency: string; remaining: number;
+  };
+  type ApplyRequest = {
+    partyId: string; partyRole: "customer" | "supplier"; advanceAccountId?: string;
+    voucherDate: string; allocations: Array<{ targetVoucherId: string; openingDetailId?: string; amount: number }>;
+  };
+  const [freshParty, setFreshParty] = useState(party);
+  const [balances, setBalances] = useState<MobileOpenBalance[]>([]);
+  const [openingDetails, setOpeningDetails] = useState<MobileOpeningDetail[]>([]);
+  const [accounts, setAccounts] = useState<MobileAdvanceAccount[]>([]);
+  const [history, setHistory] = useState<MobileAdvanceHistoryRow[]>([]);
+  const [historyAsOf, setHistoryAsOf] = useState(localIsoDate());
+  const [role, setRole] = useState<"customer" | "supplier" | "">(
+    party.type === "customer" || party.type === "supplier" ? party.type : ""
+  );
+  const [advanceAccountId, setAdvanceAccountId] = useState("");
+  const [voucherDate, setVoucherDate] = useState(localIsoDate());
+  const [amounts, setAmounts] = useState<Record<string, string>>({});
+  const [reversalReasons, setReversalReasons] = useState<Record<string, string>>({});
+  const [loading, setLoading] = useState(true);
+  const [submitting, setSubmitting] = useState(false);
+  const [pendingReversal, setPendingReversal] = useState("");
+  const [error, setError] = useState("");
+  const [historyError, setHistoryError] = useState("");
+  const [notice, setNotice] = useState("");
+  const applicationKey = useRef<{ fingerprint: string; key: string } | null>(null);
+  const reversalKeys = useRef<Record<string, { fingerprint: string; key: string }>>({});
+  const inFlight = useRef(false);
+  const allowedRoles: Array<"customer" | "supplier"> = party.type === "both"
+    ? ["customer", "supplier"]
+    : party.type === "supplier" ? ["supplier"] : ["customer"];
+  const selectedRole = role && allowedRoles.includes(role) ? role : "";
+
+  const refresh = useCallback(async (asOf = localIsoDate()) => {
+    if (!canPreview) {
+      setHistoryError("Application balances and history require voucher.preview permission.");
+      return;
+    }
+    if (!baseCurrency) throw new Error("Company base currency is unavailable.");
+    const queryParty = encodeURIComponent(party.id);
+    const queryDate = encodeURIComponent(asOf);
+    const [openResult, detailResult, assets, liabilities, historyResult, partyResult] = await Promise.all([
+      api<{ data: MobileOpenBalance[] }>(`/vouchers/open-balances?partyId=${queryParty}`, {}, token),
+      party.openingVoucherId
+        ? api<{ data: MobileOpeningDetail[] }>(`/parties/${queryParty}/opening-details`, {}, token)
+        : Promise.resolve({ data: [] as MobileOpeningDetail[] }),
+      listMobileAccounts("asset", token),
+      listMobileAccounts("liability", token),
+      api<MobileAdvanceHistoryRow[]>(`/vouchers/advance-applications?partyId=${queryParty}&asOf=${queryDate}`, {}, token),
+      api<RecordRow>(`/parties/${queryParty}`, {}, token),
+    ]);
+    setBalances(openResult.data);
+    setOpeningDetails(detailResult.data);
+    setAccounts([...assets, ...liabilities].filter((account) =>
+      account.isActive !== false && account.isPostable !== false &&
+      (account.controlPurpose === "customer_advance" || account.controlPurpose === "supplier_advance")
+    ));
+    setHistory(historyResult);
+    setHistoryError("");
+    setFreshParty(partyResult);
+    onPartyRefresh(partyResult);
+  }, [baseCurrency, canPreview, onPartyRefresh, party.id, party.openingVoucherId, token]);
+
+  useEffect(() => {
+    let active = true;
+    setLoading(true);
+    refresh().catch((loadError) => {
+      if (active) setError(apiMessage(loadError));
+    }).finally(() => {
+      if (active) setLoading(false);
+    });
+    return () => { active = false; };
+  }, [refresh]);
+
+  useEffect(() => {
+    if (party.type === "customer" || party.type === "supplier") setRole(party.type);
+  }, [party.type]);
+  const advanceAccounts = accounts.filter((account) =>
+    account.controlPurpose === (selectedRole === "customer" ? "customer_advance" : "supplier_advance")
+  );
+  useEffect(() => {
+    if (advanceAccounts.length === 1) setAdvanceAccountId(advanceAccounts[0].id);
+    else if (!advanceAccounts.some((account) => account.id === advanceAccountId)) setAdvanceAccountId("");
+  }, [advanceAccountId, advanceAccounts]);
+  const accountById = new Map(accounts.map((account) => [account.id, account]));
+  const targets = useMemo<Target[]>(() => {
+    if (!selectedRole || !baseCurrency) return [];
+    const expectedSide = selectedRole === "customer" ? "debit" : "credit";
+    const controlPurpose = selectedRole === "customer" ? "trade_receivable" : "trade_payable";
+    const result: Target[] = [];
+    for (const balance of balances) {
+      if (balance.balanceSide !== expectedSide || Number(balance.remainingAmount) <= 0) continue;
+      const currency = String(balance.documentCurrency || "").toUpperCase();
+      if (balance.voucherType === "opening") {
+        if (accountById.get(balance.accountId)?.controlPurpose !== controlPurpose) continue;
+        const details = openingDetails.filter((detail) =>
+          detail.accountId === balance.accountId &&
+          detail.account.controlPurpose === controlPurpose &&
+          Number(detail.remainingAmount) > 0
+        );
+        for (const detail of details) result.push({
+          key: `opening-detail:${detail.id}`,
+          targetVoucherId: balance.id,
+          openingDetailId: detail.id,
+          label: `Opening invoice · ${detail.referenceNo} · due ${detail.dueDate.slice(0, 10)}`,
+          currency,
+          remaining: Number(detail.remainingAmount),
+        });
+        const unagedRemaining = Math.max(0,
+          Number(balance.remainingAmount) - details.reduce((sum, detail) => sum + Number(detail.remainingAmount), 0)
+        );
+        if (unagedRemaining > 0) result.push({
+          key: `opening-unaged:${balance.id}:${balance.accountId}`,
+          targetVoucherId: balance.id,
+          label: `Unaged opening balance · ${accountById.get(balance.accountId)?.name || "Trade control account"}`,
+          currency,
+          remaining: unagedRemaining,
+        });
+      } else {
+        const expectedType = selectedRole === "customer" ? "sales_invoice" : "purchase";
+        if (balance.voucherType !== expectedType) continue;
+        result.push({
+          key: `voucher:${balance.id}`,
+          targetVoucherId: balance.id,
+          label: `${balance.voucherNumber || "Invoice"} · ${balance.voucherDate.slice(0, 10)}`,
+          currency,
+          remaining: Number(balance.remainingAmount),
+        });
+      }
+    }
+    return result;
+  }, [accountById, balances, baseCurrency, openingDetails, selectedRole]);
+  const aggregateAvailableAdvance = Number(selectedRole === "customer"
+    ? freshParty.customerAdvanceBalance || 0
+    : selectedRole === "supplier" ? freshParty.supplierAdvanceBalance || 0 : 0);
+  const selectedAccountBalance = advanceAccountId
+    ? freshParty.advanceAccountBalances?.find((balance: RecordRow) =>
+      balance.accountId === advanceAccountId && balance.partyRole === selectedRole
+    )
+    : undefined;
+  const availableAdvance = selectedAccountBalance
+    ? Number(selectedAccountBalance.availableBalance || 0)
+    : aggregateAvailableAdvance;
+  const allocations = targets
+    .map((target) => ({ target, amount: Number(amounts[target.key] || 0) }))
+    .filter((allocation) => allocation.amount > 0);
+  const allocationTotal = allocations.reduce((sum, allocation) => sum + allocation.amount, 0);
+  const unsupportedCurrencies = Array.from(new Set(targets
+    .filter((target) => target.currency !== baseCurrency).map((target) => target.currency)));
+  const eligibleTargets = targets.filter((target) => target.currency === baseCurrency);
+  const groupedHistory = useMemo(() => {
+    const groups = new Map<string, MobileAdvanceHistoryRow[]>();
+    for (const row of history) {
+      const group = groups.get(row.applicationVoucherId) || [];
+      group.push(row);
+      groups.set(row.applicationVoucherId, group);
+    }
+    return Array.from(groups.entries());
+  }, [history]);
+
+  const submitApplication = () => {
+    setError("");
+    setNotice("");
+    if (!online) { setError("Connect to the internet to apply advances using current server balances."); return; }
+    if (!canPost) { setError("Posting this application requires voucher.post permission."); return; }
+    if (!selectedRole) { setError("Select customer or supplier for this party."); return; }
+    if (!advanceAccounts.length) { setError(`No active ${selectedRole} advance account is configured.`); return; }
+    if (advanceAccounts.length > 1 && !advanceAccountId) { setError("Select the advance account to use."); return; }
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(voucherDate) || allocations.length === 0) {
+      setError("Enter a valid application date and at least one allocation.");
+      return;
+    }
+    if (allocations.some(({ target, amount }) =>
+      target.currency !== baseCurrency || amount > target.remaining ||
+      !/^\d+(?:\.\d{1,2})?$/.test(amounts[target.key] || "")
+    )) {
+      setError("Applications must use company base currency and cannot exceed an invoice's remaining amount; enter at most two decimal places.");
+      return;
+    }
+    if (allocationTotal > availableAdvance) { setError("The allocation total exceeds the available party advance balance."); return; }
+    const request: ApplyRequest = {
+      partyId: party.id,
+      partyRole: selectedRole,
+      ...(advanceAccountId ? { advanceAccountId } : {}),
+      voucherDate,
+      allocations: allocations.map(({ target, amount }) => ({
+        targetVoucherId: target.targetVoucherId,
+        ...(target.openingDetailId ? { openingDetailId: target.openingDetailId } : {}),
+        amount,
+      })),
+    };
+    Alert.alert(
+      "Confirm advance application",
+      `Apply ${money(allocationTotal)} ${baseCurrency} to ${allocations.length} outstanding item(s)? This is an accounting reclassification only; no cash or bank transaction will be created.`,
+      [
+        { text: "Cancel", style: "cancel" },
+        { text: "Apply", onPress: () => { void postApplication(request); } },
+      ]
+    );
+  };
+
+  const postApplication = async (request: ApplyRequest) => {
+    if (inFlight.current) return;
+    inFlight.current = true;
+    setSubmitting(true);
+    setError("");
+    try {
+      const fingerprint = JSON.stringify(request);
+      if (applicationKey.current?.fingerprint !== fingerprint) {
+        applicationKey.current = { fingerprint, key: Crypto.randomUUID() };
+      }
+      await api("/vouchers/advance-applications", {
+        method: "POST",
+        headers: { "Idempotency-Key": applicationKey.current.key },
+        body: JSON.stringify(request),
+      }, token);
+      applicationKey.current = null;
+      setAmounts({});
+      setNotice("Advance application posted. No cash or bank transaction was created.");
+      const nextAsOf = voucherDate > historyAsOf ? voucherDate : historyAsOf;
+      setHistoryAsOf(nextAsOf);
+      try {
+        await refresh(nextAsOf);
+      } catch {
+        setError("Application posted, but refreshed balances or history could not be loaded. Reopen this panel before continuing.");
+      }
+    } catch (postError) {
+      const status = typeof postError === "object" && postError !== null && "status" in postError
+        ? (postError as { status?: number }).status
+        : undefined;
+      const permissionHint = status === 403 ? " Posting this application requires voucher.post permission." : "";
+      setError(`${apiMessage(postError)}${permissionHint}`);
+    } finally {
+      inFlight.current = false;
+      setSubmitting(false);
+    }
+  };
+
+  const reverseApplication = (applicationVoucherId: string, reason: string) => {
+    const cleanedReason = reason.trim();
+    if (cleanedReason.length < 8 || cleanedReason.length > 500) {
+      setError("Reversal reason must contain 8–500 characters.");
+      return;
+    }
+    if (!online) { setError("Connect to the internet to reverse an advance application."); return; }
+    if (!canPost) { setError("Reversing this application requires voucher.post permission."); return; }
+    Alert.alert("Confirm reversal", "Reverse this advance application? The server will validate fiscal-period locks.", [
+      { text: "Cancel", style: "cancel" },
+      { text: "Reverse", style: "destructive", onPress: () => { void postReversal(applicationVoucherId, cleanedReason); } },
+    ]);
+  };
+
+  const postReversal = async (applicationVoucherId: string, reason: string) => {
+    if (pendingReversal) return;
+    setPendingReversal(applicationVoucherId);
+    setError("");
+    try {
+      if (reversalKeys.current[applicationVoucherId]?.fingerprint !== reason) {
+        reversalKeys.current[applicationVoucherId] = { fingerprint: reason, key: Crypto.randomUUID() };
+      }
+      await api(`/vouchers/advance-applications/${encodeURIComponent(applicationVoucherId)}/reverse`, {
+        method: "POST",
+        headers: { "Idempotency-Key": reversalKeys.current[applicationVoucherId].key },
+        body: JSON.stringify({ reason }),
+      }, token);
+      delete reversalKeys.current[applicationVoucherId];
+      setReversalReasons((current) => ({ ...current, [applicationVoucherId]: "" }));
+      setNotice("Advance application reversed.");
+      try {
+        await refresh(historyAsOf);
+      } catch {
+        setError("Application reversed, but refreshed balances or history could not be loaded.");
+      }
+    } catch (reverseError) {
+      const status = typeof reverseError === "object" && reverseError !== null && "status" in reverseError
+        ? (reverseError as { status?: number }).status
+        : undefined;
+      const permissionHint = status === 403 ? " Reversal requires voucher.post permission." : "";
+      setError(`${apiMessage(reverseError)}${permissionHint}`);
+    } finally {
+      setPendingReversal("");
+    }
+  };
+
+  return <Modal transparent visible animationType="slide" onRequestClose={onClose}>
+    <View style={s.formModal}><View style={s.detailsSheet}><View style={s.sheetHandle} />
+      <View style={s.sheetHeading}><View><Text style={s.sheetTitle}>Advance applications</Text><Text style={s.sheetSubtitle}>{party.name} · server-authoritative balances</Text></View><Pressable accessibilityLabel="Close advance applications" onPress={onClose} style={s.closeButton}><Ionicons name="close" size={19} color={C.muted} /></Pressable></View>
+      {!online && <Text style={[s.activitySubtitle, { color: C.amber }]}>Connect to the internet to view current balances or apply/reverse advances. Financial applications cannot be queued offline.</Text>}
+      {!!error && <Text accessibilityRole="alert" style={[s.activitySubtitle, { color: C.red }]}>{error}</Text>}
+      {!!notice && <Text accessibilityRole="status" style={[s.activitySubtitle, { color: C.green }]}>{notice}</Text>}
+      {!canPreview && <Text accessibilityRole="alert" style={[s.activitySubtitle, { color: C.red }]}>Eligible invoice balances and application history require voucher.preview permission.</Text>}
+      {loading ? <LoadingBlock label="Loading server balances…" /> : <ScrollView style={{ maxHeight: 570 }} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
+        {party.type === "both" && <><Text style={s.fieldLabel}>APPLY ROLE</Text><View style={s.choiceRail}>{(["customer", "supplier"] as const).map((value) =>
+          <Pressable key={value} onPress={() => setRole(value)} style={[s.choiceChip, role === value && s.choiceChipActive]}>
+            <Text style={[s.choiceText, role === value && s.choiceTextActive]}>{value === "customer" ? "Customer" : "Supplier"}</Text>
+          </Pressable>)}</View></>}
+        {!!selectedRole && <>
+          <View style={s.customerBalance}>
+            <Text style={s.totalLabel}>AVAILABLE {selectedRole.toUpperCase()} ADVANCES</Text>
+            <Text style={s.totalAmount}>{money(availableAdvance)} {baseCurrency}</Text>
+            <Text style={s.activitySubtitle}>{selectedAccountBalance
+              ? `${selectedAccountBalance.accountCode} ${selectedAccountBalance.accountName} — account-specific server balance`
+              : `Aggregate server balance: ${money(aggregateAvailableAdvance)} ${baseCurrency}`}</Text>
+            <Text style={[s.totalLabel, { marginTop: 10 }]}>ADVANCE REMAINING AFTER ALLOCATION</Text>
+            <Text style={s.totalAmount}>{money(availableAdvance - allocationTotal)} {baseCurrency}</Text>
+          </View>
+          {advanceAccounts.length > 1 && <>
+            <Text style={s.fieldLabel}>ADVANCE ACCOUNT</Text><View style={s.choiceRail}>{advanceAccounts.map((account) =>
+              <Pressable key={account.id} onPress={() => setAdvanceAccountId(account.id)} style={[s.choiceChip, advanceAccountId === account.id && s.choiceChipActive]}>
+                <Text style={[s.choiceText, advanceAccountId === account.id && s.choiceTextActive]}>{account.code} {account.name}</Text>
+              </Pressable>)}</View>
+          </>}
+          {!advanceAccounts.length && <Text accessibilityRole="alert" style={[s.activitySubtitle, { color: C.red }]}>No active {selectedRole} advance account is configured.</Text>}
+          {!!unsupportedCurrencies.length && <Text style={[s.activitySubtitle, { color: C.amber, marginVertical: 8 }]}>Applications in {unsupportedCurrencies.join(", ")} are disabled. The backend supports company base currency ({baseCurrency}) only.</Text>}
+          <Text style={s.fieldLabel}>APPLICATION DATE</Text>
+          <TextInput value={voucherDate} onChangeText={setVoucherDate} placeholder="YYYY-MM-DD" keyboardType="numbers-and-punctuation" style={s.searchInput} placeholderTextColor={C.muted} />
+          <Text style={[s.formSection, { marginTop: 10 }]}>ELIGIBLE OUTSTANDING ITEMS</Text>
+          {eligibleTargets.length === 0 ? <Text style={s.emptyFieldHint}>No eligible base-currency invoices or opening balances.</Text> : eligibleTargets.map((target) =>
+            <View key={target.key} style={s.documentLine}>
+              <View style={s.documentLineCopy}><Text style={s.itemChoiceName}>{target.label}</Text><Text style={s.activitySubtitle}>{money(target.remaining)} {target.currency} remaining</Text></View>
+              <TextInput value={amounts[target.key] || ""} onChangeText={(value) => setAmounts((current) => ({ ...current, [target.key]: value }))}
+                editable={!submitting} accessibilityLabel={`Apply amount to ${target.label}`} keyboardType="decimal-pad"
+                placeholder="0.00" style={[s.searchInput, { width: 110, marginBottom: 0 }]} placeholderTextColor={C.muted} />
+            </View>
+          )}
+          <Text style={s.activitySubtitle}>Selected allocations: {money(allocationTotal)} {baseCurrency}</Text>
+          {canPost && <Pressable onPress={submitApplication} disabled={submitting || loading || !online || !allocations.length || !advanceAccounts.length || availableAdvance <= 0}
+            style={[s.primaryWide, { marginTop: 10 }, (submitting || !online) && s.syncButtonDisabled]}>
+            <Text style={s.primaryWideText}>{submitting ? "Posting…" : "Confirm advance application"}</Text>
+          </Pressable>}
+          {!canPost && <Text style={[s.activitySubtitle, { color: C.amber }]}>Posting applications requires voucher.post permission.</Text>}
+        </>}
+        <Text style={[s.formSection, { marginTop: 20 }]}>APPLICATION HISTORY</Text>
+        <Text style={s.fieldLabel}>AS OF DATE</Text>
+        <TextInput value={historyAsOf} onChangeText={setHistoryAsOf} onEndEditing={() => {
+          setLoading(true);
+          refresh(historyAsOf).catch((loadError) => setHistoryError(apiMessage(loadError))).finally(() => setLoading(false));
+        }} placeholder="YYYY-MM-DD" keyboardType="numbers-and-punctuation" style={s.searchInput} placeholderTextColor={C.muted} />
+        {!!historyError && <Text accessibilityRole="alert" style={[s.activitySubtitle, { color: C.red }]}>{historyError}</Text>}
+        {groupedHistory.length === 0 ? <Text style={s.emptyFieldHint}>No advance applications found.</Text> : groupedHistory.map(([id, rows]) => {
+          const first = rows[0];
+          const reversed = rows.some((row) => row.reversedAt || row.reversalVoucherId);
+          return <View key={id} style={[s.preferencesCard, { marginTop: 10 }]}>
+            <Text style={s.itemChoiceName}>{first.applicationVoucher.voucherNumber || "Advance application"} · {first.applicationVoucher.voucherDate.slice(0, 10)}</Text>
+            {rows.map((row) => <Text key={row.id} style={s.activitySubtitle}>
+              {row.openingDetail ? `Opening invoice ${row.openingDetail.referenceNo}` : row.targetVoucher.voucherNumber || "Opening/unaged balance"} — {money(row.amount)} {baseCurrency}
+            </Text>)}
+            {reversed ? <Text style={s.activitySubtitle}>Reversed: {first.reversalReason || rows.find((row) => row.reversalReason)?.reversalReason || "Yes"}</Text> : <>
+              <TextInput value={reversalReasons[id] || ""} onChangeText={(value) => setReversalReasons((current) => ({ ...current, [id]: value }))}
+                editable={pendingReversal !== id} maxLength={500} placeholder="Reversal reason (8–500 characters)"
+                style={s.searchInput} placeholderTextColor={C.muted} />
+              {canPost && <Pressable onPress={() => reverseApplication(id, reversalReasons[id] || "")}
+                disabled={!online || pendingReversal === id || (reversalReasons[id] || "").trim().length < 8}
+                style={[s.secondaryAction, { minHeight: 44, flex: 0 }, (!online || pendingReversal === id) && s.syncButtonDisabled]}>
+                <Text style={s.secondaryActionText}>{pendingReversal === id ? "Reversing…" : "Reverse application"}</Text>
+              </Pressable>}
+            </>}
+          </View>;
+        })}
+      </ScrollView>}
+    </View></View>
+  </Modal>;
+}
+
+function PartyOpeningBalanceSheet({ party, token, baseCurrency, online, canWrite, canPreview, accounts: initialAccounts, calendar, language, devanagariDigits, onClose, onPartyRefresh }: {
+  party: RecordRow; token: string; baseCurrency: string; online: boolean; canWrite: boolean; canPreview: boolean;
+  accounts: RecordRow[]; calendar: AppPreferences["calendar"]; language: AppPreferences["language"];
+  devanagariDigits: boolean; onClose: () => void; onPartyRefresh: (party: RecordRow) => void;
+}) {
+  const [freshParty, setFreshParty] = useState(party);
+  const [accounts, setAccounts] = useState(initialAccounts);
+  const [balances, setBalances] = useState<MobileOpenBalance[]>([]);
+  const [openingDetails, setOpeningDetails] = useState<MobileOpeningDetail[]>([]);
+  const [unagedOpening, setUnagedOpening] = useState<{ receivable?: number | string; payable?: number | string } | null>(null);
+  const [openingDate, setOpeningDate] = useState(localIsoDate());
+  const [referenceNo, setReferenceNo] = useState("");
+  const [counterpartAccountId, setCounterpartAccountId] = useState("");
+  const [openingAmounts, setOpeningAmounts] = useState<Record<string, string>>({});
+  const [detailAccountId, setDetailAccountId] = useState("");
+  const [detailReference, setDetailReference] = useState("");
+  const [detailDocumentDate, setDetailDocumentDate] = useState("");
+  const [detailDueDate, setDetailDueDate] = useState("");
+  const [detailAmount, setDetailAmount] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [ready, setReady] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [savingDetail, setSavingDetail] = useState(false);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const openingInFlight = useRef(false);
+  const detailInFlight = useRef(false);
+  const detailAttempt = useRef<{ fingerprint: string; key: string } | null>(null);
+  const detailDatesInitialized = useRef(false);
+
+  const refresh = useCallback(async () => {
+    const updatedParty = await api<RecordRow>(`/parties/${encodeURIComponent(party.id)}`, {}, token);
+    const [accountResult, balanceResult, detailResult] = await Promise.all([
+      api<any>("/accounts?take=1000", {}, token),
+      canPreview
+        ? api<{ data: MobileOpenBalance[] }>(`/vouchers/open-balances?partyId=${encodeURIComponent(party.id)}`, {}, token)
+        : Promise.resolve({ data: [] as MobileOpenBalance[] }),
+      updatedParty.openingVoucherId
+        ? api<{ data: MobileOpeningDetail[]; unagedOpeningBalance?: { receivable?: number | string; payable?: number | string } }>(
+          `/parties/${encodeURIComponent(party.id)}/opening-details`, {}, token
+        )
+        : Promise.resolve({ data: [] as MobileOpeningDetail[], unagedOpeningBalance: null })
+    ]);
+    const accountRows: RecordRow[] = Array.isArray(accountResult)
+      ? accountResult
+      : accountResult?.items || accountResult?.data || [];
+    setFreshParty(updatedParty);
+    setAccounts(accountRows);
+    setBalances(balanceResult.data);
+    setOpeningDetails(detailResult.data);
+    setUnagedOpening(detailResult.unagedOpeningBalance || null);
+    if (!detailDatesInitialized.current) {
+      const voucherDate = balanceResult.data.find((row) => row.voucherType === "opening")?.voucherDate?.slice(0, 10);
+      if (voucherDate) {
+        setDetailDocumentDate(voucherDate);
+        setDetailDueDate(voucherDate);
+        detailDatesInitialized.current = true;
+      }
+    }
+    onPartyRefresh(updatedParty);
+    setReady(true);
+    setError("");
+    return updatedParty;
+  }, [canPreview, onPartyRefresh, party.id, token]);
+
+  useEffect(() => {
+    let active = true;
+    setLoading(true);
+    refresh().catch((loadError) => {
+      if (active) setError(apiMessage(loadError));
+    }).finally(() => {
+      if (active) setLoading(false);
+    });
+    return () => { active = false; };
+  }, [refresh]);
+
+  const counterpartAccounts = accounts.filter((account) =>
+    ["asset", "liability", "equity"].includes(account.type) &&
+    account.controlPurpose === "general" && account.isActive !== false && account.isPostable !== false
+  );
+  const openingRows = balances.filter((balance) => balance.voucherType === "opening");
+  const detailsRemainingByAccount = new Map<string, number>();
+  for (const detail of openingDetails) {
+    detailsRemainingByAccount.set(
+      detail.accountId,
+      (detailsRemainingByAccount.get(detail.accountId) || 0) + Number(detail.remainingAmount || 0)
+    );
+  }
+  const unagedRows = openingRows.map((balance) => ({
+    ...balance,
+    unagedRemaining: Math.max(0, Number(balance.remainingAmount) - (detailsRemainingByAccount.get(balance.accountId) || 0))
+  }));
+  const accountById = new Map(accounts.map((account) => [account.id, account]));
+  const detailOptions = unagedRows.filter((balance) =>
+    balance.documentCurrency.toUpperCase() === baseCurrency &&
+    balance.unagedRemaining > 0 &&
+    ["trade_receivable", "trade_payable"].includes(accountById.get(balance.accountId)?.controlPurpose || "")
+  );
+  const selectedDetailOption = detailOptions.find((balance) => balance.accountId === detailAccountId);
+  const unsupportedCurrencies = Array.from(new Set(openingRows
+    .filter((balance) => balance.documentCurrency.toUpperCase() !== baseCurrency)
+    .map((balance) => balance.documentCurrency.toUpperCase())));
+  const isCustomer = freshParty.type === "customer" || freshParty.type === "both";
+  const isSupplier = freshParty.type === "supplier" || freshParty.type === "both";
+
+  useEffect(() => {
+    if (detailOptions.length === 1) setDetailAccountId(detailOptions[0].accountId);
+    else if (!detailOptions.some((balance) => balance.accountId === detailAccountId)) {
+      setDetailAccountId(detailOptions[0]?.accountId || "");
+    }
+  }, [detailAccountId, detailOptions]);
+
+  function amountValue(value: string) {
+    const cleaned = value.trim();
+    if (!cleaned) return 0;
+    if (!/^\d+(?:\.\d{1,2})?$/.test(cleaned)) return Number.NaN;
+    const amount = Number(cleaned);
+    return Number.isFinite(amount) && amount <= 999999999999.99 ? amount : Number.NaN;
+  }
+
+  function submitOpeningBalance() {
+    setError("");
+    const receivableAmount = isCustomer ? amountValue(openingAmounts.receivable || "") : 0;
+    const payableAmount = isSupplier ? amountValue(openingAmounts.payable || "") : 0;
+    const customerAdvanceAmount = isCustomer ? amountValue(openingAmounts.customerAdvance || "") : 0;
+    const supplierAdvanceAmount = isSupplier ? amountValue(openingAmounts.supplierAdvance || "") : 0;
+    const amounts = [receivableAmount, payableAmount, customerAdvanceAmount, supplierAdvanceAmount];
+    if (!ready || !online || !canWrite) { setError("Refresh online with party-opening write permission before saving."); return; }
+    if (!baseCurrency) { setError("Company base currency is unavailable."); return; }
+    if (!counterpartAccountId || !counterpartAccounts.some((account) => account.id === counterpartAccountId)) {
+      setError("Select an active, postable general-purpose balance-sheet counterpart account.");
+      return;
+    }
+    if (!referenceNo.trim()) { setError("Enter the opening balance reference."); return; }
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(openingDate)) { setError("Enter a valid opening balance date."); return; }
+    if (amounts.some((amount) => !Number.isFinite(amount)) || amounts.every((amount) => amount === 0)) {
+      setError("Enter at least one valid opening amount, using no more than two decimal places.");
+      return;
+    }
+    const payload = {
+      openingDate: new Date(`${openingDate}T12:00:00.000Z`).toISOString(),
+      openingDateBs: bsDateForAd(openingDate),
+      referenceNo: referenceNo.trim(),
+      currency: baseCurrency,
+      exchangeRate: 1,
+      counterpartAccountId,
+      receivableAmount,
+      payableAmount,
+      customerAdvanceAmount,
+      supplierAdvanceAmount
+    };
+    const total = amounts.reduce((sum, amount) => sum + amount, 0);
+    Alert.alert(
+      "Post opening balance",
+      `Record ${money(total)} ${baseCurrency} against ${freshParty.name}. This posts an opening voucher and is subject to fiscal-period locks.`,
+      [
+        { text: "Cancel", style: "cancel" },
+        { text: "Post opening balance", onPress: () => { void createOpeningBalance(payload); } }
+      ]
+    );
+  }
+
+  const createOpeningBalance = async (payload: RecordRow) => {
+    if (openingInFlight.current) return;
+    openingInFlight.current = true;
+    setSaving(true);
+    setError("");
+    try {
+      const created = await api<RecordRow>(`/parties/${encodeURIComponent(party.id)}/opening-balance`, {
+        method: "POST",
+        body: JSON.stringify(payload)
+      }, token);
+      if (!created?.id) throw new Error("The server did not confirm the opening voucher ID.");
+      setNotice(`Opening balance posted${created.voucherNumber ? ` as ${created.voucherNumber}` : ""}.`);
+      setOpeningAmounts({});
+      setReferenceNo("");
+      await refresh();
+    } catch (saveError) {
+      const message = apiMessage(saveError);
+      try {
+        const updatedParty = await refresh();
+        if (updatedParty.openingVoucherId) {
+          setNotice("The server confirms an opening balance is posted. Review the unaged balance and invoice details below.");
+          return;
+        }
+      } catch (refreshError) {
+        setError(`${message} The posting status could not be refreshed: ${apiMessage(refreshError)}`);
+        return;
+      }
+      setError(message);
+    } finally {
+      openingInFlight.current = false;
+      setSaving(false);
+    }
+  };
+
+  const saveOpeningDetail = async () => {
+    if (detailInFlight.current) return;
+    setError("");
+    if (!ready || !online || !canWrite || !canPreview) {
+      setError("Opening invoice details require an online session with masters.write and voucher.preview permissions.");
+      return;
+    }
+    const amount = amountValue(detailAmount);
+    if (!detailAccountId || !selectedDetailOption) { setError("Select a trade control account with an unaged opening balance."); return; }
+    if (!detailReference.trim()) { setError("Enter the opening invoice reference."); return; }
+    if (!Number.isFinite(amount) || amount <= 0 || amount > selectedDetailOption.unagedRemaining) {
+      setError(`Enter a positive amount no greater than the server-reported unaged balance of ${money(selectedDetailOption.unagedRemaining)} ${baseCurrency}.`);
+      return;
+    }
+    if (!detailDocumentDate || !detailDueDate || detailDocumentDate > selectedDetailOption.voucherDate.slice(0, 10) || detailDueDate < detailDocumentDate) {
+      setError("The opening invoice date must not be after the opening voucher date, and its due date must be on or after the invoice date.");
+      return;
+    }
+    const payload = {
+      details: [{
+        accountId: detailAccountId,
+        referenceNo: detailReference.trim(),
+        documentDate: new Date(`${detailDocumentDate}T12:00:00.000Z`).toISOString(),
+        dueDate: new Date(`${detailDueDate}T12:00:00.000Z`).toISOString(),
+        amount
+      }]
+    };
+    const fingerprint = JSON.stringify(payload);
+    if (detailAttempt.current?.fingerprint !== fingerprint) {
+      detailAttempt.current = { fingerprint, key: Crypto.randomUUID() };
+    }
+    detailInFlight.current = true;
+    setSavingDetail(true);
+    try {
+      await api(`/parties/${encodeURIComponent(party.id)}/opening-details`, {
+        method: "POST",
+        headers: { "Idempotency-Key": detailAttempt.current.key },
+        body: JSON.stringify(payload)
+      }, token);
+      detailAttempt.current = null;
+      setDetailReference("");
+      setDetailAmount("");
+      setNotice("Opening invoice detail added to the remaining unaged balance.");
+      await refresh();
+    } catch (saveError) {
+      setError(apiMessage(saveError));
+    } finally {
+      detailInFlight.current = false;
+      setSavingDetail(false);
+    }
+  };
+
+  const closeDisabled = saving || savingDetail;
+  return <Modal transparent visible animationType="slide" onRequestClose={() => { if (!closeDisabled) onClose(); }}>
+    <View style={s.formModal}><View style={s.detailsSheet}><View style={s.sheetHandle} />
+      <View style={s.sheetHeading}><View><Text style={s.sheetTitle}>Opening balance</Text><Text style={s.sheetSubtitle}>{freshParty.name} · company base currency {baseCurrency || "unavailable"}</Text></View><Pressable disabled={closeDisabled} accessibilityLabel="Close opening balance" onPress={onClose} style={s.closeButton}><Ionicons name="close" size={19} color={C.muted} /></Pressable></View>
+      {!!error && <Text accessibilityRole="alert" style={[s.activitySubtitle, { color: C.red }]}>{error}</Text>}
+      {!!notice && <Text accessibilityRole="status" style={[s.activitySubtitle, { color: C.green }]}>{notice}</Text>}
+      {loading ? <LoadingBlock label="Loading server opening balances…" /> : <ScrollView style={{ maxHeight: 590 }} contentContainerStyle={{ paddingBottom: 16 }} keyboardShouldPersistTaps="handled">
+        {!online && <Text style={[s.activitySubtitle, { color: C.amber }]}>Connect to manage opening balances. These accounting entries cannot be queued offline.</Text>}
+        {!canWrite && <Text style={[s.activitySubtitle, { color: C.red }]}>Managing opening balances requires masters.write permission.</Text>}
+        {!baseCurrency && <Text style={[s.activitySubtitle, { color: C.red }]}>Company base currency could not be loaded.</Text>}
+        {!freshParty.openingVoucherId ? <>
+          <Text style={s.draftHint}>Opening balances can be posted once per party. Both-role parties may enter customer and supplier balances separately. Foreign currency is not supported in this mobile form.</Text>
+          <CalendarDatePicker value={openingDate} calendar={calendar} language={language} devanagariDigits={devanagariDigits} palette={C} onChange={setOpeningDate} label="Opening balance date" />
+          <Field label="Reference number *" value={referenceNo} onChangeText={setReferenceNo} placeholder="Opening reference" />
+          <Text style={s.formSection}>COUNTERPART ACCOUNT *</Text>
+          {counterpartAccounts.length ? <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.choiceRail}>{counterpartAccounts.map((account) =>
+            <Pressable key={account.id} onPress={() => setCounterpartAccountId(account.id)} style={[s.choiceChip, counterpartAccountId === account.id && s.choiceChipActive]}>
+              <Text style={[s.choiceText, counterpartAccountId === account.id && s.choiceTextActive]}>{account.code ? `${account.code} ` : ""}{account.name}</Text>
+            </Pressable>
+          )}</ScrollView> : <Text style={s.emptyFieldHint}>No active postable general-purpose balance-sheet accounts are available.</Text>}
+          {isCustomer && <>
+            <Text style={s.formSection}>CUSTOMER OPENING BALANCES · {baseCurrency}</Text>
+            <Field label="Trade receivable" value={openingAmounts.receivable || ""} onChangeText={(value) => setOpeningAmounts((current) => ({ ...current, receivable: value }))} placeholder="0.00" keyboardType="decimal-pad" />
+            <Field label="Customer advance" value={openingAmounts.customerAdvance || ""} onChangeText={(value) => setOpeningAmounts((current) => ({ ...current, customerAdvance: value }))} placeholder="0.00" keyboardType="decimal-pad" />
+          </>}
+          {isSupplier && <>
+            <Text style={s.formSection}>SUPPLIER OPENING BALANCES · {baseCurrency}</Text>
+            <Field label="Trade payable" value={openingAmounts.payable || ""} onChangeText={(value) => setOpeningAmounts((current) => ({ ...current, payable: value }))} placeholder="0.00" keyboardType="decimal-pad" />
+            <Field label="Supplier advance" value={openingAmounts.supplierAdvance || ""} onChangeText={(value) => setOpeningAmounts((current) => ({ ...current, supplierAdvance: value }))} placeholder="0.00" keyboardType="decimal-pad" />
+          </>}
+          <Pressable onPress={submitOpeningBalance} disabled={!ready || !online || !canWrite || saving || savingDetail || freshParty.isActive === false} style={[s.primaryWide, { marginTop: 10 }, (!ready || !online || !canWrite || saving || freshParty.isActive === false) && s.syncButtonDisabled]}>
+            <Text style={s.primaryWideText}>{saving ? "Posting…" : "Review and post opening balance"}</Text>
+          </Pressable>
+        </> : <>
+          <View style={s.customerBalance}>
+            <Text style={s.totalLabel}>OPENING BALANCE ALREADY POSTED</Text>
+            <Text style={s.activitySubtitle}>Opening voucher {freshParty.openingVoucherId}. Add invoice details only against the remaining unaged amount.</Text>
+            <Text style={[s.activitySubtitle, { marginTop: 8 }]}>Unaged AR {money(unagedOpening?.receivable)} · AP {money(unagedOpening?.payable)} {baseCurrency}</Text>
+          </View>
+          {unsupportedCurrencies.length > 0 && <Text style={[s.activitySubtitle, { color: C.amber, marginTop: 8 }]}>Opening balances in {unsupportedCurrencies.join(", ")} are not eligible for this base-currency invoice-detail interface.</Text>}
+          <Text style={s.formSection}>EXISTING OPENING INVOICE DETAILS · {openingDetails.length}</Text>
+          {openingDetails.length ? openingDetails.map((detail) => <View key={detail.id} style={s.documentLine}>
+            <View style={s.documentLineCopy}><Text style={s.itemChoiceName}>{detail.referenceNo}</Text><Text style={s.activitySubtitle}>{detail.account.name || detail.account.controlPurpose} · due {detail.dueDate.slice(0, 10)}</Text></View>
+            <Text style={s.activityValue}>{money(detail.remainingAmount)} remaining</Text>
+          </View>) : <Text style={s.emptyFieldHint}>No dated opening invoices are recorded; the remaining opening balance is unaged.</Text>}
+          {!canPreview
+            ? <Text style={[s.activitySubtitle, { color: C.amber, marginTop: 12 }]}>Creating invoice details requires voucher.preview permission to verify server-reported remaining unaged balances.</Text>
+            : <>
+              <Text style={[s.formSection, { marginTop: 16 }]}>ADD OPENING INVOICE DETAIL</Text>
+              {detailOptions.length ? <>
+                <Text style={s.fieldLabel}>TRADE CONTROL ACCOUNT</Text>
+                <View style={s.choiceRail}>{detailOptions.map((balance) => {
+                  const account = accountById.get(balance.accountId);
+                  return <Pressable key={balance.accountId} onPress={() => setDetailAccountId(balance.accountId)} style={[s.choiceChip, detailAccountId === balance.accountId && s.choiceChipActive]}>
+                    <Text style={[s.choiceText, detailAccountId === balance.accountId && s.choiceTextActive]}>{account?.code ? `${account.code} ` : ""}{account?.name || "Trade control account"}</Text>
+                  </Pressable>;
+                })}</View>
+                <Text style={s.activitySubtitle}>Unaged amount available: {money(selectedDetailOption?.unagedRemaining || 0)} {baseCurrency}</Text>
+                <Field label="Opening invoice reference *" value={detailReference} onChangeText={setDetailReference} placeholder="Original invoice number" />
+                <CalendarDatePicker value={detailDocumentDate} calendar={calendar} language={language} devanagariDigits={devanagariDigits} palette={C} onChange={setDetailDocumentDate} label="Invoice date" />
+                <CalendarDatePicker value={detailDueDate} calendar={calendar} language={language} devanagariDigits={devanagariDigits} palette={C} onChange={setDetailDueDate} label="Due date" />
+                <Field label="Invoice amount *" value={detailAmount} onChangeText={setDetailAmount} placeholder="0.00" keyboardType="decimal-pad" />
+                <Pressable onPress={() => void saveOpeningDetail()} disabled={!ready || !online || !canWrite || savingDetail || saving || !detailOptions.length} style={[s.secondaryAction, { marginTop: 4, minHeight: 44, flex: 0 }, (!online || savingDetail || !detailOptions.length) && s.syncButtonDisabled]}>
+                  <Text style={s.secondaryActionText}>{savingDetail ? "Saving invoice detail…" : "Add invoice detail"}</Text>
+                </Pressable>
+              </> : <Text style={s.emptyFieldHint}>No server-reported unaged base-currency amount is available for dated opening invoices.</Text>}
+            </>}
+        </>}
+      </ScrollView>}
+    </View></View>
+  </Modal>;
+}
+
+function CustomerActivitySheet({ customer, invoices, vouchers, onClose, onOpenInvoice, onLedger, onAdvanceApplications, onOpeningBalance, canManageOpeningBalance }: {
+  customer: RecordRow; invoices: RecordRow[]; vouchers: RecordRow[]; onClose: () => void;
+  onOpenInvoice: (invoice: RecordRow) => void; onLedger: () => void; onAdvanceApplications: () => void;
+  onOpeningBalance: () => void; canManageOpeningBalance: boolean;
 }) {
   const isSupplier = customer.type === "supplier";
+  const isBoth = customer.type === "both";
   const balance = customer.amount ?? customer.closingBalance;
+  const tradeReceivable = customer.tradeReceivableBalance ?? (isSupplier ? 0 : balance);
+  const tradePayable = customer.tradePayableBalance ?? (isSupplier ? balance : 0);
+  const customerAdvance = customer.customerAdvanceBalance ?? 0;
+  const supplierAdvance = customer.supplierAdvanceBalance ?? 0;
+  const unagedReceivable = customer.unagedOpeningReceivableBalance ?? 0;
+  const unagedPayable = customer.unagedOpeningPayableBalance ?? 0;
+  const overdue = customer.overdueReceivable ?? customer.amount ?? 0;
   return <Modal transparent visible animationType="slide" onRequestClose={onClose}><View style={s.formModal}><View style={s.detailsSheet}>
     <View style={s.sheetHandle} />
-    <View style={s.sheetHeading}><View><Text style={s.sheetTitle}>{customer.name || "Party"}</Text><Text style={s.sheetSubtitle}>{isSupplier ? "Supplier activity" : "Customer activity"}</Text></View><Pressable onPress={onClose} style={s.closeButton}><Ionicons name="close" size={19} color={C.muted} /></Pressable></View>
-    <View style={s.customerBalance}><Text style={s.totalLabel}>{customer.amount != null ? "OVERDUE RECEIVABLES" : isSupplier ? "CURRENT PAYABLE BALANCE" : "CURRENT RECEIVABLE BALANCE"}</Text><Text style={s.totalAmount}>{money(Math.abs(Number(balance || 0)))}</Text></View>
+    <View style={s.sheetHeading}><View><Text style={s.sheetTitle}>{customer.name || "Party"}</Text><Text style={s.sheetSubtitle}>{isBoth ? "Customer & supplier financial profile" : isSupplier ? "Supplier activity" : "Customer activity"}</Text></View><Pressable onPress={onClose} style={s.closeButton}><Ionicons name="close" size={19} color={C.muted} /></Pressable></View>
+    <View style={s.customerBalance}>
+      <Text style={s.totalLabel}>TRADE RECEIVABLES</Text><Text style={s.totalAmount}>{money(tradeReceivable)}</Text>
+      <Text style={[s.totalLabel, { marginTop: 10 }]}>TRADE PAYABLES</Text><Text style={s.totalAmount}>{money(tradePayable)}</Text>
+      <Text style={[s.activitySubtitle, { marginTop: 8 }]}>Customer advances {money(customerAdvance)} · Supplier advances {money(supplierAdvance)}</Text>
+      <Text style={s.activitySubtitle}>Unaged opening AR {money(unagedReceivable)} · AP {money(unagedPayable)}</Text>
+      <Text style={s.activitySubtitle}>Overdue receivables {money(overdue)} · Overdue payables {money(customer.overduePayable || 0)}</Text>
+      {customer.creditLimit != null && Number(tradeReceivable) > Number(customer.creditLimit) && <Text style={[s.activitySubtitle, { color: C.red, marginTop: 6 }]}>Trade receivable credit limit exceeded</Text>}
+    </View>
+    <Pressable onPress={onAdvanceApplications} style={[s.secondaryAction, { marginTop: 12, minHeight: 44, flex: 0 }]}>
+      <Ionicons name="swap-horizontal-outline" size={17} color={C.blue} /><Text style={s.secondaryActionText}>Apply or review advances</Text>
+    </Pressable>
+    {canManageOpeningBalance && <Pressable onPress={onOpeningBalance} style={[s.secondaryAction, { marginTop: 10, minHeight: 44, flex: 0 }]}>
+      <Ionicons name="document-text-outline" size={17} color={C.blue} /><Text style={s.secondaryActionText}>{customer.openingVoucherId ? "Manage opening invoice details" : "Set opening balance"}</Text>
+    </Pressable>}
     <Pressable onPress={onLedger} style={[s.secondaryAction, { marginTop: 12, minHeight: 44, flex: 0 }]}><Ionicons name="book-outline" size={17} color={C.blue} /><Text style={s.secondaryActionText}>View and export general ledger</Text></Pressable>
-    {!isSupplier && <><Text style={[s.formSection, { marginTop: 18 }]}>RECENT INVOICES</Text>
+    {!isSupplier || isBoth ? <><Text style={[s.formSection, { marginTop: 18 }]}>RECENT INVOICES</Text>
     {invoices.length ? invoices.slice(0, 8).map((invoice, index) => <Pressable key={invoice.id || index} onPress={() => onOpenInvoice(invoice)} style={s.documentLine}>
       <View style={s.documentLineCopy}><Text style={s.itemChoiceName}>{invoice.localNumber || invoice.invoiceNo || invoice.invoiceNumber || "Sales invoice"}</Text><Text style={s.activitySubtitle}>{invoiceState(invoice)} · {String(invoice.date || "").slice(0, 10)}</Text></View>
       <Text style={s.activityValue}>{money(invoice.total ?? invoice.grandTotal ?? invoice.amount)}</Text>
     </Pressable>) : <Text style={s.emptyFieldHint}>No recent invoices are loaded for this customer.</Text>}
-    </>}
-    {isSupplier && <>
+    </> : null}
+    {isSupplier || isBoth ? <>
       <Text style={[s.formSection, { marginTop: 18 }]}>RECENT PURCHASE BILLS</Text>
       {vouchers.filter((voucher) => voucher.voucherType === "purchase").slice(0, 8).map((voucher, index) => <View key={`purchase-${voucher.id || index}`} style={s.documentLine}>
         <View style={s.documentLineCopy}><Text style={s.itemChoiceName}>{voucher.voucherNumber || "Purchase bill"}</Text><Text style={s.activitySubtitle}>{String(voucher.voucherDate || "").slice(0, 10)} · {voucher.status || "draft"}</Text></View>
         <Text style={s.activityValue}>{money(voucher.amount ?? voucher.lines?.reduce((sum: number, line: RecordRow) => sum + Number(line.debit || 0), 0))}</Text>
       </View>)}
       {!vouchers.some((voucher) => voucher.voucherType === "purchase") && <Text style={s.emptyFieldHint}>No recent purchase bills are available.</Text>}
-    </>}
+    </> : null}
     <Text style={[s.formSection, { marginTop: 18 }]}>RECENT RECEIPTS & PAYMENTS</Text>
     {vouchers.length ? vouchers.filter((voucher) => voucher.voucherType === "receipt" || voucher.voucherType === "payment").slice(0, 10).map((voucher, index) => <View key={voucher.id || index} style={s.documentLine}>
       <View style={s.documentLineCopy}><Text style={s.itemChoiceName}>{voucher.voucherType === "receipt" ? "Receipt" : "Payment"} · {voucher.voucherNumber || "Draft"}</Text><Text style={s.activitySubtitle}>{String(voucher.voucherDate || "").slice(0, 10)} · {voucher.status || "draft"}</Text></View>
@@ -3063,15 +4521,17 @@ function ItemDetailsSheet({ item, stock, warehouseName, onClose }: {
 function reportTitle(report: ReportKind) {
   if (report === "trial-balance") return "Trial balance";
   if (report === "balance-sheet") return "Balance sheet";
-  if (report === "party-aging") return "Receivable aging";
+  if (report === "party-aging") return "Party aging";
   if (report === "ledger") return "Ledger";
   if (report === "stock-summary") return "Stock summary";
+  if (report === "stock-valuation") return "Inventory valuation";
+  if (report === "vat") return "VAT register";
   return "Profit and loss";
 }
 
 function buildStockReportHtml(companyName: string, rows: RecordRow[], warehouseName?: string) {
   const cell = (value: unknown) => escapeHtml(value ?? "");
-  const body = rows.map((row) => `<tr><td>${cell(row.name || row.itemName || row.sku || "Item")}</td><td>${cell(row.sku || row.code || "")}</td><td>${Number(row.closingQty ?? row.quantity ?? 0).toLocaleString()}</td><td>${cell(row.unit || "")}</td><td>${money(row.stockValue ?? row.valuation ?? 0)}</td><td>${row.isLowStock ? "Low" : "In stock"}</td></tr>`).join("");
+  const body = rows.map((row) => `<tr><td>${cell(row.name || row.sku || "Item")}</td><td>${cell(row.sku || "")}</td><td>${Number(row.closingQty ?? 0).toLocaleString()}</td><td>${cell(row.unit || "")}</td><td>${money(row.closingAmt)}</td><td>${row.isLowStock ? "Low" : "In stock"}</td></tr>`).join("");
   return `<html><head><meta name="viewport" content="width=device-width,initial-scale=1"><style>@page{size:A4;margin:14mm}body{font:12px Arial;color:#1B1838}header{border-bottom:2px solid #5B4BDB;padding-bottom:12px;margin-bottom:18px}h1{font-size:20px;margin:0 0 5px}p{color:#748198;margin:0}table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:7px;border-bottom:1px solid #E9EDF4}th{background:#F5F7FB;text-transform:uppercase;font-size:9px;color:#526176}</style></head><body><header><h1>${cell(companyName)}</h1><p>Stock summary${warehouseName ? ` · ${cell(warehouseName)}` : " · All warehouses"} · Generated ${cell(new Date().toLocaleString())}</p></header><table><thead><tr><th>Item</th><th>SKU</th><th>On hand</th><th>Unit</th><th>Value</th><th>Status</th></tr></thead><tbody>${body}</tbody></table></body></html>`;
 }
 
@@ -3109,7 +4569,19 @@ function buildReportHtml(
       <p class="net">Net profit <strong>${amount(data.netProfit)}</strong></p>`;
   } else if (report === "party-aging") {
     const rows = Array.isArray(data.rows) ? data.rows : [];
-    content = `${table(["Party", "0–30", "31–60", "61–90", "91+", "Total"], rows.map((row: RecordRow) => [String(row.partyName || ""), amount(row.buckets?.["0-30"]), amount(row.buckets?.["31-60"]), amount(row.buckets?.["61-90"]), amount(row.buckets?.["91+"]), amount(row.total)]))}`;
+    content = `${table(["Party", "Side", "Current", "1–30", "31–60", "61–90", "Over 90", "Undated", "Unaged opening", "Gross control", "Unapplied credits"], rows.flatMap((row: RecordRow) => (["receivable", "payable"] as const).map((side) => [
+      String(row.partyName || ""),
+      side === "receivable" ? "Receivable" : "Payable",
+      amount(row[side]?.totals?.current),
+      amount(row[side]?.totals?.["1_30"]),
+      amount(row[side]?.totals?.["31_60"]),
+      amount(row[side]?.totals?.["61_90"]),
+      amount(row[side]?.totals?.over_90),
+      amount(row[side]?.totals?.undated),
+      amount(row[side]?.unagedOpeningBalance),
+      amount(row[side]?.controlBalance),
+      amount(row[side]?.unappliedCreditTotal)
+    ])))}`;
   } else if (report === "ledger") {
     const rows = Array.isArray(data.rows) ? data.rows : [];
     content = `<p>Opening balance: <strong>${amount(data.openingBalance)}</strong></p>${table(["Date", "Reference", "Party", "Memo", "Debit", "Credit", "Balance"], rows.map((row: RecordRow) => [row.date ? new Date(row.date).toLocaleDateString() : "", String(row.ref || ""), String(row.partyName || ""), String(row.memo || ""), amount(row.debit), amount(row.credit), amount(row.balance)]))}<p class="total">Closing balance <strong>${amount(data.balance)}</strong></p>`;

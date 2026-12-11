@@ -22,7 +22,7 @@ import { MoneyText } from "@/components/app/money";
 import ConfirmDialog from "@/components/app/confirm-dialog";
 import {
     getSalesOrder,
-    cancelSalesOrder,
+    cancelSalesOrder, deleteSalesOrderDraft,
     convertToInvoice
 } from "@/lib/api/sales-orders";
 import { useDateFormat } from "@/lib/date-format";
@@ -36,8 +36,6 @@ import {
     DropdownMenuTrigger
 } from "@lekhaly/ui";
 
-const SALES_INVOICE_DRAFT_KEY = "lekhaly.salesInvoiceSourceDraft";
-
 export default function SalesOrderDetailPage() {
     const params = useParams();
     const navigate = useNavigate();
@@ -50,7 +48,6 @@ export default function SalesOrderDetailPage() {
     const [error, setError] = React.useState<string | null>(null);
 
     const [confirmCancel, setConfirmCancel] = React.useState(false);
-    const [confirmConvert, setConfirmConvert] = React.useState(false);
 
     async function load() {
         if (!id) return;
@@ -72,8 +69,9 @@ export default function SalesOrderDetailPage() {
     }, [id]);
 
     const status: DocStatus = (order?.status ?? "draft") as DocStatus;
-    const orderDate = getDateDisplay({ ad: order?.orderDate, bs: order?.orderDateBs, format: dateFormat });
+    const orderDate = getDateDisplay({ ad: order?.date ?? order?.orderDate, bs: order?.dateBs ?? order?.orderDateBs, format: dateFormat });
     const deliveryDate = order?.expectedDelivery ? getDateDisplay({ ad: order?.expectedDelivery, bs: order?.expectedDeliveryBs, format: dateFormat }) : null;
+    const dueDateDisplay = order?.dueDate ? getDateDisplay({ ad: order?.dueDate, bs: order?.dueDateBs, format: dateFormat }) : null;
 
     async function onCancel() {
         if (!id) return;
@@ -89,35 +87,20 @@ export default function SalesOrderDetailPage() {
         }
     }
 
-    function onConvert() {
-        if (!id || !order) return;
+    async function onConvert() {
+        if (!id || !order || actionLoading) return;
+        setActionLoading(true);
+        setError(null);
         try {
-            const orderLines = Array.isArray(order.items) ? order.items : [];
-            if (!orderLines.length) throw new Error("Sales order has no item lines to invoice.");
-            window.localStorage.setItem(SALES_INVOICE_DRAFT_KEY, JSON.stringify({
-                sourceType: "sales_order",
-                sourceId: id,
-                sourceNo: order.orderNo,
-                partyId: order.partyId || order.party?.id || "",
-                partyName: order.partyName || order.party?.name || "",
-                referenceNo: order.orderNo,
-                salesType: order.salesType || "vat_13",
-                memo: order.memo || undefined,
-                notes: order.notes || order.additionalNote || undefined,
-                termsText: order.terms || undefined,
-                lines: orderLines.map((line: any) => ({
-                    itemId: line.itemId || line.item?.id || "",
-                    qty: Number(line.qty || 0),
-                    rate: Number(line.rate || 0),
-                    unit: line.item?.unit || line.unit || undefined,
-                    description: line.description || line.item?.name || undefined
-                })).filter((line: any) => line.itemId && line.qty > 0),
-                sundries: order.sundries || []
-            }));
-            setConfirmConvert(false);
-            navigate("/sales/create");
-        } catch (e: any) {
-            setError(e?.message ?? "Failed to prepare sales invoice");
+            const invoice = order.invoice ?? await convertToInvoice(id);
+            if (!invoice?.id) throw new Error("The invoice could not be opened.");
+            navigate(invoice.status === "draft"
+                ? `/sales/create?id=${invoice.id}&edit=1`
+                : `/sales/view/${invoice.id}`);
+        } catch (err) {
+            setError(err instanceof Error ? err.message : "Unable to create the invoice.");
+        } finally {
+            setActionLoading(false);
         }
     }
 
@@ -170,7 +153,7 @@ export default function SalesOrderDetailPage() {
                     </div>
                     <p className="text-sm text-slate-500 flex items-center gap-4 font-medium uppercase tracking-tight">
                         <span className="flex items-center gap-1.5"><Clock className="h-3.5 w-3.5 opacity-50" /> {new Date(order.createdAt).toLocaleDateString()}</span>
-                        <span className="flex items-center gap-1.5"><User className="h-3.5 w-3.5 opacity-50" /> {order.partyName || "Unknown Party"}</span>
+                        <span className="flex items-center gap-1.5"><User className="h-3.5 w-3.5 opacity-50" /> {order.party?.name || order.partyName || "Unknown Party"}</span>
                     </p>
                 </div>
 
@@ -185,14 +168,14 @@ export default function SalesOrderDetailPage() {
                         Print Order
                     </Button>
 
-                    {(status === "open" || status === "draft") && (
+                    {(order.invoice || status !== "cancelled") && (
                         <Button
-                            onClick={() => setConfirmConvert(true)}
+                            onClick={onConvert}
                             disabled={actionLoading}
                             className="rounded-2xl h-11 bg-indigo-600 text-white font-black text-xs uppercase tracking-widest px-8 shadow-xl shadow-indigo-500/20 hover:bg-indigo-700 hover:scale-105 active:scale-95 transition-all"
                         >
                             <Receipt className="mr-2 h-4 w-4" />
-                            Create Sales Invoice
+                            {order.invoice ? "Open Invoice" : "Create Sales Invoice"}
                         </Button>
                     )}
 
@@ -213,11 +196,12 @@ export default function SalesOrderDetailPage() {
                                 </DropdownMenuItem>
                             )}
                             <DropdownMenuItem
-                                onClick={() => navigate(`/sales-orders/create?id=${id}`)}
+                                onClick={() => navigate(`/sales-orders/create?id=${id}&edit=1`)}
                                 className="flex items-center gap-2 text-slate-700 rounded-xl px-3 py-2.5 font-bold text-xs uppercase tracking-widest"
                             >
                                 Edit Order Details
                             </DropdownMenuItem>
+                            {status === "draft" && <DropdownMenuItem onClick={async () => { if (window.confirm("Delete this draft order?")) { await deleteSalesOrderDraft(id!); navigate("/sales-orders"); } }} className="text-red-600">Delete Draft</DropdownMenuItem>}
                         </DropdownMenuContent>
                     </DropdownMenu>
                 </div>
@@ -235,10 +219,20 @@ export default function SalesOrderDetailPage() {
                     {/* Key Metrics */}
                     <div className="rounded-[32px] border border-slate-200 bg-white p-8 shadow-sm dark:border-slate-800 dark:bg-slate-950">
                         <div className="grid grid-cols-2 md:grid-cols-4 gap-8">
-                            <DocumentField label="Order For" value={order.partyName || "Unknown Customer"} />
+                            <DocumentField label="Order For" value={order.party?.name || order.partyName || "Unknown Customer"} />
                             <DocumentField label="Order Date" value={orderDate.primary} subLabel={orderDate.secondary} />
                             <DocumentField label="Exp. Delivery" value={deliveryDate?.primary || "Undetermined"} subLabel={deliveryDate?.secondary} />
+                            <DocumentField label="Due Date" value={dueDateDisplay?.primary || "Not set"} subLabel={dueDateDisplay?.secondary} />
                             <DocumentField label="Total Payable" value={<MoneyText value={order.total} />} isTotal />
+                        </div>
+                        <div className="mt-6 grid grid-cols-1 gap-4 border-t border-slate-100 pt-5 text-slate-700 dark:border-slate-800 dark:text-slate-300 sm:grid-cols-3 print:grid-cols-3">
+                            <DocumentField label="Seller" value={order.company?.name || "Company"} />
+                            <DocumentField label="Seller address" value={order.company?.address || "Not provided"} />
+                            <DocumentField label="Seller PAN" value={order.company?.panNumber || "Not provided"} />
+                            <DocumentField label="Seller VAT" value={order.company?.vatNumber || "Not provided"} />
+                            <DocumentField label="Customer address" value={order.party?.address || "Not provided"} />
+                            <DocumentField label="Customer PAN" value={order.party?.panNumber || "Not provided"} />
+                            <DocumentField label="Customer VAT" value={order.party?.vatNumber || "Not provided"} />
                         </div>
 
                         {order.memo && (
@@ -283,6 +277,8 @@ export default function SalesOrderDetailPage() {
                                                 <div className="flex flex-col">
                                                     <span className="font-bold text-slate-800 dark:text-slate-100">{l.itemName || l.itemId}</span>
                                                     {l.description && <span className="text-[11px] text-slate-400 font-medium italic mt-0.5">{l.description}</span>}
+                                                    {l.item?.hsCode && <span className="text-[10px] text-slate-500 mt-1">HS code: {l.item.hsCode}</span>}
+                                                    {l.item && [l.item.productType, l.item.size, l.item.model, l.item.brand].some(Boolean) && <span className="text-[10px] text-slate-500 mt-1">{[l.item.productType, l.item.size, l.item.model, l.item.brand].filter(Boolean).join(" · ")}</span>}
                                                 </div>
                                             </td>
                                             <td className="px-8 py-5 text-center font-bold text-slate-600 dark:text-slate-400 tabular-nums">
@@ -408,16 +404,6 @@ export default function SalesOrderDetailPage() {
                 variant="danger"
                 onConfirm={onCancel}
                 onCancel={() => setConfirmCancel(false)}
-                loading={actionLoading}
-            />
-
-            <ConfirmDialog
-                open={confirmConvert}
-                title="Initialize Invoicing?"
-                description="This will prepare a sales invoice based on the current order items. You can finalize quantities on the Next screen."
-                confirmText="Create Sales Invoice Draft"
-                onConfirm={onConvert}
-                onCancel={() => setConfirmConvert(false)}
                 loading={actionLoading}
             />
         </div>

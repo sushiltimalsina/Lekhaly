@@ -48,11 +48,12 @@ export type QuotationRecord = {
     updatedAt: string;
 };
 
-export async function createQuotation(input: QuotationInput) {
+export async function createQuotation(input: QuotationInput, idempotencyKey?: string) {
     return apiRequest<any>({
         method: "POST",
         path: "/quotations",
         body: input,
+        headers: idempotencyKey ? { "Idempotency-Key": idempotencyKey } : undefined,
     });
 }
 
@@ -84,6 +85,10 @@ export async function listQuotations(params?: {
         path: "/quotations",
         query: params as any,
     });
+}
+
+export async function deleteQuotationDraft(id: string) {
+    return apiRequest<any>({ method: "DELETE", path: `/quotations/${id}/draft` });
 }
 
 export async function acceptQuotation(id: string) {

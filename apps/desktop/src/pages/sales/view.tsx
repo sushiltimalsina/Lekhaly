@@ -6,14 +6,15 @@ import PageHeader from "@/components/app/page-header";
 import StatusBadge, { DocStatus } from "@/components/app/status-badge";
 import { MoneyText } from "@/components/app/money";
 import ConfirmDialog from "@/components/app/confirm-dialog";
-import { getInvoice, postInvoice, voidInvoice } from "@/lib/api/invoices";
-import { generateInvoicePdf, getPdfJobUrl } from "@/lib/api/pdf";
+import { getInvoice, postInvoice, voidInvoice, deleteInvoiceDraft } from "@/lib/api/invoices";
+import { openTransactionPrint } from "@/lib/api/pdf";
 import { useDateFormat } from "@/lib/date-format";
 import { getDateDisplay, getDateLabel } from "@/lib/dates/display";
 import RegisterBackButton from "@/components/app/register-back-button";
 import { ArrowLeft, Printer, MoreVertical, Trash2, CheckCircle2, Receipt, UserRound, Calendar, FileText, Download } from "lucide-react";
 import { Button } from "@lekhaly/ui";
 import { cn } from "@/lib/utils";
+import { SettlementAllocationPanel } from "@/components/app/settlement-allocation-panel";
 
 export default function SalesDetailPage() {
     const params = useParams();
@@ -96,15 +97,7 @@ export default function SalesDetailPage() {
         setActionLoading(true);
         setError(null);
         try {
-            const job: any = await generateInvoicePdf(id);
-            const jobId = job?.id ?? job?.jobId ?? job?.pdfJobId;
-            if (!jobId) throw new Error("PDF job id not returned by server");
-
-            const urlRes: any = await getPdfJobUrl(jobId);
-            const url = urlRes?.url ?? urlRes?.signedUrl ?? urlRes;
-            if (!url) throw new Error("PDF URL not returned by server");
-
-            window.open(url, "_blank", "noopener,noreferrer");
+            await openTransactionPrint("invoice", id);
         } catch (e: any) {
             setError(e?.message ?? "Failed to generate PDF");
         } finally {
@@ -164,6 +157,9 @@ export default function SalesDetailPage() {
                             Print
                         </Button>
                         {status === "draft" && (
+                            <>
+                            <Button variant="outline" onClick={() => navigate(`/sales/create?id=${id}&edit=1`)}>Edit Draft</Button>
+                            <Button variant="outline" onClick={async () => { if (window.confirm("Delete this draft?")) { await deleteInvoiceDraft(id!); navigate("/sales"); } }} className="text-red-600">Delete Draft</Button>
                             <Button
                                 onClick={() => setConfirmPost(true)}
                                 disabled={actionLoading}
@@ -172,6 +168,7 @@ export default function SalesDetailPage() {
                                 <CheckCircle2 className="mr-2 h-4 w-4" />
                                 Post Invoice
                             </Button>
+                            </>
                         )}
                         <Button variant="ghost" size="icon" className="h-10 w-10 rounded-full border border-transparent hover:border-slate-200 dark:hover:border-slate-800">
                             <MoreVertical className="h-5 w-5" />
@@ -184,6 +181,11 @@ export default function SalesDetailPage() {
                         {error}
                     </div>
                 ) : null}
+
+                {invoice?.status === "posted" && invoice?.voucherId && invoice?.partyId && <SettlementAllocationPanel
+                    partyId={invoice.partyId} targetVoucherId={invoice.voucherId}
+                    targetType={invoice.type === "sales_return" ? "sales_return" : "sales_invoice"}
+                    currency={invoice.documentCurrency || "NPR"} />}
 
                 <div className="grid gap-6 lg:grid-cols-3">
                     {/* Main Content */}
@@ -225,6 +227,7 @@ export default function SalesDetailPage() {
                                                             <div className="font-bold text-foreground">{it.itemName || it.name || it.itemId || "—"}</div>
                                                         )}
                                                         <div className="text-xs text-muted-foreground mt-1">{it.description || "Product/Service"}</div>
+                                                        {[it.itemSnapshot?.productType ?? it.item?.productType, it.itemSnapshot?.size ?? it.item?.size, it.itemSnapshot?.model ?? it.item?.model, it.itemSnapshot?.brand ?? it.item?.brand, it.itemSnapshot?.hsCode ?? it.item?.hsCode].filter(Boolean).length > 0 && <div className="text-[10px] text-muted-foreground mt-1">{[it.itemSnapshot?.productType ?? it.item?.productType, it.itemSnapshot?.size ?? it.item?.size, it.itemSnapshot?.model ?? it.item?.model, it.itemSnapshot?.brand ?? it.item?.brand, it.itemSnapshot?.hsCode ?? it.item?.hsCode].filter(Boolean).join(" · ")}</div>}
                                                     </td>
                                                     <td className="py-5 text-right font-medium text-foreground">{qty}</td>
                                                     <td className="py-5 text-right font-medium text-foreground">

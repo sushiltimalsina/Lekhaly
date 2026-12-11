@@ -179,6 +179,24 @@ export const TrackedStockQuerySchema = z.object({
   binId: z.string().uuid().optional()
 });
 
+export const SerialDispositionSchema = z.object({
+  status: z.enum(["available", "quarantined"])
+});
+
+export const BatchLotDispositionSchema = z.object({
+  itemId: z.string().uuid(),
+  warehouseId: z.string().uuid().nullable(),
+  binId: z.string().uuid().nullable(),
+  batchNo: z.string().trim().max(64).nullable(),
+  lotNo: z.string().trim().max(64).nullable(),
+  expiryDate: z.coerce.date().nullable(),
+  status: z.enum(["active", "blocked"])
+}).superRefine((data, ctx) => {
+  if (!data.batchNo && !data.lotNo && !data.expiryDate) {
+    ctx.addIssue({ code: "custom", message: "Select a batch, lot, or expiry date to update disposition", path: ["batchNo"] });
+  }
+});
+
 export const StockTransferSchema = z.object({
   itemId: z.string().uuid(),
   fromWarehouseId: z.string().uuid(),
@@ -240,7 +258,7 @@ export const InventorySettingsSchema = z.object({
 
 export const SerialQuerySchema = z.object({
   itemId: z.string().uuid().optional(),
-  status: z.enum(["available", "sold", "returned", "reserved", "damaged"]).optional(),
+  status: z.enum(["available", "sold", "returned", "reserved", "damaged", "quarantined"]).optional(),
   q: z.string().trim().max(120).optional(),
   take: z.coerce.number().int().min(1).max(1000).optional()
 });

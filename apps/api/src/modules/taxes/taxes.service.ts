@@ -76,33 +76,45 @@ export class TaxesService {
   }
 
   async buildVatRegister(companyId: string, from?: Date, to?: Date) {
+    const voucherDate = from || to ? { gte: from, lte: to } : undefined;
+    const recordedRows = await this.prisma.vatRegisterLine.findMany({
+      where: { companyId, voucher: { status: "posted", voucherDate } },
+      orderBy: [{ date: "asc" }, { id: "asc" }]
+    });
     const where: Prisma.VoucherLineWhereInput = {
       companyId,
       taxCodeId: { not: null },
-      voucher: { status: "posted" }
+      voucher: {
+        status: "posted", voucherDate, vatRegisterLines: { none: { companyId } },
+        voucherType: { not: "reversal" }
+      }
     };
-    if (from || to) {
-      where.voucher = { status: "posted", voucherDate: {} };
-      if (from) (where.voucher.voucherDate as Prisma.DateTimeFilter).gte = from;
-      if (to) (where.voucher.voucherDate as Prisma.DateTimeFilter).lte = to;
-    }
 
     const lines = await this.prisma.voucherLine.findMany({
       where,
-      include: { voucher: true, party: true }
+      include: { voucher: true, taxCode: true }
     });
 
-    const rows = lines.map((line) => ({
-      voucherId: line.voucherId,
-      date: line.voucher.voucherDate,
-      partyId: line.partyId || null,
-      taxableAmount: line.debit.gt(0) ? line.debit : line.credit,
-      vatAmount: line.taxAmount,
-      type: line.credit.gt(0) ? "sales" : "purchase",
-      taxCodeId: line.taxCodeId
-    }));
-
-    return rows;
+    const legacyRows = lines.flatMap((line) => {
+      const voucherType = line.voucher.voucherType;
+      const isReturn = voucherType === "sales_return" || voucherType === "purchase_return";
+      const type = voucherType === "sales_invoice" || voucherType === "sales_return" || voucherType === "receipt"
+        ? "sales" : voucherType === "purchase" || voucherType === "purchase_return" || voucherType === "payment"
+          ? "purchase" : line.credit.gt(0) ? "sales" : "purchase";
+      const value = line.debit.gt(0) ? line.debit : line.credit;
+      const taxAccount = line.accountId && [line.taxCode?.inputTaxAccountId, line.taxCode?.outputTaxAccountId].includes(line.accountId);
+      if (!line.itemId && value.equals(line.taxAmount) && (taxAccount || ["Tax", "Output VAT"].includes(line.description || ""))) return [];
+      return [{
+        voucherId: line.voucherId,
+        date: line.voucher.voucherDate,
+        partyId: line.partyId ?? line.voucher.partyId ?? null,
+        taxableAmount: isReturn ? value.neg() : value,
+        vatAmount: isReturn ? line.taxAmount.neg() : line.taxAmount,
+        type,
+        taxCodeId: line.taxCodeId
+      }];
+    });
+    return [...recordedRows, ...legacyRows].sort((a, b) => a.date.getTime() - b.date.getTime());
   }
 
   async vatReport(user: AuthUser, from?: Date, to?: Date, fromBs?: string, toBs?: string) {

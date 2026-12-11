@@ -5,6 +5,7 @@ import { ReportsService } from "./reports.service";
 describe("ReportsService export", () => {
   let service: ReportsService;
   let prisma: any;
+  let partyAging: { aging: jest.Mock };
 
   beforeEach(() => {
     prisma = {
@@ -14,7 +15,8 @@ describe("ReportsService export", () => {
       },
       company: {
         findUnique: jest.fn()
-      }
+      },
+      party: { findMany: jest.fn() }
     };
     prisma.company.findUnique.mockResolvedValue({ id: "company-1", fiscalYearStartMonth: 4 });
     prisma.voucherLine.aggregate.mockResolvedValue({
@@ -23,7 +25,8 @@ describe("ReportsService export", () => {
         credit: new Prisma.Decimal(0)
       }
     });
-    service = new ReportsService(prisma, { enqueue: jest.fn().mockResolvedValue({ id: "export-1" }) } as any);
+    partyAging = { aging: jest.fn() };
+    service = new ReportsService(prisma, { enqueue: jest.fn().mockResolvedValue({ id: "export-1" }) } as any, partyAging as any);
   });
 
   it("exports trial balance as CSV", async () => {
@@ -79,7 +82,7 @@ describe("ReportsService export", () => {
   it("records the authenticated user with the export event", async () => {
     const enqueue = jest.fn().mockResolvedValue({ id: "export-42" });
     prisma.voucherLine.findMany.mockResolvedValue([]);
-    service = new ReportsService(prisma, { enqueue } as any);
+    service = new ReportsService(prisma, { enqueue } as any, partyAging as any);
 
     const result = await service.exportPdf("company-1", { report: "trial-balance", format: "pdf" }, "user-42");
 
@@ -165,29 +168,31 @@ describe("ReportsService export", () => {
 
   it("computes party aging buckets", async () => {
     const asOf = new Date("2026-01-31T00:00:00.000Z");
-    prisma.voucherLine.findMany.mockResolvedValue([
-      {
-        partyId: "party-1",
-        party: { id: "party-1", name: "Alpha" },
-        voucher: { voucherDate: new Date("2026-01-15T00:00:00.000Z") },
-        debit: new Prisma.Decimal(100),
-        credit: new Prisma.Decimal(0)
-      },
-      {
-        partyId: "party-1",
-        party: { id: "party-1", name: "Alpha" },
-        voucher: { voucherDate: new Date("2025-12-10T00:00:00.000Z") },
-        debit: new Prisma.Decimal(0),
-        credit: new Prisma.Decimal(50)
-      },
-      {
-        partyId: "party-2",
-        party: { id: "party-2", name: "Beta" },
-        voucher: { voucherDate: new Date("2025-10-01T00:00:00.000Z") },
-        debit: new Prisma.Decimal(200),
-        credit: new Prisma.Decimal(0)
+    const emptySide = () => ({
+      documents: [],
+      totals: { current: new Prisma.Decimal(0), "1_30": new Prisma.Decimal(0), "31_60": new Prisma.Decimal(0), "61_90": new Prisma.Decimal(0), over_90: new Prisma.Decimal(0), undated: new Prisma.Decimal(0) },
+      unagedOpeningBalance: new Prisma.Decimal(0),
+      controlBalance: new Prisma.Decimal(0),
+      unappliedCredits: [] as Array<{ id: string; reference: string; outstanding: Prisma.Decimal }>,
+      unappliedCreditTotal: new Prisma.Decimal(0)
+    });
+    prisma.party.findMany.mockResolvedValue([{ id: "party-1", name: "Alpha" }, { id: "party-2", name: "Beta" }]);
+    partyAging.aging.mockImplementation(async (_user, id) => {
+      const receivable = emptySide();
+      const payable = emptySide();
+      if (id === "party-1") {
+        receivable.totals["1_30"] = new Prisma.Decimal(100);
+        payable.totals["31_60"] = new Prisma.Decimal(50);
+        receivable.controlBalance = new Prisma.Decimal(100);
+        payable.controlBalance = new Prisma.Decimal(50);
+        receivable.unappliedCredits = [{ id: "credit-1", reference: "SR-1", outstanding: new Prisma.Decimal(25) }];
+        receivable.unappliedCreditTotal = new Prisma.Decimal(25);
+      } else {
+        receivable.totals.over_90 = new Prisma.Decimal(200);
+        receivable.controlBalance = new Prisma.Decimal(200);
       }
-    ]);
+      return { asOf, receivable, payable };
+    });
 
     const result = await service.partyAging("company-1", { asOf });
 
@@ -197,6 +202,36 @@ describe("ReportsService export", () => {
     expect(alpha?.buckets["0-30"].toString()).toBe("100");
     expect(alpha?.buckets["31-60"].toString()).toBe("-50");
     expect(beta?.buckets["91+"].toString()).toBe("200");
+    expect(result.receivable.totals.over_90.toString()).toBe("200");
+    expect(result.receivable.unappliedCreditTotal.toString()).toBe("25");
+    expect(result.receivable.unappliedCredits).toEqual([
+      { partyId: "party-1", partyName: "Alpha", id: "credit-1", reference: "SR-1", outstanding: new Prisma.Decimal(25) }
+    ]);
+    expect(result.payable.totals["31_60"].toString()).toBe("50");
+    expect(partyAging.aging).toHaveBeenCalledTimes(2);
+  });
+
+  it("exports separate receivable and payable due-date aging columns while preserving legacy columns", async () => {
+    const asOf = new Date("2026-12-07T00:00:00Z");
+    const side = (controlBalance: number) => ({
+      documents: [],
+      totals: { current: new Prisma.Decimal(10), "1_30": new Prisma.Decimal(20), "31_60": new Prisma.Decimal(0), "61_90": new Prisma.Decimal(0), over_90: new Prisma.Decimal(0), undated: new Prisma.Decimal(0) },
+      unagedOpeningBalance: new Prisma.Decimal(5),
+      controlBalance: new Prisma.Decimal(controlBalance),
+      unappliedCredits: [],
+      unappliedCreditTotal: new Prisma.Decimal(0)
+    });
+    prisma.party.findMany.mockResolvedValue([{ id: "party-1", name: "Alpha" }]);
+    partyAging.aging.mockResolvedValue({ asOf, receivable: side(35), payable: side(0) });
+
+    const result = await service.exportPdf("company-1", { report: "party-aging", format: "csv", to: asOf }, "user-1");
+    const csv = Buffer.from(result.contentBase64, "base64").toString("utf8");
+
+    expect(csv).toContain("\"0-30\"");
+    expect(csv).toContain("\"AR not due\"");
+    expect(csv).toContain("\"AR control balance\"");
+    expect(csv).toContain("\"AP unaged opening\"");
+    expect(csv).toContain("\"Alpha\"");
   });
 
   it("returns party ledger with running balance", async () => {

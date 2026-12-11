@@ -3,6 +3,7 @@ import { Prisma } from "@prisma/client";
 import { PrismaService } from "../../common/prisma/prisma.service";
 import { bsFiscalYearRange, getCurrentBsDate, resolveAdDate } from "../../common/date/nepali-date";
 import { OutboxService } from "../outbox/outbox.service";
+import { PartiesService } from "../parties/parties.service";
 import * as XLSX from "xlsx";
 
 type ReportFilters = { from?: Date; fromBs?: string; to?: Date; toBs?: string };
@@ -11,7 +12,7 @@ type LedgerFilters = { accountId?: string; partyId?: string; from?: Date; fromBs
 
 @Injectable()
 export class ReportsService {
-  constructor(private prisma: PrismaService, private outbox: OutboxService) {}
+  constructor(private prisma: PrismaService, private outbox: OutboxService, private parties: PartiesService) {}
 
   private async getCompany(companyId: string) {
     const company = await this.prisma.company.findUnique({ where: { id: companyId } });
@@ -408,71 +409,57 @@ export class ReportsService {
       || filters.to
       || (filters.toBs ? resolveAdDate(undefined, filters.toBs).date : undefined)
       || new Date();
-    const range = await this.resolveReportRange(companyId, { from: filters.from, fromBs: filters.fromBs, to: asOf });
-    const voucherDate = this.applyDateFilter(range);
-
-    const lines = await this.prisma.voucherLine.findMany({
-      where: {
-        companyId,
-        partyId: { not: null },
-        voucher: {
-          status: "posted",
-          ...(voucherDate ? { voucherDate } : {})
-        }
-      },
-      include: { party: true, voucher: true }
+    const parties = await this.prisma.party.findMany({
+      where: { companyId },
+      select: { id: true, name: true },
+      orderBy: [{ name: "asc" }, { id: "asc" }]
     });
-
-    const buckets = [
-      { label: "0-30", min: 0, max: 30 },
-      { label: "31-60", min: 31, max: 60 },
-      { label: "61-90", min: 61, max: 90 },
-      { label: "91+", min: 91, max: Number.POSITIVE_INFINITY }
-    ];
-
-    const byParty = new Map<
-      string,
-      {
-        partyId: string;
-        partyName: string;
-        buckets: Record<string, Prisma.Decimal>;
-        total: Prisma.Decimal;
-      }
-    >();
-
-    for (const line of lines) {
-      if (!line.partyId || !line.party) continue;
-      const ageDays = Math.floor((asOf.getTime() - line.voucher.voucherDate.getTime()) / 86400000);
-      const bucket = buckets.find((b) => ageDays >= b.min && ageDays <= b.max) || buckets[buckets.length - 1];
-
-      const amount = line.debit.sub(line.credit);
-      if (!byParty.has(line.partyId)) {
-        const bucketMap: Record<string, Prisma.Decimal> = {};
-        for (const b of buckets) bucketMap[b.label] = new Prisma.Decimal(0);
-        byParty.set(line.partyId, {
-          partyId: line.partyId,
-          partyName: line.party.name,
-          buckets: bucketMap,
-          total: new Prisma.Decimal(0)
-        });
-      }
-
-      const entry = byParty.get(line.partyId)!;
-      entry.buckets[bucket.label] = entry.buckets[bucket.label].add(amount);
-      entry.total = entry.total.add(amount);
-    }
-
-    const rows = Array.from(byParty.values()).map((entry) => ({
-      partyId: entry.partyId,
-      partyName: entry.partyName,
-      buckets: entry.buckets,
-      total: entry.total
-    }));
-
-    return {
-      asOf,
-      rows
-    };
+    const results = await Promise.all(parties.map(async (party) => ({
+      party,
+      aging: await this.parties.aging({ companyId } as any, party.id, { asOf })
+    })));
+    const zero = () => new Prisma.Decimal(0);
+    const sumSide = (side: "receivable" | "payable") => ({
+      totals: {
+        current: results.reduce((total, row) => total.add(row.aging[side].totals.current), zero()),
+        "1_30": results.reduce((total, row) => total.add(row.aging[side].totals["1_30"]), zero()),
+        "31_60": results.reduce((total, row) => total.add(row.aging[side].totals["31_60"]), zero()),
+        "61_90": results.reduce((total, row) => total.add(row.aging[side].totals["61_90"]), zero()),
+        over_90: results.reduce((total, row) => total.add(row.aging[side].totals.over_90), zero()),
+        undated: results.reduce((total, row) => total.add(row.aging[side].totals.undated), zero())
+      },
+      unagedOpeningBalance: results.reduce((total, row) => total.add(row.aging[side].unagedOpeningBalance), zero()),
+      controlBalance: results.reduce((total, row) => total.add(row.aging[side].controlBalance), zero()),
+      unappliedCredits: results.flatMap(({ party, aging }) => (aging[side].unappliedCredits ?? []).map((credit) => ({
+        partyId: party.id,
+        partyName: party.name,
+        ...credit
+      }))),
+      unappliedCreditTotal: results.reduce((total, row) => {
+        const sideResult = row.aging[side];
+        const creditTotal = sideResult.unappliedCreditTotal
+          ?? (sideResult.unappliedCredits ?? []).reduce((sum, credit) => sum.add(credit.outstanding), zero());
+        return total.add(creditTotal);
+      }, zero())
+    });
+    const rows = results.map(({ party, aging }) => {
+      const legacyBuckets = {
+        "0-30": aging.receivable.totals.current.add(aging.receivable.totals["1_30"])
+          .sub(aging.payable.totals.current).sub(aging.payable.totals["1_30"]),
+        "31-60": aging.receivable.totals["31_60"].sub(aging.payable.totals["31_60"]),
+        "61-90": aging.receivable.totals["61_90"].sub(aging.payable.totals["61_90"]),
+        "91+": aging.receivable.totals.over_90.sub(aging.payable.totals.over_90)
+      };
+      return {
+        partyId: party.id,
+        partyName: party.name,
+        buckets: legacyBuckets,
+        total: aging.receivable.controlBalance.sub(aging.payable.controlBalance),
+        receivable: aging.receivable,
+        payable: aging.payable
+      };
+    });
+    return { asOf: results[0]?.aging.asOf ?? asOf, rows, receivable: sumSide("receivable"), payable: sumSide("payable") };
   }
 
   async partyLedger(companyId: string, filters: LedgerFilters) {
@@ -582,9 +569,24 @@ export class ReportsService {
         format === "csv" ? this.buildBalanceSheetCsv(data) : this.buildBalanceSheetText(data, range);
     } else if (input.report === "party-aging") {
       data = await this.partyAging(companyId, filters);
+      const agingColumns = [
+        "Party", "0-30", "31-60", "61-90", "91+", "Total",
+        "AR not due", "AR 1-30", "AR 31-60", "AR 61-90", "AR over 90", "AR undated", "AR unaged opening", "AR control balance", "AR unapplied credits",
+        "AP not due", "AP 1-30", "AP 31-60", "AP 61-90", "AP over 90", "AP undated", "AP unaged opening", "AP control balance", "AP unapplied credits"
+      ];
+      const exportValues = (row: any) => {
+        const value = (amount: unknown) => Number(amount ?? 0);
+        const sideValues = (side: "receivable" | "payable") => [
+          value(row[side]?.totals.current), value(row[side]?.totals["1_30"]), value(row[side]?.totals["31_60"]),
+          value(row[side]?.totals["61_90"]), value(row[side]?.totals.over_90), value(row[side]?.totals.undated),
+          value(row[side]?.unagedOpeningBalance), value(row[side]?.controlBalance), value(row[side]?.unappliedCreditTotal)
+        ];
+        return [row.partyName, row.buckets["0-30"], row.buckets["31-60"], row.buckets["61-90"], row.buckets["91+"], row.total,
+          ...sideValues("receivable"), ...sideValues("payable")];
+      };
       contentText = format === "csv"
-        ? this.rowsToCsv(["Party", "0-30", "31-60", "61-90", "91+", "Total"], (data.rows || []).map((row: any) => [row.partyName, row.buckets["0-30"], row.buckets["31-60"], row.buckets["61-90"], row.buckets["91+"], row.total]))
-        : `Party aging\nAs of ${data.asOf.toISOString()}\n${(data.rows || []).map((row: any) => `${row.partyName}: ${row.total}`).join("\n")}`;
+        ? this.rowsToCsv(agingColumns, (data.rows || []).map(exportValues))
+        : `Party aging\nAs of ${data.asOf.toISOString()}\n${(data.rows || []).map((row: any) => `${row.partyName}: AR ${row.receivable.controlBalance}; AP ${row.payable.controlBalance}`).join("\n")}`;
     } else if (input.report === "ledger") {
       data = await this.partyLedger(companyId, { ...filters, partyId: input.partyId, accountId: input.accountId });
       contentText = format === "csv"
@@ -610,7 +612,34 @@ export class ReportsService {
           for (const row of data[section] || []) rows.push({ Section: section[0].toUpperCase() + section.slice(1), Account: row.label, Amount: Number(row.amount) });
         }
       } else if (input.report === "party-aging") {
-        for (const row of data.rows || []) rows.push({ Party: row.partyName, "0-30": Number(row.buckets["0-30"]), "31-60": Number(row.buckets["31-60"]), "61-90": Number(row.buckets["61-90"]), "91+": Number(row.buckets["91+"]), Total: Number(row.total) });
+        for (const row of data.rows || []) {
+          rows.push({
+            Party: row.partyName,
+            "0-30": Number(row.buckets["0-30"]),
+            "31-60": Number(row.buckets["31-60"]),
+            "61-90": Number(row.buckets["61-90"]),
+            "91+": Number(row.buckets["91+"]),
+            Total: Number(row.total),
+            "AR not due": Number(row.receivable.totals.current),
+            "AR 1-30": Number(row.receivable.totals["1_30"]),
+            "AR 31-60": Number(row.receivable.totals["31_60"]),
+            "AR 61-90": Number(row.receivable.totals["61_90"]),
+            "AR over 90": Number(row.receivable.totals.over_90),
+            "AR undated": Number(row.receivable.totals.undated),
+            "AR unaged opening": Number(row.receivable.unagedOpeningBalance),
+            "AR control balance": Number(row.receivable.controlBalance),
+            "AR unapplied credits": Number(row.receivable.unappliedCreditTotal),
+            "AP not due": Number(row.payable.totals.current),
+            "AP 1-30": Number(row.payable.totals["1_30"]),
+            "AP 31-60": Number(row.payable.totals["31_60"]),
+            "AP 61-90": Number(row.payable.totals["61_90"]),
+            "AP over 90": Number(row.payable.totals.over_90),
+            "AP undated": Number(row.payable.totals.undated),
+            "AP unaged opening": Number(row.payable.unagedOpeningBalance),
+            "AP control balance": Number(row.payable.controlBalance),
+            "AP unapplied credits": Number(row.payable.unappliedCreditTotal)
+          });
+        }
       } else if (input.report === "ledger") {
         rows.push({ Date: "", Reference: "", Party: "", Memo: "Opening balance", Debit: "", Credit: "", Balance: Number(data.openingBalance) });
         for (const row of data.rows || []) rows.push({ Date: row.date, Reference: row.ref, Party: row.partyName, Memo: row.memo, Debit: Number(row.debit), Credit: Number(row.credit), Balance: Number(row.balance) });

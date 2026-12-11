@@ -1,5 +1,6 @@
 "use client";
 
+import { validateBalancedVoucherDraft } from "@lekhaly/core";
 import * as React from "react";
 import { getCurrencySettings } from "@/lib/store/ui";
 import PageHeader from "@/components/app/page-header";
@@ -31,7 +32,7 @@ import {
     ArrowLeft
 } from "lucide-react";
 import SearchableSelect from "@/components/app/searchable-select";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useNextVoucherNumber } from "@/hooks/use-next-voucher-number";
 
 type ReceiptLine = {
@@ -110,6 +111,10 @@ function ReceiptsBackButton({ router }: { router: ReturnType<typeof useRouter> }
 export default function ReceiptCreatePage() {
     const { preview: nextReceiptPreview } = useNextVoucherNumber("receipt");
     const router = useRouter();
+    const searchParams = useSearchParams();
+    const prefillPartyId = searchParams.get("partyId");
+    const prefillAmount = searchParams.get("amount") || "";
+    const prefillApplied = React.useRef(false);
     const [loading, setLoading] = React.useState(false);
     const [error, setError] = React.useState<string | null>(null);
 
@@ -170,6 +175,18 @@ export default function ReceiptCreatePage() {
         }).catch(console.error);
     }, []);
 
+    React.useEffect(() => {
+        if (prefillApplied.current || !prefillPartyId || !parties.length || searchParams.get("id")) return;
+        const party = parties.find((candidate) => candidate.id === prefillPartyId);
+        if (!party) return;
+        prefillApplied.current = true;
+        setLines([
+            { id: "settlement-tender", type: "dr", accountId: "", partyId: "", description: "Cash or bank received", amount: prefillAmount },
+            { id: "settlement-party", type: "cr", accountId: party.receivableAccountId || "", partyId: party.id, description: "Invoice settlement", amount: prefillAmount },
+        ]);
+        setForm((current) => ({ ...current, memo: `Settlement for ${party.name}` }));
+    }, [parties, prefillPartyId, prefillAmount, searchParams]);
+
     const ledgerOptions = React.useMemo<LedgerOption[]>(() => {
         const accs = accounts.map(a => ({
             id: a.id,
@@ -215,6 +232,11 @@ export default function ReceiptCreatePage() {
     };
 
     const onSave = async () => {
+        const validationError = validateBalancedVoucherDraft(form.date, lines, "Receipt");
+        if (validationError) {
+            setError(validationError);
+            return;
+        }
         if (!totals.balanced) {
             setError("Receipt must be balanced.");
             return;

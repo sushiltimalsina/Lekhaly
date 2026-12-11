@@ -4,7 +4,7 @@ import * as React from "react";
 import PageHeader from "@/components/app/page-header";
 import { Button } from "@lekhaly/ui";
 import { MoneyText } from "@/components/app/money";
-import { listVouchers, type VoucherType } from "@/lib/api/vouchers";
+import { listVouchers, deleteVoucherDraft, type VoucherType } from "@/lib/api/vouchers";
 import StatusBadge, { DocStatus } from "@/components/app/status-badge";
 import { useDateFormat } from "@/lib/date-format";
 import { getDateDisplay } from "@/lib/dates/display";
@@ -22,6 +22,8 @@ export default function PurchaseListPage() {
     const [loading, setLoading] = React.useState(true);
     const [data, setData] = React.useState<any[]>([]);
     const [error, setError] = React.useState<string | null>(null);
+    const [selectionMode, setSelectionMode] = React.useState(false);
+    const [selectedIds, setSelectedIds] = React.useState<string[]>([]);
     const [filters, setFilters] = React.useState({
         q: "",
         status: "all",
@@ -75,6 +77,9 @@ export default function PurchaseListPage() {
             ]
         }
     ];
+    const selectedRows = data.filter((row) => selectedIds.includes(row.id));
+    const canDeleteSelected = selectedRows.length > 0 && selectedRows.every((row) => row.status === "draft");
+    const deleteSelected = async () => { if (!canDeleteSelected || !window.confirm(`Delete ${selectedRows.length} selected draft(s)?`)) return; await Promise.all(selectedRows.map((row) => deleteVoucherDraft(row.id))); setSelectedIds([]); setSelectionMode(false); await load(); };
 
     const columnOptions = [
         { key: "date", label: "Vendor Invoice Date", defaultVisible: true },
@@ -135,6 +140,7 @@ export default function PurchaseListPage() {
                 onVisibleColumnsChange={setVisibleColumns}
                 className="border-orange-100 dark:border-orange-900/50"
             />
+            <div className="flex items-center justify-between rounded-xl border bg-card px-4 py-3 text-sm"><span>{selectionMode ? `${selectedIds.length} selected` : "Draft actions"}</span>{selectionMode ? <Button variant="outline" disabled={!canDeleteSelected} onClick={() => void deleteSelected()} className="text-red-600">Delete Selected Drafts</Button> : <Button variant="outline" onClick={() => setSelectionMode(true)} className="text-red-600">Delete Drafts</Button>}</div>
 
             <div className="overflow-hidden rounded-[28px] border border-slate-200 bg-white shadow-xl shadow-slate-200/40 dark:border-slate-800 dark:bg-slate-950 dark:shadow-none">
                 {loading && data.length === 0 ? (
