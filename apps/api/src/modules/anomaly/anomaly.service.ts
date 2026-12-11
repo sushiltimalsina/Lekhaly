@@ -79,15 +79,29 @@ export class AnomalyService {
   }
 
   async dashboard(user: AuthUser) {
-    const [total, pending, high, dismissed, resolved, recent] = await Promise.all([
-      this.prisma.anomalyAlert.count({ where: { companyId: user.companyId } }),
-      this.prisma.anomalyAlert.count({ where: { companyId: user.companyId, status: "pending" } }),
-      this.prisma.anomalyAlert.count({ where: { companyId: user.companyId, severity: "high" } }),
-      this.prisma.anomalyAlert.count({ where: { companyId: user.companyId, status: "dismissed" } }),
-      this.prisma.anomalyAlert.count({ where: { companyId: user.companyId, status: "resolved" } }),
-      this.prisma.anomalyAlert.findMany({ where: { companyId: user.companyId }, include: { voucher: true }, orderBy: { detectedAt: "desc" }, take: 50 })
-    ]);
-    return { totalAnalyzed: total, anomaliesFlagged: total, highPriority: high, pendingReviews: pending, dismissed, resolved, alerts: recent };
+    return this.prisma.$transaction(async (tx) => {
+      const model = await tx.anomalyModel.findFirst({
+        where: { companyId: user.companyId, status: { in: ["active", "trained"] } },
+        orderBy: [{ status: "asc" }, { version: "desc" }],
+        select: { id: true, version: true, status: true, trainingRows: true, trainingPeriodStart: true, trainingPeriodEnd: true }
+      });
+      const where = { companyId: user.companyId, modelId: model?.id ?? null };
+      const [groups, alerts] = await Promise.all([
+        tx.anomalyAlert.groupBy({ by: ["status", "severity"], where, _count: { _all: true } }),
+        tx.anomalyAlert.findMany({
+          where, include: { voucher: true }, orderBy: [{ detectedAt: "desc" }, { id: "asc" }], take: 50
+        })
+      ]);
+      const count = (filter: (group: (typeof groups)[number]) => boolean) =>
+        groups.reduce((total, group) => total + (filter(group) ? group._count._all : 0), 0);
+      return {
+        model, totalAnalyzed: model?.trainingRows ?? null, anomaliesFlagged: count(() => true),
+        highPriority: count((group) => group.severity === "high"),
+        pendingReviews: count((group) => group.status === "pending"),
+        dismissed: count((group) => group.status === "dismissed"),
+        resolved: count((group) => group.status === "resolved"), alerts
+      };
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
   }
 
   async review(user: AuthUser, alertId: string, input: { status: "legitimate" | "dismissed" | "escalated" | "resolved"; notes?: string }) {

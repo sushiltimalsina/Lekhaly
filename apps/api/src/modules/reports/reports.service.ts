@@ -5,6 +5,7 @@ import { bsFiscalYearRange, getCurrentBsDate, resolveAdDate } from "../../common
 import { OutboxService } from "../outbox/outbox.service";
 import { PartiesService } from "../parties/parties.service";
 import * as XLSX from "xlsx";
+import { encodeReportPdf } from "./report-pdf-export";
 
 type ReportFilters = { from?: Date; fromBs?: string; to?: Date; toBs?: string };
 type PartyAgingFilters = ReportFilters & { asOf?: Date; asOfBs?: string };
@@ -767,6 +768,9 @@ export class ReportsService {
       const workbook = XLSX.utils.book_new();
       XLSX.utils.book_append_sheet(workbook, XLSX.utils.json_to_sheet(rows), "Report");
       contentBase64 = XLSX.write(workbook, { type: "base64", bookType: "xlsx" });
+    } else if (format === "pdf") {
+      const file = await encodeReportPdf("Lekhaly Report", contentText.split("\n"));
+      contentBase64 = file.contentBase64;
     } else {
       contentBase64 = Buffer.from(contentText, "utf8").toString("base64");
     }

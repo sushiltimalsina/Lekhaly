@@ -392,7 +392,14 @@ describe("PartiesService", () => {
     expect(result.receivable.controlBalance.toString()).toBe("75");
     expect(prisma.invoice.findMany).toHaveBeenCalledWith(expect.objectContaining({
       where: expect.objectContaining({
-        voucher: { is: { companyId: "company-1", status: "posted", voucherDate: { lt: new Date("2026-12-07T18:15:00.000Z") } } }
+        voucher: { is: expect.objectContaining({
+          companyId: "company-1",
+          voucherDate: { lt: new Date("2026-12-07T18:15:00.000Z") },
+          reversals: { none: {
+            companyId: "company-1", status: "posted", voucherType: "reversal",
+            voucherDate: { lt: new Date("2026-12-07T18:15:00.000Z") }
+          } }
+        }) }
       })
     }));
   });
@@ -514,11 +521,15 @@ describe("PartiesService", () => {
     });
 
     expect(prisma.voucherLine.findMany).toHaveBeenNthCalledWith(1, expect.objectContaining({
-      where: expect.objectContaining({ voucher: { status: "posted", voucherDate: { lt: new Date("2026-12-07T08:00:00Z") } } })
+      where: expect.objectContaining({ voucher: expect.objectContaining({
+        companyId: "company-1", voucherDate: { lt: new Date("2026-12-07T08:00:00Z") }
+      }) })
     }));
     expect(prisma.voucherLine.findMany).toHaveBeenNthCalledWith(2, expect.objectContaining({
       where: expect.objectContaining({
-        voucher: { status: "posted", voucherDate: { gte: new Date("2026-12-07T08:00:00Z"), lt: new Date("2026-12-08T08:00:00Z") } }
+        voucher: expect.objectContaining({
+          companyId: "company-1", voucherDate: { gte: new Date("2026-12-07T08:00:00Z"), lt: new Date("2026-12-08T08:00:00Z") }
+        })
       })
     }));
   });

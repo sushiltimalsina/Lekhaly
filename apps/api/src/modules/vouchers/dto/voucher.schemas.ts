@@ -81,11 +81,11 @@ export const CreateVoucherDraftSchema = VoucherDraftBaseSchema.superRefine((data
     ctx.addIssue({ code: "custom", message: "Party is not allowed for this voucher type", path: ["partyId"] });
   }
   data.lines.forEach((line, index) => {
-    const partyAccountCanBeResolved = ["payment", "receipt"].includes(data.voucherType) && Boolean(line.partyId) && !line.itemId;
+    const partyAccountCanBeResolved = ["payment", "receipt", "purchase"].includes(data.voucherType) && Boolean(line.partyId) && !line.itemId;
     if (!line.accountId && !partyAccountCanBeResolved) {
       ctx.addIssue({
         code: "custom",
-        message: "Account is required unless a payment or receipt line is linked to a party",
+        message: "Account is required unless this line resolves to a party control account",
         path: ["lines", index, "accountId"]
       });
     }

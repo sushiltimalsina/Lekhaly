@@ -1,21 +1,117 @@
-import { Controller, Get, Param, Query } from "@nestjs/common";
-import { CurrentUser, RequirePerm } from "../../common/auth/auth.decorator";
+import { Body, Controller, Get, Param, Post, Query } from "@nestjs/common";
+import { Audit } from "../../common/audit/audit.decorator";
+import { CurrentUser, RequirePerm, RequireStep } from "../../common/auth/auth.decorator";
 import type { AuthUser } from "../../common/auth/auth.types";
 import { ZodValidationPipe } from "../../common/zod/zod.pipe";
 import { CashFlowReportService } from "./cash-flow-report.service";
 import {
-  AccountSummaryQuerySchema, CashFlowQuerySchema, LedgerBookQuerySchema, LedgerBookSchema, RegisterSchema,
-  VoucherRegisterQuerySchema
+  AccountSummaryQuerySchema, AuditReportQuerySchema, CashFlowExportSchema, CashFlowQuerySchema, ControlReportSchema,
+  LedgerBookQuerySchema, LedgerBookSchema, RegisterSchema, ReportPageSchema,
+  PartyReportQuerySchema, PurchaseReportSchema, ReconciliationStatementQuerySchema, ReportingPeriodSchema, SalesReportSchema, SalesReportQuerySchema,
+  StatementIdSchema, StockReportSchema, StockReportQuerySchema, VoucherRegisterQuerySchema
 } from "./dto/operations-report.schemas";
 import type {
-  AccountSummaryQuery, CashFlowQuery, LedgerBook, LedgerBookQuery, VoucherRegister, VoucherRegisterQuery
+  AccountSummaryQuery, AuditReportQuery, CashFlowExportQuery, CashFlowQuery, ControlReport, LedgerBook, LedgerBookQuery,
+  PartyReportQuery, PurchaseReport, ReportPageQuery, ReportingPeriodQuery, SalesReport, SalesReportQuery, StockReport, StockReportQuery,
+  VoucherRegister, VoucherRegisterQuery
 } from "./dto/operations-report.schemas";
 import { OperationsReportsService } from "./operations-reports.service";
+import { SalesReportsService } from "./sales-reports.service";
+import { PurchaseReportsService } from "./purchase-reports.service";
+import { VatReconciliationReportService } from "./vat-reconciliation-report.service";
+import { StockReportsService } from "./stock-reports.service";
+import { PartyReportsService } from "./party-reports.service";
+import { ControlReportsService } from "./control-reports.service";
 
 @Controller("reports")
 @RequirePerm("reports.view")
 export class OperationsReportsController {
-  constructor(private readonly operations: OperationsReportsService, private readonly cashFlow: CashFlowReportService) {}
+  constructor(
+    private readonly operations: OperationsReportsService, private readonly cashFlow: CashFlowReportService,
+    private readonly sales: SalesReportsService, private readonly purchases: PurchaseReportsService,
+    private readonly vat: VatReconciliationReportService, private readonly stock: StockReportsService,
+    private readonly parties: PartyReportsService, private readonly controls: ControlReportsService
+  ) {}
+
+  @Get("voucher-controls/:report")
+  voucherControls(
+    @CurrentUser() user: AuthUser,
+    @Param("report", new ZodValidationPipe(ControlReportSchema)) report: ControlReport,
+    @Query(new ZodValidationPipe(ReportPageSchema)) query: ReportPageQuery
+  ) {
+    return this.controls.voucherCandidates(user.companyId, report, query);
+  }
+
+  @Get("modified-draft-history")
+  @RequirePerm("reports.view", "settings.security")
+  modifiedDraftHistory(
+    @CurrentUser() user: AuthUser,
+    @Query(new ZodValidationPipe(AuditReportQuerySchema)) query: AuditReportQuery
+  ) {
+    return this.controls.modifiedDrafts(user.companyId, query);
+  }
+
+  @Get("party-reconciliation/:partyId")
+  partyReconciliation(
+    @CurrentUser() user: AuthUser,
+    @Param("partyId", new ZodValidationPipe(StatementIdSchema)) partyId: string,
+    @Query(new ZodValidationPipe(PartyReportQuerySchema)) query: PartyReportQuery
+  ) {
+    return this.parties.reconciliation(user, partyId, query);
+  }
+
+  @Get("related-parties")
+  relatedParties(
+    @CurrentUser() user: AuthUser,
+    @Query(new ZodValidationPipe(PartyReportQuerySchema)) query: PartyReportQuery
+  ) {
+    return this.parties.relatedParties(user, query);
+  }
+
+  @Get("bank-reconciliation/:statementId")
+  @RequirePerm("reports.view", "masters.read")
+  bankReconciliation(
+    @CurrentUser() user: AuthUser,
+    @Param("statementId", new ZodValidationPipe(StatementIdSchema)) statementId: string,
+    @Query(new ZodValidationPipe(ReconciliationStatementQuerySchema)) query: ReportPageQuery
+  ) {
+    return this.operations.bankReconciliation(user.companyId, statementId, query);
+  }
+
+  @Get("stock/:report")
+  stockReport(
+    @CurrentUser() user: AuthUser,
+    @Param("report", new ZodValidationPipe(StockReportSchema)) report: StockReport,
+    @Query(new ZodValidationPipe(StockReportQuerySchema)) query: StockReportQuery
+  ) {
+    return this.stock.run(user.companyId, report, query);
+  }
+
+  @Get("vat-reconciliation")
+  vatReconciliation(
+    @CurrentUser() user: AuthUser,
+    @Query(new ZodValidationPipe(ReportingPeriodSchema)) query: ReportingPeriodQuery
+  ) {
+    return this.vat.run(user.companyId, query);
+  }
+
+  @Get("sales/:report")
+  salesReport(
+    @CurrentUser() user: AuthUser,
+    @Param("report", new ZodValidationPipe(SalesReportSchema)) report: SalesReport,
+    @Query(new ZodValidationPipe(SalesReportQuerySchema)) query: SalesReportQuery
+  ) {
+    return this.sales.run(user.companyId, report, query);
+  }
+
+  @Get("purchases/:report")
+  purchaseReport(
+    @CurrentUser() user: AuthUser,
+    @Param("report", new ZodValidationPipe(PurchaseReportSchema)) report: PurchaseReport,
+    @Query(new ZodValidationPipe(VoucherRegisterQuerySchema)) query: VoucherRegisterQuery
+  ) {
+    return this.purchases.run(user.companyId, report, query);
+  }
 
   @Get("ledger-books/:book")
   ledgerBook(
@@ -65,5 +161,16 @@ export class OperationsReportsController {
     @Query(new ZodValidationPipe(CashFlowQuerySchema)) query: CashFlowQuery
   ) {
     return this.cashFlow.statement(user.companyId, query);
+  }
+
+  @Post("cash-flow/export")
+  @Audit({ entityType: "report_export" })
+  @RequirePerm("reports.view", "export.pdf")
+  @RequireStep("sensitive")
+  exportCashFlow(
+    @CurrentUser() user: AuthUser,
+    @Body(new ZodValidationPipe(CashFlowExportSchema)) { format, ...query }: CashFlowExportQuery
+  ) {
+    return this.cashFlow.export(user.companyId, query, format);
   }
 }

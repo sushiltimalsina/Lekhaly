@@ -20,6 +20,8 @@ const sourceSelect = {
   id: true, voucherNumber: true, voucherDate: true, voucherDateBs: true, voucherType: true, status: true,
   referenceNo: true, memo: true, postedAt: true, voidedAt: true, reversalOfVoucherId: true,
   originalPurchaseId: true, vendorInvoiceNo: true,
+  documentCurrency: true, documentExchangeRate: true,
+  reversalOfVoucher: { select: { companyId: true, documentCurrency: true, documentExchangeRate: true } },
   invoice: { select: { id: true, companyId: true, invoiceNo: true, originalInvoiceId: true } },
   party: { select: { id: true, companyId: true, name: true } },
   reversals: { where: { status: "posted", voucherType: "reversal" }, select: { id: true, companyId: true } }
@@ -44,9 +46,12 @@ function net(movement?: Movement) {
 }
 
 function sourceReference(source: Source, period: ReportingPeriod) {
-  const { invoice, party, reversals, ...voucher } = source;
+  const { invoice, party, reversals, reversalOfVoucher, ...voucher } = source;
+  const original = reversalOfVoucher?.companyId === period.companyId ? reversalOfVoucher : null;
   return {
     ...voucher,
+    documentCurrency: original?.documentCurrency ?? voucher.documentCurrency ?? period.currency,
+    documentExchangeRate: original?.documentExchangeRate ?? voucher.documentExchangeRate,
     accountingDate: accountingDateLabel(voucher.voucherDate, period.timezone),
     reversalVoucherId: reversals.find((entry) => entry.companyId === period.companyId)?.id ?? null,
     invoiceId: invoice?.companyId === period.companyId ? invoice.id : null,
@@ -60,6 +65,64 @@ function sourceReference(source: Source, period: ReportingPeriod) {
 @Injectable()
 export class OperationsReportsService {
   constructor(private readonly prisma: PrismaService) {}
+
+  async bankReconciliation(companyId: string, statementId: string, query: ReportPageQuery) {
+    return this.prisma.$transaction(async (db) => {
+      const statement = await db.bankStatement.findFirst({
+        where: { id: statementId, companyId, bankAccount: { companyId, account: { companyId } } },
+        select: { id: true, periodFrom: true, periodTo: true, openingBalance: true, closingBalance: true,
+          bankAccount: { select: { id: true, bankName: true, accountId: true } } }
+      });
+      if (!statement) throw new NotFoundException("Bank statement not found");
+      const dates = await resolveReportingPeriod(db, companyId, {
+        from: statement.periodFrom.toISOString().slice(0, 10), to: statement.periodTo.toISOString().slice(0, 10)
+      });
+      const history = postedVoucherWhere(companyId);
+      const lines = { companyId, statementId };
+      const ledger = { companyId, accountId: statement.bankAccount.accountId };
+      const [total, bankRows, movement, opening, inPeriod] = await Promise.all([
+        db.bankStatementLine.count({ where: lines }),
+        db.bankStatementLine.findMany({
+          where: lines, ...windowFor(query), orderBy: [{ date: "asc" }, { id: "asc" }],
+          select: { id: true, date: true, dateBs: true, description: true, debitCredit: true, amount: true,
+            reference: true, currency: true, matchedVoucher: { select: { id: true, companyId: true } },
+            matchedLine: { select: { id: true, companyId: true } } }
+        }),
+        db.bankStatementLine.groupBy({
+          by: ["debitCredit", "currency"], where: lines, _sum: { amount: true }, _count: { _all: true }
+        }),
+        db.voucherLine.aggregate({
+          where: { ...ledger, voucher: { AND: [history, accountingDateWhere(dates, true)] } }, _sum: amounts
+        }),
+        db.voucherLine.aggregate({
+          where: { ...ledger, voucher: { AND: [history, accountingDateWhere(dates)] } }, _sum: amounts
+        })
+      ]);
+      const comparable = movement.every((row) =>
+        row.currency === dates.currency && ["debit", "credit"].includes(row.debitCredit));
+      const ledgerOpening = net(opening._sum);
+      const ledgerMovement = net(inPeriod._sum);
+      const ledgerClosing = ledgerOpening.add(ledgerMovement);
+      const bankMovement = comparable ? movement.reduce((sum, row) =>
+        row.debitCredit === "credit" ? sum.add(row._sum.amount ?? zero) : sum.sub(row._sum.amount ?? zero), zero) : null;
+      return {
+        metadata: reportingMetadata(dates), statementId, bankAccount: statement.bankAccount,
+        statement: { openingBalance: statement.openingBalance, closingBalance: statement.closingBalance,
+          movement: bankMovement, arithmeticDifference: bankMovement === null ? null
+            : statement.closingBalance.sub(statement.openingBalance.add(bankMovement)) },
+        ledger: { openingBalance: ledgerOpening, movement: ledgerMovement, closingBalance: ledgerClosing },
+        closingDifference: comparable && total > 0 ? statement.closingBalance.sub(ledgerClosing) : null,
+        rows: bankRows.map(({ matchedVoucher, matchedLine, ...row }) => ({
+          ...row, matchedVoucherId: matchedVoucher?.companyId === companyId ? matchedVoucher.id : null,
+          matchedLineId: matchedLine?.companyId === companyId ? matchedLine.id : null
+        })),
+        statementMovementByCurrency: movement.map((row) => ({
+          currency: row.currency, side: row.debitCredit, amount: row._sum.amount ?? zero, count: row._count._all
+        })).sort((a, b) => a.currency.localeCompare(b.currency) || a.side.localeCompare(b.side)),
+        pagination: paginate(query, total)
+      };
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
+  }
 
   async ledgerBook(companyId: string, book: LedgerBook, query: LedgerBookQuery) {
     if (book === "account" && !query.accountId) throw new BadRequestException("accountId is required");
@@ -209,10 +272,17 @@ export class OperationsReportsService {
       const history: Prisma.VoucherWhereInput = register === "unposted"
         ? { status: { in: ["draft", "pending_post"] }, postedAt: null }
         : postedVoucherWhere(companyId);
+      const foreignSource: Prisma.VoucherWhereInput = {
+        companyId, voucherType: { not: "reversal" },
+        documentCurrency: { not: period.currency }
+      };
+      const foreign: Prisma.VoucherWhereInput[] = register === "foreign-currency"
+        ? [{ OR: [foreignSource, { voucherType: "reversal", reversalOfVoucher: foreignSource }] }]
+        : register === "exchange-rate-history" ? [foreignSource] : [];
       const where: Prisma.VoucherWhereInput = {
         companyId, partyId: query.partyId, voucherType,
         status: register === "voided" ? "void" : undefined,
-        AND: [history, accountingDateWhere(period)]
+        AND: [history, accountingDateWhere(period), ...foreign]
       };
       const [vouchers, total, totals] = await Promise.all([
         db.voucher.findMany({

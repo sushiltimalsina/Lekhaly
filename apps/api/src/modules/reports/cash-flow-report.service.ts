@@ -3,6 +3,8 @@ import { Prisma } from "@prisma/client";
 import type { CoaControlPurpose, VoucherType } from "@prisma/client";
 import { PrismaService } from "../../common/prisma/prisma.service";
 import type { CashFlowQuery } from "./dto/operations-report.schemas";
+import { encodeReportTable } from "./report-table-export";
+import { encodeReportPdf } from "./report-pdf-export";
 import {
   accountingDateLabel, accountingDateWhere, postedVoucherWhere, reportingMetadata, resolveReportingPeriod
 } from "./reporting-period";
@@ -63,7 +65,7 @@ function classifyMovements(
 export class CashFlowReportService {
   constructor(private readonly prisma: PrismaService) {}
 
-  async statement(companyId: string, query: CashFlowQuery) {
+  async statement(companyId: string, query: CashFlowQuery, exportAll = false) {
     return this.prisma.$transaction(async (db) => {
       const period = await resolveReportingPeriod(db, companyId, query);
       const accountMapping = new Map<string, Activity>();
@@ -84,18 +86,47 @@ export class CashFlowReportService {
         if (count !== accountMapping.size) throw new NotFoundException("Cash flow counterpart account not found");
       }
 
-      const current = await this.calculate(db, period, query, accountMapping);
+      const current = await this.calculate(db, period, query, accountMapping, exportAll);
       const comparison = query.compareFrom || query.compareTo || query.compareFromBs || query.compareToBs
         ? await this.calculate(db, await resolveReportingPeriod(db, companyId, {
             from: query.compareFrom, to: query.compareTo, fromBs: query.compareFromBs, toBs: query.compareToBs
-          }), query, accountMapping)
+          }), query, accountMapping, exportAll)
         : null;
       return { method: "direct", ...current, comparison };
     }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead, timeout: 20_000 });
   }
 
+  async export(companyId: string, query: CashFlowQuery, format: "csv" | "xlsx" | "pdf") {
+    const result = await this.statement(companyId, query, true);
+    const reports = result.comparison ? [["Current", result], ["Comparison", result.comparison]] as const : [["Current", result]] as const;
+    const table = reports.flatMap(([period, report]) => [
+      ["Period", period, "Company", report.metadata.companyName, "Currency", report.metadata.currency],
+      ["From", report.metadata.from, "To", report.metadata.to, "Timezone", report.metadata.timezone],
+      ["Opening cash", report.openingCash],
+      ...Object.entries(report.totals).map(([category, amount]) => [category, amount]),
+      ["Net movement", report.netMovement],
+      ["Closing cash", report.closingCash],
+      ["Reconciliation difference", report.reconciliationDifference],
+      ["Classification exceptions", report.exceptionCount, "Internal transfers", report.internalTransferCount],
+      ["Accounting date", "Voucher", "Voucher ID", "Type", "Reversal of", "Category", "Amount", "Exception"],
+      ...report.rows.flatMap((row) => row.allocations.map((allocation) => [
+        row.accountingDate, row.voucherNumber, row.voucherId, row.voucherType, row.reversalOfVoucherId,
+        allocation.category, allocation.amount, row.exception
+      ])),
+      []
+    ]);
+    const file = format === "pdf"
+      ? await encodeReportPdf("Cash Flow Statement", table.map((row) => row.map((cell) =>
+        cell instanceof Prisma.Decimal ? cell.toFixed(2) : cell ?? "").join(" | ")))
+      : encodeReportTable(format, table);
+    return {
+      report: "cash-flow", format, fileName: `cash-flow-${result.metadata.to ?? "open-end"}.${format}`,
+      metadata: result.metadata, ...file
+    };
+  }
+
   private async calculate(
-    db: Prisma.TransactionClient, period: ReportingPeriod, query: CashFlowQuery, mapping: Map<string, Activity>
+    db: Prisma.TransactionClient, period: ReportingPeriod, query: CashFlowQuery, mapping: Map<string, Activity>, exportAll: boolean
   ) {
     const { companyId } = period;
     const history = postedVoucherWhere(companyId);
@@ -167,7 +198,7 @@ export class CashFlowReportService {
     return {
       metadata: reportingMetadata(period), totals, openingCash, netMovement, classifiedNetMovement,
       closingCash: openingCash.add(ledgerMovement), reconciliationDifference: ledgerMovement.sub(netMovement),
-      exceptionCount, internalTransferCount, rows: detail.slice(offset, offset + query.pageSize),
+      exceptionCount, internalTransferCount, rows: exportAll ? detail : detail.slice(offset, offset + query.pageSize),
       pagination: { page: query.page, pageSize: query.pageSize, total: detail.length }
     };
   }

@@ -3,6 +3,7 @@ import { Prisma } from "@prisma/client";
 import { companyDateExclusiveCutoff } from "../../common/date/company-date-boundary";
 import { adToBsDate, bsFiscalYearRange, bsToAdDate } from "../../common/date/nepali-date";
 import type { ReportingPeriodQuery } from "./dto/operations-report.schemas";
+export { postedVoucherWhere } from "../../common/transactions/reporting-history";
 
 export const dateLabel = (date: Date) => date.toISOString().slice(0, 10);
 const parseDateLabel = (label: string) => new Date(`${label}T00:00:00.000Z`);
@@ -99,42 +100,32 @@ export function reportingMetadata({ start, end, ...metadata }: ReportingPeriod) 
   return metadata;
 }
 
-export function accountingDateWhere(period: ReportingPeriod, opening = false): Prisma.VoucherWhereInput {
+type DatePredicate = {
+  voucherDate?: Date | Prisma.DateTimeFilter;
+  date?: Date | Prisma.DateTimeFilter;
+  NOT?: DatePredicate;
+  OR?: DatePredicate[];
+};
+
+export function reportDateWhere(field: "voucherDate" | "date", period: ReportingPeriod, opening = false): DatePredicate {
   const { from, to, start, end } = period;
   const midnightFrom = from ? parseDateLabel(from) : undefined;
   const midnightAfterTo = to ? new Date(parseDateLabel(to).getTime() + 86_400_000) : undefined;
+  const on = (filter: Date | Prisma.DateTimeFilter): DatePredicate => ({ [field]: filter });
   if (opening) {
     if (!start) throw new Error("Opening balance requires a period start");
     return {
-      voucherDate: { lt: start },
-      ...(midnightFrom && midnightFrom < start ? { NOT: { voucherDate: midnightFrom } } : {})
+      ...on({ lt: start }),
+      ...(midnightFrom && midnightFrom < start ? { NOT: on(midnightFrom) } : {})
     };
   }
-  const range: Prisma.VoucherWhereInput = {
-    voucherDate: { gte: start, lt: end },
-    ...(midnightAfterTo && end && midnightAfterTo < end ? { NOT: { voucherDate: midnightAfterTo } } : {})
+  const range = {
+    ...on({ gte: start, lt: end }),
+    ...(midnightAfterTo && end && midnightAfterTo < end ? { NOT: on(midnightAfterTo) } : {})
   };
-  return midnightFrom && start && midnightFrom < start ? { OR: [range, { voucherDate: midnightFrom }] } : range;
+  return midnightFrom && start && midnightFrom < start ? { OR: [range, on(midnightFrom)] } : range;
 }
 
-export function postedVoucherWhere(companyId: string): Prisma.VoucherWhereInput {
-  return {
-    companyId,
-    OR: [
-      {
-        voucherType: { not: "reversal" },
-        reversalOfVoucherId: null,
-        OR: [{ status: "posted" }, { status: "void", postedAt: { not: null } }]
-      },
-      {
-        voucherType: "reversal",
-        status: "posted",
-        reversalOfVoucher: {
-          companyId,
-          voucherType: { not: "reversal" },
-          OR: [{ status: "posted" }, { status: "void", postedAt: { not: null } }]
-        }
-      }
-    ]
-  };
+export function accountingDateWhere(period: ReportingPeriod, opening = false): Prisma.VoucherWhereInput {
+  return reportDateWhere("voucherDate", period, opening);
 }

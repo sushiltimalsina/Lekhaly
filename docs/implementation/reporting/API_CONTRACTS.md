@@ -11,7 +11,7 @@ All paths use the `/v1` prefix. Company scope comes from the authenticated JWT. 
 | B00.05–06 | GET `/reports/ledger` | `reports.view` | `accountId` and/or `partyId`, optional AD/BS period. Returns `openingBalance`, `rows` and closing `balance`; dates, references, debit/credit and running balance per line. Unpaginated. |
 | B00.06 | GET `/reports/party-aging` | `reports.view` | `asOf`/`asOfBs`, with `to`/`toBs` fallback. Returns `asOf`, party `rows`, aggregate `receivable` and `payable`; each side includes due-date buckets, unaged opening and control balance. Legacy net buckets are present. |
 | B00.06 | GET `/parties/:id/statement`, `/parties/:id/aging` | `reports.view` | Existing party statement and separate AR/AP as-of engine. Use aging side data for exposure and undated/opening balances. |
-| B00.05–06 | GET `/vouchers` and `/vouchers/:id` | `voucher.read` | Operational listing/detail. Voucher service also has settlement and advance history. Voucher listing is distinct from historical inclusion in a GL period. |
+| B00.05–06 | GET `/vouchers` and `/vouchers/:id` | `voucher.preview` | Operational listing/detail. Voucher service also has settlement and advance history. Voucher listing is distinct from historical inclusion in a GL period. |
 | B00.07 | GET `/inventory/report`, `/inventory/stock-aging`, `/inventory/valuation`, `/inventory/batch-lots`, `/inventory/serials`, `/inventory/serial-movements`, `/inventory/reorder-suggestions`, `/inventory/tracked-stock` | `masters.read` | Existing inventory report surfaces. Current snapshots and reconstructed period results need separate acceptance before historical use. |
 | B00.07 | GET `/inventory/goods-receipts`, `/inventory/dispatches`, `/inventory/reservations`, `/inventory/period-closes`, `/inventory/movement-approvals` | `masters.read` | Existing operational sources for physical inventory and period status. |
 | B00.08 | GET `/taxes/reports/vat`, `/taxes/reports/vat/summary` | `reports.view` | Posted VAT records and aggregate totals. Separate regulatory layout and statutory cancellation acceptance remain open. |
@@ -54,3 +54,69 @@ Cash accounts use the configured COA cash and bank purposes. Operational trading
 ```
 
 Frontend consumers should use these figures for the direct cash flow display. Backend tests and export availability are recorded in [BACKEND_VERIFICATION.md](BACKEND_VERIFICATION.md).
+
+## Revision 2 · Sales, purchase, stock and VAT reports
+
+These GET endpoints use the Revision 1 period, pagination, tenancy and error conventions. They require `reports.view`. Decimal values are JSON strings. Exports are available only on the cash flow endpoint described below.
+
+| Tasks | Endpoint | Values and optional filters |
+| --- | --- | --- |
+| B03.01/.02/.06–.11, B11.06 | `/reports/sales/:report` | `register`, `returns`, `by-customer`, `by-product`, `by-category`, `monthly`, `discounts`, `profitability`. Optional `partyId`. |
+| B04.01/.02/.05–.07/.09, B04.11 supporting data | `/reports/purchases/:report` | `register`, `returns`, `by-supplier`, `by-product`, `by-category`, `price-analysis`, `imports`. Optional `partyId`. |
+| B06.01/.02/.05–.08 | `/reports/stock/:report` | `summary`, `ledger`, `warehouse`, `movement`, `adjustments`, `transfers`. Optional `itemId` and `warehouseId`. |
+| B07.10, B10.13 | `/reports/vat-reconciliation` | Period parameters only. Returns whole-period totals and account detail. |
+
+Sales and purchase endpoints return `metadata`, `report`, `rows`, `pagination` and `incompleteDocuments`. A selection over 10,000 vouchers returns 422. A document's original posting appears on its accounting date, and a valid linked reversal shows a signed inverse on its accounting date with its original reference. Each register includes source IDs, numbers, accounting dates, nullable customer/supplier references and ledger status.
+
+- Sales return `totalsByCurrency`, containing gross sales, returns, discounts, other deductions, additions, net sales excluding tax, recorded tax, billed total, base-currency posted income and posted COGS. Discounts use sundries mapped to a contra income account. Gross profit uses base-currency ledger amounts and is nullable when tracked sales documents lack a cost posting. Monthly grouping uses AD months. Item/category amounts exclude unallocated document sundries. Categories omit quantity totals across different units.
+- Purchases return `totals` in the company's base currency over documented item lines. This includes net item cost, purchases, returns, recoverable and non-recoverable VAT, excluding separate landed cost allocations. The registers also expose source document currency and rate, supplier references, orders, goods receipts, return stock mode and item lines. Price analysis uses weighted posted item value per recorded quantity and returns nullable `averageUnitCost`. Imports expose recorded customs declarations and dates. Duty amounts require a separate persisted source.
+- Stock returns exact recorded quantities. `summary` groups by item and `warehouse` groups by item and warehouse. Rows retain `openingQty`, `qtyIn`, `qtyOut` and `closingQty`. Movement rows include stored `rate`, `amount`, batch/lot/expiry, source document type/ID/line ID, voucher ID and warehouse/bin. The amount is the recorded movement amount. Quantity totals are returned for explicit item filters on movement views, with `totals: null` for multi-item aggregates. Source-tagged movements support adjustment and transfer filters.
+- VAT reconciliation returns `sales` and `purchases` with `registerVat`, `ledgerVat`, `difference`, `registerRows`, `reversalRows` and `taxableAmountAcrossTaxCodes`. Account `rows` show sides, debits and credits. `reconciled` requires both differences to be zero and no ambiguous account. The method compares persisted VAT activity and its accounting reversals to movement on configured tax GL accounts. Unmapped activity, legacy vouchers without register rows, manual VAT adjustments and settlement entries may create differences. The taxable sum can contain a tax base for each configured tax code. This accounting report has no statutory filing or cancellation effect.
+
+```json
+{"report":"profitability","totalsByCurrency":[{"currency":"NPR","grossSales":"100","netSales":"100","tax":"13","billed":"113","postedRevenue":"100","postedCostOfSales":"55","grossProfit":"45"}]}
+```
+
+## Revision 2 · Bank statement reconciliation
+
+`GET /reports/bank-reconciliation/:statementId` (B02.17) requires `reports.view` and `masters.read`. The UUID selects a company-owned statement, with 404 for a missing or out-of-company statement. `page` and `pageSize` apply to statement lines. Period and currency metadata follow the statement and company. `statement` and `ledger` provide opening, movement and closing amounts. Bank credits increase cash and bank debits decrease it. `closingDifference` is statement closing minus GL closing and is null when currency or direction prevents direct comparison, or when no statement lines identify the currency. `statementMovementByCurrency` exposes imported counts and amounts. Nullable match IDs link stored matches to the existing reconciliation workflow. A zero difference alone does not validate each line's match.
+
+```json
+{"statement":{"openingBalance":"0","movement":"13.5","closingBalance":"13.5","arithmeticDifference":"0"},"ledger":{"openingBalance":"0","movement":"13.5","closingBalance":"13.5"},"closingDifference":"0"}
+```
+
+## Revision 2 · Cash flow export
+
+`POST /reports/cash-flow/export` (B09.13, B15) takes the same period, comparison and classification inputs as the GET report, plus required `format: "csv" | "xlsx"`. It requires `reports.view`, `export.pdf`, and a sensitive step-up token. It responds 201 with `report`, `format`, `fileName`, `metadata`, `contentType` and `contentBase64`. The export includes the entire selected periods up to the same voucher limits, independent of the pagination input. It includes company and currency, totals, reconciliation, exception counts and detail allocations. Currency values retain two decimal places. CSV text uses formula-prefix escaping. XLSX writes literal text cells, including exact decimal strings.
+
+## Revision 2 · Historical party aging, recorded FX and anomaly counts
+
+- Existing `GET /parties/:id/aging`, `/parties/:id/statement` and aggregate `/reports/party-aging` retain their response shape. Aging documents are evaluated up to the requested cutoff, and GL control/statement balances include original postings and effective reversals. For historic data, settlement allocation dating continues to follow the existing posting-date convention.
+- `GET /reports/voucher-registers/foreign-currency` and `/exchange-rate-history` under the same voucher-register prefix use standard company and period filters (B14.01/.03). The foreign-currency register includes original events and their reversals with the source document currency and recorded rate. Rate history includes originals only. Debit/credit are posted base currency, and source-currency line amounts are not reconstructed.
+- `GET /anomalies/dashboard` retains `reports.view` and adds nullable `model`. Counts match the active model, or the latest completed training model when no model is active. `totalAnalyzed` is the model's stored sample count, or null when only model-less alerts exist. Alert counts summarize the same scope as the returned alerts. Alerts are review indicators.
+
+Verification results and commit references are maintained in [BACKEND_VERIFICATION.md](BACKEND_VERIFICATION.md) and [BACKEND_LOG.md](BACKEND_LOG.md).
+
+## Revision 3 · Landed cost, party control and audit
+
+- `GET /reports/purchases/landed-cost` (B04.10, B06.26) requires `reports.view`. It uses the shared AD/BS period, page filters and optional supplier `partyId`. Period dates apply to company-local allocation creation timestamps. Each row contains the allocation ID, amount and timestamp, expense voucher reference and target purchase line with its voucher reference. `totals.allocatedAmount` is the full filtered sum. The report describes persisted allocations and keeps them separate from posted purchase item cost.
+- `GET /reports/party-reconciliation/:partyId` (B05.17/.19, B10.11) requires `reports.view`. Select an optional `asOf` or `asOfBs`; both must match if supplied. The default is today's company-local date. An out-of-company party returns 404. Each AR/AP side reports due buckets, document balance, unaged opening, unapplied document credit, subledger balance, GL control balance and their difference. `credit` combines the current configured limit with as-of positive AR exposure. A negative available credit indicates an exceeded limit. Unallocated receipts/payments and GL-only movements appear as differences. Separate AR/AP amounts remain visible for both-role parties.
+- `GET /reports/related-parties` (B05.20) requires `reports.view`. It accepts the same as-of filters and page controls. The response includes `metadata`, `pagination` and party `rows`, with explicit relationship type and nullable effective dates. This is the configured relationship register.
+- `GET /reports/voucher-controls/:report` (B10.07/.08) requires `reports.view`. Supported reports are `number-gaps` and `duplicate-references`, using shared period/pagination. Number gaps use observed sequence ranges in the same voucher type, fiscal session and recognizable number pattern. Rows identify the gap range and neighboring voucher IDs. Unsupported series are counted in `unrecognizedCount`. Duplicates group references case-insensitively within the same party, fiscal session and voucher type. They are candidates for review. More than 20,000 selected vouchers returns 422.
+- `GET /reports/modified-draft-history` (B10.03) requires `reports.view` and `settings.security`. It accepts period, pagination, and optional UUID `actorUserId`. It returns IDs and hashes for the recorded before and after snapshots where both show a voucher draft. Unsnapshotted history cannot be reconstructed.
+- `POST /reports/cash-flow/export` additionally accepts `format: "pdf"`. The PDF embeds the Noto Sans Devanagari font and includes the rendered totals and rows from the same report data. A report over 3,000 rendered input lines returns 422. The legacy `POST /reports/export` route also produces PDF bytes for its existing report selections. Its financial statement calculation contracts remain user-owned.
+
+```json
+{"receivable":{"documentBalance":"113","subledgerBalance":"113","controlBalance":"113","difference":"0"},"credit":{"configuredLimit":"150","receivableExposure":"113","availableCredit":"37"},"reconciled":true}
+```
+
+## Existing operational contracts to reuse
+
+| Tasks | GET endpoint | Contract |
+| --- | --- | --- |
+| B03.03/.04 | `/sales-orders` | `voucher.preview`; optional `from`, `to`, `status`, `q`, `skip`, `take`. Pending view uses `status=open`. |
+| B03.05 | `/quotations` | `voucher.preview`; current quotation list and status. Quotations are operational documents. |
+| B04.03/.04 | `/purchase-orders` | `voucher.preview`; optional `from`, `to`, `status`, `q`, `skip`, `take`. Pending view uses `status=open`. |
+| B04.08, B06.23/.24/.25/.27 | `/inventory/goods-receipts`, `/inventory/dispatches`, `/inventory/reservations`, `/inventory/period-closes` | `masters.read`; operational source lists and status filters. |
+| B05.09/.10 | `/vouchers/advance-applications`, `/vouchers/:id/allocations` | Existing voucher history permissions. Application and settlement links preserve explicit amounts and reversal evidence. |
+| B10.01/.02/.06/.10 | `/audit`, `/fiscal-sessions`, `/integrity/dashboard` | `settings.security` for audit, `masters.read` for fiscal sessions, `reports.view` for integrity dashboard. Audit can filter by `actorUserId`; fiscal records include lock state and metadata. |

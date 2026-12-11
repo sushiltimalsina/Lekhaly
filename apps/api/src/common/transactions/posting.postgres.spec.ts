@@ -8,6 +8,8 @@ import { SalesOrdersService } from "../../modules/sales-orders/sales-orders.serv
 import { PurchaseOrdersService } from "../../modules/purchase-orders/purchase-orders.service";
 import { PdfService } from "../../modules/pdf/pdf.service";
 import { ReportsService } from "../../modules/reports/reports.service";
+import { PurchaseReportsService } from "../../modules/reports/purchase-reports.service";
+import { localDateLabel } from "../../modules/reports/reporting-period";
 import { TaxesService } from "../../modules/taxes/taxes.service";
 import { DashboardService } from "../../modules/reports/dashboard.service";
 import { ItemsService } from "../../modules/items/items.service";
@@ -343,6 +345,15 @@ run("Transaction posting on PostgreSQL", () => {
     });
     expect(adjustment.allocatedAmount).toBe(10);
     await assertBalanced(adjustment.adjustmentVoucherId);
+    const reportDate = localDateLabel(new Date(), "Asia/Kathmandu");
+    const landedCostReport = await new PurchaseReportsService(db).run(user.companyId, "landed-cost", {
+      from: reportDate, to: reportDate, partyId: landedSupplier.id, page: 1, pageSize: 1
+    });
+    expect(landedCostReport.rows).toEqual([expect.objectContaining({
+      expenseVoucher: expect.objectContaining({ id: expense.id }),
+      purchaseVoucherLine: expect.objectContaining({ id: purchaseLine.id })
+    })]);
+    expect(landedCostReport.totals).toMatchObject({ allocatedAmount: new Prisma.Decimal(10) });
     expect((await db.stockLedger.findUniqueOrThrow({ where: { id: sourceLedger.id } })).amount.toFixed(2)).toBe("50.00");
     const layer = await db.inventoryLayer.findFirstOrThrow({ where: { sourceLedgerId: sourceLedger.id } });
     expect(layer.totalCost.toFixed(2)).toBe("50.00");
@@ -1440,7 +1451,7 @@ run("Transaction posting on PostgreSQL", () => {
       expect(reassignedOpeningAllocation).toMatchObject({
         allocations: [
           { amount: new Prisma.Decimal(1000), reassignmentOfAllocationId: originalOpeningAllocation.id },
-          { amount: new Prisma.Decimal(330) }
+          { amount: new Prisma.Decimal(330), reassignmentOfAllocationId: originalOpeningAllocation.id }
         ]
       });
       const openingDetailAfterAllocation = await db.partyOpeningBalanceDetail.findUniqueOrThrow({
@@ -1453,6 +1464,12 @@ run("Transaction posting on PostgreSQL", () => {
         reversedByUserId: user.sub,
         reversalReason: "Correct opening invoice allocation"
       });
+      await db.voucherSettlementAllocation.update({
+        where: { id: originalOpeningAllocation.id }, data: { reversedAt: new Date("2026-12-09T12:00:00.000Z") }
+      });
+      const priorAging = await parties.aging(user, openingParty.id, { asOf: new Date("2026-12-08T00:00:00.000Z") });
+      expect(priorAging.receivable.totals.current.toFixed(2)).toBe("3670.00");
+      expect(priorAging.receivable.unagedOpeningBalance.toFixed(2)).toBe("10960.00");
       const openingPayment = await vouchers.createDraft(user, {
         voucherType: "payment",
         voucherDate: date,

@@ -5,6 +5,7 @@ import { PrismaService } from "../../common/prisma/prisma.service";
 import type { AuthUser } from "../../common/auth/auth.types";
 import { validateRegistrationIdentifiers } from "../../common/transactions/transaction-validation";
 import { lockCompanyPosting } from "../../common/transactions/posting-lock";
+import { postedVoucherWhere, settlementAsOf, unreversedDocumentWhere } from "../../common/transactions/reporting-history";
 import { companyDateExclusiveCutoff } from "../../common/date/company-date-boundary";
 
 @Injectable()
@@ -117,9 +118,8 @@ export class PartiesService {
       where: {
         id: openingVoucherId,
         companyId,
-        status: VoucherStatus.posted,
+        ...(allocationCutoff ? unreversedDocumentWhere(companyId, allocationCutoff) : { status: VoucherStatus.posted }),
         voucherType: VoucherType.opening,
-        ...(allocationCutoff ? { voucherDate: { lt: allocationCutoff } } : {})
       },
       include: {
         lines: {
@@ -148,7 +148,7 @@ export class PartiesService {
         ...(allocationCutoff
           ? {
             sourceVoucher: { voucherDate: { lt: allocationCutoff } },
-            OR: [{ reversedAt: null }, { reversedAt: { gte: allocationCutoff } }]
+            ...settlementAsOf(companyId, allocationCutoff)
           }
           : { reversedAt: null })
       },
@@ -1079,34 +1079,30 @@ export class PartiesService {
       ? await this.accountingDateCutoff(user.companyId, filters.asOf)
       : new Date();
     const asOf = filters.asOf ? new Date(allocationCutoff.getTime() - 1) : new Date();
+    const openDocument = unreversedDocumentWhere(user.companyId, allocationCutoff);
     const [salesInvoices, salesReturnVouchers, purchaseVouchers, allocations, advanceApplications, controlAccounts, openingDetails] = await Promise.all([
       this.prisma.invoice.findMany({
         where: {
           companyId: user.companyId,
           partyId: id,
           type: "sales",
-          status: "posted",
-          voucher: { is: { companyId: user.companyId, status: "posted", voucherDate: { lt: allocationCutoff } } }
+          voucher: { is: openDocument }
         },
         select: { id: true, invoiceNo: true, date: true, dueDate: true, total: true, voucherId: true }
       }),
       this.prisma.voucher.findMany({
         where: {
-          companyId: user.companyId,
+          ...openDocument,
           partyId: id,
-          status: "posted",
-          voucherType: VoucherType.sales_return,
-          voucherDate: { lt: allocationCutoff }
+          voucherType: VoucherType.sales_return
         },
         include: { lines: { select: { accountId: true, debit: true, credit: true } } }
       }),
       this.prisma.voucher.findMany({
         where: {
-          companyId: user.companyId,
+          ...openDocument,
           partyId: id,
-          status: "posted",
-          voucherType: { in: [VoucherType.purchase, VoucherType.purchase_return] },
-          voucherDate: { lt: allocationCutoff }
+          voucherType: { in: [VoucherType.purchase, VoucherType.purchase_return] }
         },
         include: { lines: { select: { accountId: true, debit: true, credit: true } } }
       }),
@@ -1114,9 +1110,9 @@ export class PartiesService {
         where: {
           companyId: user.companyId,
           partyId: id,
-          sourceVoucher: { voucherDate: { lt: allocationCutoff } },
-          targetVoucher: { status: "posted", voucherDate: { lt: allocationCutoff } },
-          OR: [{ reversedAt: null }, { reversedAt: { gte: allocationCutoff } }]
+          sourceVoucher: openDocument,
+          targetVoucher: openDocument,
+          ...settlementAsOf(user.companyId, allocationCutoff)
         },
         select: { sourceVoucherId: true, targetVoucherId: true, openingDetailId: true, amount: true }
       }),
@@ -1124,8 +1120,8 @@ export class PartiesService {
         where: {
           companyId: user.companyId,
           partyId: id,
-          applicationVoucher: { voucherDate: { lt: allocationCutoff } },
-          targetVoucher: { status: "posted", voucherDate: { lt: allocationCutoff } },
+          applicationVoucher: openDocument,
+          targetVoucher: openDocument,
           OR: [
             { reversalVoucherId: null },
             { reversalVoucher: { is: { voucherDate: { gte: allocationCutoff } } } }
@@ -1145,6 +1141,7 @@ export class PartiesService {
           companyId: user.companyId,
           partyId: id,
           openingVoucherId: party.openingVoucherId ?? "",
+          openingVoucher: openDocument,
           documentDate: { lt: allocationCutoff }
         },
         include: { account: { select: { controlPurpose: true } } },
@@ -1157,7 +1154,7 @@ export class PartiesService {
         companyId: user.companyId,
         partyId: id,
         accountId: { in: controlAccounts.map((account) => account.id) },
-        voucher: { status: "posted", voucherDate: { lt: allocationCutoff } }
+        voucher: { ...postedVoucherWhere(user.companyId), voucherDate: { lt: allocationCutoff } }
       },
       _sum: { debit: true, credit: true }
     });
@@ -1359,7 +1356,8 @@ export class PartiesService {
     const to = toCutoff ? new Date(toCutoff.getTime() - 1) : new Date();
     if (fromCutoff) {
       const openingLines = await this.prisma.voucherLine.findMany({
-        where: { companyId: user.companyId, partyId: id, accountId: { in: accounts.map((a) => a.id) }, voucher: { status: "posted", voucherDate: { lt: fromCutoff } } },
+        where: { companyId: user.companyId, partyId: id, accountId: { in: accounts.map((a) => a.id) },
+          voucher: { ...postedVoucherWhere(user.companyId), voucherDate: { lt: fromCutoff } } },
         select: { accountId: true, debit: true, credit: true }
       });
       for (const line of openingLines) {
@@ -1380,12 +1378,12 @@ export class PartiesService {
         partyId: id,
         accountId: { in: accounts.map((a) => a.id) },
         voucher: {
-          status: "posted",
+          ...postedVoucherWhere(user.companyId),
           voucherDate: { ...(fromCutoff ? { gte: fromCutoff } : {}), ...(toCutoff ? { lt: toCutoff } : { lte: to }) }
         }
       },
       include: { voucher: true, account: { select: { code: true, name: true, controlPurpose: true } } },
-      orderBy: [{ voucher: { voucherDate: "asc" } }, { voucher: { voucherNumber: "asc" } }, { lineNo: "asc" }]
+      orderBy: [{ voucher: { voucherDate: "asc" } }, { voucher: { voucherNumber: "asc" } }, { voucherId: "asc" }, { lineNo: "asc" }, { id: "asc" }]
     });
     const running = { ...openingBalances };
     const movements = lines.map((line) => {
@@ -1539,7 +1537,7 @@ export class PartiesService {
               ...(allocationCutoff
                 ? {
                   sourceVoucher: { voucherDate: { lt: allocationCutoff } },
-                  OR: [{ reversedAt: null }, { reversedAt: { gte: allocationCutoff } }]
+                  ...settlementAsOf(user.companyId, allocationCutoff)
                 }
                 : { reversedAt: null })
             },

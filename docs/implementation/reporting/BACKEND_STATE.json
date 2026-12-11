@@ -1,0 +1,1258 @@
+{
+  "parent": "F32",
+  "branch": "parallel/codex-reporting-backend",
+  "checkpoint": "2026-12-11",
+  "status": "IN_PROGRESS",
+  "tasks": {
+    "B00.01": {
+      "description": "Inspect existing ReportsService",
+      "status": "VERIFIED",
+      "evidence": "Source inventory and initial API handoff, 65268390"
+    },
+    "B00.02": {
+      "description": "Inspect existing ReportsController",
+      "status": "VERIFIED",
+      "evidence": "Source inventory and initial API handoff, 65268390"
+    },
+    "B00.03": {
+      "description": "Inspect DashboardService",
+      "status": "VERIFIED",
+      "evidence": "Source inventory and initial API handoff, 65268390"
+    },
+    "B00.04": {
+      "description": "Inspect existing report DTOs",
+      "status": "VERIFIED",
+      "evidence": "Source inventory and initial API handoff, 65268390"
+    },
+    "B00.05": {
+      "description": "Inspect voucher reporting capabilities",
+      "status": "VERIFIED",
+      "evidence": "Source inventory and initial API handoff, 65268390"
+    },
+    "B00.06": {
+      "description": "Inspect party reporting services",
+      "status": "VERIFIED",
+      "evidence": "Source inventory and initial API handoff, 65268390"
+    },
+    "B00.07": {
+      "description": "Inspect inventory reporting services",
+      "status": "VERIFIED",
+      "evidence": "Source inventory and initial API handoff, 65268390"
+    },
+    "B00.08": {
+      "description": "Inspect tax reporting services",
+      "status": "VERIFIED",
+      "evidence": "Source inventory and initial API handoff, 65268390"
+    },
+    "B00.09": {
+      "description": "Inspect banking and reconciliation",
+      "status": "VERIFIED",
+      "evidence": "Source inventory and initial API handoff, 65268390"
+    },
+    "B00.10": {
+      "description": "Inspect existing export services",
+      "status": "VERIFIED",
+      "evidence": "Source inventory and initial API handoff, 65268390"
+    },
+    "B00.11": {
+      "description": "Inspect audit and integrity services",
+      "status": "VERIFIED",
+      "evidence": "Source inventory and initial API handoff, 65268390"
+    },
+    "B00.12": {
+      "description": "Identify mocked financial calculations",
+      "status": "VERIFIED",
+      "evidence": "Source inventory and initial API handoff, 65268390"
+    },
+    "B00.13": {
+      "description": "Identify incomplete API contracts",
+      "status": "VERIFIED",
+      "evidence": "Source inventory and initial API handoff, 65268390"
+    },
+    "B00.14": {
+      "description": "Identify reports that already exist",
+      "status": "VERIFIED",
+      "evidence": "Source inventory and initial API handoff, 65268390"
+    },
+    "B00.15": {
+      "description": "Publish initial API contract inventory for Copilot",
+      "status": "VERIFIED",
+      "evidence": "Source inventory and initial API handoff, 65268390"
+    },
+    "B01.01": {
+      "description": "Company-scoped reporting queries",
+      "status": "VERIFIED",
+      "evidence": "Core reported ledger/calendar/permissions PostgreSQL coverage. Full API range depends on report-specific verification."
+    },
+    "B01.02": {
+      "description": "Report permission enforcement",
+      "status": "VERIFIED",
+      "evidence": "Core reported ledger/calendar/permissions PostgreSQL coverage. Full API range depends on report-specific verification."
+    },
+    "B01.03": {
+      "description": "Fiscal-year range resolution",
+      "status": "VERIFIED",
+      "evidence": "Core reported ledger/calendar/permissions PostgreSQL coverage. Full API range depends on report-specific verification."
+    },
+    "B01.04": {
+      "description": "BS/AD date normalization",
+      "status": "VERIFIED",
+      "evidence": "Core reported ledger/calendar/permissions PostgreSQL coverage. Full API range depends on report-specific verification."
+    },
+    "B01.05": {
+      "description": "Company-local date boundaries",
+      "status": "VERIFIED",
+      "evidence": "Core reported ledger/calendar/permissions PostgreSQL coverage. Full API range depends on report-specific verification."
+    },
+    "B01.06": {
+      "description": "Date-range filtering",
+      "status": "VERIFIED",
+      "evidence": "Core reported ledger/calendar/permissions PostgreSQL coverage. Full API range depends on report-specific verification."
+    },
+    "B01.07": {
+      "description": "As-of-date filtering",
+      "status": "IMPLEMENTED_UNVERIFIED",
+      "evidence": "As-of, party-purpose and export consistency coverage is report-specific."
+    },
+    "B01.08": {
+      "description": "Opening balance calculation",
+      "status": "VERIFIED",
+      "evidence": "Core reported ledger/calendar/permissions PostgreSQL coverage. Full API range depends on report-specific verification."
+    },
+    "B01.09": {
+      "description": "Closing balance calculation",
+      "status": "VERIFIED",
+      "evidence": "Core reported ledger/calendar/permissions PostgreSQL coverage. Full API range depends on report-specific verification."
+    },
+    "B01.10": {
+      "description": "Decimal precision",
+      "status": "VERIFIED",
+      "evidence": "Core reported ledger/calendar/permissions PostgreSQL coverage. Full API range depends on report-specific verification."
+    },
+    "B01.11": {
+      "description": "Stable pagination and sorting",
+      "status": "VERIFIED",
+      "evidence": "Core reported ledger/calendar/permissions PostgreSQL coverage. Full API range depends on report-specific verification."
+    },
+    "B01.12": {
+      "description": "Historical voucher inclusion rules",
+      "status": "VERIFIED",
+      "evidence": "Core reported ledger/calendar/permissions PostgreSQL coverage. Full API range depends on report-specific verification."
+    },
+    "B01.13": {
+      "description": "Original and reversal relationships",
+      "status": "VERIFIED",
+      "evidence": "Core reported ledger/calendar/permissions PostgreSQL coverage. Full API range depends on report-specific verification."
+    },
+    "B01.14": {
+      "description": "Account-purpose classification",
+      "status": "VERIFIED",
+      "evidence": "Core reported ledger/calendar/permissions PostgreSQL coverage. Full API range depends on report-specific verification."
+    },
+    "B01.15": {
+      "description": "Custom control-account support",
+      "status": "IMPLEMENTED_UNVERIFIED",
+      "evidence": "As-of, party-purpose and export consistency coverage is report-specific."
+    },
+    "B01.16": {
+      "description": "COA hierarchy aggregation",
+      "status": "VERIFIED",
+      "evidence": "Core reported ledger/calendar/permissions PostgreSQL coverage. Full API range depends on report-specific verification."
+    },
+    "B01.17": {
+      "description": "Source-document drill-down references",
+      "status": "VERIFIED",
+      "evidence": "Core reported ledger/calendar/permissions PostgreSQL coverage. Full API range depends on report-specific verification."
+    },
+    "B01.18": {
+      "description": "Report filter validation",
+      "status": "VERIFIED",
+      "evidence": "Core reported ledger/calendar/permissions PostgreSQL coverage. Full API range depends on report-specific verification."
+    },
+    "B01.19": {
+      "description": "Common report metadata",
+      "status": "VERIFIED",
+      "evidence": "Core reported ledger/calendar/permissions PostgreSQL coverage. Full API range depends on report-specific verification."
+    },
+    "B01.20": {
+      "description": "Export data consistency",
+      "status": "IMPLEMENTED_UNVERIFIED",
+      "evidence": "As-of, party-purpose and export consistency coverage is report-specific."
+    },
+    "B02.01": {
+      "description": "General Ledger",
+      "status": "IMPLEMENTED_UNVERIFIED",
+      "evidence": "Published Revision 1 and 2 contracts. Test coverage per view in verification matrix."
+    },
+    "B02.02": {
+      "description": "Individual Account Statement",
+      "status": "IMPLEMENTED_UNVERIFIED",
+      "evidence": "Published Revision 1 and 2 contracts. Test coverage per view in verification matrix."
+    },
+    "B02.03": {
+      "description": "Account Group Summary",
+      "status": "IMPLEMENTED_UNVERIFIED",
+      "evidence": "Published Revision 1 and 2 contracts. Test coverage per view in verification matrix."
+    },
+    "B02.04": {
+      "description": "Day Book",
+      "status": "IMPLEMENTED_UNVERIFIED",
+      "evidence": "Published Revision 1 and 2 contracts. Test coverage per view in verification matrix."
+    },
+    "B02.05": {
+      "description": "Cash Book",
+      "status": "IMPLEMENTED_UNVERIFIED",
+      "evidence": "Published Revision 1 and 2 contracts. Test coverage per view in verification matrix."
+    },
+    "B02.06": {
+      "description": "Bank Book",
+      "status": "IMPLEMENTED_UNVERIFIED",
+      "evidence": "Published Revision 1 and 2 contracts. Test coverage per view in verification matrix."
+    },
+    "B02.07": {
+      "description": "Journal Register",
+      "status": "IMPLEMENTED_UNVERIFIED",
+      "evidence": "Published Revision 1 and 2 contracts. Test coverage per view in verification matrix."
+    },
+    "B02.08": {
+      "description": "Payment Register",
+      "status": "IMPLEMENTED_UNVERIFIED",
+      "evidence": "Published Revision 1 and 2 contracts. Test coverage per view in verification matrix."
+    },
+    "B02.09": {
+      "description": "Receipt Register",
+      "status": "IMPLEMENTED_UNVERIFIED",
+      "evidence": "Published Revision 1 and 2 contracts. Test coverage per view in verification matrix."
+    },
+    "B02.10": {
+      "description": "Contra Register",
+      "status": "IMPLEMENTED_UNVERIFIED",
+      "evidence": "Published Revision 1 and 2 contracts. Test coverage per view in verification matrix."
+    },
+    "B02.11": {
+      "description": "All Voucher Register",
+      "status": "IMPLEMENTED_UNVERIFIED",
+      "evidence": "Published Revision 1 and 2 contracts. Test coverage per view in verification matrix."
+    },
+    "B02.12": {
+      "description": "Opening Balance Report",
+      "status": "IMPLEMENTED_UNVERIFIED",
+      "evidence": "Published Revision 1 and 2 contracts. Test coverage per view in verification matrix."
+    },
+    "B02.13": {
+      "description": "Expense Details",
+      "status": "IMPLEMENTED_UNVERIFIED",
+      "evidence": "Published Revision 1 and 2 contracts. Test coverage per view in verification matrix."
+    },
+    "B02.14": {
+      "description": "Voided Voucher Register",
+      "status": "IMPLEMENTED_UNVERIFIED",
+      "evidence": "Published Revision 1 and 2 contracts. Test coverage per view in verification matrix."
+    },
+    "B02.15": {
+      "description": "Reversal Voucher Register",
+      "status": "IMPLEMENTED_UNVERIFIED",
+      "evidence": "Published Revision 1 and 2 contracts. Test coverage per view in verification matrix."
+    },
+    "B02.16": {
+      "description": "Unposted Voucher Register",
+      "status": "IMPLEMENTED_UNVERIFIED",
+      "evidence": "Published Revision 1 and 2 contracts. Test coverage per view in verification matrix."
+    },
+    "B02.17": {
+      "description": "Bank Reconciliation Statement",
+      "status": "IMPLEMENTED_UNVERIFIED",
+      "evidence": "Published Revision 1 and 2 contracts. Test coverage per view in verification matrix."
+    },
+    "B02.18": {
+      "description": "Cash and Bank Movement Summary",
+      "status": "IMPLEMENTED_UNVERIFIED",
+      "evidence": "Published Revision 1 and 2 contracts. Test coverage per view in verification matrix."
+    },
+    "B03.01": {
+      "description": "Sales Register",
+      "status": "IMPLEMENTED_UNVERIFIED",
+      "evidence": "Published sales reporting contracts in Revision 2."
+    },
+    "B03.02": {
+      "description": "Sales Return Register",
+      "status": "IMPLEMENTED_UNVERIFIED",
+      "evidence": "Published sales reporting contracts in Revision 2."
+    },
+    "B03.03": {
+      "description": "Sales Order Register",
+      "status": "IMPLEMENTED_UNVERIFIED",
+      "evidence": "Existing order and quotation listing APIs, with pending orders obtainable by status."
+    },
+    "B03.04": {
+      "description": "Pending Sales Orders",
+      "status": "IMPLEMENTED_UNVERIFIED",
+      "evidence": "Existing order and quotation listing APIs, with pending orders obtainable by status."
+    },
+    "B03.05": {
+      "description": "Quotation Report",
+      "status": "IMPLEMENTED_UNVERIFIED",
+      "evidence": "Existing order and quotation listing APIs, with pending orders obtainable by status."
+    },
+    "B03.06": {
+      "description": "Customer-wise Sales",
+      "status": "IMPLEMENTED_UNVERIFIED",
+      "evidence": "Published sales reporting contracts in Revision 2."
+    },
+    "B03.07": {
+      "description": "Product-wise Sales",
+      "status": "IMPLEMENTED_UNVERIFIED",
+      "evidence": "Published sales reporting contracts in Revision 2."
+    },
+    "B03.08": {
+      "description": "Category-wise Sales",
+      "status": "IMPLEMENTED_UNVERIFIED",
+      "evidence": "Published sales reporting contracts in Revision 2."
+    },
+    "B03.09": {
+      "description": "Monthly Sales Summary",
+      "status": "IMPLEMENTED_UNVERIFIED",
+      "evidence": "Published sales reporting contracts in Revision 2."
+    },
+    "B03.10": {
+      "description": "Sales Profitability",
+      "status": "IMPLEMENTED_UNVERIFIED",
+      "evidence": "Published sales reporting contracts in Revision 2."
+    },
+    "B03.11": {
+      "description": "Discount Analysis",
+      "status": "IMPLEMENTED_UNVERIFIED",
+      "evidence": "Published sales reporting contracts in Revision 2."
+    },
+    "B03.12": {
+      "description": "Salesperson Performance, where source data supports it",
+      "status": "BLOCKED_DEPENDENCY",
+      "evidence": "Sales postings lack salesperson attribution.",
+      "dependency": "Persist explicit salesperson assignment."
+    },
+    "B04.01": {
+      "description": "Purchase Register",
+      "status": "IMPLEMENTED_UNVERIFIED",
+      "evidence": "Published purchase reporting APIs and existing order/receipt reuse. Customs coverage is metadata only."
+    },
+    "B04.02": {
+      "description": "Purchase Return Register",
+      "status": "IMPLEMENTED_UNVERIFIED",
+      "evidence": "Published purchase reporting APIs and existing order/receipt reuse. Customs coverage is metadata only."
+    },
+    "B04.03": {
+      "description": "Purchase Order Register",
+      "status": "IMPLEMENTED_UNVERIFIED",
+      "evidence": "Published purchase reporting APIs and existing order/receipt reuse. Customs coverage is metadata only."
+    },
+    "B04.04": {
+      "description": "Pending Purchase Orders",
+      "status": "IMPLEMENTED_UNVERIFIED",
+      "evidence": "Published purchase reporting APIs and existing order/receipt reuse. Customs coverage is metadata only."
+    },
+    "B04.05": {
+      "description": "Supplier-wise Purchases",
+      "status": "IMPLEMENTED_UNVERIFIED",
+      "evidence": "Published purchase reporting APIs and existing order/receipt reuse. Customs coverage is metadata only."
+    },
+    "B04.06": {
+      "description": "Product-wise Purchases",
+      "status": "IMPLEMENTED_UNVERIFIED",
+      "evidence": "Published purchase reporting APIs and existing order/receipt reuse. Customs coverage is metadata only."
+    },
+    "B04.07": {
+      "description": "Category-wise Purchases",
+      "status": "IMPLEMENTED_UNVERIFIED",
+      "evidence": "Published purchase reporting APIs and existing order/receipt reuse. Customs coverage is metadata only."
+    },
+    "B04.08": {
+      "description": "Goods Receipt Report",
+      "status": "IMPLEMENTED_UNVERIFIED",
+      "evidence": "Published purchase reporting APIs and existing order/receipt reuse. Customs coverage is metadata only."
+    },
+    "B04.09": {
+      "description": "Purchase Price Analysis",
+      "status": "IMPLEMENTED_UNVERIFIED",
+      "evidence": "Published purchase reporting APIs and existing order/receipt reuse. Customs coverage is metadata only."
+    },
+    "B04.10": {
+      "description": "Landed Cost Report",
+      "status": "NOT_STARTED"
+    },
+    "B04.11": {
+      "description": "Import and Customs Report",
+      "status": "IMPLEMENTED_UNVERIFIED",
+      "evidence": "Published purchase reporting APIs and existing order/receipt reuse. Customs coverage is metadata only."
+    },
+    "B04.12": {
+      "description": "Supplier Performance, where supported",
+      "status": "BLOCKED_DEPENDENCY",
+      "evidence": "Delivery and fulfillment indicators require historical vendor evaluation assumptions and data.",
+      "dependency": "Approved metrics and linkage coverage."
+    },
+    "B05.01": {
+      "description": "Customer Outstanding",
+      "status": "IMPLEMENTED_UNVERIFIED",
+      "evidence": "Existing party and allocation services with historical correction, plus reconciliation and related-party report. See exact test scope."
+    },
+    "B05.02": {
+      "description": "Supplier Outstanding",
+      "status": "IMPLEMENTED_UNVERIFIED",
+      "evidence": "Existing party and allocation services with historical correction, plus reconciliation and related-party report. See exact test scope."
+    },
+    "B05.03": {
+      "description": "Customer Statement",
+      "status": "IMPLEMENTED_UNVERIFIED",
+      "evidence": "Existing party and allocation services with historical correction, plus reconciliation and related-party report. See exact test scope."
+    },
+    "B05.04": {
+      "description": "Supplier Statement",
+      "status": "IMPLEMENTED_UNVERIFIED",
+      "evidence": "Existing party and allocation services with historical correction, plus reconciliation and related-party report. See exact test scope."
+    },
+    "B05.05": {
+      "description": "Receivable Aging",
+      "status": "IMPLEMENTED_UNVERIFIED",
+      "evidence": "Existing party and allocation services with historical correction, plus reconciliation and related-party report. See exact test scope."
+    },
+    "B05.06": {
+      "description": "Payable Aging",
+      "status": "IMPLEMENTED_UNVERIFIED",
+      "evidence": "Existing party and allocation services with historical correction, plus reconciliation and related-party report. See exact test scope."
+    },
+    "B05.07": {
+      "description": "Customer Advances",
+      "status": "IMPLEMENTED_UNVERIFIED",
+      "evidence": "Existing party and allocation services with historical correction, plus reconciliation and related-party report. See exact test scope."
+    },
+    "B05.08": {
+      "description": "Supplier Advances",
+      "status": "IMPLEMENTED_UNVERIFIED",
+      "evidence": "Existing party and allocation services with historical correction, plus reconciliation and related-party report. See exact test scope."
+    },
+    "B05.09": {
+      "description": "Advance Application History",
+      "status": "IMPLEMENTED_UNVERIFIED",
+      "evidence": "Existing party and allocation services with historical correction, plus reconciliation and related-party report. See exact test scope."
+    },
+    "B05.10": {
+      "description": "Settlement Allocation History",
+      "status": "IMPLEMENTED_UNVERIFIED",
+      "evidence": "Existing party and allocation services with historical correction, plus reconciliation and related-party report. See exact test scope."
+    },
+    "B05.11": {
+      "description": "Party Balance Summary",
+      "status": "IMPLEMENTED_UNVERIFIED",
+      "evidence": "Existing party and allocation services with historical correction, plus reconciliation and related-party report. See exact test scope."
+    },
+    "B05.12": {
+      "description": "Customer Credit Report",
+      "status": "IMPLEMENTED_UNVERIFIED",
+      "evidence": "Existing party and allocation services with historical correction, plus reconciliation and related-party report. See exact test scope."
+    },
+    "B05.13": {
+      "description": "Supplier Credit Report",
+      "status": "IMPLEMENTED_UNVERIFIED",
+      "evidence": "Existing party and allocation services with historical correction, plus reconciliation and related-party report. See exact test scope."
+    },
+    "B05.14": {
+      "description": "Credit Note Register",
+      "status": "IMPLEMENTED_UNVERIFIED",
+      "evidence": "Sales-return and purchase-return registers expose existing note identifiers. Statutory acceptance remains separate."
+    },
+    "B05.15": {
+      "description": "Debit Note Register",
+      "status": "IMPLEMENTED_UNVERIFIED",
+      "evidence": "Sales-return and purchase-return registers expose existing note identifiers. Statutory acceptance remains separate."
+    },
+    "B05.16": {
+      "description": "Unaged Opening Balances",
+      "status": "IMPLEMENTED_UNVERIFIED",
+      "evidence": "Existing party and allocation services with historical correction, plus reconciliation and related-party report. See exact test scope."
+    },
+    "B05.17": {
+      "description": "Credit Limit Exposure",
+      "status": "IMPLEMENTED_UNVERIFIED",
+      "evidence": "Existing party and allocation services with historical correction, plus reconciliation and related-party report. See exact test scope."
+    },
+    "B05.18": {
+      "description": "Party Balance Confirmation",
+      "status": "NOT_STARTED"
+    },
+    "B05.19": {
+      "description": "Party-to-GL Reconciliation",
+      "status": "IMPLEMENTED_UNVERIFIED",
+      "evidence": "Existing party and allocation services with historical correction, plus reconciliation and related-party report. See exact test scope."
+    },
+    "B05.20": {
+      "description": "Related-Party Report",
+      "status": "IMPLEMENTED_UNVERIFIED",
+      "evidence": "Existing party and allocation services with historical correction, plus reconciliation and related-party report. See exact test scope."
+    },
+    "B05.21": {
+      "description": "Expected Credit Loss Report, subject to approved policy",
+      "status": "BLOCKED_POLICY_DECISION",
+      "evidence": "Expected credit loss remains policy-dependent.",
+      "dependency": "Approved impairment model and supporting inputs."
+    },
+    "B06.01": {
+      "description": "Stock Summary",
+      "status": "IMPLEMENTED_UNVERIFIED",
+      "evidence": "Published operational stock reports and existing inventory surfaces. Historical valuation requires provenance review."
+    },
+    "B06.02": {
+      "description": "Stock Ledger",
+      "status": "IMPLEMENTED_UNVERIFIED",
+      "evidence": "Published operational stock reports and existing inventory surfaces. Historical valuation requires provenance review."
+    },
+    "B06.03": {
+      "description": "Stock Valuation",
+      "status": "IMPLEMENTED_UNVERIFIED",
+      "evidence": "Published operational stock reports and existing inventory surfaces. Historical valuation requires provenance review."
+    },
+    "B06.04": {
+      "description": "Stock Aging",
+      "status": "IMPLEMENTED_UNVERIFIED",
+      "evidence": "Published operational stock reports and existing inventory surfaces. Historical valuation requires provenance review."
+    },
+    "B06.05": {
+      "description": "Warehouse-wise Stock",
+      "status": "IMPLEMENTED_UNVERIFIED",
+      "evidence": "Published operational stock reports and existing inventory surfaces. Historical valuation requires provenance review."
+    },
+    "B06.06": {
+      "description": "Stock Movement",
+      "status": "IMPLEMENTED_UNVERIFIED",
+      "evidence": "Published operational stock reports and existing inventory surfaces. Historical valuation requires provenance review."
+    },
+    "B06.07": {
+      "description": "Inventory Adjustments",
+      "status": "IMPLEMENTED_UNVERIFIED",
+      "evidence": "Published operational stock reports and existing inventory surfaces. Historical valuation requires provenance review."
+    },
+    "B06.08": {
+      "description": "Stock Transfers",
+      "status": "IMPLEMENTED_UNVERIFIED",
+      "evidence": "Published operational stock reports and existing inventory surfaces. Historical valuation requires provenance review."
+    },
+    "B06.09": {
+      "description": "Batch-wise Stock",
+      "status": "IMPLEMENTED_UNVERIFIED",
+      "evidence": "Published operational stock reports and existing inventory surfaces. Historical valuation requires provenance review."
+    },
+    "B06.10": {
+      "description": "Lot-wise Stock",
+      "status": "IMPLEMENTED_UNVERIFIED",
+      "evidence": "Published operational stock reports and existing inventory surfaces. Historical valuation requires provenance review."
+    },
+    "B06.11": {
+      "description": "Serial Number Report",
+      "status": "IMPLEMENTED_UNVERIFIED",
+      "evidence": "Published operational stock reports and existing inventory surfaces. Historical valuation requires provenance review."
+    },
+    "B06.12": {
+      "description": "Serial Movement History",
+      "status": "IMPLEMENTED_UNVERIFIED",
+      "evidence": "Published operational stock reports and existing inventory surfaces. Historical valuation requires provenance review."
+    },
+    "B06.13": {
+      "description": "Expiry and Near-Expiry",
+      "status": "IMPLEMENTED_UNVERIFIED",
+      "evidence": "Published operational stock reports and existing inventory surfaces. Historical valuation requires provenance review."
+    },
+    "B06.14": {
+      "description": "Damaged Stock",
+      "status": "BLOCKED_POLICY_DECISION",
+      "evidence": "Custody and recoverable-value policies are unresolved.",
+      "dependency": "See backend accounting policy decisions."
+    },
+    "B06.15": {
+      "description": "Non-Saleable Stock",
+      "status": "BLOCKED_POLICY_DECISION",
+      "evidence": "Custody and recoverable-value policies are unresolved.",
+      "dependency": "See backend accounting policy decisions."
+    },
+    "B06.16": {
+      "description": "Quarantined Stock",
+      "status": "BLOCKED_POLICY_DECISION",
+      "evidence": "Custody and recoverable-value policies are unresolved.",
+      "dependency": "See backend accounting policy decisions."
+    },
+    "B06.17": {
+      "description": "Low Stock Report",
+      "status": "IMPLEMENTED_UNVERIFIED",
+      "evidence": "Published operational stock reports and existing inventory surfaces. Historical valuation requires provenance review."
+    },
+    "B06.18": {
+      "description": "Overstock Report",
+      "status": "NOT_STARTED"
+    },
+    "B06.19": {
+      "description": "Slow-moving Stock",
+      "status": "NOT_STARTED"
+    },
+    "B06.20": {
+      "description": "Dead Stock Report",
+      "status": "NOT_STARTED"
+    },
+    "B06.21": {
+      "description": "Inventory Turnover",
+      "status": "NOT_STARTED"
+    },
+    "B06.22": {
+      "description": "Inventory-to-GL Reconciliation",
+      "status": "NOT_STARTED"
+    },
+    "B06.23": {
+      "description": "Goods Receipt Report",
+      "status": "IMPLEMENTED_UNVERIFIED",
+      "evidence": "Published operational stock reports and existing inventory surfaces. Historical valuation requires provenance review."
+    },
+    "B06.24": {
+      "description": "Dispatch Report",
+      "status": "IMPLEMENTED_UNVERIFIED",
+      "evidence": "Published operational stock reports and existing inventory surfaces. Historical valuation requires provenance review."
+    },
+    "B06.25": {
+      "description": "Reservation Report",
+      "status": "IMPLEMENTED_UNVERIFIED",
+      "evidence": "Published operational stock reports and existing inventory surfaces. Historical valuation requires provenance review."
+    },
+    "B06.26": {
+      "description": "Landed Cost Analysis",
+      "status": "IMPLEMENTED_UNVERIFIED",
+      "evidence": "Published operational stock reports and existing inventory surfaces. Historical valuation requires provenance review."
+    },
+    "B06.27": {
+      "description": "Inventory Period Closing",
+      "status": "IMPLEMENTED_UNVERIFIED",
+      "evidence": "Published operational stock reports and existing inventory surfaces. Historical valuation requires provenance review."
+    },
+    "B07.01": {
+      "description": "VAT Report",
+      "status": "IMPLEMENTED_UNVERIFIED",
+      "evidence": "Existing recorded VAT surfaces and new VAT accounting reconciliation."
+    },
+    "B07.02": {
+      "description": "VAT Summary",
+      "status": "IMPLEMENTED_UNVERIFIED",
+      "evidence": "Existing recorded VAT surfaces and new VAT accounting reconciliation."
+    },
+    "B07.03": {
+      "description": "Tax Summary",
+      "status": "IMPLEMENTED_UNVERIFIED",
+      "evidence": "Existing recorded VAT surfaces and new VAT accounting reconciliation."
+    },
+    "B07.04": {
+      "description": "VAT Sales Book",
+      "status": "BLOCKED_DEPENDENCY",
+      "evidence": "Statutory classification, fields and cancellation evidence require validated mapping to official requirements.",
+      "dependency": "Statutory field mapping and source evidence."
+    },
+    "B07.05": {
+      "description": "VAT Purchase Book",
+      "status": "BLOCKED_DEPENDENCY",
+      "evidence": "Statutory classification, fields and cancellation evidence require validated mapping to official requirements.",
+      "dependency": "Statutory field mapping and source evidence."
+    },
+    "B07.06": {
+      "description": "VAT Return Worksheet",
+      "status": "BLOCKED_DEPENDENCY",
+      "evidence": "Statutory classification, fields and cancellation evidence require validated mapping to official requirements.",
+      "dependency": "Statutory field mapping and source evidence."
+    },
+    "B07.07": {
+      "description": "Tax Invoice Register",
+      "status": "BLOCKED_DEPENDENCY",
+      "evidence": "Statutory classification, fields and cancellation evidence require validated mapping to official requirements.",
+      "dependency": "Statutory field mapping and source evidence."
+    },
+    "B07.08": {
+      "description": "Tax Credit Note Register",
+      "status": "BLOCKED_DEPENDENCY",
+      "evidence": "Statutory classification, fields and cancellation evidence require validated mapping to official requirements.",
+      "dependency": "Statutory field mapping and source evidence."
+    },
+    "B07.09": {
+      "description": "Tax Debit Note Register",
+      "status": "BLOCKED_DEPENDENCY",
+      "evidence": "Statutory classification, fields and cancellation evidence require validated mapping to official requirements.",
+      "dependency": "Statutory field mapping and source evidence."
+    },
+    "B07.10": {
+      "description": "VAT-to-GL Reconciliation",
+      "status": "IMPLEMENTED_UNVERIFIED",
+      "evidence": "Existing recorded VAT surfaces and new VAT accounting reconciliation."
+    },
+    "B07.11": {
+      "description": "Tax Invoice Cancellation Report",
+      "status": "BLOCKED_DEPENDENCY",
+      "evidence": "Statutory classification, fields and cancellation evidence require validated mapping to official requirements.",
+      "dependency": "Statutory field mapping and source evidence."
+    },
+    "B07.12": {
+      "description": "TDS Payable",
+      "status": "BLOCKED_DEPENDENCY",
+      "evidence": "Applicable event, rate, or payment documentation is not yet established as a report source.",
+      "dependency": "Authoritative company tax data and approved treatment."
+    },
+    "B07.13": {
+      "description": "TDS Receivable",
+      "status": "BLOCKED_DEPENDENCY",
+      "evidence": "Applicable event, rate, or payment documentation is not yet established as a report source.",
+      "dependency": "Authoritative company tax data and approved treatment."
+    },
+    "B07.14": {
+      "description": "TDS Transaction Register",
+      "status": "BLOCKED_DEPENDENCY",
+      "evidence": "Applicable event, rate, or payment documentation is not yet established as a report source.",
+      "dependency": "Authoritative company tax data and approved treatment."
+    },
+    "B07.15": {
+      "description": "Tax Payment History",
+      "status": "BLOCKED_DEPENDENCY",
+      "evidence": "Applicable event, rate, or payment documentation is not yet established as a report source.",
+      "dependency": "Authoritative company tax data and approved treatment."
+    },
+    "B07.16": {
+      "description": "Income Tax Computation Worksheet",
+      "status": "BLOCKED_DEPENDENCY",
+      "evidence": "Applicable event, rate, or payment documentation is not yet established as a report source.",
+      "dependency": "Authoritative company tax data and approved treatment."
+    },
+    "B07.17": {
+      "description": "Customs Duty Report",
+      "status": "BLOCKED_DEPENDENCY",
+      "evidence": "Applicable event, rate, or payment documentation is not yet established as a report source.",
+      "dependency": "Authoritative company tax data and approved treatment."
+    },
+    "B07.18": {
+      "description": "Excise Duty Report",
+      "status": "BLOCKED_DEPENDENCY",
+      "evidence": "Applicable event, rate, or payment documentation is not yet established as a report source.",
+      "dependency": "Authoritative company tax data and approved treatment."
+    },
+    "B07.19": {
+      "description": "CBMS Submission Report",
+      "status": "BLOCKED_EXTERNAL",
+      "evidence": "CBMS integration and historical results are absent.",
+      "dependency": "IRD onboarding and taxpayer-authorized access."
+    },
+    "B08.01": {
+      "description": "Identify approved trading revenue classification",
+      "status": "BLOCKED_DEPENDENCY",
+      "evidence": "Reserved P&L uses current-status-only inclusion. Sales metrics and posted COGS are available independently.",
+      "dependency": "Share the approved gross profit classification with compatible historical accounting dates."
+    },
+    "B08.02": {
+      "description": "Gross sales",
+      "status": "BLOCKED_DEPENDENCY",
+      "evidence": "Reserved P&L uses current-status-only inclusion. Sales metrics and posted COGS are available independently.",
+      "dependency": "Share the approved gross profit classification with compatible historical accounting dates."
+    },
+    "B08.03": {
+      "description": "Sales returns and adjustments",
+      "status": "BLOCKED_DEPENDENCY",
+      "evidence": "Reserved P&L uses current-status-only inclusion. Sales metrics and posted COGS are available independently.",
+      "dependency": "Share the approved gross profit classification with compatible historical accounting dates."
+    },
+    "B08.04": {
+      "description": "Net sales",
+      "status": "BLOCKED_DEPENDENCY",
+      "evidence": "Reserved P&L uses current-status-only inclusion. Sales metrics and posted COGS are available independently.",
+      "dependency": "Share the approved gross profit classification with compatible historical accounting dates."
+    },
+    "B08.05": {
+      "description": "Actual cost of goods sold",
+      "status": "BLOCKED_DEPENDENCY",
+      "evidence": "Reserved P&L uses current-status-only inclusion. Sales metrics and posted COGS are available independently.",
+      "dependency": "Share the approved gross profit classification with compatible historical accounting dates."
+    },
+    "B08.06": {
+      "description": "Eligible direct expenses",
+      "status": "BLOCKED_DEPENDENCY",
+      "evidence": "Reserved P&L uses current-status-only inclusion. Sales metrics and posted COGS are available independently.",
+      "dependency": "Share the approved gross profit classification with compatible historical accounting dates."
+    },
+    "B08.07": {
+      "description": "Gross profit or loss",
+      "status": "BLOCKED_DEPENDENCY",
+      "evidence": "Reserved P&L uses current-status-only inclusion. Sales metrics and posted COGS are available independently.",
+      "dependency": "Share the approved gross profit classification with compatible historical accounting dates."
+    },
+    "B08.08": {
+      "description": "Gross profit margin",
+      "status": "BLOCKED_DEPENDENCY",
+      "evidence": "Reserved P&L uses current-status-only inclusion. Sales metrics and posted COGS are available independently.",
+      "dependency": "Share the approved gross profit classification with compatible historical accounting dates."
+    },
+    "B08.09": {
+      "description": "Comparative period support",
+      "status": "BLOCKED_DEPENDENCY",
+      "evidence": "Reserved P&L uses current-status-only inclusion. Sales metrics and posted COGS are available independently.",
+      "dependency": "Share the approved gross profit classification with compatible historical accounting dates."
+    },
+    "B08.10": {
+      "description": "Drill-down data",
+      "status": "BLOCKED_DEPENDENCY",
+      "evidence": "Reserved P&L uses current-status-only inclusion. Sales metrics and posted COGS are available independently.",
+      "dependency": "Share the approved gross profit classification with compatible historical accounting dates."
+    },
+    "B08.11": {
+      "description": "Export integration",
+      "status": "BLOCKED_DEPENDENCY",
+      "evidence": "Reserved P&L uses current-status-only inclusion. Sales metrics and posted COGS are available independently.",
+      "dependency": "Share the approved gross profit classification with compatible historical accounting dates."
+    },
+    "B08.12": {
+      "description": "Reconciliation against the user's P&L implementation",
+      "status": "BLOCKED_DEPENDENCY",
+      "evidence": "Reserved P&L uses current-status-only inclusion. Sales metrics and posted COGS are available independently.",
+      "dependency": "Share the approved gross profit classification with compatible historical accounting dates."
+    },
+    "B09.01": {
+      "description": "Identify eligible cash and cash-equivalent accounts",
+      "status": "IMPLEMENTED_UNVERIFIED",
+      "evidence": "Direct ledger cash flow, comparison, classification review, reconciliation, and exports."
+    },
+    "B09.02": {
+      "description": "Opening cash balances",
+      "status": "IMPLEMENTED_UNVERIFIED",
+      "evidence": "Direct ledger cash flow, comparison, classification review, reconciliation, and exports."
+    },
+    "B09.03": {
+      "description": "Operating cash flows",
+      "status": "IMPLEMENTED_UNVERIFIED",
+      "evidence": "Direct ledger cash flow, comparison, classification review, reconciliation, and exports."
+    },
+    "B09.04": {
+      "description": "Investing cash flows",
+      "status": "IMPLEMENTED_UNVERIFIED",
+      "evidence": "Direct ledger cash flow, comparison, classification review, reconciliation, and exports."
+    },
+    "B09.05": {
+      "description": "Financing cash flows",
+      "status": "IMPLEMENTED_UNVERIFIED",
+      "evidence": "Direct ledger cash flow, comparison, classification review, reconciliation, and exports."
+    },
+    "B09.06": {
+      "description": "Internal cash transfer exclusions",
+      "status": "IMPLEMENTED_UNVERIFIED",
+      "evidence": "Direct ledger cash flow, comparison, classification review, reconciliation, and exports."
+    },
+    "B09.07": {
+      "description": "Mixed-purpose transaction classification",
+      "status": "IMPLEMENTED_UNVERIFIED",
+      "evidence": "Direct ledger cash flow, comparison, classification review, reconciliation, and exports."
+    },
+    "B09.08": {
+      "description": "Non-cash transaction identification",
+      "status": "IMPLEMENTED_UNVERIFIED",
+      "evidence": "Direct ledger cash flow, comparison, classification review, reconciliation, and exports."
+    },
+    "B09.09": {
+      "description": "Closing cash balances",
+      "status": "IMPLEMENTED_UNVERIFIED",
+      "evidence": "Direct ledger cash flow, comparison, classification review, reconciliation, and exports."
+    },
+    "B09.10": {
+      "description": "Cash flow reconciliation",
+      "status": "IMPLEMENTED_UNVERIFIED",
+      "evidence": "Direct ledger cash flow, comparison, classification review, reconciliation, and exports."
+    },
+    "B09.11": {
+      "description": "Classification exceptions",
+      "status": "IMPLEMENTED_UNVERIFIED",
+      "evidence": "Direct ledger cash flow, comparison, classification review, reconciliation, and exports."
+    },
+    "B09.12": {
+      "description": "Comparative period support",
+      "status": "IMPLEMENTED_UNVERIFIED",
+      "evidence": "Direct ledger cash flow, comparison, classification review, reconciliation, and exports."
+    },
+    "B09.13": {
+      "description": "Cash flow export",
+      "status": "IMPLEMENTED_UNVERIFIED",
+      "evidence": "Direct ledger cash flow, comparison, classification review, reconciliation, and exports."
+    },
+    "B09.14": {
+      "description": "Integration with the user's financial statement contracts",
+      "status": "BLOCKED_DEPENDENCY",
+      "evidence": "Cross-report mapping awaits the reserved statement contract.",
+      "dependency": "Historical cash account definition and balance sheet comparator."
+    },
+    "B10.01": {
+      "description": "Audit Trail",
+      "status": "IMPLEMENTED_UNVERIFIED",
+      "evidence": "Existing audit, fiscal, integrity and corrected reporting surfaces. See verification matrix."
+    },
+    "B10.02": {
+      "description": "User Activity",
+      "status": "IMPLEMENTED_UNVERIFIED",
+      "evidence": "Existing audit, fiscal, integrity and corrected reporting surfaces. See verification matrix."
+    },
+    "B10.03": {
+      "description": "Modified Draft History",
+      "status": "NOT_STARTED"
+    },
+    "B10.04": {
+      "description": "Void History",
+      "status": "IMPLEMENTED_UNVERIFIED",
+      "evidence": "Existing audit, fiscal, integrity and corrected reporting surfaces. See verification matrix."
+    },
+    "B10.05": {
+      "description": "Reversal History",
+      "status": "IMPLEMENTED_UNVERIFIED",
+      "evidence": "Existing audit, fiscal, integrity and corrected reporting surfaces. See verification matrix."
+    },
+    "B10.06": {
+      "description": "Fiscal Period Closing",
+      "status": "IMPLEMENTED_UNVERIFIED",
+      "evidence": "Existing audit, fiscal, integrity and corrected reporting surfaces. See verification matrix."
+    },
+    "B10.07": {
+      "description": "Missing Voucher Numbers",
+      "status": "NOT_STARTED"
+    },
+    "B10.08": {
+      "description": "Duplicate Transaction Report",
+      "status": "NOT_STARTED"
+    },
+    "B10.09": {
+      "description": "Financial Anomaly Report",
+      "status": "IMPLEMENTED_UNVERIFIED",
+      "evidence": "Existing audit, fiscal, integrity and corrected reporting surfaces. See verification matrix."
+    },
+    "B10.10": {
+      "description": "Ledger Integrity",
+      "status": "IMPLEMENTED_UNVERIFIED",
+      "evidence": "Existing audit, fiscal, integrity and corrected reporting surfaces. See verification matrix."
+    },
+    "B10.11": {
+      "description": "Party Reconciliation",
+      "status": "IMPLEMENTED_UNVERIFIED",
+      "evidence": "Existing audit, fiscal, integrity and corrected reporting surfaces. See verification matrix."
+    },
+    "B10.12": {
+      "description": "Inventory Reconciliation",
+      "status": "NOT_STARTED"
+    },
+    "B10.13": {
+      "description": "Tax Reconciliation",
+      "status": "IMPLEMENTED_UNVERIFIED",
+      "evidence": "Existing audit, fiscal, integrity and corrected reporting surfaces. See verification matrix."
+    },
+    "B11.01": {
+      "description": "Business Performance Summary",
+      "status": "IMPLEMENTED_UNVERIFIED",
+      "evidence": "Independent source reports are available. Combined analytics and profitability attribution remain incomplete."
+    },
+    "B11.02": {
+      "description": "Gross Profit Analysis",
+      "status": "IMPLEMENTED_UNVERIFIED",
+      "evidence": "Independent source reports are available. Combined analytics and profitability attribution remain incomplete."
+    },
+    "B11.03": {
+      "description": "Net Profit Analysis",
+      "status": "IMPLEMENTED_UNVERIFIED",
+      "evidence": "Independent source reports are available. Combined analytics and profitability attribution remain incomplete."
+    },
+    "B11.04": {
+      "description": "Product Profitability",
+      "status": "IMPLEMENTED_UNVERIFIED",
+      "evidence": "Independent source reports are available. Combined analytics and profitability attribution remain incomplete."
+    },
+    "B11.05": {
+      "description": "Customer Profitability",
+      "status": "IMPLEMENTED_UNVERIFIED",
+      "evidence": "Independent source reports are available. Combined analytics and profitability attribution remain incomplete."
+    },
+    "B11.06": {
+      "description": "Revenue Trends",
+      "status": "IMPLEMENTED_UNVERIFIED",
+      "evidence": "Independent source reports are available. Combined analytics and profitability attribution remain incomplete."
+    },
+    "B11.07": {
+      "description": "Expense Analysis",
+      "status": "IMPLEMENTED_UNVERIFIED",
+      "evidence": "Independent source reports are available. Combined analytics and profitability attribution remain incomplete."
+    },
+    "B11.08": {
+      "description": "Cash Inflow and Outflow",
+      "status": "IMPLEMENTED_UNVERIFIED",
+      "evidence": "Independent source reports are available. Combined analytics and profitability attribution remain incomplete."
+    },
+    "B11.09": {
+      "description": "Working Capital Analysis",
+      "status": "IMPLEMENTED_UNVERIFIED",
+      "evidence": "Independent source reports are available. Combined analytics and profitability attribution remain incomplete."
+    },
+    "B11.10": {
+      "description": "Financial Ratios",
+      "status": "IMPLEMENTED_UNVERIFIED",
+      "evidence": "Independent source reports are available. Combined analytics and profitability attribution remain incomplete."
+    },
+    "B11.11": {
+      "description": "Break-even Analysis",
+      "status": "BLOCKED_DEPENDENCY",
+      "evidence": "Classified cost, budget or approved forecasting inputs are unavailable.",
+      "dependency": "Explicit company source data and forecasting model selection."
+    },
+    "B11.12": {
+      "description": "Budget vs. Actual",
+      "status": "BLOCKED_DEPENDENCY",
+      "evidence": "Classified cost, budget or approved forecasting inputs are unavailable.",
+      "dependency": "Explicit company source data and forecasting model selection."
+    },
+    "B11.13": {
+      "description": "Cash Flow Forecast",
+      "status": "BLOCKED_DEPENDENCY",
+      "evidence": "Classified cost, budget or approved forecasting inputs are unavailable.",
+      "dependency": "Explicit company source data and forecasting model selection."
+    },
+    "B11.14": {
+      "description": "Sales Forecast",
+      "status": "BLOCKED_DEPENDENCY",
+      "evidence": "Classified cost, budget or approved forecasting inputs are unavailable.",
+      "dependency": "Explicit company source data and forecasting model selection."
+    },
+    "B11.15": {
+      "description": "Expense Forecast",
+      "status": "BLOCKED_DEPENDENCY",
+      "evidence": "Classified cost, budget or approved forecasting inputs are unavailable.",
+      "dependency": "Explicit company source data and forecasting model selection."
+    },
+    "B12.01": {
+      "description": "Statement of Changes in Equity",
+      "status": "BLOCKED_POLICY_DECISION",
+      "evidence": "Professional statements and disclosures require approved framework and source facts.",
+      "dependency": "Company framework, classification and disclosure inputs."
+    },
+    "B12.02": {
+      "description": "Comparative Financial Information",
+      "status": "BLOCKED_POLICY_DECISION",
+      "evidence": "Professional statements and disclosures require approved framework and source facts.",
+      "dependency": "Company framework, classification and disclosure inputs."
+    },
+    "B12.03": {
+      "description": "Applicable Comprehensive Income",
+      "status": "BLOCKED_POLICY_DECISION",
+      "evidence": "Professional statements and disclosures require approved framework and source facts.",
+      "dependency": "Company framework, classification and disclosure inputs."
+    },
+    "B12.04": {
+      "description": "Notes to Financial Statements framework",
+      "status": "BLOCKED_POLICY_DECISION",
+      "evidence": "Professional statements and disclosures require approved framework and source facts.",
+      "dependency": "Company framework, classification and disclosure inputs."
+    },
+    "B12.05": {
+      "description": "Related-Party Disclosures",
+      "status": "BLOCKED_POLICY_DECISION",
+      "evidence": "Professional statements and disclosures require approved framework and source facts.",
+      "dependency": "Company framework, classification and disclosure inputs."
+    },
+    "B13.01": {
+      "description": "Fixed asset master",
+      "status": "BLOCKED_DEPENDENCY",
+      "evidence": "COA identifies fixed assets but no asset-level register is available.",
+      "dependency": "Asset master, event history and approved depreciation, valuation and tax configuration."
+    },
+    "B13.02": {
+      "description": "Asset categories",
+      "status": "BLOCKED_DEPENDENCY",
+      "evidence": "COA identifies fixed assets but no asset-level register is available.",
+      "dependency": "Asset master, event history and approved depreciation, valuation and tax configuration."
+    },
+    "B13.03": {
+      "description": "Acquisition and capitalization",
+      "status": "BLOCKED_DEPENDENCY",
+      "evidence": "COA identifies fixed assets but no asset-level register is available.",
+      "dependency": "Asset master, event history and approved depreciation, valuation and tax configuration."
+    },
+    "B13.04": {
+      "description": "Approved depreciation configuration",
+      "status": "BLOCKED_DEPENDENCY",
+      "evidence": "COA identifies fixed assets but no asset-level register is available.",
+      "dependency": "Asset master, event history and approved depreciation, valuation and tax configuration."
+    },
+    "B13.05": {
+      "description": "Depreciation history",
+      "status": "BLOCKED_DEPENDENCY",
+      "evidence": "COA identifies fixed assets but no asset-level register is available.",
+      "dependency": "Asset master, event history and approved depreciation, valuation and tax configuration."
+    },
+    "B13.06": {
+      "description": "Disposal history",
+      "status": "BLOCKED_DEPENDENCY",
+      "evidence": "COA identifies fixed assets but no asset-level register is available.",
+      "dependency": "Asset master, event history and approved depreciation, valuation and tax configuration."
+    },
+    "B13.07": {
+      "description": "Revaluation history",
+      "status": "BLOCKED_DEPENDENCY",
+      "evidence": "COA identifies fixed assets but no asset-level register is available.",
+      "dependency": "Asset master, event history and approved depreciation, valuation and tax configuration."
+    },
+    "B13.08": {
+      "description": "Impairment history",
+      "status": "BLOCKED_DEPENDENCY",
+      "evidence": "COA identifies fixed assets but no asset-level register is available.",
+      "dependency": "Asset master, event history and approved depreciation, valuation and tax configuration."
+    },
+    "B13.09": {
+      "description": "Fixed Asset Register",
+      "status": "BLOCKED_DEPENDENCY",
+      "evidence": "COA identifies fixed assets but no asset-level register is available.",
+      "dependency": "Asset master, event history and approved depreciation, valuation and tax configuration."
+    },
+    "B13.10": {
+      "description": "Depreciation Schedule",
+      "status": "BLOCKED_DEPENDENCY",
+      "evidence": "COA identifies fixed assets but no asset-level register is available.",
+      "dependency": "Asset master, event history and approved depreciation, valuation and tax configuration."
+    },
+    "B13.11": {
+      "description": "Asset Acquisition Report",
+      "status": "BLOCKED_DEPENDENCY",
+      "evidence": "COA identifies fixed assets but no asset-level register is available.",
+      "dependency": "Asset master, event history and approved depreciation, valuation and tax configuration."
+    },
+    "B13.12": {
+      "description": "Asset Disposal Report",
+      "status": "BLOCKED_DEPENDENCY",
+      "evidence": "COA identifies fixed assets but no asset-level register is available.",
+      "dependency": "Asset master, event history and approved depreciation, valuation and tax configuration."
+    },
+    "B13.13": {
+      "description": "Book Value Summary",
+      "status": "BLOCKED_DEPENDENCY",
+      "evidence": "COA identifies fixed assets but no asset-level register is available.",
+      "dependency": "Asset master, event history and approved depreciation, valuation and tax configuration."
+    },
+    "B13.14": {
+      "description": "Revaluation Report",
+      "status": "BLOCKED_DEPENDENCY",
+      "evidence": "COA identifies fixed assets but no asset-level register is available.",
+      "dependency": "Asset master, event history and approved depreciation, valuation and tax configuration."
+    },
+    "B13.15": {
+      "description": "Impairment Report",
+      "status": "BLOCKED_DEPENDENCY",
+      "evidence": "COA identifies fixed assets but no asset-level register is available.",
+      "dependency": "Asset master, event history and approved depreciation, valuation and tax configuration."
+    },
+    "B13.16": {
+      "description": "Tax Depreciation Schedule",
+      "status": "BLOCKED_DEPENDENCY",
+      "evidence": "COA identifies fixed assets but no asset-level register is available.",
+      "dependency": "Asset master, event history and approved depreciation, valuation and tax configuration."
+    },
+    "B13.17": {
+      "description": "Asset-to-GL Reconciliation",
+      "status": "BLOCKED_DEPENDENCY",
+      "evidence": "COA identifies fixed assets but no asset-level register is available.",
+      "dependency": "Asset master, event history and approved depreciation, valuation and tax configuration."
+    },
+    "B14.01": {
+      "description": "Foreign Currency Ledger",
+      "status": "IMPLEMENTED_UNVERIFIED",
+      "evidence": "Recorded FX ledger and rates are published in Revision 2."
+    },
+    "B14.02": {
+      "description": "Foreign Currency Outstanding",
+      "status": "BLOCKED_DEPENDENCY",
+      "evidence": "Posted base amounts and stored rates exist. Required original and settlement currency amounts are incomplete.",
+      "dependency": "Persist verified source and settlement currency splits."
+    },
+    "B14.03": {
+      "description": "Exchange Rate History",
+      "status": "IMPLEMENTED_UNVERIFIED",
+      "evidence": "Recorded FX ledger and rates are published in Revision 2."
+    },
+    "B14.04": {
+      "description": "Transaction/Base Currency Comparison",
+      "status": "BLOCKED_DEPENDENCY",
+      "evidence": "Posted base amounts and stored rates exist. Required original and settlement currency amounts are incomplete.",
+      "dependency": "Persist verified source and settlement currency splits."
+    },
+    "B14.05": {
+      "description": "Realized Exchange Gain/Loss",
+      "status": "BLOCKED_POLICY_DECISION",
+      "evidence": "FX settlement and revaluation require approved recognition policy.",
+      "dependency": "See reporting blocker record."
+    },
+    "B14.06": {
+      "description": "Unrealized Exchange Gain/Loss",
+      "status": "BLOCKED_POLICY_DECISION",
+      "evidence": "FX settlement and revaluation require approved recognition policy.",
+      "dependency": "See reporting blocker record."
+    },
+    "B14.07": {
+      "description": "Period-end Revaluation",
+      "status": "BLOCKED_POLICY_DECISION",
+      "evidence": "FX settlement and revaluation require approved recognition policy.",
+      "dependency": "See reporting blocker record."
+    },
+    "B15.01": {
+      "description": "Common report metadata",
+      "status": "IMPLEMENTED_UNVERIFIED",
+      "evidence": "Cash-flow CSV/XLSX/PDF. Support and limitations vary by report; full streaming is pending."
+    },
+    "B15.02": {
+      "description": "PDF export",
+      "status": "IMPLEMENTED_UNVERIFIED",
+      "evidence": "Cash-flow CSV/XLSX/PDF. Support and limitations vary by report; full streaming is pending."
+    },
+    "B15.03": {
+      "description": "XLSX export",
+      "status": "IMPLEMENTED_UNVERIFIED",
+      "evidence": "Cash-flow CSV/XLSX/PDF. Support and limitations vary by report; full streaming is pending."
+    },
+    "B15.04": {
+      "description": "CSV export",
+      "status": "IMPLEMENTED_UNVERIFIED",
+      "evidence": "Cash-flow CSV/XLSX/PDF. Support and limitations vary by report; full streaming is pending."
+    },
+    "B15.05": {
+      "description": "Export permission enforcement",
+      "status": "IMPLEMENTED_UNVERIFIED",
+      "evidence": "Cash-flow CSV/XLSX/PDF. Support and limitations vary by report; full streaming is pending."
+    },
+    "B15.06": {
+      "description": "Export filter consistency",
+      "status": "IMPLEMENTED_UNVERIFIED",
+      "evidence": "Cash-flow CSV/XLSX/PDF. Support and limitations vary by report; full streaming is pending."
+    },
+    "B15.07": {
+      "description": "Decimal formatting",
+      "status": "IMPLEMENTED_UNVERIFIED",
+      "evidence": "Cash-flow CSV/XLSX/PDF. Support and limitations vary by report; full streaming is pending."
+    },
+    "B15.08": {
+      "description": "Company information",
+      "status": "IMPLEMENTED_UNVERIFIED",
+      "evidence": "Cash-flow CSV/XLSX/PDF. Support and limitations vary by report; full streaming is pending."
+    },
+    "B15.09": {
+      "description": "Spreadsheet formula injection protection",
+      "status": "IMPLEMENTED_UNVERIFIED",
+      "evidence": "Cash-flow CSV/XLSX/PDF. Support and limitations vary by report; full streaming is pending."
+    },
+    "B15.10": {
+      "description": "Large-report pagination or streaming",
+      "status": "IMPLEMENTED_UNVERIFIED",
+      "evidence": "Cash-flow CSV/XLSX/PDF. Support and limitations vary by report; full streaming is pending."
+    },
+    "B16": {
+      "description": "Backend verification",
+      "status": "IN_PROGRESS",
+      "evidence": "Disposable local PostgreSQL, Prisma and API suites; see verification matrix."
+    }
+  },
+  "reserved": [
+    "Profit & Loss Statement",
+    "Balance Sheet",
+    "Trial Balance"
+  ]
+}

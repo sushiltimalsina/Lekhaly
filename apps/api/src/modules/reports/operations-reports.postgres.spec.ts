@@ -2,12 +2,24 @@ import { INestApplication } from "@nestjs/common";
 import { APP_GUARD } from "@nestjs/core";
 import { Test } from "@nestjs/testing";
 import type { VoucherStatus, VoucherType } from "@prisma/client";
+import { execFileSync } from "node:child_process";
 import request from "supertest";
+import * as XLSX from "xlsx";
 import { PermissionsGuard } from "../../common/auth/permissions.guard";
+import { StepUpGuard } from "../../common/auth/step.guard";
+import type { AuthUser } from "../../common/auth/auth.types";
 import { PrismaService } from "../../common/prisma/prisma.service";
+import { PartiesService } from "../parties/parties.service";
+import { AnomalyService } from "../anomaly/anomaly.service";
 import { CashFlowReportService } from "./cash-flow-report.service";
 import { OperationsReportsController } from "./operations-reports.controller";
 import { OperationsReportsService } from "./operations-reports.service";
+import { SalesReportsService } from "./sales-reports.service";
+import { PurchaseReportsService } from "./purchase-reports.service";
+import { VatReconciliationReportService } from "./vat-reconciliation-report.service";
+import { StockReportsService } from "./stock-reports.service";
+import { PartyReportsService } from "./party-reports.service";
+import { ControlReportsService } from "./control-reports.service";
 
 const run = process.env.LEKHALY_REPORTING_TEST_DB === "1" ? describe : describe.skip;
 
@@ -26,6 +38,10 @@ run("Reporting API on PostgreSQL", () => {
   let hiddenAccountId: string;
   let original: string;
   let reverse: string;
+  let statementId: string;
+  let customerId: string;
+  let productId: string;
+  let fxVoucherId: string;
 
   const at = (date: string) => new Date(date + (date.length === 10 ? "T00:00:00.000Z" : ""));
   const period = "from=2026-06-01&to=2026-06-30";
@@ -41,7 +57,9 @@ run("Reporting API on PostgreSQL", () => {
       controllers: [OperationsReportsController],
       providers: [
         { provide: PrismaService, useValue: db }, { provide: APP_GUARD, useClass: PermissionsGuard },
-        OperationsReportsService, CashFlowReportService
+        { provide: APP_GUARD, useClass: StepUpGuard },
+        OperationsReportsService, CashFlowReportService, SalesReportsService, PurchaseReportsService,
+        VatReconciliationReportService, StockReportsService, PartiesService, PartyReportsService, ControlReportsService
       ]
     }).compile();
     app = mod.createNestApplication();
@@ -50,14 +68,18 @@ run("Reporting API on PostgreSQL", () => {
       const fixture = req.headers["x-report-test-fixture"];
       if (fixture) req.user = {
         companyId: fixture === "other" ? otherCompany : companyId,
-        sub: "report-test", perms: fixture === "denied" ? ["masters.read"] : ["reports.view"]
+        sub: "report-test", perms: fixture === "denied" ? ["masters.read"]
+          : fixture === "export" || fixture === "no-step" ? ["reports.view", "export.pdf"]
+            : fixture === "bank" ? ["reports.view", "masters.read"]
+              : fixture === "audit" ? ["reports.view", "settings.security"] : ["reports.view"],
+        step: fixture === "export" ? "sensitive" : undefined
       };
       next();
     });
     await app.init();
 
     [companyId, otherCompany] = await Promise.all([
-      db.company.create({ data: { name: "Reporting acceptance" } }).then((company) => company.id),
+      db.company.create({ data: { name: "Reporting acceptance नेपाल" } }).then((company) => company.id),
       db.company.create({ data: { name: "Other reporting tenant" } }).then((company) => company.id)
     ]);
     rootId = (await db.chartOfAccount.create({
@@ -88,6 +110,7 @@ run("Reporting API on PostgreSQL", () => {
     });
     await createVoucher("2026-05-25", cashId, capitalId, "100.00", "opening");
     original = (await createVoucher("2026-06-04", cashId, tradeId, "41.25", "receipt", "void")).id;
+    await db.voucher.update({ where: { id: original }, data: { voucherNumber: "=TEST" } });
     await createVoucher("2026-06-04", bankId, cashId, "20.00", "contra");
     await createVoucher("2026-06-20", assetId, bankId, "15.50", "payment");
     await createVoucher("2026-06-30T18:14:59Z", bankId, capitalId, "9.00", "journal");
@@ -95,12 +118,127 @@ run("Reporting API on PostgreSQL", () => {
     await createVoucher("2026-06-10", cashId, capitalId, "77.00", "journal", "draft");
     await createVoucher("2026-06-11", cashId, capitalId, "91.00", "journal", "void", undefined, true);
     reverse = (await createVoucher("2026-07-01T11:00:00Z", tradeId, cashId, "41.25", "reversal", "posted", original)).id;
+    const bankAccount = await db.bankAccount.create({ data: { companyId, accountId: bankId, bankName: "Fixture bank" } });
+    statementId = (await db.bankStatement.create({
+      data: {
+        companyId, bankAccountId: bankAccount.id, periodFrom: at("2026-06-01"), periodTo: at("2026-06-30"),
+        openingBalance: 0, closingBalance: "13.50",
+        lines: { create: [
+          { companyId, date: at("2026-06-04"), amount: 20, debitCredit: "credit" },
+          { companyId, date: at("2026-06-20"), amount: "15.50", debitCredit: "debit" },
+          { companyId, date: at("2026-06-30"), amount: 9, debitCredit: "credit" }
+        ] }
+      }
+    })).id;
+
+    const [product, income, cost, outputVat, inputVat] = await Promise.all([
+      db.item.create({ data: { companyId, name: "Reporting product", baseUnit: "pcs" } }),
+      db.chartOfAccount.create({ data: { companyId, code: "4110", name: "Sales", type: "income" } }),
+      db.chartOfAccount.create({ data: { companyId, code: "5110", name: "COGS", type: "expense" } }),
+      db.chartOfAccount.create({ data: { companyId, code: "3112", name: "Output VAT", type: "liability" } }),
+      db.chartOfAccount.create({ data: { companyId, code: "1122", name: "Input VAT", type: "asset" } })
+    ]);
+    productId = product.id;
+    customerId = (await db.party.create({
+      data: { companyId, name: "Report customer", type: "both", creditLimit: 150,
+        relatedPartyType: "affiliate", relatedPartyFrom: at("2026-08-01"), relatedPartyTo: at("2026-08-31") }
+    })).id;
+    const [north, south] = await Promise.all([
+      db.warehouse.create({ data: { companyId, name: "North warehouse" } }),
+      db.warehouse.create({ data: { companyId, name: "South warehouse" } })
+    ]);
+    const stock = { companyId, itemId: productId, rate: 20 };
+    await db.stockLedger.createMany({ data: [
+      { ...stock, date: at("2026-07-31"), warehouseId: north.id, qtyIn: 4, qtyOut: 0, amount: 80 },
+      { ...stock, date: at("2026-08-01"), warehouseId: north.id, qtyIn: 3, qtyOut: 0, amount: 60, sourceDocumentType: "adjustment" },
+      { ...stock, date: at("2026-08-10"), warehouseId: north.id, qtyIn: 0, qtyOut: 2, amount: 40, sourceDocumentType: "transfer" },
+      { ...stock, date: at("2026-08-10"), warehouseId: south.id, qtyIn: 2, qtyOut: 0, amount: 40, sourceDocumentType: "transfer" }
+    ] });
+    const soldOn = at("2026-08-02");
+    const sale = await db.voucher.create({
+      data: {
+        companyId, partyId: customerId, voucherType: "sales_invoice", status: "void", voucherDate: soldOn, postedAt: soldOn, voidedAt: at("2026-09-01"),
+        invoice: { create: { companyId, partyId: customerId, type: "sales", status: "void", date: soldOn, dueDate: at("2026-08-15"), subtotal: 100,
+          vatAmount: 13, total: 113, items: { create: [{ itemId: product.id, qty: 2, rate: 50, amount: 100, taxAmount: 13 }] } } },
+        lines: { create: [
+          { companyId, partyId: customerId, lineNo: 1, accountId: tradeId, debit: 113 },
+          { companyId, lineNo: 2, accountId: income.id, credit: 100 },
+          { companyId, lineNo: 3, accountId: outputVat.id, credit: 13 },
+          { companyId, lineNo: 4, accountId: cost.id, debit: 55, description: "Cost of goods sold" },
+          { companyId, lineNo: 5, accountId: assetId, credit: 55 }
+        ] },
+        vatRegisterLines: { create: { companyId, date: soldOn, taxableAmount: 100, vatAmount: 13, type: "sales" } }
+      }, include: { lines: true }
+    });
+    await db.voucher.create({
+      data: {
+        companyId, partyId: customerId, voucherType: "reversal", reversalOfVoucherId: sale.id, status: "posted",
+        voucherDate: at("2026-09-01"), postedAt: at("2026-09-01"),
+        lines: { create: sale.lines.map((line) => ({
+          companyId, partyId: line.partyId, lineNo: line.lineNo, accountId: line.accountId, debit: line.credit, credit: line.debit,
+          description: line.description
+        })) }
+      }
+    });
+    const boughtOn = at("2026-08-05");
+    await db.voucher.create({
+      data: {
+        companyId, voucherType: "purchase", status: "posted", voucherDate: boughtOn, postedAt: boughtOn,
+        customsDeclarationNo: "DECL-1", vendorInvoiceNo: "PI-1",
+        lines: { create: [
+          { companyId, lineNo: 1, accountId: assetId, debit: "41.30", itemId: product.id, qty: 2, taxAmount: "3.90", nonRecoverableVat: "1.30" },
+          { companyId, lineNo: 2, accountId: inputVat.id, debit: "3.90" },
+          { companyId, lineNo: 3, accountId: cashId, credit: "45.20" }
+        ] },
+        vatRegisterLines: { create: { companyId, date: boughtOn, taxableAmount: 40, vatAmount: "3.90", type: "purchase" } }
+      }
+    });
+    fxVoucherId = (await db.voucher.create({
+      data: {
+        companyId, voucherNumber: "FX-1", documentCurrency: "USD", documentExchangeRate: "132.375", voucherType: "journal",
+        status: "void", voucherDate: at("2026-10-01"), postedAt: at("2026-10-01"), voidedAt: at("2026-10-02"),
+        lines: { create: [
+          { companyId, lineNo: 1, accountId: assetId, debit: "264.75" },
+          { companyId, lineNo: 2, accountId: capitalId, credit: "264.75" }
+        ] }
+      }
+    })).id;
+    await createVoucher("2026-10-02", capitalId, assetId, "264.75", "reversal", "posted", fxVoucherId);
+    const endOfSeries = await createVoucher("2026-10-03", capitalId, assetId, "1", "journal");
+    await db.voucher.update({ where: { id: endOfSeries.id }, data: { voucherNumber: "FX-3" } });
+    for (let i = 0; i < 2; i++) {
+      const duplicate = await createVoucher("2026-11-02", tradeId, assetId, "1", "receipt");
+      await db.voucher.update({ where: { id: duplicate.id }, data: { partyId: customerId, referenceNo: "DUP-1" } });
+    }
+    const auditEntity = { companyId, entityId: "fixture", entityType: "voucher" };
+    const [beforeSnapshot, afterSnapshot] = await Promise.all([
+      db.auditSnapshot.create({ data: { ...auditEntity, snapshotJson: { status: "draft" }, hash: "before" } }),
+      db.auditSnapshot.create({ data: { ...auditEntity, snapshotJson: { status: "draft", memo: "Updated" }, hash: "after" } })
+    ]);
+    await db.auditLog.create({
+      data: {
+        ...auditEntity, actorType: "user", action: "PUT /v1/vouchers/fixture",
+        createdAt: at("2026-10-02"), beforeSnapshotId: beforeSnapshot.id, afterSnapshotId: afterSnapshot.id
+      }
+    });
   });
 
   afterAll(async () => {
     if (db && companyId) {
+      await db.bankStatement.deleteMany({ where: { companyId } });
+      await db.bankAccount.deleteMany({ where: { companyId } });
+      await db.anomalyAlert.deleteMany({ where: { companyId } });
+      await db.anomalyModel.deleteMany({ where: { companyId } });
+      await db.auditLog.deleteMany({ where: { companyId } });
+      await db.auditSnapshot.deleteMany({ where: { companyId } });
+      await db.stockLedger.deleteMany({ where: { companyId } });
+      await db.warehouse.deleteMany({ where: { companyId } });
+      await db.vatRegisterLine.deleteMany({ where: { companyId } });
+      await db.invoice.deleteMany({ where: { companyId } });
       await db.voucher.deleteMany({ where: { companyId, reversalOfVoucherId: { not: null } } });
       await db.voucher.deleteMany({ where: { companyId } });
+      await db.item.deleteMany({ where: { companyId } });
+      await db.party.deleteMany({ where: { companyId } });
       await db.chartOfAccount.deleteMany({ where: { companyId, parentId: { not: null } } });
       await db.chartOfAccount.deleteMany({ where: { companyId: { in: [companyId, otherCompany] } } });
       await db.company.deleteMany({ where: { id: { in: [companyId, otherCompany] } } });
@@ -157,5 +295,161 @@ run("Reporting API on PostgreSQL", () => {
     const classified = await get("cash-flow?" + period + "&financingAccountIds=" + capitalId).expect(200);
     expect(classified.body.exceptionCount).toBe(0);
     expect(classified.body.totals.financing).toBe("9");
+  });
+
+  it("preserves historical sales before the reversal and reports real COGS separately from VAT", async () => {
+    const august = "from=2026-08-01&to=2026-08-31";
+    const sale = await get("sales/profitability?" + august).expect(200);
+    expect(sale.body.totalsByCurrency[0]).toMatchObject({
+      grossSales: "100", netSales: "100", tax: "13", billed: "113",
+      postedRevenue: "100", postedCostOfSales: "55", grossProfit: "45"
+    });
+    expect(sale.body.rows[0].status).toBe("void");
+    const product = await get("sales/by-product?" + august).expect(200);
+    expect(product.body.rows[0]).toMatchObject({ name: "Reporting product", soldQuantity: "2", grossSales: "100" });
+    const reversal = await get("sales/register?from=2026-09-01&to=2026-09-01").expect(200);
+    expect(reversal.body.rows[0]).toMatchObject({ grossSales: "-100", tax: "-13", postedCostOfSales: "-55", grossProfit: "-45" });
+  });
+
+  it("separates recorded purchase item value, recoverable VAT, non-recoverable VAT and customs evidence", async () => {
+    const august = "from=2026-08-01&to=2026-08-31";
+    const imports = await get("purchases/imports?" + august).expect(200);
+    expect(imports.body.rows[0]).toMatchObject({ customsDeclarationNo: "DECL-1", vendorInvoiceNo: "PI-1" });
+    expect(imports.body.totals).toMatchObject({ netItemCost: "40", recoverableVat: "3.9", nonRecoverableVat: "1.3" });
+    const price = await get("purchases/price-analysis?" + august).expect(200);
+    expect(price.body.rows[0]).toMatchObject({ name: "Reporting product", quantity: "2", averageUnitCost: "20" });
+  });
+
+  it("reconciles VAT records and GL including a later reversing entry", async () => {
+    const august = await get("vat-reconciliation?from=2026-08-01&to=2026-08-31").expect(200);
+    expect(august.body).toMatchObject({
+      reconciled: true, sales: { registerVat: "13", ledgerVat: "13" }, purchases: { registerVat: "3.9", ledgerVat: "3.9" }
+    });
+    const september = await get("vat-reconciliation?from=2026-09-01&to=2026-09-01").expect(200);
+    expect(september.body).toMatchObject({
+      reconciled: true, sales: { registerVat: "-13", ledgerVat: "-13", registerRows: 0, reversalRows: 1 }
+    });
+  });
+
+  it("shows the invoice in party aging until the reversal's effective date", async () => {
+    const party = new PartiesService(db);
+    const viewer = { companyId } as AuthUser;
+    const august = await party.aging(viewer, customerId, { asOf: at("2026-08-31") });
+    expect(august.receivable.totals["1_30"].toString()).toBe("113");
+    expect(august.receivable.controlBalance.toString()).toBe("113");
+    const reconciliation = await get("party-reconciliation/" + customerId + "?asOf=2026-08-31").expect(200);
+    expect(reconciliation.body).toMatchObject({
+      party: { type: "both" }, reconciled: true,
+      receivable: { subledgerBalance: "113", controlBalance: "113", difference: "0" },
+      payable: { subledgerBalance: "0", controlBalance: "0", difference: "0" },
+      credit: { configuredLimit: "150", receivableExposure: "113", availableCredit: "37" }
+    });
+    const september = await party.aging(viewer, customerId, { asOf: at("2026-09-01") });
+    expect(september.receivable.documents).toHaveLength(0);
+    expect(september.receivable.controlBalance.toString()).toBe("0");
+    const related = await get("related-parties?asOf=2026-08-31").expect(200);
+    expect(related.body.rows).toEqual([expect.objectContaining({ id: customerId, relatedPartyType: "affiliate" })]);
+    const ended = await get("related-parties?asOf=2026-09-01").expect(200);
+    expect(ended.body.rows).toEqual([]);
+  });
+
+  it("includes unlinked stock in the opening period once and conserves transfers across warehouses", async () => {
+    const dates = "?from=2026-08-01&to=2026-08-31&itemId=" + productId;
+    const summary = await get("stock/summary" + dates).expect(200);
+    expect(summary.body.rows[0]).toMatchObject({ openingQty: "4", qtyIn: "5", qtyOut: "2", closingQty: "7" });
+    const warehouses = await get("stock/warehouse" + dates).expect(200);
+    expect(warehouses.body.rows).toEqual(expect.arrayContaining([
+      expect.objectContaining({ closingQty: "5" }), expect.objectContaining({ closingQty: "2" })
+    ]));
+    const transfers = await get("stock/transfers" + dates).expect(200);
+    expect(transfers.body.pagination.total).toBe(2);
+    expect(transfers.body.totals).toEqual({ qtyIn: "2", qtyOut: "2" });
+  });
+
+  it("compares bank statement arithmetic to historical bank ledger and enforces bank permission", async () => {
+    const path = "bank-reconciliation/" + statementId;
+    await get(path).expect(403);
+    const response = await get(path + "?pageSize=1", "bank").expect(200);
+    expect(response.body).toMatchObject({
+      statement: { openingBalance: "0", movement: "13.5", closingBalance: "13.5", arithmeticDifference: "0" },
+      ledger: { openingBalance: "0", movement: "13.5", closingBalance: "13.5" },
+      closingDifference: "0", pagination: { total: 3 }
+    });
+  });
+
+  it("uses the recorded original currency and rate for FX reversals", async () => {
+    const october = "?from=2026-10-01&to=2026-10-31";
+    const fx = await get("voucher-registers/foreign-currency" + october).expect(200);
+    expect(fx.body.rows).toEqual([
+      expect.objectContaining({ id: fxVoucherId, documentCurrency: "USD", documentExchangeRate: "132.375", debit: "264.75" }),
+      expect.objectContaining({ reversalOfVoucherId: fxVoucherId, documentCurrency: "USD", documentExchangeRate: "132.375" })
+    ]);
+    const rates = await get("voucher-registers/exchange-rate-history" + october).expect(200);
+    expect(rates.body.rows).toEqual([expect.objectContaining({ id: fxVoucherId, documentCurrency: "USD" })]);
+  });
+
+  it("counts analyzed transactions separately from alerts and uses the same anomaly model for both", async () => {
+    const model = await db.anomalyModel.create({
+      data: {
+        companyId, version: 1, status: "active", parameters: {}, featureSchema: {}, trainingRows: 40,
+        trainingPeriodStart: at("2026-01-01"), trainingPeriodEnd: at("2026-12-01"), contamination: "0.05"
+      }
+    });
+    for (const modelId of [model.id, null]) {
+      await db.anomalyAlert.create({
+        data: { companyId, modelId, voucherId: fxVoucherId, score: "0.8", severity: "high", features: {}, explanations: [] }
+      });
+    }
+    const summary = await new AnomalyService(db).dashboard({ companyId } as AuthUser);
+    expect(summary).toMatchObject({ totalAnalyzed: 40, anomaliesFlagged: 1, highPriority: 1, pendingReviews: 1 });
+    expect(summary.alerts[0].modelId).toBe(model.id);
+  });
+
+  it("finds internal numbering gaps, duplicate reference candidates, and recorded draft edits", async () => {
+    const october = "?from=2026-10-01&to=2026-10-31";
+    const gaps = await get("voucher-controls/number-gaps" + october).expect(200);
+    expect(gaps.body.rows).toEqual([expect.objectContaining({ from: 2, to: 2, beforeId: fxVoucherId })]);
+    const duplicates = await get("voucher-controls/duplicate-references?from=2026-11-01&to=2026-11-30").expect(200);
+    expect(duplicates.body.rows).toEqual([expect.objectContaining({ partyId: customerId, reference: "DUP-1" })]);
+    expect(duplicates.body.rows[0].vouchers).toHaveLength(2);
+    await get("modified-draft-history" + october).expect(403);
+    const drafts = await get("modified-draft-history" + october, "audit").expect(200);
+    expect(drafts.body.rows).toEqual([expect.objectContaining({
+      entityId: "fixture", beforeSnapshot: expect.objectContaining({ hash: "before" }),
+      afterSnapshot: expect.objectContaining({ hash: "after" })
+    })]);
+  });
+
+  it("exports the whole selected cash flow with exact decimals and literal spreadsheet cells", async () => {
+    const path = "/v1/reports/cash-flow/export";
+    const body = { from: "2026-06-01", to: "2026-06-30", pageSize: 1, format: "csv" };
+    const post = (fixture: string) => request(app.getHttpServer()).post(path).set("x-report-test-fixture", fixture);
+    await post("authorized").send(body).expect(403);
+    await post("no-step").send(body).expect(403);
+    const csv = await post("export").send(body).expect(201);
+    const csvText = Buffer.from(csv.body.contentBase64, "base64").toString("utf8");
+    expect(csvText).toContain('"Closing cash",134.75');
+    expect(csvText).toContain('"\'=TEST"');
+    expect(csvText).toContain('-15.50');
+
+    const xlsx = await post("export").send({ ...body, format: "xlsx" }).expect(201);
+    const workbook = XLSX.read(Buffer.from(xlsx.body.contentBase64, "base64"), { type: "buffer" });
+    const data = Object.values(workbook.Sheets.Report);
+    expect(data).toContainEqual(expect.objectContaining({ t: "s", v: "=TEST" }));
+    expect(data.some((cell) => cell?.f)).toBe(false);
+    expect(data).toContainEqual(expect.objectContaining({ t: "s", v: "134.75" }));
+
+    const pdf = await post("export").send({ ...body, format: "pdf" }).expect(201);
+    expect(pdf.body.contentType).toBe("application/pdf");
+    const decoded = Buffer.from(pdf.body.contentBase64, "base64");
+    expect(decoded.subarray(0, 5).toString("ascii")).toBe("%PDF-");
+    const parsed = execFileSync(process.execPath, ["-e", [
+      "const { PDFParse } = require(process.argv[1]);",
+      "const parser = new PDFParse({ data: require('node:fs').readFileSync(0) });",
+      "parser.getText().then(result => process.stdout.write(result.text)).finally(() => parser.destroy());"
+    ].join("\n"), require.resolve("pdf-parse")], { input: decoded, encoding: "utf8", timeout: 15_000 });
+    expect(parsed).toContain("Cash Flow Statement");
+    expect(parsed).toContain("134.75");
+    expect(parsed).toContain("नेपाल");
   });
 });
