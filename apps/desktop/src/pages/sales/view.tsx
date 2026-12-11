@@ -6,7 +6,8 @@ import PageHeader from "@/components/app/page-header";
 import StatusBadge, { DocStatus } from "@/components/app/status-badge";
 import { MoneyText } from "@/components/app/money";
 import ConfirmDialog from "@/components/app/confirm-dialog";
-import { getInvoice, postInvoice, voidInvoice, deleteInvoiceDraft } from "@/lib/api/invoices";
+import { getInvoice, listAllInvoices, postInvoice, voidInvoice, deleteInvoiceDraft } from "@/lib/api/invoices";
+import { getDraftVoucherNumbers, useVoucherDraftPrefixes } from "@/lib/voucher-draft-numbering";
 import { openTransactionPrint } from "@/lib/api/pdf";
 import { useDateFormat } from "@/lib/date-format";
 import { getDateDisplay, getDateLabel } from "@/lib/dates/display";
@@ -27,7 +28,13 @@ export default function SalesDetailPage() {
     const [actionLoading, setActionLoading] = React.useState(false);
     const [backHovered, setBackHovered] = React.useState(false);
     const [invoice, setInvoice] = React.useState<any>(null);
+    const [draftInvoices, setDraftInvoices] = React.useState<any[]>([]);
     const [error, setError] = React.useState<string | null>(null);
+    const draftPrefixes = useVoucherDraftPrefixes();
+    const draftNumbers = React.useMemo(
+        () => getDraftVoucherNumbers(draftInvoices.map((draft) => ({ ...draft, voucherType: "sales_invoice" })), draftPrefixes),
+        [draftInvoices, draftPrefixes]
+    );
 
     const [confirmPost, setConfirmPost] = React.useState(false);
     const [confirmVoid, setConfirmVoid] = React.useState(false);
@@ -37,9 +44,17 @@ export default function SalesDetailPage() {
         if (!id) return;
         setLoading(true);
         setError(null);
+        setDraftInvoices([]);
         try {
             const res = await getInvoice(id);
             setInvoice(res);
+            if (String(res.status).trim().toLowerCase() === "draft") {
+                try {
+                    setDraftInvoices(await listAllInvoices({ type: "sales", status: "draft" }));
+                } catch (draftError) {
+                    setError(draftError instanceof Error ? `Unable to load draft numbering: ${draftError.message}` : "Unable to load draft numbering.");
+                }
+            }
         } catch (e: any) {
             setError(e?.message ?? "Failed to load invoice");
             setInvoice(null);
@@ -53,7 +68,9 @@ export default function SalesDetailPage() {
     }, [id]);
 
     const status: DocStatus = (invoice?.status ?? "draft") as DocStatus;
-    const invoiceNumber = invoice?.invoiceNumber || invoice?.invoiceNo || invoice?.voucher?.voucherNumber || "Invoice Draft";
+    const invoiceNumber = String(invoice?.status).trim().toLowerCase() === "draft"
+        ? draftNumbers.get(invoice?.id) || "Draft number unavailable"
+        : invoice?.invoiceNumber || invoice?.invoiceNo || invoice?.voucher?.voucherNumber || "—";
     const customerName = invoice?.partyName || invoice?.party?.name || invoice?.customer?.name || invoice?.customerName || invoice?.voucher?.party?.name || "—";
     const invoiceDate = getDateDisplay({ ad: invoice?.date, bs: invoice?.dateBs, format: dateFormat });
     const dueDate = getDateDisplay({ ad: invoice?.dueDate, bs: invoice?.dueDateBs, format: dateFormat });

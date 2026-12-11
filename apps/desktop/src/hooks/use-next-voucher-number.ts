@@ -50,9 +50,9 @@ function buildPreview(session: ActiveFiscalSession | null, type: VoucherNumberTy
     case "quotation":
       return formatVoucherNumber(session.quotationPrefix || "QT", session.nextQuotationNumber ?? 1, session.quotationSuffix);
     case "order":
-      return `${session.orderPrefix || "SO"}-${session.nextOrderNumber ?? 1}`;
+      return formatVoucherNumber(session.orderPrefix || "SO", session.nextOrderNumber ?? 1, session.orderSuffix);
     case "purchaseOrder":
-      return `${session.purchaseOrderPrefix || "PO"}-${session.nextPurchaseOrderNumber ?? 1}`;
+      return formatVoucherNumber(session.purchaseOrderPrefix || "PO", session.nextPurchaseOrderNumber ?? 1, session.purchaseOrderSuffix);
     case "contra":
       return formatVoucherNumber(session.contraPrefix || "CNTR", session.nextContraNumber ?? 1, session.contraSuffix);
     default:

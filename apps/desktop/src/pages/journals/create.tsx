@@ -9,6 +9,7 @@ import { Input } from "@lekhaly/ui";
 import { Button } from "@lekhaly/ui";
 import { MoneyText } from "@/components/app/money";
 import { cn } from "@/lib/utils";
+import { navigateWithUnsavedChangesGuard, useRegisterSaveDraftBeforeLeave } from "@/components/app/unsaved-changes";
 import { createVoucherDraft, updateVoucherDraft, postVoucher, listVouchers, getVoucher, type VoucherRecord } from "@/lib/api/vouchers";
 import { isOfflineQueuedResponse } from "@/lib/api/client";
 import { listAccounts, type AccountRecord } from "@/lib/api/accounts";
@@ -20,6 +21,7 @@ import {
     Check,
     AlertCircle,
     History,
+    BookOpen,
     FileText,
     ArrowLeft,
     ArrowRightCircle,
@@ -65,17 +67,16 @@ function JournalsBackButton({ navigate }: { navigate: ReturnType<typeof useNavig
   }, []);
 
   const handleBack = () => {
-    if (typeof window !== "undefined" && window.history.length > 1) {
-      navigate(-1);
-    } else {
-      navigate("/journals");
-    }
+    navigateWithUnsavedChangesGuard(() => {
+      if (typeof window !== "undefined" && window.history.length > 1) navigate(-1);
+      else navigate("/journals");
+    });
   };
 
   return (
     <div
       ref={ref}
-      className={cn("relative inline-flex transition-[margin] duration-200 ease-out", open ? "mb-14" : "mb-0")}
+      className={cn("relative inline-flex self-start transition-[margin] duration-200 ease-out", open ? "mb-14" : "mb-0")}
       onMouseEnter={() => setOpen(true)}
       onMouseLeave={() => setOpen(false)}
     >
@@ -97,7 +98,7 @@ function JournalsBackButton({ navigate }: { navigate: ReturnType<typeof useNavig
         <div className="overflow-hidden rounded-2xl border border-slate-200/90 bg-white p-1 shadow-2xl shadow-slate-900/10 dark:border-zinc-800 dark:bg-zinc-900">
           <button
             type="button"
-            onClick={() => { setOpen(false); navigate("/journals"); }}
+            onClick={() => { setOpen(false); navigateWithUnsavedChangesGuard(() => navigate("/journals")); }}
             className="flex w-full items-center gap-2.5 rounded-xl px-3.5 py-2 text-left text-xs font-bold text-slate-700 transition-colors hover:bg-indigo-50 hover:text-indigo-700 dark:text-slate-200 dark:hover:bg-indigo-950/40 dark:hover:text-indigo-400"
           >
             <FileText className="h-4 w-4 shrink-0 text-indigo-600 dark:text-indigo-400" />
@@ -231,6 +232,7 @@ export default function JournalCreatePage() {
     }, [lines]);
 
     const addLine = () => {
+        window.lekhalyUnsavedChanges?.markDirty();
         const lastType = lines[lines.length - 1]?.type === "dr" ? "cr" : "dr";
         const newIdx = lines.length;
         setLines([...lines, { id: Math.random().toString(), type: lastType, accountId: "", partyId: "", description: "", amount: "" }]);
@@ -239,14 +241,16 @@ export default function JournalCreatePage() {
 
     const removeLine = (id: string) => {
         if (lines.length <= 2) return;
+        window.lekhalyUnsavedChanges?.markDirty();
         setLines(lines.filter(l => l.id !== id));
     };
 
     const updateLine = (id: string, updates: Partial<JournalLine>) => {
+        window.lekhalyUnsavedChanges?.markDirty();
         setLines(lines.map(l => l.id === id ? { ...l, ...updates } : l));
     };
 
-    const buildPayload = () => ({
+    const buildPayload = (allowIncompleteDraft = false) => ({
         voucherType: "journal" as const,
         voucherDate: form.date.ad,
         voucherDateBs: form.date.bs,
@@ -254,46 +258,50 @@ export default function JournalCreatePage() {
         additionalNote: form.additionalNote,
         referenceNo: form.referenceNo,
         lines: lines
-            .filter(l => (l.accountId || l.partyId) && parseFloat(l.amount))
-            .map(l => ({
-                accountId: l.accountId || resolveAccountIdForParty(l.partyId || ""),
-                partyId: l.partyId || undefined,
-                description: l.description,
-                debit: l.type === "dr" ? parseFloat(l.amount) : 0,
-                credit: l.type === "cr" ? parseFloat(l.amount) : 0,
-            }))
+            .filter(l => allowIncompleteDraft
+                ? Boolean(l.accountId || l.partyId || l.description || l.amount.trim())
+                : Boolean((l.accountId || l.partyId) && parseFloat(l.amount)))
+            .map(l => {
+                const accountId = l.accountId || resolveAccountIdForParty(l.partyId || "");
+                const amount = l.amount.trim() && Number.isFinite(Number(l.amount)) ? Number(l.amount) : undefined;
+                return {
+                    ...(accountId ? { accountId } : {}),
+                    ...(l.partyId ? { partyId: l.partyId } : {}),
+                    ...(l.description ? { description: l.description } : {}),
+                    ...(amount != null ? { debit: l.type === "dr" ? amount : 0, credit: l.type === "cr" ? amount : 0 } : {}),
+                };
+            })
     });
 
-    const onSave = async () => {
-        if (!totals.balanced) {
-            setError("Journal must be balanced and total must be greater than zero.");
-            return;
-        }
-
+    const onSave = async (): Promise<boolean> => {
         setLoading(true);
         setError(null);
         setSuccess(null);
         try {
             let res: any;
             if (id) {
-                res = await updateVoucherDraft(id, buildPayload());
+                res = await updateVoucherDraft(id, buildPayload(true) as any);
             } else {
-                res = await createVoucherDraft(buildPayload());
+                res = await createVoucherDraft(buildPayload(true) as any);
             }
 
             if (isOfflineQueuedResponse(res)) {
                 setError(res.message);
-                return;
+                return false;
             }
             const savedId = id ?? res?.id ?? res?.voucherId ?? res?.data?.id;
             setSuccess("Draft saved.");
             if (!id && savedId) navigate(`/journals/create?id=${savedId}`, { replace: true });
+            window.lekhalyUnsavedChanges?.clear();
+            return true;
         } catch (e: any) {
             setError(e?.message ?? "Failed to save journal");
+            return false;
         } finally {
             setLoading(false);
         }
     };
+    useRegisterSaveDraftBeforeLeave(onSave);
 
     const onPost = async () => {
         if (!totals.balanced) { setError("Journal must be balanced before posting."); return; }
@@ -355,7 +363,7 @@ export default function JournalCreatePage() {
                 <div className="flex items-center justify-between">
                     <div className="flex items-center gap-4">
                         <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-indigo-600 text-white shadow-xl shadow-indigo-500/20">
-                            <FileText className="h-6 w-6" />
+                            <BookOpen className="h-6 w-6" />
                         </div>
                         <div>
                             <h1 className="text-2xl font-bold italic tracking-tight text-slate-900 dark:text-slate-100 italic">Journal Voucher</h1>
@@ -377,7 +385,7 @@ export default function JournalCreatePage() {
                             Recent
                         </Button>
                         <div className="w-px h-6 bg-slate-200 mx-1" />
-                        <Button variant="outline" size="sm" onClick={() => navigate(-1)} className="rounded-xl border-slate-200 h-9">
+                        <Button variant="outline" size="sm" onClick={() => navigateWithUnsavedChangesGuard(() => navigate(-1))} className="rounded-xl border-slate-200 h-9">
                             Cancel
                         </Button>
                     </div>
@@ -773,12 +781,12 @@ export default function JournalCreatePage() {
                             </div>
                         ) : (
                             recentVouchers.map((v: any) => (
-                                <div key={v.id} onClick={() => navigate(`/vouchers/view/${v.id}`)} className="p-5 rounded-3xl border border-white bg-white shadow-sm hover:border-indigo-200 hover:shadow-xl hover:-translate-y-1 cursor-pointer transition-all duration-300 dark:bg-slate-800/50 dark:border-slate-700/50 dark:hover:border-indigo-500/50 dark:hover:bg-slate-800 group">
+                                <div key={v.id} onClick={() => navigateWithUnsavedChangesGuard(() => navigate(`/vouchers/view/${v.id}`))} className="p-5 rounded-3xl border border-white bg-white shadow-sm hover:border-indigo-200 hover:shadow-xl hover:-translate-y-1 cursor-pointer transition-all duration-300 dark:bg-slate-800/50 dark:border-slate-700/50 dark:hover:border-indigo-500/50 dark:hover:bg-slate-800 group">
                                     <div className="flex justify-between items-start mb-3">
                                         <div className="flex flex-col">
                                             <span className="text-[10px] font-black text-indigo-600 bg-indigo-50 dark:bg-indigo-900/40 px-2.5 py-1 rounded-lg w-max mb-2 uppercase tracking-tight">#{v.voucherNumber || v.voucherNo || "DRAFT"}</span>
                                             <span className="text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-tighter">{v.voucherDateBs || v.voucherDate}</span>
-                                            <span className="text-[10px] font-semibold text-slate-500 dark:text-slate-400 mt-1">{v.party?.name || v.lines?.find((line: any) => line.party?.name)?.party?.name || v.lines?.[0]?.account?.name || "No account selected"}</span>
+                                            <span className="text-[10px] font-semibold text-slate-500 dark:text-slate-400 mt-1">{v.lines?.find((line: any) => line.party?.name)?.party?.name || v.lines?.find((line: any) => line.partyName)?.partyName || v.party?.name || v.partyName || v.lines?.[0]?.account?.name || "No account selected"}</span>
                                         </div>
                                         <div className="text-sm font-black text-slate-900 dark:text-slate-100">
                                             <MoneyText value={v.amount || v.lines?.reduce((sum: number, line: any) => sum + Number(line.debit || 0), 0) || 0} />

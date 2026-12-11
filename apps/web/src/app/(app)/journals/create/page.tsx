@@ -20,6 +20,7 @@ import {
     Check,
     AlertCircle,
     History,
+    BookOpen,
     FileText,
     ArrowRightCircle,
     X,
@@ -32,6 +33,7 @@ import {
 } from "lucide-react";
 import SearchableSelect from "@/components/app/searchable-select";
 import { useRouter, useSearchParams } from "next/navigation";
+import { requestUnsavedNavigation, useRegisterUnsavedChangesDraft } from "@/lib/unsaved-changes";
 
 type JournalLine = {
     id: string;
@@ -70,22 +72,22 @@ function JournalsBackButton({ router }: { router: ReturnType<typeof useRouter> }
   }, []);
 
   const handleBack = () => {
-    if (typeof window !== "undefined" && window.history.length > 1) {
-      router.back();
-    } else {
-      router.push("/journals");
-    }
+    requestUnsavedNavigation(() => {
+      if (typeof window !== "undefined" && window.history.length > 1) router.back();
+      else router.push("/journals");
+    });
   };
 
   return (
     <div
       ref={ref}
-      className={cn("relative inline-flex transition-[margin] duration-200 ease-out", open ? "mb-14" : "mb-0")}
+      className={cn("relative inline-flex self-start transition-[margin] duration-200 ease-out", open ? "mb-14" : "mb-0")}
       onMouseEnter={() => setOpen(true)}
       onMouseLeave={() => setOpen(false)}
     >
       <button
         type="button"
+        data-unsaved-ignore
         onClick={handleBack}
         className="inline-flex h-9 items-center gap-2 rounded-full border border-slate-200 bg-white pl-3.5 pr-4 text-xs font-bold text-slate-800 shadow-sm transition-all hover:border-indigo-500 hover:bg-indigo-50 hover:text-indigo-700 dark:border-zinc-700 dark:bg-zinc-900 dark:text-slate-200 dark:hover:border-indigo-500 dark:hover:bg-indigo-950/40 dark:hover:text-indigo-400"
       >
@@ -102,7 +104,8 @@ function JournalsBackButton({ router }: { router: ReturnType<typeof useRouter> }
         <div className="overflow-hidden rounded-2xl border border-slate-200/90 bg-white p-1 shadow-2xl shadow-slate-900/10 dark:border-zinc-800 dark:bg-zinc-900">
           <button
             type="button"
-            onClick={() => { setOpen(false); router.push("/journals"); }}
+            data-unsaved-ignore
+            onClick={() => { setOpen(false); requestUnsavedNavigation(() => router.push("/journals")); }}
             className="flex w-full items-center gap-2.5 rounded-xl px-3.5 py-2 text-left text-xs font-bold text-slate-700 transition-colors hover:bg-indigo-50 hover:text-indigo-700 dark:text-slate-200 dark:hover:bg-indigo-950/40 dark:hover:text-indigo-400"
           >
             <FileText className="h-4 w-4 shrink-0 text-indigo-600 dark:text-indigo-400" />
@@ -248,15 +251,23 @@ function JournalCreateContent() {
         setLines(lines.map(l => l.id === id ? { ...l, ...updates } : l));
     };
 
-    const onSave = async () => {
-        if (!totals.balanced) {
-            setError("Journal must be balanced and total must be greater than zero.");
-            return;
-        }
-
+    const saveDraft = async (navigateAfterSave: boolean): Promise<boolean> => {
+        if (loading) return false;
         setLoading(true);
         setError(null);
         try {
+            if (lines.some((line) => (line.partyId || line.description || line.amount.trim()) && !line.accountId)) {
+                throw new Error("Complete the ledger account for each entered journal line; the current API requires one.");
+            }
+            const draftLines = lines
+                .filter(line => Boolean(line.accountId))
+                .map(line => ({
+                    accountId: line.accountId,
+                    partyId: line.partyId || undefined,
+                    description: line.description,
+                    debit: line.type === "dr" ? (parseFloat(line.amount) || 0) : 0,
+                    credit: line.type === "cr" ? (parseFloat(line.amount) || 0) : 0,
+                }));
             const payload = {
                 voucherType: "journal" as const,
                 voucherDate: form.date.ad,
@@ -264,38 +275,34 @@ function JournalCreateContent() {
                 memo: lines[0]?.description || "",
                 additionalNote: form.additionalNote,
                 referenceNo: form.referenceNo,
-                lines: lines
-                    .filter(l => (l.accountId || l.partyId) && parseFloat(l.amount))
-                    .map(l => ({
-                        accountId: l.accountId || undefined,
-                        partyId: l.partyId || undefined,
-                        description: l.description,
-                        debit: l.type === "dr" ? parseFloat(l.amount) : 0,
-                        credit: l.type === "cr" ? parseFloat(l.amount) : 0,
-                    }))
+                ...(!id || draftLines.length ? { lines: draftLines } : {})
             };
 
             if (id) {
-                const result = await updateVoucherDraft(id, payload);
+                const result = await updateVoucherDraft(id, { ...payload, ...(draftLines.length ? { lines: draftLines } : {}) } as any);
                 if (isOfflineQueuedResponse(result)) {
-                    setError(result.message);
-                    return;
+                    throw new Error(result.message);
                 }
             } else {
-                const result = await createVoucherDraft(payload);
+                const result = await createVoucherDraft(payload as any);
                 if (isOfflineQueuedResponse(result)) {
-                    setError(result.message);
-                    return;
+                    throw new Error(result.message);
                 }
+                if (!result?.id) throw new Error("The journal draft could not be saved.");
             }
 
-            router.push("/journals");
+            if (navigateAfterSave) router.push("/journals");
+            return true;
         } catch (e: any) {
             setError(e?.message ?? "Failed to save journal");
+            return false;
         } finally {
             setLoading(false);
         }
     };
+
+    const onSave = () => saveDraft(true);
+    useRegisterUnsavedChangesDraft(() => saveDraft(false));
 
     const onPrint = () => {
         window.print();
@@ -331,7 +338,7 @@ function JournalCreateContent() {
                 <div className="flex items-center justify-between">
                     <div className="flex items-center gap-4">
                         <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-indigo-600 text-white shadow-xl shadow-indigo-500/20">
-                            <FileText className="h-6 w-6" />
+                            <BookOpen className="h-6 w-6" />
                         </div>
                         <div>
                             <h1 className="text-2xl font-bold italic tracking-tight text-slate-900 dark:text-slate-100 italic">Journal Voucher</h1>
@@ -339,8 +346,9 @@ function JournalCreateContent() {
                         </div>
                     </div>
                     <div className="flex items-center gap-3">
-                        <Button variant="outline" size="sm" onClick={onPrint} className="rounded-xl border-indigo-300 text-indigo-600 hover:bg-indigo-50 dark:border-indigo-800 dark:text-indigo-400 h-9 px-4 gap-2"><Printer className="h-4 w-4" /> Print</Button>
+                        <Button data-unsaved-ignore variant="outline" size="sm" onClick={onPrint} className="rounded-xl border-indigo-300 text-indigo-600 hover:bg-indigo-50 dark:border-indigo-800 dark:text-indigo-400 h-9 px-4 gap-2"><Printer className="h-4 w-4" /> Print</Button>
                         <Button
+                            data-unsaved-ignore
                             variant="outline"
                             size="sm"
                             onClick={() => setShowHistory(!showHistory)}
@@ -675,7 +683,7 @@ function JournalCreateContent() {
                         <Button
                             ref={saveButtonRef}
                             onClick={onSave}
-                            disabled={loading || !totals.balanced}
+                            disabled={loading}
                             className={cn(
                                 "flex-1 md:flex-none rounded-2xl h-12 px-10 font-black text-xs uppercase tracking-widest shadow-xl transition-all",
                                 totals.balanced
@@ -706,7 +714,7 @@ function JournalCreateContent() {
                                 History
                             </h3>
                         </div>
-                        <Button variant="ghost" size="icon" onClick={() => setShowHistory(false)} className="h-9 w-9 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800">
+                        <Button data-unsaved-ignore variant="ghost" size="icon" onClick={() => setShowHistory(false)} className="h-9 w-9 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800">
                             <X className="h-5 w-5 text-slate-400" />
                         </Button>
                     </div>
@@ -719,12 +727,12 @@ function JournalCreateContent() {
                             </div>
                         ) : (
                             recentVouchers.map((v: any) => (
-                                <div key={v.id} onClick={() => router.push(`/vouchers/${v.id}`)} className="p-5 rounded-3xl border border-white bg-white shadow-sm hover:border-indigo-200 hover:shadow-xl hover:-translate-y-1 cursor-pointer transition-all duration-300 dark:bg-slate-800/50 dark:border-slate-700/50 dark:hover:border-indigo-500/50 dark:hover:bg-slate-800 group">
+                                <div key={v.id} onClick={() => requestUnsavedNavigation(() => router.push(`/vouchers/${v.id}`))} className="p-5 rounded-3xl border border-white bg-white shadow-sm hover:border-indigo-200 hover:shadow-xl hover:-translate-y-1 cursor-pointer transition-all duration-300 dark:bg-slate-800/50 dark:border-slate-700/50 dark:hover:border-indigo-500/50 dark:hover:bg-slate-800 group">
                                     <div className="flex justify-between items-start mb-3">
                                         <div className="flex flex-col">
                                             <span className="text-[10px] font-black text-indigo-600 bg-indigo-50 dark:bg-indigo-900/40 px-2.5 py-1 rounded-lg w-max mb-2 uppercase tracking-tight">#{v.voucherNumber || v.voucherNo || "DRAFT"}</span>
                                             <span className="text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-tighter">{v.voucherDateBs || v.voucherDate}</span>
-                                            <span className="text-[10px] font-semibold text-slate-500 dark:text-slate-400 mt-1">{v.party?.name || v.lines?.find((line: any) => line.party?.name)?.party?.name || v.lines?.[0]?.account?.name || "No account selected"}</span>
+                                            <span className="text-[10px] font-semibold text-slate-500 dark:text-slate-400 mt-1">{v.lines?.find((line: any) => line.party?.name)?.party?.name || v.lines?.find((line: any) => line.partyName)?.partyName || v.party?.name || v.partyName || v.lines?.[0]?.account?.name || "No account selected"}</span>
                                         </div>
                                         <div className="text-sm font-black text-slate-900 dark:text-slate-100">
                                             <MoneyText value={v.amount || v.lines?.reduce((sum: number, line: any) => sum + Number(line.debit || 0), 0) || 0} />

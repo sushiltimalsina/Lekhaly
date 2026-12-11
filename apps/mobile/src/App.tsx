@@ -158,6 +158,20 @@ async function listMobileAccounts(type: "asset" | "liability", token: string) {
     if (page.length < 100) return accounts;
   }
 }
+async function listAllQuotations(token: string): Promise<RecordRow[]> {
+  const quotations: RecordRow[] = [];
+  const take = 200;
+  let skip = 0;
+  while (true) {
+    const result = await api<any>(`/quotations?take=${take}&skip=${skip}`, {}, token);
+    const pageRows = Array.isArray(result) ? result : result?.data ?? result?.items;
+    if (!Array.isArray(pageRows)) throw new Error("Quotation list response was invalid.");
+    quotations.push(...pageRows);
+    const total = Number(result?.meta?.total);
+    if (pageRows.length === 0 || (Number.isFinite(total) && quotations.length >= total) || pageRows.length < take) return quotations;
+    skip += pageRows.length;
+  }
+}
 function bsDateForAd(value: string) {
   return new NepaliDate(new Date(`${value}T12:00:00.000Z`)).format("YYYY-MM-DD", "en");
 }
@@ -681,7 +695,7 @@ export default function App() {
         api<any>("/invoices?type=sales&take=200&skip=0", {}, token),
         api<any>("/vouchers?voucherType=purchase&take=100", {}, token),
         api<any>("/vouchers?take=100", {}, token),
-        api<any>("/quotations?take=100", {}, token),
+        listAllQuotations(token),
         api<any>("/sales-orders?take=100", {}, token),
         api<any>("/purchase-orders?take=100", {}, token)
       ]);

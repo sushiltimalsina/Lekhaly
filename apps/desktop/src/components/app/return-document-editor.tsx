@@ -6,13 +6,15 @@ import DualDateInput from "@/components/app/dual-date-input";
 import { MoneyText } from "@/components/app/money";
 import SearchableSelect from "@/components/app/searchable-select";
 import { useNextVoucherNumber } from "@/hooks/use-next-voucher-number";
+import { navigateWithUnsavedChangesGuard, useRegisterSaveDraftBeforeLeave } from "@/components/app/unsaved-changes";
 import { toBs } from "@/lib/dates/bs";
 import { createInvoiceDraft, getInvoice, listInvoices, postInvoice, updateInvoiceDraft } from "@/lib/api/invoices";
 import { createVoucherDraft, getVoucher, listVouchers, postVoucher, updateVoucherDraft } from "@/lib/api/vouchers";
 import { listWarehouses, type Warehouse } from "@/lib/api/warehouses";
 import { getInventorySettings, type InventorySettings } from "@/lib/api/inventory";
 import { listParties, type PartyRecord } from "@/lib/api/parties";
-import { ArrowLeft, FileText, PackageCheck, PackageMinus, PackageX, Undo2 } from "lucide-react";
+import AddCustomerDialog from "@/components/app/add-customer-dialog";
+import { ArrowLeft, FileText, PackageCheck, PackageMinus, PackageX, Plus, RotateCcw, Trash2 } from "lucide-react";
 import { useDateFormat } from "@/lib/date-format";
 
 type DateValue = { ad: string; bs: string };
@@ -82,8 +84,73 @@ function lineName(line: SourceLine) {
   return line.description || line.item?.name || "Item";
 }
 
+function sourceSundries(source: SourceDocument) {
+  return (source.sundries ?? []).map((row) => ({
+    name: row.name,
+    type: row.type,
+    rate: String(row.rate ?? ""),
+    amount: String(row.amount ?? ""),
+  }));
+}
+
 function message(error: unknown) {
   return error instanceof Error ? error.message : "The transaction could not be loaded or saved.";
+}
+
+function ReturnBackButton({ sales, onBack }: { sales: boolean; onBack: () => void }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    function handleOutsideClick(event: MouseEvent) {
+      if (ref.current && !ref.current.contains(event.target as Node)) setOpen(false);
+    }
+    document.addEventListener("mousedown", handleOutsideClick);
+    return () => document.removeEventListener("mousedown", handleOutsideClick);
+  }, []);
+
+  const hoverTheme = sales
+    ? "hover:border-rose-500 hover:bg-rose-50 hover:text-rose-700 dark:hover:bg-rose-950/40"
+    : "hover:border-sky-500 hover:bg-sky-50 hover:text-sky-700 dark:hover:bg-sky-950/40";
+  const dropdownTheme = sales
+    ? "hover:bg-rose-50 hover:text-rose-700 dark:hover:bg-rose-950/40 dark:hover:text-rose-300"
+    : "hover:bg-sky-50 hover:text-sky-700 dark:hover:bg-sky-950/40 dark:hover:text-sky-300";
+
+  return (
+    <div
+      ref={ref}
+      className="relative inline-flex"
+      onMouseEnter={() => { if (!sales) setOpen(true); }}
+      onMouseLeave={() => setOpen(false)}
+    >
+      <button
+        type="button"
+        aria-haspopup={sales ? undefined : "menu"}
+        aria-expanded={sales ? undefined : open}
+        onClick={onBack}
+        className={`inline-flex h-9 items-center gap-2 rounded-full border border-slate-200 bg-white pl-3.5 pr-4 text-xs font-bold text-slate-800 shadow-sm transition-all dark:border-zinc-700 dark:bg-zinc-900 dark:text-slate-200 ${hoverTheme}`}
+      >
+        <ArrowLeft className="h-3.5 w-3.5" />Back
+      </button>
+      {!sales && (
+        <div
+          className={`absolute left-0 top-full z-50 min-w-[260px] pt-1.5 transition-all duration-150 ease-out ${open ? "pointer-events-auto translate-y-0 opacity-100" : "pointer-events-none -translate-y-1 opacity-0"}`}
+        >
+          <div className="overflow-hidden rounded-2xl border border-slate-200/90 bg-white p-1 shadow-2xl shadow-slate-900/10 dark:border-zinc-800 dark:bg-zinc-900">
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => { setOpen(false); onBack(); }}
+              className={`flex w-full items-center gap-2.5 whitespace-nowrap rounded-xl px-3.5 py-2 text-left text-xs font-bold text-slate-700 transition-colors dark:text-slate-200 ${dropdownTheme}`}
+            >
+              <FileText className="h-4 w-4 shrink-0 text-sky-600 dark:text-sky-400" />
+              <span>Back to Purchase Returns</span>
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
 }
 
 export default function ReturnDocumentEditor({
@@ -108,6 +175,7 @@ export default function ReturnDocumentEditor({
   const [mode, setMode] = useState<StockMode>("physical");
   const [returnNumber, setReturnNumber] = useState("");
   const [partyId, setPartyId] = useState("");
+  const [addCustomerOpen, setAddCustomerOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [options, setOptions] = useState<SourceDocument[]>([]);
   const [partyMaster, setPartyMaster] = useState<PartyRecord[]>([]);
@@ -184,6 +252,7 @@ export default function ReturnDocumentEditor({
           if (!active) return;
           setSource(original);
           setPartyId(original.partyId || original.party?.id || "");
+          setSundries(sourceSundries(original));
           const draftLines: DraftLine[] = sales ? record.items : record.lines;
           setSelection(Object.fromEntries(draftLines.flatMap((line) => line.originalLineId && line.itemId
             ? [[line.originalLineId, { qty: String(line.qty), adjustmentAmount: editMode === "financial_only" ? String(line.amount ?? "") : "", warehouseId: line.warehouseId, binId: line.binId, serials: line.serialNumbers ?? [] }]]
@@ -199,6 +268,7 @@ export default function ReturnDocumentEditor({
   }, [editId, sales]);
 
   async function chooseSource(id: string) {
+    window.lekhalyUnsavedChanges?.markDirty();
     const sequence = ++loadSequence.current;
     setSource(null);
     setSelection({});
@@ -213,7 +283,7 @@ export default function ReturnDocumentEditor({
         setSource(document);
         setPartyId(document.partyId || document.party?.id || "");
         if (sales) setMemo(document.memo?.trim() || document.remarks?.trim() || "");
-        setSundries((document.sundries ?? []).map((row: any) => ({ name: row.name, type: row.type, rate: String(row.rate ?? ""), amount: String(row.amount ?? "") })));
+        setSundries(sourceSundries(document));
       }
     } catch (err) {
       if (sequence === loadSequence.current) setError(message(err));
@@ -256,6 +326,7 @@ export default function ReturnDocumentEditor({
   }, { net: 0, tax: 0 });
 
   function changeLine(line: SourceLine, change: Partial<Selection>) {
+    window.lekhalyUnsavedChanges?.markDirty();
     setSelection((previous) => ({
       ...previous,
       [line.id]: {
@@ -271,66 +342,64 @@ export default function ReturnDocumentEditor({
     }));
   }
 
-  async function save(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (saving || loading || loadingSource) return;
+  async function save(post: boolean, navigateAfterSave = true): Promise<boolean> {
+    if (saving || loading || loadingSource) return false;
     setError("");
     setSaving(true);
-    const post = (event.nativeEvent as SubmitEvent).submitter?.getAttribute("value") === "post";
     try {
-      if (!source) throw new Error("Select a posted original invoice.");
-      const originalPartyId = source.partyId || source.party?.id;
-      if (!originalPartyId) throw new Error("The original invoice has no customer or supplier.");
-      if (!reason.trim() || /^other[\s.:,-]*$/i.test(reason.trim())) throw new Error("Explain the reason for the return.");
-      if (physical && !inventory?.inventoryTrackingEnabled) throw new Error("Stock movements require inventory tracking.");
+      if (post && !source) throw new Error("Select a posted original invoice.");
+      const originalPartyId = source?.partyId || source?.party?.id;
+      if (post && !originalPartyId) throw new Error("The original invoice has no customer or supplier.");
+      if (post && (!reason.trim() || /^other[\s.:,-]*$/i.test(reason.trim()))) throw new Error("Explain the reason for the return.");
+      if (post && physical && !inventory?.inventoryTrackingEnabled) throw new Error("Stock movements require inventory tracking.");
       if (post && mode === "no_restock") throw new Error("Non-Saleable Return posting is unavailable until non-saleable inventory disposition is supported.");
-      const selected = lines.flatMap((line) => {
+      const selected: any[] = lines.flatMap((line) => {
         const choice = selection[line.id];
         const adjustmentAmount = Number(choice?.adjustmentAmount || 0);
         const qty = Number(choice?.qty || 0);
-        if (mode === "financial_only" && !adjustmentAmount) return [];
-        if (mode === "financial_only" && adjustmentAmount > Number(line.returnableAmount ?? line.amount ?? 0)) throw new Error(`Adjustment amount cannot exceed the remaining eligible value for ${lineName(line)}.`);
-        if (mode !== "financial_only" && !qty) return [];
-        if (mode !== "financial_only" && (!Number.isFinite(qty) || qty <= 0 || qty > Number(line.returnableQty ?? line.qty))) {
+        if (mode === "financial_only" && !choice?.adjustmentAmount?.trim()) return [];
+        if (mode === "financial_only" && post && adjustmentAmount > Number(line.returnableAmount ?? line.amount ?? 0)) throw new Error(`Adjustment amount cannot exceed the remaining eligible value for ${lineName(line)}.`);
+        if (mode !== "financial_only" && !choice?.qty?.trim()) return [];
+        if (mode !== "financial_only" && post && (!Number.isFinite(qty) || qty <= 0 || qty > Number(line.returnableQty ?? line.qty))) {
           throw new Error(`Enter a valid return quantity for ${lineName(line)}.`);
         }
         const tracked = physical && line.item?.type !== "services" && line.item?.trackInventory;
-        if (tracked && inventory?.requireWarehouseOnMovements && !choice.warehouseId) throw new Error(`Select a warehouse for ${lineName(line)}.`);
-        if (tracked && line.item?.isSerialized && choice.serials.length !== qty) throw new Error(`Select ${qty} serial numbers for ${lineName(line)}.`);
+        if (post && tracked && inventory?.requireWarehouseOnMovements && !choice.warehouseId) throw new Error(`Select a warehouse for ${lineName(line)}.`);
+        if (post && tracked && line.item?.isSerialized && choice.serials.length !== qty) throw new Error(`Select ${qty} serial numbers for ${lineName(line)}.`);
         return [{
-          originalLineId: line.id,
-          itemId: line.itemId,
-          qty,
-          adjustmentAmount: mode === "financial_only" ? adjustmentAmount : undefined,
-          rate: Number(line.rate ?? Number(line.debit || 0) / Number(line.qty)),
-          accountId: line.accountId,
-          warehouseId: tracked ? choice.warehouseId || undefined : undefined,
-          binId: tracked ? choice.binId || undefined : undefined,
-          serialNumbers: tracked ? choice.serials : undefined
+          ...(line.id ? { originalLineId: line.id } : {}),
+          ...(line.itemId ? { itemId: line.itemId } : {}),
+          ...(choice?.qty?.trim() ? { qty } : {}),
+          ...(mode === "financial_only" && choice?.adjustmentAmount?.trim() ? { adjustmentAmount } : {}),
+          ...(line.rate != null || line.debit != null ? { rate: Number(line.rate ?? Number(line.debit || 0) / Number(line.qty)) } : {}),
+          ...(line.accountId ? { accountId: line.accountId } : {}),
+          ...(tracked && choice?.warehouseId ? { warehouseId: choice.warehouseId } : {}),
+          ...(tracked && choice?.binId ? { binId: choice.binId } : {}),
+          ...(tracked && choice?.serials?.length ? { serialNumbers: choice.serials } : {})
         }];
       });
-      if (!selected.length) throw new Error("Enter a quantity on at least one original invoice line.");
-      const common = { partyId: originalPartyId, returnReason: reason, memo: memo.trim() || undefined, additionalNote: notes };
+      if (post && !selected.length) throw new Error("Enter a quantity on at least one original invoice line.");
+      const common = { ...(originalPartyId ? { partyId: originalPartyId } : {}), ...(reason.trim() ? { returnReason: reason.trim() } : {}), memo: memo.trim() || undefined, additionalNote: notes || undefined };
       let saved: { id: string };
       if (sales) {
-        const receivableAccountId = source.receivableAccountId || source.party?.receivableAccountId || partyOptions.find((party) => party.id === originalPartyId)?.receivableAccountId;
-        if (!receivableAccountId) throw new Error("Customer is not linked to an Accounts Receivable account.");
+        const receivableAccountId = source?.receivableAccountId || source?.party?.receivableAccountId || partyOptions.find((party) => party.id === originalPartyId)?.receivableAccountId;
+        if (post && !receivableAccountId) throw new Error("Customer is not linked to an Accounts Receivable account.");
         const payload = {
           ...common,
           type: "sales_return" as const,
-          originalInvoiceId: source.id,
+          originalInvoiceId: source?.id,
           returnStockMode: mode,
           date: date.ad || undefined,
           dateBs: date.bs || undefined,
           receivableAccountId,
           items: selected
         };
-        saved = draftId ? await updateInvoiceDraft(draftId, payload) : await createInvoiceDraft(payload, requestKey(payload));
+        saved = draftId ? await updateInvoiceDraft(draftId, payload as any) : await createInvoiceDraft(payload as any, requestKey(payload));
       } else {
         const payload = {
           ...common,
           voucherType: "purchase_return" as const,
-          originalPurchaseId: source.id,
+          originalPurchaseId: source?.id,
           returnStockMode: physical ? "physical" as const : "financial_only" as const,
           supplierCreditNoteNo: creditNo.trim() || undefined,
           supplierCreditNoteDate: creditDate.ad || undefined,
@@ -338,17 +407,27 @@ export default function ReturnDocumentEditor({
           voucherDateBs: date.bs || undefined,
           lines: selected
         };
-        saved = draftId ? await updateVoucherDraft(draftId, payload) : await createVoucherDraft(payload, requestKey(payload));
+        saved = draftId ? await updateVoucherDraft(draftId, payload as any) : await createVoucherDraft(payload as any, requestKey(payload));
       }
       setDraftId(saved.id);
       if (post) await (sales ? postInvoice(saved.id) : postVoucher(saved.id, saved.id));
-      navigate(detailPath(saved.id));
+      if (navigateAfterSave) navigate(detailPath(saved.id));
+      return true;
     } catch (err) {
       setError(message(err));
+      return false;
     } finally {
       setSaving(false);
     }
   }
+
+  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const post = (event.nativeEvent as SubmitEvent).submitter?.getAttribute("value") === "post";
+    void save(post);
+  }
+
+  useRegisterSaveDraftBeforeLeave(() => save(false, false));
 
   function requestKey(payload: unknown) {
     const body = JSON.stringify(payload);
@@ -357,17 +436,15 @@ export default function ReturnDocumentEditor({
   }
 
   return (
-    <form onSubmit={save} className="space-y-6">
+    <>
+    <form onSubmit={handleSubmit} className="space-y-6">
       <div className={`rounded-[28px] border bg-white p-6 shadow-sm dark:bg-slate-950 ${sales ? "dark:border-zinc-800" : "dark:border-slate-800"}`}>
         <div className="mb-14">
-          <button type="button" onClick={() => navigate(`/${kind}-return`)}
-            className={`inline-flex h-9 items-center gap-2 rounded-full border border-slate-200 bg-white pl-3.5 pr-4 text-xs font-bold text-slate-800 shadow-sm transition-all dark:border-zinc-700 dark:bg-zinc-900 dark:text-slate-200 ${sales ? "hover:border-rose-500 hover:bg-rose-50 hover:text-rose-700" : "hover:border-sky-500 hover:bg-sky-50 hover:text-sky-700"}`}>
-            <ArrowLeft className="h-3.5 w-3.5" />Back
-          </button>
+          <ReturnBackButton sales={sales} onBack={() => navigateWithUnsavedChangesGuard(() => navigate(`/${kind}-return`))} />
         </div>
         <div className="mb-6 flex items-center gap-4">
           <div className={`flex h-12 w-12 items-center justify-center rounded-2xl text-white shadow-xl ${sales ? "bg-rose-600 shadow-rose-500/20" : "bg-sky-600 shadow-sky-600/20"}`}>
-            {sales ? <Undo2 className="h-6 w-6" /> : <PackageMinus className="h-6 w-6" />}
+            {sales ? <RotateCcw className="h-6 w-6" /> : <PackageMinus className="h-6 w-6" />}
           </div>
           <div>
             <h1 className="text-2xl font-bold italic tracking-tight text-slate-900 dark:text-slate-100">
@@ -440,6 +517,8 @@ export default function ReturnDocumentEditor({
           <div className="relative max-w-[980px]">
             <SearchableSelect<PartyRecord> placeholder={sales ? "Search customer…" : "Search vendor…"} valueId={partyId}
               fallbackLabel={source?.party?.name} onChange={(id) => {
+                loadSequence.current += 1;
+                setLoadingSource(false);
                 setPartyId(id);
                 setSource(null);
                 setSelection({});
@@ -449,6 +528,10 @@ export default function ReturnDocumentEditor({
               }} options={partyOptions} getLabel={(party) => party.name}
               buttonClassName={`h-12 rounded-2xl bg-white dark:bg-slate-900 ${sales ? "pr-[160px]" : "pr-[140px]"}`}
               disabled={loading || saving || !partyOptions.length} />
+            {sales && <Button type="button" disabled={loading || saving} onClick={() => setAddCustomerOpen(true)}
+              className="absolute right-1.5 top-1/2 h-8 -translate-y-1/2 rounded-xl bg-rose-600 px-3 text-[10px] font-medium text-white transition-all hover:bg-rose-700 active:scale-95">
+              <Plus className="mr-1 h-3 w-3" />Add Customer
+            </Button>}
           </div>
         </section>
         <section className="mb-6">
@@ -515,8 +598,8 @@ export default function ReturnDocumentEditor({
           <p className="mt-2 text-right text-xs text-muted-foreground">The saved draft shows the final total with original discounts, charges, and rounding.</p>
         </section>
         <section className="mb-8 rounded-3xl border bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-950">
-          <div className="mb-3 flex items-center justify-between"><div className="text-sm font-semibold">Bill Sundries</div><Button type="button" variant="outline" size="sm" onClick={() => setSundries((rows) => [...rows, { name: "", type: "add", rate: "0", amount: "0" }])}>Add Row</Button></div>
-          <div className="space-y-2">{sundries.map((row, index) => <div key={index} className="grid gap-2 sm:grid-cols-[1fr_120px_140px_auto]"><Input value={row.name} placeholder="Sundry" onChange={(e) => setSundries((rows) => rows.map((item, i) => i === index ? { ...item, name: e.target.value } : item))} /><select className={selectClass} value={row.type} onChange={(e) => setSundries((rows) => rows.map((item, i) => i === index ? { ...item, type: e.target.value as "add" | "less" } : item))}><option value="add">Add</option><option value="less">Less</option></select><Input type="number" value={row.amount} onChange={(e) => setSundries((rows) => rows.map((item, i) => i === index ? { ...item, amount: e.target.value } : item))} /><Button type="button" variant="ghost" onClick={() => setSundries((rows) => rows.filter((_, i) => i !== index))}>Remove</Button></div>)}</div>
+          <div className="mb-3 flex items-center justify-between"><div className="text-sm font-semibold">Bill Sundries</div><Button type="button" variant="outline" size="sm" onClick={() => setSundries((rows) => [...rows, { name: "", type: "add", rate: "0", amount: "0" }])}>{sales ? "Add New Line" : "Add Row"}</Button></div>
+          <div className="space-y-2">{sundries.map((row, index) => <div key={index} className="grid gap-2 sm:grid-cols-[1fr_120px_140px_auto]"><Input value={row.name} placeholder="Sundry" onChange={(e) => setSundries((rows) => rows.map((item, i) => i === index ? { ...item, name: e.target.value } : item))} /><select className={selectClass} value={row.type} onChange={(e) => setSundries((rows) => rows.map((item, i) => i === index ? { ...item, type: e.target.value as "add" | "less" } : item))}><option value="add">Add</option><option value="less">Less</option></select><Input type="number" value={row.amount} onChange={(e) => setSundries((rows) => rows.map((item, i) => i === index ? { ...item, amount: e.target.value } : item))} /><Button type="button" variant="ghost" size="icon" aria-label="Remove sundry" title="Remove sundry" onClick={() => setSundries((rows) => rows.filter((_, i) => i !== index))}><Trash2 className="h-4 w-4" /></Button></div>)}</div>
         </section>
         <section className="grid gap-6 lg:grid-cols-12">
           <div className="rounded-3xl border bg-white p-6 shadow-sm dark:border-slate-800 dark:bg-slate-950 lg:col-span-6">
@@ -568,6 +651,22 @@ export default function ReturnDocumentEditor({
         </section>
       </div>
     </form>
+    {sales && <AddCustomerDialog
+        open={addCustomerOpen}
+        onClose={() => setAddCustomerOpen(false)}
+        onSuccess={(customer) => {
+          loadSequence.current += 1;
+          setLoadingSource(false);
+          setPartyMaster((parties) => [...parties.filter((party) => party.id !== customer.id), customer]);
+          setPartyId(customer.id);
+          setSource(null);
+          setSelection({});
+          setSundries([]);
+          setMemo("");
+          setError("");
+        }}
+      />}
+    </>
   );
 }
 

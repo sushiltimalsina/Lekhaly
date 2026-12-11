@@ -10,15 +10,18 @@ import {
   ArrowRightLeft,
   ArrowRight,
   CreditCard,
+  Wallet,
   FileText,
 } from "lucide-react";
 import PageHeader from "@/components/app/page-header";
+import VoucherListActions from "@/components/app/voucher-list-actions";
 import StatusBadge, { DocStatus } from "@/components/app/status-badge";
 import { MoneyText } from "@/components/app/money";
-import { listVouchers, deleteVoucherDraft } from "@/lib/api/vouchers";
+import { listAllVouchers, listVouchers, deleteVoucherDraft } from "@/lib/api/vouchers";
 import DraftBulkActions from "@/components/app/draft-bulk-actions";
 import { getSettings, subscribeSettings } from "@/lib/store/settings";
 import { getDateDisplay } from "@/lib/dates/display";
+import { getDraftVoucherNumbers, useVoucherDraftPrefixes } from "@/lib/voucher-draft-numbering";
 import { cn } from "@/lib/utils";
 import { Button } from "@lekhaly/ui";
 import AdvancedFilterBar from "@/components/app/advanced-filter-bar";
@@ -36,6 +39,8 @@ export default function PaymentsListPage() {
 
   const [loading, setLoading] = React.useState(true);
   const [vouchers, setVouchers] = React.useState<any[]>([]);
+  const draftPrefixes = useVoucherDraftPrefixes();
+  const draftNumbers = React.useMemo(() => getDraftVoucherNumbers(vouchers, draftPrefixes), [vouchers, draftPrefixes]);
   const [filters, setFilters] = React.useState({
     q: "",
     status: "all",
@@ -79,6 +84,7 @@ export default function PaymentsListPage() {
   /* Summary Metrics */
   const metrics = React.useMemo(() => {
     const totalAmount = filteredVouchers.reduce((acc, v) => {
+      if (String(v.status).toLowerCase() !== "posted") return acc;
       const amount = v.amount || v.lines?.reduce((s: number, l: any) => s + Number(l.debit || 0), 0) || 0;
       return acc + Number(amount);
     }, 0);
@@ -150,30 +156,49 @@ export default function PaymentsListPage() {
 
   return (
     <div className="space-y-6 pb-20">
-      <div className="relative flex flex-col md:flex-row md:items-center justify-between gap-4">
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <PageHeader
+          className="relative w-full !mb-0"
           title="Outgoing Payments"
           description="Track all vendor payments, expense settlements, and business disbursements."
+          icon={Wallet}
+          iconContainerClassName="bg-orange-600 shadow-lg shadow-orange-500/20"
           showBack
-          backHref="/dashboard"
+          backHref="/vouchers"
+          actions={
+            <div className="flex flex-col items-end gap-2">
+              <VoucherListActions
+                title="Outgoing Payments"
+                draftPrefixes={draftPrefixes}
+                columns={columnOptions.filter(({ key }) => visibleColumns.includes(key)).map(({ key, label }) => ({ key, label }))}
+                loadRows={() => listAllVouchers({
+                  type: "payment",
+                  q: filters.q || undefined,
+                  status: filters.status === "all" ? undefined : filters.status as "draft" | "posted" | "void",
+                  from: filters.from || undefined,
+                  to: filters.to || undefined,
+                })}
+              />
+              <Button onClick={() => navigate("/payments/create")} className="rounded-2xl bg-orange-600 px-8 h-11 text-white shadow-lg shadow-orange-500/20 transition-all hover:bg-orange-700 active:scale-95 border-none"><Plus className="mr-2 h-4 w-4" />New Payment</Button>
+              <span className="flex items-center gap-2 text-orange-300 text-xs font-bold"><span className="h-2 w-2 rounded-full bg-emerald-400" />Payments Synced</span>
+            </div>
+          }
         />
-        <div className="md:absolute md:right-0 md:top-16 flex items-center gap-2 text-orange-300 text-xs font-bold"><span className="h-2 w-2 rounded-full bg-emerald-400" />Payments Synced</div>
-        <Button onClick={() => navigate("/payments/create")} className="md:absolute md:right-0 md:bottom-1 rounded-2xl bg-orange-600 hover:bg-orange-700 text-white shadow-lg shadow-orange-500/20 px-8 h-11 transition-all active:scale-95 border-none"><Plus className="mr-2 h-4 w-4" />New Payment</Button>
       </div>
 
       {/* Summary Cards */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        <div className="bg-white dark:bg-slate-900/50 p-5 rounded-2xl border border-slate-100 dark:border-slate-800 shadow-sm flex items-center justify-between">
+        <button type="button" onClick={() => setFilters((prev) => ({ ...prev, status: "all" }))} aria-pressed={filters.status === "all"} className={cn("text-left bg-white dark:bg-slate-900/50 p-5 rounded-2xl border shadow-sm flex items-center justify-between transition-colors", filters.status === "all" ? "border-orange-500 ring-1 ring-orange-500/30" : "border-slate-100 dark:border-slate-800 hover:border-orange-300 dark:hover:border-orange-700")}>
           <div className="flex flex-col">
-            <span className="text-[10px] uppercase font-black tracking-widest text-slate-400">Total Outflows</span>
+            <span className="text-[10px] uppercase font-black tracking-widest text-slate-400">Total Posted Outflows</span>
             <span className="text-xl font-black text-slate-900 dark:text-white mt-1"><MoneyText value={metrics.totalAmount} /></span>
             <span className="text-[10px] font-bold uppercase tracking-widest text-slate-400 mt-2">Total Records: {totalRecords}</span>
           </div>
           <div className="h-10 w-10 rounded-xl bg-orange-50 dark:bg-orange-900/20 flex items-center justify-center text-orange-600">
             <CreditCard className="h-5 w-5" />
           </div>
-        </div>
-        <button type="button" onClick={() => setFilters((prev) => ({ ...prev, status: prev.status === "draft" ? "all" : "draft" }))} className="text-left bg-white dark:bg-slate-900/50 p-5 rounded-2xl border border-slate-100 dark:border-slate-800 shadow-sm flex items-center justify-between hover:border-orange-300 dark:hover:border-orange-700 transition-colors">
+        </button>
+        <button type="button" onClick={() => setFilters((prev) => ({ ...prev, status: prev.status === "draft" ? "all" : "draft" }))} aria-pressed={filters.status === "draft"} className={cn("text-left bg-white dark:bg-slate-900/50 p-5 rounded-2xl border shadow-sm flex items-center justify-between transition-colors", filters.status === "draft" ? "border-orange-500 ring-1 ring-orange-500/30" : "border-slate-100 dark:border-slate-800 hover:border-orange-300 dark:hover:border-orange-700")}>
           <div className="flex flex-col">
             <span className="text-[10px] uppercase font-black tracking-widest text-slate-400">Pending Drafts</span>
             <span className="text-xl font-black text-slate-900 dark:text-white mt-1">{metrics.draftCount}</span>
@@ -230,11 +255,13 @@ export default function PaymentsListPage() {
               <tbody className="divide-y divide-slate-50 dark:divide-slate-800/50">
                 {filteredVouchers.map((v, index) => {
                   const dateInfo = getDateDisplay({ ad: v.voucherDate, bs: v.voucherDateBs, format: calendarFmt });
+                  const isDraft = String(v.status).toLowerCase() === "draft";
                   const sNo = (page - 1) * pageSize + index + 1;
                   const totalAmount = v.amount || v.lines?.reduce((sum: number, line: any) => sum + Number(line.debit || 0), 0) || 0;
 
                   // Extract payee name or ledger accounts
-                  const firstAccount = v.party?.name || v.lines?.find((line: any) => line.party?.name)?.party?.name || v.lines?.[0]?.account?.name || v.voucherNumber || v.voucherNo || `PAY-${v.id.slice(0, 6)}`;
+                  const lineParty = v.lines?.find((line: any) => line.party?.name || line.partyName);
+                  const firstAccount = lineParty?.party?.name || lineParty?.partyName || v.party?.name || v.partyName || v.lines?.[0]?.account?.name || draftNumbers.get(v.id) || v.voucherNumber || v.voucherNo || `PAY-${v.id.slice(0, 6)}`;
                   const totalEntries = v.lines?.length || 0;
 
                   const py = compactMode ? "py-2.5" : "py-5";
@@ -242,7 +269,7 @@ export default function PaymentsListPage() {
 
                   return (
                     <React.Fragment key={v.id}>
-                      <tr className="group hover:bg-orange-50/20 dark:hover:bg-orange-900/10 transition-colors">
+                      <tr onClick={() => navigate(`/vouchers/view/${v.id}?from=${encodeURIComponent("/payments")}`)} className="group cursor-pointer hover:bg-orange-50/20 dark:hover:bg-orange-900/10 transition-colors">
                         {visibleColumns.includes("sno") && (
                           <td className={`px-6 ${py} whitespace-nowrap font-bold text-slate-500`}>
                             {sNo}
@@ -262,11 +289,8 @@ export default function PaymentsListPage() {
                         )}
                         {visibleColumns.includes("voucherNo") && (
                           <td className={`px-6 ${py} whitespace-nowrap`}>
-                            <span
-                              onClick={() => navigate(`/payments/create?id=${v.id}`)}
-                              className="font-black text-slate-900 dark:text-white hover:text-orange-600 transition-colors cursor-pointer"
-                            >
-                              {v.voucherNumber || v.voucherNo || `DRAFT-${v.id.slice(0, 4)}`}
+                            <span className="font-black text-slate-900 dark:text-white group-hover:text-orange-600 transition-colors">
+                              {draftNumbers.get(v.id) || v.voucherNumber || v.voucherNo || `PAY-${v.id.slice(0, 4)}`}
                             </span>
                           </td>
                         )}
@@ -293,7 +317,7 @@ export default function PaymentsListPage() {
                         {visibleColumns.includes("amount") && (
                           <td className={`px-6 ${py} whitespace-nowrap text-right`}>
                             <span className="font-bold text-orange-600 dark:text-orange-400 tabular-nums text-sm">
-                              <MoneyText value={totalAmount} />
+                              {isDraft ? "—" : <MoneyText value={totalAmount} />}
                             </span>
                           </td>
                         )}
@@ -367,7 +391,7 @@ export default function PaymentsListPage() {
                                     return (
                                       <tr key={idx} className="hover:bg-slate-50 dark:hover:bg-slate-800/50">
                                         <td className="py-2 px-3 font-medium text-slate-700 dark:text-slate-300">
-                                          {line.account?.name || line.party?.name || "-"}
+                                          {line.party?.name || line.partyName || line.account?.name || line.accountName || "-"}
                                         </td>
                                         <td className="py-2 px-3 text-slate-500 dark:text-slate-400">
                                           {line.description || "-"}

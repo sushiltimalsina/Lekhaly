@@ -171,6 +171,7 @@ export default function SearchableSelect<T extends any>(props: SearchableSelectP
 
             <button
                 type="button"
+                data-unsaved-ignore
                 onClick={() => !disabled && setOpen((v) => !v)}
                 onKeyDown={(e) => {
                     if (props.onKeyDownCustom) {

@@ -42,8 +42,8 @@
 
   .dark {
     /* Premium Dark Mode - Pure Neutral Black */
-    --background: 0 0% 2%;
-    /* True Black background */
+    --background: 0 0% 0%;
+    /* Pure black background */
     --foreground: 210 40% 98%;
 
     --card: 0 0% 6%;

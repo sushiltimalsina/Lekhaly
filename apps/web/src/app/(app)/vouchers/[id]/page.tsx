@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { useParams, useRouter } from "next/navigation";
+import { useParams, useRouter, useSearchParams } from "next/navigation";
 import {
     Printer,
     Trash2,
@@ -25,6 +25,7 @@ import { getCurrencySettings, subscribeUi } from "@/lib/store/ui";
 import ConfirmDialog from "@/components/app/confirm-dialog";
 import {
     getVoucher,
+    listAllVouchers,
     previewVoucher,
     postVoucher,
     voidVoucher,
@@ -38,6 +39,7 @@ import { useDateFormat } from "@/lib/date-format";
 import { getDateDisplay, getDateLabel } from "@/lib/dates/display";
 import { cn } from "@/lib/utils";
 import { Button } from "@lekhaly/ui";
+import { getDraftVoucherNumbers, useVoucherDraftPrefixes } from "@/lib/voucher-draft-numbering";
 
 function lineDebitValue(line: any) {
     if (Number(line?.debit) > 0) return Number(line.debit);
@@ -53,17 +55,29 @@ function lineCreditValue(line: any) {
 export default function VoucherDetailPage() {
     const params = useParams<{ id: string }>();
     const router = useRouter();
+    const searchParams = useSearchParams();
     const id = params?.id;
+    const requestedListPath = searchParams.get("from");
+    const returnPath = requestedListPath === "/payments"
+        || requestedListPath === "/receipts"
+        || requestedListPath === "/contras"
+        || requestedListPath === "/journals"
+        ? requestedListPath
+        : "/vouchers";
+    const returnLabel = returnPath === "/vouchers" ? "Vouchers" : returnPath.slice(1, 2).toUpperCase() + returnPath.slice(2);
     const { dateFormat } = useDateFormat();
 
     const [loading, setLoading] = React.useState(true);
     const [actionLoading, setActionLoading] = React.useState(false);
     const [voucher, setVoucher] = React.useState<any>(null);
+    const [draftVouchers, setDraftVouchers] = React.useState<any[]>([]);
     const [preview, setPreview] = React.useState<any>(null);
     const [attachments, setAttachments] = React.useState<any[]>([]);
     const [error, setError] = React.useState<string | null>(null);
     const [backOpen, setBackOpen] = React.useState(false);
     const [currencySettings, setCurrencySettings] = React.useState({ currencySymbol: "रु.", numberFormat: "en-IN" });
+    const draftPrefixes = useVoucherDraftPrefixes();
+    const draftNumbers = React.useMemo(() => getDraftVoucherNumbers(draftVouchers, draftPrefixes), [draftVouchers, draftPrefixes]);
 
     React.useEffect(() => {
         const current = getCurrencySettings();
@@ -78,9 +92,17 @@ export default function VoucherDetailPage() {
         if (!id) return;
         setLoading(true);
         setError(null);
+        setDraftVouchers([]);
         try {
             const v = await getVoucher(id);
             setVoucher(v);
+            if (String(v.status).trim().toLowerCase() === "draft") {
+                try {
+                    setDraftVouchers(await listAllVouchers({ type: v.voucherType, status: "draft" }));
+                } catch (draftError) {
+                    setError(draftError instanceof Error ? `Unable to load draft numbering: ${draftError.message}` : "Unable to load draft numbering.");
+                }
+            }
 
             try {
                 const p = await previewVoucher(id);
@@ -109,6 +131,9 @@ export default function VoucherDetailPage() {
     }, [id]);
 
     const status: DocStatus = (voucher?.status ?? "draft") as DocStatus;
+    const displayedVoucherNumber = String(voucher?.status).trim().toLowerCase() === "draft"
+        ? draftNumbers.get(voucher?.id) || "Draft number unavailable"
+        : voucher?.voucherNumber || "—";
     const voucherDate = getDateDisplay({ ad: voucher?.voucherDate, bs: voucher?.voucherDateBs, format: dateFormat });
     const createdDate = getDateDisplay({ ad: voucher?.createdAt, format: dateFormat });
     const typeTone = ({ sales_invoice: "emerald", purchase: "orange", sales_return: "red", purchase_return: "blue", receipt: "emerald", payment: "orange", journal: "indigo", contra: "blue" } as Record<string, string>)[voucher?.voucherType] || "indigo";
@@ -194,7 +219,7 @@ export default function VoucherDetailPage() {
         const url = URL.createObjectURL(blob);
         const link = document.createElement("a");
         link.href = url;
-        link.download = `${voucher?.voucherNumber || "voucher"}.${kind === "csv" ? "csv" : "xls"}`;
+        link.download = `${displayedVoucherNumber || "voucher"}.${kind === "csv" ? "csv" : "xls"}`;
         link.click();
         URL.revokeObjectURL(url);
     }
@@ -251,7 +276,7 @@ export default function VoucherDetailPage() {
                     <h3 className="font-bold text-slate-900 dark:text-white">Voucher Not Found</h3>
                     <p className="text-sm text-slate-500">The voucher you are looking for doesn't exist or has been deleted.</p>
                 </div>
-                <Button onClick={() => router.push("/vouchers")} variant="outline" className="rounded-2xl">
+                <Button onClick={() => router.push(returnPath)} variant="outline" className="rounded-2xl">
                     Back to list
                 </Button>
             </div>
@@ -264,12 +289,12 @@ export default function VoucherDetailPage() {
             <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
                 <div className="space-y-1">
                     <div className={cn("relative inline-flex mb-2 transition-[margin] duration-200 ease-out", backOpen && "mb-14")} onMouseLeave={() => setBackOpen(false)}>
-                        <button type="button" onMouseEnter={() => setBackOpen(true)} onClick={() => router.push("/vouchers")} className="inline-flex items-center gap-2 rounded-full border border-slate-700 px-4 py-2 text-xs font-bold text-slate-300 transition-colors uppercase tracking-widest hover:border-indigo-500 hover:bg-indigo-950/30 hover:text-indigo-300"><ChevronLeft className="h-3.5 w-3.5" />Back</button>
-                        <div className={cn("absolute left-0 top-full z-50 pt-2 transition-opacity", backOpen ? "pointer-events-auto opacity-100" : "pointer-events-none opacity-0")}><button type="button" onClick={() => router.push("/vouchers")} className="whitespace-nowrap rounded-xl border border-slate-700 bg-slate-950 px-4 py-2 text-xs font-bold uppercase tracking-widest text-slate-300 shadow-xl hover:border-indigo-500 hover:bg-indigo-950/30 hover:text-indigo-300">Back to Vouchers</button></div>
+                        <button type="button" onMouseEnter={() => setBackOpen(true)} onClick={() => router.push(returnPath)} className="inline-flex items-center gap-2 rounded-full border border-slate-700 px-4 py-2 text-xs font-bold text-slate-300 transition-colors uppercase tracking-widest hover:border-indigo-500 hover:bg-indigo-950/30 hover:text-indigo-300"><ChevronLeft className="h-3.5 w-3.5" />Back</button>
+                        <div className={cn("absolute left-0 top-full z-50 pt-2 transition-opacity", backOpen ? "pointer-events-auto opacity-100" : "pointer-events-none opacity-0")}><button type="button" onClick={() => router.push(returnPath)} className="whitespace-nowrap rounded-xl border border-slate-700 bg-slate-950 px-4 py-2 text-xs font-bold uppercase tracking-widest text-slate-300 shadow-xl hover:border-indigo-500 hover:bg-indigo-950/30 hover:text-indigo-300">Back to {returnLabel}</button></div>
                     </div>
                     <div className="flex items-center gap-3">
                         <h1 className="text-2xl font-black text-slate-900 dark:text-white sm:text-3xl">
-                            {voucher?.voucherNumber || "DRAFT-" + voucher.id.slice(0, 4)}
+                            {displayedVoucherNumber}
                         </h1>
                         <StatusBadge status={status} className="h-6 px-3" />
                     </div>
@@ -325,7 +350,7 @@ export default function VoucherDetailPage() {
                             <VoucherField label="Voucher Type" value={voucher.voucherType} isType toneClass={typeToneClasses[typeTone]} />
                             <VoucherField label="Voucher Date" value={voucherDate.primary} subLabel={voucherDate.secondary} />
                             <VoucherField label="Reference No." value={voucher.referenceNo || "—"} />
-                            <VoucherField label="Party / Entity" value={voucher.party?.name || voucher.partyName || "General"} />
+                            <VoucherField label="Party / Entity" value={voucher.lines?.find((line: any) => line.party?.name)?.party?.name || voucher.lines?.find((line: any) => line.partyName)?.partyName || voucher.party?.name || voucher.partyName || "General"} />
                         </div>
 
                         {voucher.memo && (
@@ -360,12 +385,17 @@ export default function VoucherDetailPage() {
                                     </tr>
                                 </thead>
                                 <tbody className="divide-y divide-slate-50 dark:divide-slate-800/50">
-                                    {((voucher?.lines ?? preview?.lines) ?? []).map((l: any, idx: number) => (
+                                    {((voucher?.lines ?? preview?.lines) ?? []).map((l: any, idx: number) => {
+                                        const usesPartyControl = l.account?.controlPurpose === "trade_receivable" || l.account?.controlPurpose === "trade_payable";
+                                        const fallbackPartyName = usesPartyControl ? voucher?.party?.name || voucher?.partyName : undefined;
+                                        const displayName = l.party?.name || l.partyName || fallbackPartyName || l.account?.name || l.accountName || l.accountId;
+                                        const partyId = l.partyId || l.party?.id || (usesPartyControl ? voucher?.partyId || voucher?.party?.id : undefined);
+                                        const accountId = l.accountId || l.account?.id;
+                                        return (
                                         <tr key={idx} className="hover:bg-slate-50/50 dark:hover:bg-slate-900/20 transition-colors">
                                             <td className="px-6 py-5">
                                                 <div className="flex flex-col">
-                                                    <button type="button" onClick={() => { const partyId = l.partyId || l.party?.id; const accountId = l.accountId || l.account?.id; if (partyId) router.push(`/reports/ledger?partyId=${encodeURIComponent(partyId)}`); else if (accountId) router.push(`/reports/ledger?accountId=${encodeURIComponent(accountId)}`); }} className="text-left font-bold text-slate-800 dark:text-slate-100 hover:text-indigo-600 transition-colors">{l.account?.name || l.accountName || l.accountId}</button>
-                                                    {l.partyName && <span className="text-[11px] text-slate-400 font-medium italic">{l.partyName}</span>}
+                                                    <button type="button" onClick={() => { if (partyId) router.push(`/reports/ledger?partyId=${encodeURIComponent(partyId)}`); else if (accountId) router.push(`/reports/ledger?accountId=${encodeURIComponent(accountId)}`); }} className="text-left font-bold text-slate-800 dark:text-slate-100 hover:text-indigo-600 transition-colors">{displayName}</button>
                                                 </div>
                                             </td>
                                             <td className="px-6 py-5 text-right tabular-nums">
@@ -376,7 +406,8 @@ export default function VoucherDetailPage() {
                                             </td>
                                             <td className="px-6 py-5 text-right"><p className="text-slate-600 dark:text-slate-400 max-w-[240px] truncate ml-auto">{l.note || l.shortNote || l.shortNarration || l.narration || l.description || voucher.memo || ""}</p></td>
                                         </tr>
-                                    ))}
+                                        );
+                                    })}
                                 </tbody>
                                 <tfoot className="bg-slate-50/50 dark:bg-slate-900/20 border-t border-slate-200 dark:border-slate-800">
                                     <tr>

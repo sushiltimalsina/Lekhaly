@@ -7,6 +7,7 @@ import {
   Search,
   Filter,
   Plus,
+  List,
   ChevronRight,
   FileText,
   ArrowRightLeft,
@@ -18,11 +19,13 @@ import {
   BookOpen
 } from "lucide-react";
 import PageHeader from "@/components/app/page-header";
+import VoucherListActions from "@/components/app/voucher-list-actions";
 import StatusBadge, { DocStatus } from "@/components/app/status-badge";
 import { MoneyText } from "@/components/app/money";
-import { listVouchers, deleteVoucherDraft, VoucherType } from "@/lib/api/vouchers";
+import { listAllVouchers, listVouchers, deleteVoucherDraft, VoucherType } from "@/lib/api/vouchers";
 import { useDateFormat } from "@/lib/date-format";
 import { getDateDisplay } from "@/lib/dates/display";
+import { getDraftVoucherNumbers, useVoucherDraftPrefixes } from "@/lib/voucher-draft-numbering";
 import { cn } from "@/lib/utils";
 import { Button } from "@lekhaly/ui";
 import AdvancedFilterBar from "@/components/app/advanced-filter-bar";
@@ -48,6 +51,8 @@ export default function VouchersListPage() {
 
   const [loading, setLoading] = React.useState(true);
   const [vouchers, setVouchers] = React.useState<any[]>([]);
+  const draftPrefixes = useVoucherDraftPrefixes();
+  const draftNumbers = React.useMemo(() => getDraftVoucherNumbers(vouchers, draftPrefixes), [vouchers, draftPrefixes]);
   const [selectedIds, setSelectedIds] = React.useState<string[]>([]);
   const detailPathForVoucher = (voucher: any) => {
     switch (voucher.voucherType) {
@@ -83,7 +88,9 @@ export default function VouchersListPage() {
 
   /* Summary Metrics */
   const metrics = React.useMemo(() => {
-    const totalDebit = vouchers.reduce((acc, v) => acc + (v.lines?.reduce((s: number, l: any) => s + Number(l.debit || 0), 0) || 0), 0);
+    const totalDebit = vouchers.reduce((acc, v) => String(v.status).toLowerCase() === "posted"
+      ? acc + (v.lines?.reduce((s: number, l: any) => s + Number(l.debit || 0), 0) || 0)
+      : acc, 0);
     const draftCount = vouchers.filter(v => v.status === "draft").length;
     return { totalDebit, draftCount };
   }, [vouchers]);
@@ -175,13 +182,78 @@ export default function VouchersListPage() {
     <div className="space-y-6 pb-20">
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <PageHeader
-          className="relative z-[100] w-full"
+          className="relative z-[100] w-full !mb-0"
           title={isContraList ? "Contra Vouchers" : "Vouchers"}
           description={isContraList ? "Track cash transfers between company accounts." : "View and manage all financial transactions and vouchers."}
+          icon={isContraList ? ArrowRightLeft : List}
+          iconContainerClassName={isContraList ? "bg-cyan-600 shadow-lg shadow-cyan-500/20" : "bg-[#172554] shadow-lg shadow-blue-900/20"}
           showBack
           backHref={isContraList ? "/vouchers" : "/dashboard"}
           backClassName={isContraList ? "border-cyan-500/70 bg-cyan-950/20 text-cyan-300 hover:border-cyan-400 hover:bg-cyan-950/40 hover:text-cyan-200" : "border-blue-500/70 bg-blue-950/20 text-blue-300 hover:border-blue-400 hover:bg-blue-950/40 hover:text-blue-200"}
-          actions={<div className="relative" onClick={(event) => event.stopPropagation()}><Button onClick={isContraList ? () => navigate("/contras/create") : () => setAddMenuOpen((open) => !open)} className={cn("rounded-2xl text-white px-8 h-11", isContraList ? "bg-cyan-600 hover:bg-cyan-700" : "bg-[#172554] hover:bg-[#1e3a8a]")}><Plus className="mr-2 h-4 w-4" />{isContraList ? "New Contra" : "Add Voucher"}</Button>{!isContraList && addMenuOpen && <div className="absolute right-0 top-full z-50 mt-2 max-h-72 w-56 overflow-y-auto rounded-2xl border border-blue-900/60 bg-slate-950 p-2 shadow-2xl">{[["/sales/create","Sales Invoice"],["/purchase/create","Purchase Invoice"],["/sales-return/create","Sales Return"],["/purchase-return/create","Purchase Return"],["/receipts/create","Receipt"],["/payments/create","Payment"],["/journals/create","Journal"],["/contras/create","Contra"]].map(([href,label]) => <Link key={href} to={href} className={cn("block rounded-xl px-3 py-2 text-sm hover:bg-blue-900/50", label === "Sales Invoice" || label === "Receipt" ? "text-emerald-400" : label === "Purchase Invoice" || label === "Payment" ? "text-orange-400" : label === "Sales Return" ? "text-red-400" : label === "Purchase Return" ? "text-blue-400" : label === "Journal" ? "text-indigo-400" : "text-blue-300")}>{label}</Link>)}</div>}</div>}
+          actions={
+            <div className="flex flex-col items-end gap-2">
+              <VoucherListActions
+                title={isContraList ? "Contra Vouchers" : "Vouchers"}
+                draftPrefixes={draftPrefixes}
+                columns={isContraList
+                  ? [
+                    { key: "date", label: "Date" },
+                    { key: "voucherNo", label: "Voucher Reference" },
+                    { key: "debitAccount", label: "Debit Account" },
+                    { key: "creditAccount", label: "Credit Account" },
+                    { key: "amount", label: "Amount" },
+                    { key: "status", label: "Status" },
+                  ]
+                  : [
+                    { key: "date", label: "Date" },
+                    { key: "voucherNo", label: "Voucher Reference" },
+                    { key: "type", label: "Category" },
+                    { key: "particulars", label: "Party Context" },
+                    { key: "amount", label: "Amount" },
+                    { key: "status", label: "Status" },
+                  ]}
+                loadRows={() => listAllVouchers({
+                  q: filters.q || undefined,
+                  type: isContraList ? "contra" : filters.type === "all" ? undefined : filters.type as VoucherType,
+                  status: filters.status === "all" ? undefined : filters.status as "draft" | "posted" | "void",
+                  from: filters.from || undefined,
+                  to: filters.to || undefined,
+                })}
+              />
+              <div className="relative" onClick={(event) => event.stopPropagation()}>
+                <Button
+                  onClick={isContraList ? () => navigate("/contras/create") : () => setAddMenuOpen((open) => !open)}
+                  className={cn(
+                    "h-11 rounded-2xl px-8 text-white",
+                    isContraList ? "bg-cyan-600 hover:bg-cyan-700" : "bg-[#172554] hover:bg-[#1e3a8a]"
+                  )}
+                >
+                  <Plus className="mr-2 h-4 w-4" />
+                  {isContraList ? "New Contra" : "Add Voucher"}
+                </Button>
+                {!isContraList && addMenuOpen && (
+                  <div className="absolute right-0 top-full z-50 mt-2 max-h-72 w-56 overflow-y-auto rounded-2xl border border-blue-900/60 bg-slate-950 p-2 shadow-2xl">
+                    {[["/sales/create", "Sales Invoice"], ["/purchase/create", "Purchase Invoice"], ["/sales-return/create", "Sales Return"], ["/purchase-return/create", "Purchase Return"], ["/receipts/create", "Receipt"], ["/payments/create", "Payment"], ["/journals/create", "Journal"], ["/contras/create", "Contra"]].map(([href, label]) => (
+                      <Link
+                        key={href}
+                        to={href}
+                        className={cn(
+                          "block rounded-xl px-3 py-2 text-sm hover:bg-blue-900/50",
+                          label === "Sales Invoice" || label === "Receipt" ? "text-emerald-400" : label === "Purchase Invoice" || label === "Payment" ? "text-orange-400" : label === "Sales Return" ? "text-red-400" : label === "Purchase Return" ? "text-blue-400" : label === "Journal" ? "text-indigo-400" : "text-blue-300"
+                        )}
+                      >
+                        {label}
+                      </Link>
+                    ))}
+                  </div>
+                )}
+              </div>
+              <span className={cn("flex items-center gap-2 text-xs font-bold", isContraList ? "text-cyan-300" : "text-blue-300")}>
+                <span className="h-2 w-2 rounded-full bg-emerald-400" />
+                Ledger Synced
+              </span>
+            </div>
+          }
         />
       </div>
 
@@ -189,7 +261,7 @@ export default function VouchersListPage() {
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
         <button type="button" onClick={resetVoucherFilters} className="text-left bg-white dark:bg-slate-900/50 p-5 rounded-2xl border border-slate-100 dark:border-slate-800 shadow-sm flex items-center justify-between hover:border-indigo-400 transition-colors">
           <div className="flex flex-col">
-            <span className="text-[10px] uppercase font-black tracking-widest text-slate-400">{isContraList ? "Total Contra Volume" : "Total Volume (View)"}</span>
+            <span className="text-[10px] uppercase font-black tracking-widest text-slate-400">{isContraList ? "Total Posted Contra Volume" : "Total Posted Voucher Volume"}</span>
             <span className="text-xl font-black text-slate-900 dark:text-white mt-1"><MoneyText value={metrics.totalDebit} /></span><span className="text-[10px] font-bold uppercase tracking-widest text-slate-400 mt-2">Total Records: {totalRecords}</span>
           </div>
           <div className="h-10 w-10 rounded-xl bg-blue-950/60 flex items-center justify-center text-blue-300">
@@ -245,15 +317,36 @@ export default function VouchersListPage() {
                   {vouchers.map((v) => {
                     const meta = VOUCHER_TYPE_METADATA[v.voucherType] || { label: v.voucherType, icon: FileText, color: "text-slate-600 bg-slate-50" };
                     const dateInfo = getDateDisplay({ ad: v.voucherDate, bs: v.voucherDateBs, format: dateFormat });
+                    const isDraft = String(v.status).toLowerCase() === "draft";
                     const Icon = meta.icon;
 
                     const totalDebit = v.lines?.reduce((sum: number, line: any) => sum + Number(line.debit || 0), 0) || 0;
                     const totalCredit = v.lines?.reduce((sum: number, line: any) => sum + Number(line.credit || 0), 0) || 0;
                     const debitAccount = v.lines?.find((line: any) => Number(line.debit || 0) > 0)?.account?.name || v.lines?.find((line: any) => Number(line.debit || 0) > 0)?.accountName;
                     const creditAccount = v.lines?.find((line: any) => Number(line.credit || 0) > 0)?.account?.name || v.lines?.find((line: any) => Number(line.credit || 0) > 0)?.accountName;
+                    const lineParty = v.lines?.find((line: any) => line.party?.name || line.partyName);
                     const partyContext = isContraList
                       ? [debitAccount, creditAccount].filter(Boolean).join(" → ") || "Contra Entry"
-                      : v.party?.name || v.partyName || "General Entry";
+                      : lineParty?.party?.name || lineParty?.partyName || v.party?.name || v.partyName || "General Entry";
+                    const partyContextNote = (() => {
+                      if (v.voucherType === "sales_invoice") {
+                        const invoiceNumber = v.invoice?.invoiceNo || draftNumbers.get(v.id) || v.voucherNumber || v.voucherNo;
+                        return invoiceNumber ? `Invoice No. ${invoiceNumber}` : "Invoice number unavailable";
+                      }
+                      if (v.voucherType === "purchase") {
+                        const invoiceNumber = v.vendorInvoiceNo || v.voucherNumber || v.voucherNo;
+                        return invoiceNumber ? `Invoice No. ${invoiceNumber}` : v.memo || "No memo linked";
+                      }
+                      if (v.voucherType === "sales_return") {
+                        const invoiceNumber = v.invoice?.invoiceNo || v.invoice?.originalInvoice?.invoiceNo;
+                        return invoiceNumber ? `Return Invoice No. ${invoiceNumber}` : v.memo || "No memo linked";
+                      }
+                      if (v.voucherType === "purchase_return") {
+                        const invoiceNumber = v.originalPurchase?.vendorInvoiceNo || v.originalPurchase?.voucherNumber;
+                        return invoiceNumber ? `Return of Invoice ${invoiceNumber}` : v.memo || "No memo linked";
+                      }
+                      return v.memo || "No memo linked";
+                    })();
 
                     const py = "py-5";
 
@@ -273,7 +366,7 @@ export default function VouchersListPage() {
                         <td className={`px-6 ${py} whitespace-nowrap`}>
                           <div className="flex flex-col">
                             <span className="font-black text-slate-900 dark:text-white group-hover:text-indigo-600 transition-colors">
-                              {v.voucherNumber || v.voucherNo || "DRAFT-" + v.id.slice(0, 4)}
+                              {draftNumbers.get(v.id) || v.voucherNumber || v.voucherNo || "VOUCHER-" + v.id.slice(0, 4)}
                             </span>
                             {v.referenceNo && (
                               <span className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Ref: {v.referenceNo}</span>
@@ -292,14 +385,14 @@ export default function VouchersListPage() {
                               {partyContext}
                             </span>
                             <span className="truncate text-[11px] text-slate-400 italic font-medium">
-                              {v.memo || "No memo linked"}
+                              {partyContextNote}
                             </span>
                           </div>
                         </td>
                         <td className={`px-6 ${py} whitespace-nowrap text-right`}>
                           <div className="flex flex-col items-end">
                             <span className="font-black text-slate-900 dark:text-white tabular-nums text-sm">
-                              <MoneyText value={totalDebit} />
+                              {isDraft ? "—" : <MoneyText value={totalDebit} />}
                             </span>
                             {totalDebit !== totalCredit && (
                               <span className="text-[9px] font-bold text-red-500 bg-red-50 dark:bg-red-900/20 px-1.5 py-0.5 rounded flex items-center gap-1 mt-0.5">

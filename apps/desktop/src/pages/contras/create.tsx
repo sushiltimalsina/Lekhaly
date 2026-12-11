@@ -8,6 +8,7 @@ import { Input } from "@lekhaly/ui";
 import { Button } from "@lekhaly/ui";
 import { MoneyText } from "@/components/app/money";
 import { cn } from "@/lib/utils";
+import { navigateWithUnsavedChangesGuard, useRegisterSaveDraftBeforeLeave } from "@/components/app/unsaved-changes";
 import { createVoucherDraft, updateVoucherDraft, postVoucher, listVouchers, getVoucher, type VoucherRecord } from "@/lib/api/vouchers";
 import { isOfflineQueuedResponse } from "@/lib/api/client";
 import { listAccounts, type AccountRecord } from "@/lib/api/accounts";
@@ -64,17 +65,16 @@ function ContraBackButton({ navigate }: { navigate: ReturnType<typeof useNavigat
   }, []);
 
   const handleBack = () => {
-    if (typeof window !== "undefined" && window.history.length > 1) {
-      navigate(-1);
-    } else {
-      navigate("/contras");
-    }
+    navigateWithUnsavedChangesGuard(() => {
+      if (typeof window !== "undefined" && window.history.length > 1) navigate(-1);
+      else navigate("/contras");
+    });
   };
 
   return (
     <div
       ref={ref}
-      className={cn("relative inline-flex transition-[margin] duration-200 ease-out", open ? "mb-14" : "mb-0")}
+      className={cn("relative inline-flex self-start transition-[margin] duration-200 ease-out", open ? "mb-14" : "mb-0")}
       onMouseEnter={() => setOpen(true)}
       onMouseLeave={() => setOpen(false)}
     >
@@ -96,7 +96,7 @@ function ContraBackButton({ navigate }: { navigate: ReturnType<typeof useNavigat
         <div className="overflow-hidden rounded-2xl border border-slate-200/90 bg-white p-1 shadow-2xl shadow-slate-900/10 dark:border-zinc-800 dark:bg-zinc-900">
           <button
             type="button"
-            onClick={() => { setOpen(false); navigate("/contras"); }}
+            onClick={() => { setOpen(false); navigateWithUnsavedChangesGuard(() => navigate("/contras")); }}
             className="flex w-full items-center gap-2.5 rounded-xl px-3.5 py-2 text-left text-xs font-bold text-slate-700 transition-colors hover:bg-cyan-50 hover:text-cyan-700 dark:text-slate-200 dark:hover:bg-cyan-950/40 dark:hover:text-cyan-400"
           >
             <ArrowRightLeft className="h-4 w-4 shrink-0 text-cyan-600 dark:text-cyan-400" />
@@ -229,6 +229,7 @@ export default function ContraCreatePage() {
     }, [lines]);
 
     const addLine = () => {
+        window.lekhalyUnsavedChanges?.markDirty();
         const lastType = lines[lines.length - 1]?.type === "dr" ? "cr" : "dr";
         const newIdx = lines.length;
         setLines([...lines, { id: Math.random().toString(), type: lastType, accountId: "", description: "", amount: "" }]);
@@ -237,14 +238,16 @@ export default function ContraCreatePage() {
 
     const removeLine = (id: string) => {
         if (lines.length <= 2) return;
+        window.lekhalyUnsavedChanges?.markDirty();
         setLines(lines.filter(l => l.id !== id));
     };
 
     const updateLine = (id: string, updates: Partial<JournalLine>) => {
+        window.lekhalyUnsavedChanges?.markDirty();
         setLines(lines.map(l => l.id === id ? { ...l, ...updates } : l));
     };
 
-    const buildPayload = () => ({
+    const buildPayload = (allowIncompleteDraft = false) => ({
         voucherType: "contra" as const,
         voucherDate: form.date.ad,
         voucherDateBs: form.date.bs,
@@ -252,45 +255,48 @@ export default function ContraCreatePage() {
         additionalNote: form.additionalNote,
         referenceNo: form.referenceNo,
         lines: lines
-            .filter(l => l.accountId && parseFloat(l.amount))
-            .map(l => ({
-                accountId: l.accountId,
-                description: l.description,
-                debit: l.type === "dr" ? parseFloat(l.amount) : 0,
-                credit: l.type === "cr" ? parseFloat(l.amount) : 0,
-            }))
+            .filter(l => allowIncompleteDraft
+                ? Boolean(l.accountId || l.description || l.amount.trim())
+                : Boolean(l.accountId && parseFloat(l.amount)))
+            .map(l => {
+                const amount = l.amount.trim() && Number.isFinite(Number(l.amount)) ? Number(l.amount) : undefined;
+                return {
+                    ...(l.accountId ? { accountId: l.accountId } : {}),
+                    ...(l.description ? { description: l.description } : {}),
+                    ...(amount != null ? { debit: l.type === "dr" ? amount : 0, credit: l.type === "cr" ? amount : 0 } : {}),
+                };
+            })
     });
 
-    const onSave = async () => {
-        if (!totals.balanced) {
-            setError("Voucher must be balanced and total must be greater than zero.");
-            return;
-        }
-
+    const onSave = async (): Promise<boolean> => {
         setLoading(true);
         setError(null);
         setSuccess(null);
         try {
             let res: any;
             if (id) {
-                res = await updateVoucherDraft(id, buildPayload());
+                res = await updateVoucherDraft(id, buildPayload(true) as any);
             } else {
-                res = await createVoucherDraft(buildPayload());
+                res = await createVoucherDraft(buildPayload(true) as any);
             }
 
             if (isOfflineQueuedResponse(res)) {
                 setError(res.message);
-                return;
+                return false;
             }
             const savedId = id ?? res?.id ?? res?.voucherId ?? res?.data?.id;
             setSuccess("Draft saved.");
-            if (!id && savedId) navigate(`/contras/create/${savedId}`, { replace: true });
+            if (!id && savedId) navigate(`/contras/create?id=${savedId}`, { replace: true });
+            window.lekhalyUnsavedChanges?.clear();
+            return true;
         } catch (e: any) {
             setError(e?.message ?? "Failed to save contra voucher");
+            return false;
         } finally {
             setLoading(false);
         }
     };
+    useRegisterSaveDraftBeforeLeave(onSave);
 
     const onPost = async () => {
         if (!totals.balanced) { setError("Voucher must be balanced before posting."); return; }
@@ -701,12 +707,12 @@ export default function ContraCreatePage() {
                             </div>
                         ) : (
                             recentVouchers.map((v: any) => (
-                                <div key={v.id} onClick={() => navigate(`/vouchers/view/${v.id}`)} className="p-5 rounded-3xl border border-white bg-white shadow-sm hover:border-cyan-200 hover:shadow-xl hover:-translate-y-1 cursor-pointer transition-all duration-300 dark:bg-slate-800/50 dark:border-slate-700/50 dark:hover:border-cyan-500/50 dark:hover:bg-slate-800 group">
+                                <div key={v.id} onClick={() => navigateWithUnsavedChangesGuard(() => navigate(`/vouchers/view/${v.id}`))} className="p-5 rounded-3xl border border-white bg-white shadow-sm hover:border-cyan-200 hover:shadow-xl hover:-translate-y-1 cursor-pointer transition-all duration-300 dark:bg-slate-800/50 dark:border-slate-700/50 dark:hover:border-cyan-500/50 dark:hover:bg-slate-800 group">
                                     <div className="flex justify-between items-start mb-3">
                                         <div className="flex flex-col">
                                             <span className="text-[10px] font-black text-cyan-600 bg-cyan-50 dark:bg-cyan-900/40 px-2.5 py-1 rounded-lg w-max mb-2 uppercase tracking-tight">#{v.voucherNumber || v.voucherNo || "DRAFT"}</span>
                                             <span className="text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-tighter">{v.voucherDateBs || v.voucherDate}</span>
-                                            <span className="text-[10px] font-semibold text-slate-500 dark:text-slate-400 mt-1">{v.party?.name || v.lines?.find((line: any) => line.party?.name)?.party?.name || v.lines?.[0]?.account?.name || "No account selected"}</span>
+                                            <span className="text-[10px] font-semibold text-slate-500 dark:text-slate-400 mt-1">{v.lines?.find((line: any) => line.party?.name)?.party?.name || v.lines?.find((line: any) => line.partyName)?.partyName || v.party?.name || v.partyName || v.lines?.[0]?.account?.name || "No account selected"}</span>
                                         </div>
                                         <div className="text-sm font-black text-slate-900 dark:text-slate-100">
                                             <MoneyText value={v.amount || v.lines?.reduce((sum: number, line: any) => sum + Number(line.debit || 0), 0) || 0} />

@@ -28,7 +28,7 @@ async function main() {
 
     let invoiceCount = 0;
     for (const inv of invoices) {
-        if (!inv.voucherId) continue;
+        if (!inv.voucherId || !inv.receivableAccountId || !inv.partyId) continue;
 
         // Find the line that should have the partyId (the receivable account line)
         const updated = await prisma.voucherLine.updateMany({

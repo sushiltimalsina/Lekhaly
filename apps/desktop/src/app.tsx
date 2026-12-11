@@ -103,6 +103,7 @@ import JournalCreatePage from "@/pages/journals/create";
 
 // Contra
 import ContraCreatePage from "@/pages/contras/create";
+import ContraListPage from "@/pages/contras";
 
 // Configuration & Settings
 import CoaPage from "@/pages/coa";
@@ -374,7 +375,7 @@ export default function App() {
                 <Route path="/journals" element={<JournalsListPage />} />
                 <Route path="/journals/create" element={<JournalCreatePage />} />
                 <Route path="/contras/create" element={<ContraCreatePage />} />
-                <Route path="/contras" element={<VouchersListPage />} />
+                <Route path="/contras" element={<ContraListPage />} />
 
                 {/* Configuration & Settings */}
                 <Route path="/coa" element={<CoaPage />} />
