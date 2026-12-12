@@ -2,9 +2,9 @@
   "workstream": "Reporting frontend",
   "branch": "parallel/copilot-reporting-frontend",
   "base_head": "cf4ae238",
-  "latest_commit": "affded1f",
+  "latest_commit": "a35d47dc",
   "status": "IN_PROGRESS",
-  "current_task": "U02 centralized Reports Center",
+  "current_task": "U08 VAT reconciliation report",
   "tasks": {
     "U00": {
       "status": "VERIFIED",
@@ -26,16 +26,69 @@
     "U02.10-U02.15": {
       "status": "IMPLEMENTED_UNVERIFIED"
     },
+    "U10": {
+      "status": "IMPLEMENTED_UNVERIFIED",
+      "report": "Direct Cash Flow Statement",
+      "routes": {
+        "web": "/reports/cash-flow",
+        "desktop": "/reports/cash-flow",
+        "mobile": "not implemented"
+      },
+      "api": "GET /reports/cash-flow; authoritative response totals and classifications",
+      "support": [
+        "AD date range",
+        "comparison AD date range",
+        "server pagination",
+        "loading, empty, retryable error and exception states",
+        "server-provided opening cash, movement, activity totals, closing cash and reconciliation difference",
+        "print / browser Save as PDF"
+      ],
+      "remaining": [
+        "BS date and fiscal-year selectors",
+        "explicit counterpart-account classification controls",
+        "voucher drill-down",
+        "CSV/XLSX/PDF export through step-up-protected endpoint",
+        "authenticated live API acceptance"
+      ],
+      "verification": "Web production build PASS; desktop production build PASS; mocked Playwright 3/3 PASS. No live API verification."
+    },
+    "U04-U05": {
+      "status": "IN_PROGRESS",
+      "U04.01_sales_register": {
+        "status": "IMPLEMENTED_UNVERIFIED",
+        "routes": { "web": "/reports/sales-register", "desktop": "/reports/sales-register" },
+        "api": "GET /reports/sales/register",
+        "behavior": "Uses server totalsByCurrency and pagination; no client-side financial aggregation; date filters and print",
+        "verification": "Mocked Playwright PASS; no live API acceptance; export contract unavailable"
+      },
+      "U05.01_purchase_register": {
+        "status": "IMPLEMENTED_UNVERIFIED",
+        "routes": { "web": "/reports/purchase-register", "desktop": "/reports/purchase-register" },
+        "api": "GET /reports/purchases/register",
+        "behavior": "Uses server totals and pagination; displays purchase/VAT amounts in base currency; no client-side financial aggregation; date filters and print",
+        "verification": "Mocked Playwright PASS; no live API acceptance; export contract unavailable"
+      },
+      "U04.02_sales_return_register": {
+        "status": "IMPLEMENTED_UNVERIFIED",
+        "api": "GET /reports/sales/returns",
+        "verification": "Mocked Playwright PASS; no live API acceptance; export contract unavailable"
+      },
+      "U05.02_purchase_return_register": {
+        "status": "IMPLEMENTED_UNVERIFIED",
+        "api": "GET /reports/purchases/returns",
+        "verification": "Mocked Playwright PASS; no live API acceptance; export contract unavailable"
+      }
+    },
     "U03-U18": {
-      "status": "NOT_STARTED"
+      "status": "IN_PROGRESS"
     }
   },
   "verification": {
-    "web_typecheck": "PASS",
-    "desktop_typecheck": "PASS",
-    "browser_tests": "PASS: 3/3 mocked Playwright scenarios",
-    "web_build": "NOT_COMPLETED: the build command produced no completion result",
-    "desktop_build": "NOT_COMPLETED: the build command produced no completion result",
+    "web_typecheck": "PASS via successful Next production build",
+    "desktop_typecheck": "PASS via successful desktop production build",
+    "browser_tests": "PASS: 7/7 mocked Reports Center, cash-flow, sales/purchase register and return-register scenarios",
+    "web_build": "PASS; remote Google font fetch logged ECONNABORTED retries, build completed",
+    "desktop_build": "PASS",
     "live_api": "NOT_RUN"
   },
   "reserved_reports_untouched": [
@@ -43,5 +96,5 @@
     "Balance Sheet",
     "Trial Balance"
   ],
-  "backend_api_contract": "docs/implementation/reporting/API_CONTRACTS.md is not present at this base HEAD."
+  "backend_api_contract": "Read from the backend reporting worktree; cash-flow GET and protected export contracts are available."
 }

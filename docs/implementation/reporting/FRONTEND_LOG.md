@@ -12,3 +12,33 @@
 - Preserved the user's Profit & Loss, Balance Sheet, and Trial Balance page implementations.
 - Web and desktop production build commands did not produce completion results before their shells ended; builds are not claimed as passing. Live API and permission visibility are not verified. No report is marked verified by this entry.
 - Implementation commit: `affded1f` (`feat(reporting): consolidate report center UI`).
+
+## 2026-12-12 — U10 direct cash-flow integration
+
+- Read the backend-owned `API_CONTRACTS.md` and `CashFlowReportService` response shape from the reporting backend worktree. The direct cash-flow endpoint is now published; the former unavailable-state page was stale.
+- Added a shared responsive web/desktop statement view connected to `GET /reports/cash-flow`. It displays only server-returned amounts and classifications, including opening/closing cash, movement totals, reconciliation difference, exception/transfer counts, comparison results, and paginated voucher allocations.
+- Added AD period and comparison filters, loading/empty/error/retry states, print/browser-PDF affordance, and a mocked retry/error/data browser journey. No authoritative financial amounts are derived in the browser.
+- Updated the Reports Center registry to make the implemented endpoint openable.
+- Verification: web production build passed (Google Fonts fetch retries logged `ECONNABORTED`, but compilation/type validation/static generation completed); desktop production build passed; Reports Center/cash-flow browser tests passed 3/3 mocked scenarios.
+- Implementation commit: `c39a083a`.
+- Remaining: no authenticated live API test, BS/fiscal selectors, account classification controls, voucher detail drill-down, or step-up-protected CSV/XLSX/PDF export. These are not claimed complete.
+- Continued audit: sales and purchase register pages still use generic voucher lists, browser-summed visible rows, and inert export controls despite available authoritative reporting endpoints. They are the next frontend integration slice.
+
+## 2026-12-12 — U04.01 and U05.01 invoice registers
+
+- Replaced web and desktop sales and purchase invoice register pages with shared report-table UI backed by `GET /reports/sales/register` and `GET /reports/purchases/register`.
+- Date filters and pagination are sent to the server. Summary totals now come from the report response rather than summing the current browser page. Purchase row amounts are explicitly labelled/rendered in base currency; sales totals remain separated by currency.
+- Added loading, empty, retryable error and incomplete-document states. Removed inert download buttons because the published sales/purchase contracts do not expose corresponding report export endpoints; print remains available.
+- Added mocked browser acceptance for server-returned sales gross profit, customer identity, purchase base-currency totals, and VAT amounts.
+- Verification: web production build PASS; desktop production build PASS; focused browser scenarios PASS 5/5 mocked, including Reports Center, cash flow and both invoice registers. Live API acceptance NOT RUN.
+- Implementation commit: `c00227c3`.
+- Remaining: sales/purchase return-register routes are not integrated in this change; no live API verification or report export is claimed.
+
+## 2026-12-12 — U04.02 and U05.02 return registers
+
+- Connected web and desktop sales-return and purchase-return report routes to `GET /reports/sales/returns` and `GET /reports/purchases/returns`.
+- Reused the contract-driven register table, server period filters, totals, pagination, incomplete-document notices, error/retry states, and print behavior. Sales return amounts retain their server signs; purchase return amounts are presented in base currency.
+- Added mocked browser acceptance for sales credit notes and purchase supplier-credit return values.
+- Verification: web production build PASS; desktop production build PASS; focused browser scenarios PASS 7/7 mocked.
+- Implementation commit: `a35d47dc`.
+- Live API acceptance and sales/purchase report exports remain unavailable/unverified.

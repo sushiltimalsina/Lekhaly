@@ -1,17 +1,23 @@
 # Reporting frontend API requests
 
-No backend API response contracts are authored here. The backend-owned `API_CONTRACTS.md` was absent at the frontend worktree base HEAD.
+No backend API response contracts are authored here. The backend-owned `API_CONTRACTS.md` was absent at this frontend worktree base HEAD and has since been read from the backend reporting worktree.
 
 ## Cash Flow Statement
 
-Required before this interface can show values:
+`GET /reports/cash-flow` is published and integrated for web and desktop using its direct method and posted ledger result. `POST /reports/cash-flow/export` supports CSV, XLSX, and PDF, but requires `reports.view`, `export.pdf`, and a sensitive step-up token. The frontend still needs a supported step-up UI/token handoff before enabling these exports. It must not bypass or weaken that requirement.
 
-- A company-scoped, permission-protected endpoint based on actual posted cash/cash-equivalent ledger movements.
-- Period opening and closing cash balances, operating/investing/financing sections, internal transfers and non-cash exclusions, classification exceptions, and a reconciliation showing opening balance plus net movement equals closing balance.
-- Source voucher references and the endpoint's effective-date/date-range semantics.
-- Explicit unavailable reasons where ledger classifications are insufficient.
+Remaining frontend needs (not backend contract gaps):
 
-Do not derive depreciation, working-capital changes, asset purchases/disposals, or financing flows from percentages or sales/expense proxies.
+- BS date and fiscal-year selector controls.
+- Counterpart account selection for operating, investing, and financing classifications.
+- Voucher detail navigation from report rows.
+- Authenticated live API and export journey.
+
+Do not derive cash flow with percentages, sales/expense proxies, or independently calculated balances.
+
+## Sales and Purchase Registers
+
+The published GET register endpoints are integrated. The current backend contract does not publish sales/purchase register export endpoints. Add company-scoped whole-filtered-result CSV/XLSX/PDF contracts (including period, filters, base/document currency semantics, totals and permission/step-up requirements) before the UI offers those exports.
 
 ## Performance Ratios
 
