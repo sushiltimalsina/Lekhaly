@@ -82,6 +82,15 @@ export const REPORT_REGISTRY: ReportDefinition[] = [
     availability: "available",
   },
   {
+    id: "opening-balances",
+    title: "Opening Balance Report",
+    description: "Review the opening GL balance per postable account before the selected period.",
+    category: "Accounting and Ledgers",
+    path: "/reports/opening-balances",
+    icon: "ledger",
+    availability: "available",
+  },
+  {
     id: "expenses-details",
     title: "Expense Details",
     description: "Review posted expense transactions.",

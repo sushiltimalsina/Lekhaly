@@ -106,6 +106,31 @@ test("cash and bank movement report displays backend totals and sends period fil
   expect(new URL(requestedUrls[1]).searchParams.get("to")).toBe("2027-06-30");
 });
 
+test("opening balance report displays the backend opening value without inventing period movements", async ({ page }) => {
+  await page.route("**/v1/reports/opening-balances**", (route) => route.fulfill({
+    json: {
+      metadata: { companyName: "Reports E2E", currency: "NPR", timezone: "Asia/Kathmandu", from: "2026-07-01", to: "2027-06-30" },
+      mode: "opening",
+      groupId: null,
+      rows: [{
+        account: {
+          id: "receivable-account-1", code: "1100", name: "Accounts Receivable", type: "asset",
+          parentId: null, controlPurpose: null, isGroup: false, isPostable: true,
+        },
+        openingBalance: "2800", debit: "0", credit: "0", closingBalance: "2800",
+      }],
+      pagination: { page: 1, pageSize: 50, total: 1 },
+      totals: { openingBalance: "2800", debit: "0", credit: "0", closingBalance: "2800" },
+    },
+  }));
+  await page.goto("/reports/opening-balances", { waitUntil: "domcontentloaded" });
+  await expect(page.getByRole("heading", { name: "Opening Balance Report" })).toBeVisible();
+  await expect(page.getByRole("cell", { name: /Accounts Receivable/ })).toBeVisible();
+  await expect(page.getByRole("columnheader", { name: "Opening balance" })).toBeVisible();
+  await expect(page.getByRole("columnheader", { name: "Debit" })).toHaveCount(0);
+  await expect(page.getByRole("region", { name: "Opening balance total" }).getByText("NPR 2,800")).toBeVisible();
+});
+
 test("sales register displays server totals instead of re-summing voucher rows", async ({ page }) => {
   await page.route("**/v1/reports/sales/register**", (route) => route.fulfill({
     json: {

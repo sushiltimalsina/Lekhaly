@@ -1,20 +1,20 @@
 import React from "react";
 import {
-  CashBankMovementsReport,
-  type CashBankMovementQuery,
-  type CashBankMovementResponse,
+  AccountSummaryReport,
+  type AccountSummaryQuery,
+  type AccountSummaryResponse,
 } from "@lekhaly/ui";
 import { getCashBankMovements } from "@/lib/api/reports";
 
-const initialFilters: CashBankMovementQuery = { page: 1, pageSize: 50 };
+const initialFilters: AccountSummaryQuery = { page: 1, pageSize: 50 };
 
 export default function CashBankMovementsPage() {
   const [filters, setFilters] = React.useState(initialFilters);
-  const [data, setData] = React.useState<CashBankMovementResponse | null>(null);
+  const [data, setData] = React.useState<AccountSummaryResponse | null>(null);
   const [error, setError] = React.useState<string | null>(null);
   const [loading, setLoading] = React.useState(false);
 
-  const load = React.useCallback(async (query: CashBankMovementQuery) => {
+  const load = React.useCallback(async (query: AccountSummaryQuery) => {
     setLoading(true);
     setError(null);
     setData(null);
@@ -32,7 +32,8 @@ export default function CashBankMovementsPage() {
   }, [load]);
 
   return (
-    <CashBankMovementsReport
+    <AccountSummaryReport
+      mode="cash-bank"
       data={data}
       filters={filters}
       loading={loading}

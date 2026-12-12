@@ -1,16 +1,16 @@
 import * as React from "react";
 import { formatReportAmount, type ReportMetadata } from "./document-register-report";
 
-export type CashBankMovementQuery = {
+export type AccountSummaryQuery = {
   from?: string;
   to?: string;
   page: number;
   pageSize: number;
 };
 
-export type CashBankMovementResponse = {
+export type AccountSummaryResponse = {
   metadata: ReportMetadata;
-  mode: "cash-bank";
+  mode: "opening" | "cash-bank";
   groupId: null;
   rows: Array<{
     account: {
@@ -38,18 +38,20 @@ export type CashBankMovementResponse = {
 };
 
 type Props = {
-  data: CashBankMovementResponse | null;
-  filters: CashBankMovementQuery;
+  mode: AccountSummaryResponse["mode"];
+  data: AccountSummaryResponse | null;
+  filters: AccountSummaryQuery;
   loading: boolean;
   error: string | null;
-  onFilterChange: (filters: CashBankMovementQuery) => void;
+  onFilterChange: (filters: AccountSummaryQuery) => void;
   onApply: () => void;
   onRetry: () => void;
   onPageChange: (page: number) => void;
   onPrint: () => void;
 };
 
-export function CashBankMovementsReport({
+export function AccountSummaryReport({
+  mode,
   data,
   filters,
   loading,
@@ -62,13 +64,18 @@ export function CashBankMovementsReport({
 }: Props) {
   const currency = data?.metadata.currency;
   const totals = data?.totals;
+  const isOpeningBalance = mode === "opening";
 
   return (
     <main className="space-y-6">
       <header>
-        <h1 className="text-2xl font-semibold text-foreground">Cash and Bank Movement Summary</h1>
+        <h1 className="text-2xl font-semibold text-foreground">
+          {isOpeningBalance ? "Opening Balance Report" : "Cash and Bank Movement Summary"}
+        </h1>
         <p className="mt-1 text-sm text-muted-foreground">
-          Opening balances, posted period debits and credits, and closing balances for configured cash and bank ledgers.
+          {isOpeningBalance
+            ? "Opening general-ledger balances per postable account immediately before the selected period."
+            : "Opening balances, posted period debits and credits, and closing balances for configured cash and bank ledgers."}
         </p>
       </header>
 
@@ -111,20 +118,27 @@ export function CashBankMovementsReport({
           <button type="button" onClick={onRetry} disabled={loading} className="rounded-lg border border-current px-3 py-1.5 disabled:opacity-60">Retry</button>
         </section>
       ) : null}
-      {loading && !data ? <p role="status" className="rounded-xl border border-border p-6 text-sm text-muted-foreground">Loading cash and bank movements...</p> : null}
+      {loading && !data ? <p role="status" className="rounded-xl border border-border p-6 text-sm text-muted-foreground">
+        {isOpeningBalance ? "Loading opening balances..." : "Loading cash and bank movements..."}
+      </p> : null}
 
       {data && totals && currency ? (
         <>
           <p className="text-sm text-muted-foreground">
             {data.metadata.companyName} | {data.metadata.from ?? "Open"} - {data.metadata.to ?? "Current"} | {currency}
           </p>
-          <section aria-label="Cash and bank totals" className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-            {[
-              ["Opening balance", totals.openingBalance],
-              ["Period debit", totals.debit],
-              ["Period credit", totals.credit],
-              ["Closing balance", totals.closingBalance],
-            ].map(([label, amount]) => (
+          <section
+            aria-label={isOpeningBalance ? "Opening balance total" : "Cash and bank totals"}
+            className={`grid gap-3 ${isOpeningBalance ? "sm:grid-cols-2" : "sm:grid-cols-2 xl:grid-cols-4"}`}
+          >
+            {(isOpeningBalance
+              ? [["Opening balance", totals.openingBalance]]
+              : [
+                  ["Opening balance", totals.openingBalance],
+                  ["Period debit", totals.debit],
+                  ["Period credit", totals.credit],
+                  ["Closing balance", totals.closingBalance],
+                ]).map(([label, amount]) => (
               <div key={label} className="rounded-xl border border-border bg-card p-4">
                 <div className="text-xs font-medium text-muted-foreground">{label}</div>
                 <div className="mt-2 font-semibold tabular-nums">{formatReportAmount(amount, currency)}</div>
@@ -132,20 +146,30 @@ export function CashBankMovementsReport({
             ))}
           </section>
 
-          <section aria-label="Cash and bank ledgers" className="overflow-hidden rounded-xl border border-border bg-card">
+          <section aria-label={isOpeningBalance ? "Accounts and opening balances" : "Cash and bank ledgers"} className="overflow-hidden rounded-xl border border-border bg-card">
             {data.rows.length === 0 ? (
-              <p className="p-6 text-sm text-muted-foreground">No configured cash or bank ledger movements were returned for this period.</p>
+              <p className="p-6 text-sm text-muted-foreground">
+                {isOpeningBalance
+                  ? "No opening balances were returned for this period."
+                  : "No configured cash or bank ledger movements were returned for this period."}
+              </p>
             ) : (
               <div className="overflow-x-auto">
-                <table className="w-full min-w-[760px] text-left text-sm">
+                <table className={`w-full ${isOpeningBalance ? "min-w-[420px]" : "min-w-[760px]"} text-left text-sm`}>
                   <thead className="bg-muted/50 text-xs uppercase text-muted-foreground">
                     <tr>
                       <th className="px-4 py-3">Account</th>
                       <th className="px-4 py-3">Ledger type</th>
-                      <th className="px-4 py-3 text-right">Opening</th>
-                      <th className="px-4 py-3 text-right">Debit</th>
-                      <th className="px-4 py-3 text-right">Credit</th>
-                      <th className="px-4 py-3 text-right">Closing</th>
+                      {isOpeningBalance ? (
+                        <th className="px-4 py-3 text-right">Opening balance</th>
+                      ) : (
+                        <>
+                          <th className="px-4 py-3 text-right">Opening</th>
+                          <th className="px-4 py-3 text-right">Debit</th>
+                          <th className="px-4 py-3 text-right">Credit</th>
+                          <th className="px-4 py-3 text-right">Closing</th>
+                        </>
+                      )}
                     </tr>
                   </thead>
                   <tbody>
@@ -153,10 +177,16 @@ export function CashBankMovementsReport({
                       <tr key={row.account.id} className="border-t border-border">
                         <td className="px-4 py-3"><strong>{row.account.code}</strong> - {row.account.name}</td>
                         <td className="px-4 py-3 capitalize">{row.account.controlPurpose ?? row.account.type}</td>
-                        <td className="px-4 py-3 text-right tabular-nums">{formatReportAmount(row.openingBalance, currency)}</td>
-                        <td className="px-4 py-3 text-right tabular-nums">{formatReportAmount(row.debit, currency)}</td>
-                        <td className="px-4 py-3 text-right tabular-nums">{formatReportAmount(row.credit, currency)}</td>
-                        <td className="px-4 py-3 text-right font-medium tabular-nums">{formatReportAmount(row.closingBalance, currency)}</td>
+                        {isOpeningBalance ? (
+                          <td className="px-4 py-3 text-right font-medium tabular-nums">{formatReportAmount(row.openingBalance, currency)}</td>
+                        ) : (
+                          <>
+                            <td className="px-4 py-3 text-right tabular-nums">{formatReportAmount(row.openingBalance, currency)}</td>
+                            <td className="px-4 py-3 text-right tabular-nums">{formatReportAmount(row.debit, currency)}</td>
+                            <td className="px-4 py-3 text-right tabular-nums">{formatReportAmount(row.credit, currency)}</td>
+                            <td className="px-4 py-3 text-right font-medium tabular-nums">{formatReportAmount(row.closingBalance, currency)}</td>
+                          </>
+                        )}
                       </tr>
                     ))}
                   </tbody>
@@ -165,7 +195,7 @@ export function CashBankMovementsReport({
             )}
             <div className="flex items-center justify-between border-t border-border p-3 text-sm print:hidden">
               <span className="text-muted-foreground">
-                Page {data.pagination.page} of {Math.max(1, Math.ceil(data.pagination.total / data.pagination.pageSize))} | {data.pagination.total} ledgers
+                Page {data.pagination.page} of {Math.max(1, Math.ceil(data.pagination.total / data.pagination.pageSize))} | {data.pagination.total} {isOpeningBalance ? "accounts" : "ledgers"}
               </span>
               <div className="flex gap-2">
                 <button type="button" onClick={() => onPageChange(data.pagination.page - 1)} disabled={loading || data.pagination.page <= 1} className="rounded-lg border border-border px-3 py-1.5 disabled:opacity-50">Previous</button>

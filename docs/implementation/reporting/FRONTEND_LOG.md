@@ -62,3 +62,11 @@
 - Web and desktop production builds PASS; live API acceptance NOT RUN.
 - Status: `IMPLEMENTED_UNVERIFIED`; no report balance is calculated in the frontend.
 - Implementation commit: `fc1cfb9a`.
+
+## 2026-12-12 — U03.12 Opening Balance Report
+
+- Added web and desktop routes backed by `GET /reports/opening-balances`.
+- Reused the shared account-summary view with an opening-balance layout, server-provided postable-account values, period filter, pagination, loading/empty/error/retry states, and print.
+- The UI displays only the opening amount and does not imply period debits/credits for this API mode.
+- Web and desktop production builds PASS; focused mocked browser test PASS 1/1; complete report-center spec PASS 13/13 mocked.
+- Status: `IMPLEMENTED_UNVERIFIED`; live API acceptance NOT RUN.

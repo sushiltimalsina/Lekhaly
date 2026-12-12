@@ -80,6 +80,21 @@ This report remains `IMPLEMENTED_UNVERIFIED`; builds and mocked UI acceptance do
 
 Implementation commit: `fc1cfb9a`.
 
+## U03.12 — Opening Balance Report
+
+| Check | Result |
+|---|---|
+| Web/desktop routes and API client | Implemented: `GET /reports/opening-balances` |
+| Opening balances | Displays backend-returned amount per postable account |
+| Period movements | Not displayed; response mode contains zero movement for this report |
+| Focused browser test | PASS: 1/1 mocked contract-shaped response |
+| Complete report-center spec | PASS: 13/13 mocked scenarios |
+| Web production build | PASS |
+| Desktop production build | PASS |
+| Live API acceptance | NOT RUN |
+
+This report remains `IMPLEMENTED_UNVERIFIED`; mocked responses do not verify live accounting data.
+
 ## U04.02 and U05.02 — Return registers
 
 | Check | Result |

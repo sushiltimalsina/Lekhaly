@@ -4,7 +4,7 @@
   "base_head": "cf4ae238",
   "latest_commit": "fc1cfb9a",
   "status": "IN_PROGRESS",
-  "current_task": "U03.18 Cash and Bank Movement Summary",
+  "current_task": "U03.12 Opening Balance Report",
   "tasks": {
     "U00": {
       "status": "VERIFIED",
@@ -126,6 +126,16 @@
       "behavior": "Uses server-provided opening, period debit/credit, closing balances, full-filtered totals, and pagination; date filters and print are supported.",
       "verification": "Web production build PASS; desktop production build PASS; focused mocked browser test PASS 1/1; live API acceptance NOT RUN."
     },
+    "U03.12_opening_balances": {
+      "status": "IMPLEMENTED_UNVERIFIED",
+      "routes": {
+        "web": "/reports/opening-balances",
+        "desktop": "/reports/opening-balances"
+      },
+      "api": "GET /reports/opening-balances",
+      "behavior": "Uses server-provided opening balances per postable account and server pagination; does not present invented period movements.",
+      "verification": "Web production build PASS; desktop production build PASS; focused mocked browser test PASS 1/1; complete report-center spec PASS 13/13 mocked; live API acceptance NOT RUN."
+    },
     "U03-U18": {
       "status": "IN_PROGRESS"
     }
@@ -133,7 +143,7 @@
   "verification": {
     "web_typecheck": "PASS via successful Next production build",
     "desktop_typecheck": "PASS via successful desktop production build",
-    "browser_tests": "PASS: 12/12 mocked Reports Center, cash-flow, cash/bank movements, sales/purchase invoice/return registers, VAT register, VAT reconciliation and tax-summary scenarios",
+    "browser_tests": "PASS: 13/13 mocked Reports Center, cash-flow, opening balances, cash/bank movements, sales/purchase invoice/return registers, VAT register, VAT reconciliation and tax-summary scenarios",
     "web_build": "PASS",
     "desktop_build": "PASS",
     "live_api": "NOT_RUN"

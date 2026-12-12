@@ -18,6 +18,7 @@ Status records describe the frontend work in this worktree only. Backend report 
 | U08.10 | VAT reconciliation | IMPLEMENTED_UNVERIFIED | Web and desktop use `/reports/vat-reconciliation` and display backend reconciliation results and differences; no statutory filing claim. |
 | U08.03 | Tax Summary aggregate view | IMPLEMENTED_UNVERIFIED | Replaced the unsupported row-grouping assumptions and hardcoded “Verified” compliance label with the published server aggregate values. |
 | U03.18 | Cash and Bank Movement Summary | IMPLEMENTED_UNVERIFIED | Web and desktop use `GET /reports/cash-bank-movements`; display backend balances and totals, apply server date filters and pagination, and provide print. Builds and focused mocked browser test pass; live API acceptance remains pending. |
+| U03.12 | Opening Balance Report | IMPLEMENTED_UNVERIFIED | Web and desktop use `GET /reports/opening-balances`; display the backend opening balance per postable account without presenting period movements. Builds and focused mocked browser test pass; live API acceptance remains pending. |
 | Remaining U03-U18 | Other report interfaces and acceptance | NOT_STARTED | Continue report-by-report against backend contracts; U10 cash-flow slice is tracked above. Do not modify reserved statement implementations. |
 
 `IMPLEMENTED_UNVERIFIED` is not a production verification claim.

@@ -3,8 +3,8 @@ import { apiRequest } from "./client";
 import type {
   CashFlowQuery,
   CashFlowReportResult,
-  CashBankMovementQuery,
-  CashBankMovementResponse,
+  AccountSummaryQuery,
+  AccountSummaryResponse,
   PurchaseRegisterResponse,
   SalesRegisterResponse,
   VatReconciliationResponse,
@@ -52,10 +52,18 @@ export async function getCashFlow(params: CashFlowQuery) {
   });
 }
 
-export async function getCashBankMovements(params: CashBankMovementQuery) {
-  return apiRequest<CashBankMovementResponse>({
+export async function getCashBankMovements(params: AccountSummaryQuery) {
+  return apiRequest<AccountSummaryResponse>({
     method: "GET",
     path: "/reports/cash-bank-movements",
+    query: params,
+  });
+}
+
+export async function getOpeningBalances(params: AccountSummaryQuery) {
+  return apiRequest<AccountSummaryResponse>({
+    method: "GET",
+    path: "/reports/opening-balances",
     query: params,
   });
 }
