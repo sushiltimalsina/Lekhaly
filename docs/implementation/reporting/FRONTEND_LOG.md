@@ -50,5 +50,6 @@
 - Corrected the existing Tax Summary pages to consume the published aggregate response (`totalSalesVat`, `totalPurchaseVat`, and `netVat`). Removed the unsupported row-grouping assumptions and hardcoded “Verified” compliance status.
 - Added mocked browser acceptance for VAT reconciliation, VAT register, and aggregate tax summary, including API failure and retry; the full focused report-center spec passed 11/11.
 - Verification: web production build PASS; desktop production build PASS; focused browser tests PASS 11/11 mocked; live API acceptance NOT RUN.
-- VAT changes remain uncommitted. The VAT reports are `IMPLEMENTED_UNVERIFIED`, not `VERIFIED`.
+- Implementation commit: `24f14c8f`.
+- The VAT reports are `IMPLEMENTED_UNVERIFIED`, not `VERIFIED`.
 - Remaining: authenticated live API acceptance, statutory formats/filing support (not claimed), broader U08 reports, mobile coverage, and the rest of the reporting backlog.

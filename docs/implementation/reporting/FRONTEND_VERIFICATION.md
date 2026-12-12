@@ -61,6 +61,8 @@ This verifies rendering of mocked contract-shaped responses only; it is not acco
 
 These checks verify mocked contract-shaped responses only. VAT reports remain `IMPLEMENTED_UNVERIFIED`, not live-accounting or statutory verification.
 
+Implementation commit: `24f14c8f`.
+
 ## U04.02 and U05.02 — Return registers
 
 | Check | Result |

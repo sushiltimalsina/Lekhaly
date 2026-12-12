@@ -2,7 +2,7 @@
   "workstream": "Reporting frontend",
   "branch": "parallel/copilot-reporting-frontend",
   "base_head": "cf4ae238",
-  "latest_commit": "working tree (VAT report slice pending commit)",
+  "latest_commit": "24f14c8f",
   "status": "IN_PROGRESS",
   "current_task": "U08 VAT register and reconciliation",
   "tasks": {
@@ -81,6 +81,7 @@
     },
     "U08": {
       "status": "IMPLEMENTED_UNVERIFIED",
+      "commit": "24f14c8f",
       "reports": {
         "VAT Register": {
           "status": "IMPLEMENTED_UNVERIFIED",
