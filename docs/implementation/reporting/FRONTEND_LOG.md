@@ -61,3 +61,4 @@
 - Added a mocked browser acceptance check verifying server-returned totals and date query parameters; focused test PASS 1/1.
 - Web and desktop production builds PASS; live API acceptance NOT RUN.
 - Status: `IMPLEMENTED_UNVERIFIED`; no report balance is calculated in the frontend.
+- Implementation commit: `fc1cfb9a`.

@@ -78,6 +78,8 @@ Implementation commit: `24f14c8f`.
 
 This report remains `IMPLEMENTED_UNVERIFIED`; builds and mocked UI acceptance do not establish live API/accounting correctness.
 
+Implementation commit: `fc1cfb9a`.
+
 ## U04.02 and U05.02 — Return registers
 
 | Check | Result |

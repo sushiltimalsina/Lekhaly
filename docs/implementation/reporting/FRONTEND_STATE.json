@@ -2,7 +2,7 @@
   "workstream": "Reporting frontend",
   "branch": "parallel/copilot-reporting-frontend",
   "base_head": "cf4ae238",
-  "latest_commit": "24f14c8f",
+  "latest_commit": "fc1cfb9a",
   "status": "IN_PROGRESS",
   "current_task": "U03.18 Cash and Bank Movement Summary",
   "tasks": {
@@ -117,6 +117,7 @@
     },
     "U03.18_cash_bank_movement_summary": {
       "status": "IMPLEMENTED_UNVERIFIED",
+      "commit": "fc1cfb9a",
       "routes": {
         "web": "/reports/cash-bank-movements",
         "desktop": "/reports/cash-bank-movements"
