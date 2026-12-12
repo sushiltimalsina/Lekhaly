@@ -122,3 +122,52 @@ test("purchase register keeps server totals and base-currency VAT values", async
   await expect(page.getByText("NPR 1,330", { exact: false }).first()).toBeVisible();
   await expect(page.getByText("NPR 172.9", { exact: false }).first()).toBeVisible();
 });
+
+test("sales return register uses the dedicated return report response", async ({ page }) => {
+  await page.route("**/v1/reports/sales/returns**", (route) => route.fulfill({
+    json: {
+      metadata: { companyName: "Reports E2E", currency: "NPR", timezone: "Asia/Kathmandu", from: "2026-07-01", to: "2027-06-30" },
+      incompleteDocuments: 0,
+      rows: [{
+        voucherId: "sales-return-1", voucherNumber: "SRV-1", invoiceId: "invoice-2", invoiceNumber: "CN-1",
+        reversalOfVoucherId: null, accountingDate: "2026-07-05", status: "posted", kind: "sales_return",
+        party: { id: "party-1", name: "Example Customer" }, currency: "NPR",
+        grossSales: "0", returns: "100", netSales: "-100", tax: "-13", billed: "-113",
+        postedRevenue: "-100", postedCostOfSales: "-60", grossProfit: "-40",
+      }],
+      pagination: { page: 1, pageSize: 50, total: 1 },
+      totalsByCurrency: [{
+        currency: "NPR", grossSales: "0", returns: "100", discounts: "0", otherDeductions: "0",
+        additions: "0", netSales: "-100", tax: "-13", billed: "-113", postedRevenue: "-100",
+        postedCostOfSales: "-60", grossProfit: "-40", missingCostDocuments: 0,
+      }],
+    },
+  }));
+  await page.goto("/reports/sales-return-register", { waitUntil: "domcontentloaded" });
+  await expect(page.getByRole("heading", { name: "Sales Return Register" })).toBeVisible();
+  await expect(page.getByText("CN-1")).toBeVisible();
+  await expect(page.getByText("Sales returns · NPR")).toBeVisible();
+});
+
+test("purchase return register displays the server-returned credit total", async ({ page }) => {
+  await page.route("**/v1/reports/purchases/returns**", (route) => route.fulfill({
+    json: {
+      metadata: { companyName: "Reports E2E", currency: "NPR", timezone: "Asia/Kathmandu", from: "2026-07-01", to: "2027-06-30" },
+      incompleteDocuments: 0,
+      rows: [{
+        voucherId: "purchase-return-1", voucherNumber: "PRV-1", status: "posted",
+        party: { id: "party-2", name: "Example Supplier" }, sourceVoucherId: "purchase-source-1",
+        sourceVoucherNumber: "PV-1", kind: "purchase_return", vendorInvoiceNo: "SCN-1",
+        accountingDate: "2026-07-06", reversalOfVoucherId: null, documentCurrency: "USD",
+        documentExchangeRate: "133", purchases: "0", returns: "1330",
+        recoverableVat: "172.9", nonRecoverableVat: "0",
+      }],
+      pagination: { page: 1, pageSize: 50, total: 1 },
+      totals: { purchases: "0", returns: "1330", recoverableVat: "172.9", nonRecoverableVat: "0", netItemCost: "-1330" },
+    },
+  }));
+  await page.goto("/reports/purchase-return-register", { waitUntil: "domcontentloaded" });
+  await expect(page.getByRole("heading", { name: "Purchase Return Register" })).toBeVisible();
+  await expect(page.getByText("SCN-1")).toBeVisible();
+  await expect(page.getByText("NPR 1,330", { exact: false }).first()).toBeVisible();
+});

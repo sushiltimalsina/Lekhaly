@@ -17,10 +17,26 @@ export async function getSalesRegister(params: RegisterQuery) {
   });
 }
 
+export async function getSalesReturnRegister(params: RegisterQuery) {
+  return apiRequest<SalesRegisterResponse>({
+    method: "GET",
+    path: "/reports/sales/returns",
+    query: params,
+  });
+}
+
 export async function getPurchaseRegister(params: RegisterQuery) {
   return apiRequest<PurchaseRegisterResponse>({
     method: "GET",
     path: "/reports/purchases/register",
+    query: params,
+  });
+}
+
+export async function getPurchaseReturnRegister(params: RegisterQuery) {
+  return apiRequest<PurchaseRegisterResponse>({
+    method: "GET",
+    path: "/reports/purchases/returns",
     query: params,
   });
 }
