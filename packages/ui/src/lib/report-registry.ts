@@ -254,11 +254,11 @@ export const REPORT_REGISTRY: ReportDefinition[] = [
   {
     id: "cash-flow",
     title: "Cash Flow Statement",
-    description: "Unavailable until cash movements can be classified and reconciled from actual ledger data.",
+    description: "Review direct cash movements, reconciliation, and classification exceptions from posted ledger activity.",
     category: "Business Analytics",
     path: "/reports/cash-flow",
     icon: "analytics",
-    availability: "incomplete",
+    availability: "available",
   },
   {
     id: "performance-ratios",

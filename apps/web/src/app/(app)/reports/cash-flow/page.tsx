@@ -1,24 +1,48 @@
 "use client";
 
-import PageHeader from "@/components/app/page-header";
+import * as React from "react";
+import { CashFlowReport, type CashFlowQuery, type CashFlowReportResult } from "@lekhaly/ui";
+import { getCashFlow } from "@/lib/api/reports";
+
+const initialFilters: CashFlowQuery = { page: 1, pageSize: 50 };
 
 export default function CashFlowPage() {
+  const [filters, setFilters] = React.useState(initialFilters);
+  const [data, setData] = React.useState<CashFlowReportResult | null>(null);
+  const [error, setError] = React.useState<string | null>(null);
+  const [loading, setLoading] = React.useState(false);
+
+  const load = React.useCallback(async (query: CashFlowQuery) => {
+    setLoading(true);
+    setError(null);
+    try {
+      setData(await getCashFlow(query));
+    } catch (requestError) {
+      setError(requestError instanceof Error ? requestError.message : "Could not load the cash flow statement.");
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  React.useEffect(() => {
+    void load(initialFilters);
+  }, [load]);
+
   return (
-    <div className="space-y-6">
-      <PageHeader
-        title="Cash Flow Statement"
-        description="A cash flow report will be available when cash movements can be classified and reconciled from posted ledger data."
-      />
-      <section
-        role="status"
-        className="rounded-2xl border border-amber-500/30 bg-amber-500/10 p-6 text-sm text-amber-950 dark:text-amber-100"
-      >
-        <h2 className="font-semibold">This report is not available yet</h2>
-        <p className="mt-2 max-w-3xl leading-6">
-          The current application does not provide verified operating, investing, and financing cash-flow classifications.
-          No estimates or sample figures are shown.
-        </p>
-      </section>
-    </div>
+    <CashFlowReport
+      data={data}
+      filters={filters}
+      loading={loading}
+      error={error}
+      onFilterChange={setFilters}
+      onApply={() => void load(filters)}
+      onRetry={() => void load(filters)}
+      onPageChange={(page) => {
+        const next = { ...filters, page };
+        setFilters(next);
+        void load(next);
+      }}
+      onPrint={() => window.print()}
+    />
   );
 }

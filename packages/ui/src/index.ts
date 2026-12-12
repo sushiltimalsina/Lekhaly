@@ -13,3 +13,4 @@ export * from "./components/ui/switch";
 export * from "./lib/utils";
 export * from "./lib/report-registry";
 export * from "./components/ui/reports-center";
+export * from "./components/ui/cash-flow-report";

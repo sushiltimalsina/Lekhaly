@@ -1,5 +1,14 @@
 // apps/web/src/lib/api/reports.ts
 import { apiRequest } from "./client";
+import type { CashFlowQuery, CashFlowReportResult } from "@lekhaly/ui";
+
+export async function getCashFlow(params: CashFlowQuery) {
+  return apiRequest<CashFlowReportResult>({
+    method: "GET",
+    path: "/reports/cash-flow",
+    query: params,
+  });
+}
 
 export async function getTrialBalance(params?: Record<string, any>) {
   return apiRequest<any>({
