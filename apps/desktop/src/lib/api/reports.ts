@@ -1,6 +1,29 @@
 // apps/web/src/lib/api/reports.ts
 import { apiRequest } from "./client";
-import type { CashFlowQuery, CashFlowReportResult } from "@lekhaly/ui";
+import type {
+  CashFlowQuery,
+  CashFlowReportResult,
+  PurchaseRegisterResponse,
+  SalesRegisterResponse,
+} from "@lekhaly/ui";
+
+type RegisterQuery = { from?: string; to?: string; page: number; pageSize: number };
+
+export async function getSalesRegister(params: RegisterQuery) {
+  return apiRequest<SalesRegisterResponse>({
+    method: "GET",
+    path: "/reports/sales/register",
+    query: params,
+  });
+}
+
+export async function getPurchaseRegister(params: RegisterQuery) {
+  return apiRequest<PurchaseRegisterResponse>({
+    method: "GET",
+    path: "/reports/purchases/register",
+    query: params,
+  });
+}
 
 export async function getCashFlow(params: CashFlowQuery) {
   return apiRequest<CashFlowReportResult>({

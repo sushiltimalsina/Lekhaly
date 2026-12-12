@@ -71,3 +71,54 @@ test("cash-flow route renders only server-returned figures and supports retry", 
   await expect(page.getByText(/lack an activity classification/)).toBeVisible();
   await expect(page.getByText("254000")).toHaveCount(0);
 });
+
+test("sales register displays server totals instead of re-summing voucher rows", async ({ page }) => {
+  await page.route("**/v1/reports/sales/register**", (route) => route.fulfill({
+    json: {
+      metadata: { companyName: "Reports E2E", currency: "NPR", timezone: "Asia/Kathmandu", from: "2026-07-01", to: "2027-06-30" },
+      incompleteDocuments: 0,
+      rows: [{
+        voucherId: "sales-voucher-1", voucherNumber: "SV-1", invoiceId: "invoice-1", invoiceNumber: "INV-1",
+        reversalOfVoucherId: null, accountingDate: "2026-07-02", status: "posted", kind: "sales_invoice",
+        party: { id: "party-1", name: "Example Customer" }, currency: "NPR",
+        grossSales: "100", returns: "0", netSales: "100", tax: "13", billed: "113",
+        postedRevenue: "100", postedCostOfSales: "60", grossProfit: "40",
+      }],
+      pagination: { page: 1, pageSize: 50, total: 1 },
+      totalsByCurrency: [{
+        currency: "NPR", grossSales: "100", returns: "0", discounts: "0", otherDeductions: "0",
+        additions: "0", netSales: "100", tax: "13", billed: "113", postedRevenue: "100",
+        postedCostOfSales: "60", grossProfit: "40", missingCostDocuments: 0,
+      }],
+    },
+  }));
+  await page.goto("/reports/sales-register", { waitUntil: "domcontentloaded" });
+  await expect(page.getByRole("heading", { name: "Sales Register" })).toBeVisible();
+  await expect(page.getByText("NPR 100", { exact: false }).first()).toBeVisible();
+  await expect(page.getByText("NPR 40", { exact: false }).first()).toBeVisible();
+  await expect(page.getByText("Example Customer")).toBeVisible();
+});
+
+test("purchase register keeps server totals and base-currency VAT values", async ({ page }) => {
+  await page.route("**/v1/reports/purchases/register**", (route) => route.fulfill({
+    json: {
+      metadata: { companyName: "Reports E2E", currency: "NPR", timezone: "Asia/Kathmandu", from: "2026-07-01", to: "2027-06-30" },
+      incompleteDocuments: 0,
+      rows: [{
+        voucherId: "purchase-voucher-1", voucherNumber: "PV-1", status: "posted",
+        party: { id: "party-2", name: "Example Supplier" }, sourceVoucherId: "purchase-source-1",
+        sourceVoucherNumber: "PV-1", kind: "purchase", vendorInvoiceNo: "BILL-1",
+        accountingDate: "2026-07-03", reversalOfVoucherId: null, documentCurrency: "USD",
+        documentExchangeRate: "133", purchases: "1330", returns: "0",
+        recoverableVat: "172.9", nonRecoverableVat: "0",
+      }],
+      pagination: { page: 1, pageSize: 50, total: 1 },
+      totals: { purchases: "1330", returns: "0", recoverableVat: "172.9", nonRecoverableVat: "0", netItemCost: "1330" },
+    },
+  }));
+  await page.goto("/reports/purchase-register", { waitUntil: "domcontentloaded" });
+  await expect(page.getByRole("heading", { name: "Purchase Register" })).toBeVisible();
+  await expect(page.getByText("Example Supplier")).toBeVisible();
+  await expect(page.getByText("NPR 1,330", { exact: false }).first()).toBeVisible();
+  await expect(page.getByText("NPR 172.9", { exact: false }).first()).toBeVisible();
+});
