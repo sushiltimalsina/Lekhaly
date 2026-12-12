@@ -2,7 +2,7 @@
   "workstream": "Reporting frontend",
   "branch": "parallel/copilot-reporting-frontend",
   "base_head": "cf4ae238",
-  "latest_commit": "fc1cfb9a",
+  "latest_commit": "63777979",
   "status": "IN_PROGRESS",
   "current_task": "U03.12 Opening Balance Report",
   "tasks": {
@@ -128,6 +128,7 @@
     },
     "U03.12_opening_balances": {
       "status": "IMPLEMENTED_UNVERIFIED",
+      "commit": "63777979",
       "routes": {
         "web": "/reports/opening-balances",
         "desktop": "/reports/opening-balances"

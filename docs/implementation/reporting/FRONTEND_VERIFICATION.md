@@ -95,6 +95,8 @@ Implementation commit: `fc1cfb9a`.
 
 This report remains `IMPLEMENTED_UNVERIFIED`; mocked responses do not verify live accounting data.
 
+Implementation commit: `63777979`.
+
 ## U04.02 and U05.02 — Return registers
 
 | Check | Result |

@@ -70,3 +70,4 @@
 - The UI displays only the opening amount and does not imply period debits/credits for this API mode.
 - Web and desktop production builds PASS; focused mocked browser test PASS 1/1; complete report-center spec PASS 13/13 mocked.
 - Status: `IMPLEMENTED_UNVERIFIED`; live API acceptance NOT RUN.
+- Implementation commit: `63777979`.
