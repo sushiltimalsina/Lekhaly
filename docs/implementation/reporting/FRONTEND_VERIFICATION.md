@@ -45,6 +45,22 @@ The interface supports AD current/comparison dates, server pagination, and brows
 
 This verifies rendering of mocked contract-shaped responses only; it is not accounting or live API acceptance.
 
+## U08 — VAT register, reconciliation, and tax summary
+
+| Check | Result |
+|---|---|
+| Web/desktop VAT register | PASS: `GET /taxes/reports/vat` and `/taxes/reports/vat/summary` |
+| Web/desktop VAT reconciliation | PASS: `GET /reports/vat-reconciliation` |
+| Tax Summary response fields | PASS: server-returned sales VAT, purchase VAT, and net VAT |
+| Unsupported compliance claim | PASS: “Verified” hardcoded status removed; reports distinguish internal reporting from statutory support |
+| Web production build | PASS |
+| Desktop production build | PASS |
+| Focused browser tests | PASS: 11/11 mocked report-center and report scenarios |
+| Live API acceptance | NOT RUN |
+| Statutory filing/export | NOT IMPLEMENTED or claimed |
+
+These checks verify mocked contract-shaped responses only. VAT reports remain `IMPLEMENTED_UNVERIFIED`, not live-accounting or statutory verification.
+
 ## U04.02 and U05.02 — Return registers
 
 | Check | Result |

@@ -2,9 +2,9 @@
   "workstream": "Reporting frontend",
   "branch": "parallel/copilot-reporting-frontend",
   "base_head": "cf4ae238",
-  "latest_commit": "a35d47dc",
+  "latest_commit": "working tree (VAT report slice pending commit)",
   "status": "IN_PROGRESS",
-  "current_task": "U08 VAT reconciliation report",
+  "current_task": "U08 VAT register and reconciliation",
   "tasks": {
     "U00": {
       "status": "VERIFIED",
@@ -79,6 +79,41 @@
         "verification": "Mocked Playwright PASS; no live API acceptance; export contract unavailable"
       }
     },
+    "U08": {
+      "status": "IMPLEMENTED_UNVERIFIED",
+      "reports": {
+        "VAT Register": {
+          "status": "IMPLEMENTED_UNVERIFIED",
+          "routes": {
+            "web": "/reports/vat",
+            "desktop": "/reports/vat"
+          },
+          "api": "GET /taxes/reports/vat and GET /taxes/reports/vat/summary",
+          "behavior": "Displays backend VAT register rows and aggregate values; labels the view internal and non-statutory; avoids guessed currency symbols.",
+          "verification": "Web and desktop production builds PASS; focused mocked browser test PASS. Live API acceptance NOT RUN."
+        },
+        "VAT Reconciliation": {
+          "status": "IMPLEMENTED_UNVERIFIED",
+          "routes": {
+            "web": "/reports/vat-reconciliation",
+            "desktop": "/reports/vat-reconciliation"
+          },
+          "api": "GET /reports/vat-reconciliation",
+          "behavior": "Displays backend reconciliation state, differences, ambiguous tax accounts, and mapped account rows; clearly labels the report internal and non-statutory.",
+          "verification": "Web and desktop production builds PASS; focused mocked browser test PASS. Live API acceptance NOT RUN."
+        },
+        "Tax Summary": {
+          "status": "IMPLEMENTED_UNVERIFIED",
+          "routes": {
+            "web": "/reports/tax-summary",
+            "desktop": "/reports/tax-summary"
+          },
+          "api": "GET /taxes/reports/vat/summary",
+          "behavior": "Displays server-returned sales VAT, purchase VAT, and net VAT. Removed unsupported tax-classification rows and hardcoded compliance verification.",
+          "verification": "Web and desktop production builds PASS; focused mocked browser test PASS. Live API acceptance NOT RUN."
+        }
+      }
+    },
     "U03-U18": {
       "status": "IN_PROGRESS"
     }
@@ -86,8 +121,8 @@
   "verification": {
     "web_typecheck": "PASS via successful Next production build",
     "desktop_typecheck": "PASS via successful desktop production build",
-    "browser_tests": "PASS: 7/7 mocked Reports Center, cash-flow, sales/purchase register and return-register scenarios",
-    "web_build": "PASS; remote Google font fetch logged ECONNABORTED retries, build completed",
+    "browser_tests": "PASS: 11/11 mocked Reports Center, cash-flow, sales/purchase invoice/return registers, VAT register, VAT reconciliation and tax-summary scenarios",
+    "web_build": "PASS",
     "desktop_build": "PASS",
     "live_api": "NOT_RUN"
   },
@@ -96,5 +131,5 @@
     "Balance Sheet",
     "Trial Balance"
   ],
-  "backend_api_contract": "Read from the backend reporting worktree; cash-flow GET and protected export contracts are available."
+  "backend_api_contract": "Read from the backend reporting worktree; cash-flow, sales/purchase register, return, VAT register/summary, and VAT reconciliation contracts used by implemented report slices."
 }

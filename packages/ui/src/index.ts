@@ -15,3 +15,6 @@ export * from "./lib/report-registry";
 export * from "./components/ui/reports-center";
 export * from "./components/ui/cash-flow-report";
 export * from "./components/ui/document-register-report";
+export * from "./components/ui/vat-reconciliation-report";
+export * from "./components/ui/vat-register-report";
+export * from "./components/ui/tax-summary-report";

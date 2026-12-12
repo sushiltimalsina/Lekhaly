@@ -22,3 +22,11 @@ The published GET register endpoints are integrated. The current backend contrac
 ## Performance Ratios
 
 Either publish a documented ratio endpoint or publish exact financial-statement fields and classification contracts required by each ratio. The current UI reads `totalRevenue`, `totalCogs`, and `totalOperatingExpenses`, while the existing P&L service returns `totalIncome`, `totalExpense`, and `netProfit`; the existing Balance Sheet response does not itself define current assets/current liabilities. The UI must not substitute zeros or guessed fields.
+
+## Reports Center permissions
+
+The frontend does not receive the authenticated user's effective permission codes. Expose a supported current-user permission contract before hiding report destinations based on permissions. Server-side authorization remains authoritative regardless.
+
+## VAT reports
+
+The VAT register, summary, and reconciliation GET contracts are published and integrated for web and desktop. No additional backend contract is requested for this internal-reporting slice. Statutory formats and filing/submission support are not published or claimed.

@@ -171,3 +171,83 @@ test("purchase return register displays the server-returned credit total", async
   await expect(page.getByText("SCN-1")).toBeVisible();
   await expect(page.getByText("NPR 1,330", { exact: false }).first()).toBeVisible();
 });
+
+test("VAT reconciliation shows internal register-to-ledger differences", async ({ page }) => {
+  await page.route("**/v1/reports/vat-reconciliation**", (route) => route.fulfill({
+    json: {
+      metadata: { companyName: "Reports E2E", currency: "NPR", timezone: "Asia/Kathmandu", from: "2026-07-01", to: "2027-06-30" },
+      basis: "accounting",
+      sales: {
+        registerVat: "13", ledgerVat: "12", difference: "-1",
+        registerRows: 4, reversalRows: 1, taxableAmountAcrossTaxCodes: "100",
+      },
+      purchases: {
+        registerVat: "6.5", ledgerVat: "6.5", difference: "0",
+        registerRows: 2, reversalRows: 0, taxableAmountAcrossTaxCodes: "50",
+      },
+      rows: [{
+        account: { id: "tax-account-1", code: "3112", name: "Output VAT" },
+        role: "output", debit: "0", credit: "12",
+      }],
+      reconciled: false,
+      ambiguousAccountCount: 0,
+    },
+  }));
+  await page.goto("/reports/vat-reconciliation", { waitUntil: "domcontentloaded" });
+  await expect(page.getByRole("heading", { name: "VAT Reconciliation" })).toBeVisible();
+  await expect(page.getByText(/not a statutory return or submission/i)).toBeVisible();
+  await expect(page.locator('section[role="alert"]')).toContainText("Differences need review");
+  await expect(page.getByText("(NPR 1)", { exact: true })).toBeVisible();
+  await expect(page.getByRole("cell", { name: /Output VAT/ })).toBeVisible();
+});
+
+test("VAT register presents backend totals without claiming statutory filing support", async ({ page }) => {
+  await page.route("**/v1/taxes/reports/vat/summary**", (route) => route.fulfill({
+    json: { totalSalesVat: "13", totalPurchaseVat: "6.5", netVat: "6.5" },
+  }));
+  await page.route("**/v1/taxes/reports/vat**", (route) => route.fulfill({
+    json: {
+      rows: [{
+        id: "vat-row-1", voucherId: "voucher-1", date: "2026-07-02T00:00:00.000Z",
+        partyId: "party-1", taxableAmount: "100", vatAmount: "13", type: "sales", taxCodeId: "tax-code-1",
+      }],
+    },
+  }));
+  await page.goto("/reports/vat", { waitUntil: "domcontentloaded" });
+  await expect(page.getByRole("heading", { name: "VAT Register" })).toBeVisible();
+  await expect(page.getByText("13", { exact: true }).first()).toBeVisible();
+  await expect(page.getByText("voucher-1")).toBeVisible();
+  await expect(page.getByText(/not a statutory worksheet, filing, or submission/i)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Download Annexure" })).toHaveCount(0);
+});
+
+test("tax summary displays the published aggregate response without claiming verification", async ({ page }) => {
+  await page.route("**/v1/taxes/reports/vat/summary**", (route) => route.fulfill({
+    json: { totalSalesVat: "13", totalPurchaseVat: "6.5", netVat: "6.5" },
+  }));
+  await page.goto("/reports/tax-summary", { waitUntil: "domcontentloaded" });
+  await expect(page.getByRole("heading", { name: "Tax Summary" })).toBeVisible();
+  await expect(page.getByText("13", { exact: true })).toBeVisible();
+  await expect(page.getByText("6.5", { exact: true }).first()).toBeVisible();
+  await expect(page.getByText(/not a compliance verification or statutory return/i)).toBeVisible();
+  await expect(page.getByText("Verified", { exact: true })).toHaveCount(0);
+});
+
+test("tax summary exposes API errors and retries successfully", async ({ page }) => {
+  let attempts = 0;
+  await page.route("**/v1/taxes/reports/vat/summary**", (route) => {
+    attempts += 1;
+    return route.fulfill({
+      status: attempts === 1 ? 500 : 200,
+      json: attempts === 1
+        ? { message: "Tax summary unavailable" }
+        : { totalSalesVat: "9", totalPurchaseVat: "4", netVat: "5" },
+    });
+  });
+  await page.goto("/reports/tax-summary", { waitUntil: "domcontentloaded" });
+  await expect(page.locator("section[role='alert']")).toBeVisible();
+  await page.getByRole("button", { name: "Retry" }).click();
+  await expect(page.getByText("Sales VAT (as returned)")).toBeVisible();
+  await expect(page.getByText("9", { exact: true })).toBeVisible();
+  await expect(page.locator("section[role='alert']")).toHaveCount(0);
+});

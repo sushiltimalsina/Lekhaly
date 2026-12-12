@@ -5,6 +5,7 @@ import type {
   CashFlowReportResult,
   PurchaseRegisterResponse,
   SalesRegisterResponse,
+  VatReconciliationResponse,
 } from "@lekhaly/ui";
 
 type RegisterQuery = { from?: string; to?: string; page: number; pageSize: number };
@@ -45,6 +46,14 @@ export async function getCashFlow(params: CashFlowQuery) {
   return apiRequest<CashFlowReportResult>({
     method: "GET",
     path: "/reports/cash-flow",
+    query: params,
+  });
+}
+
+export async function getVatReconciliation(params: { from?: string; to?: string }) {
+  return apiRequest<VatReconciliationResponse>({
+    method: "GET",
+    path: "/reports/vat-reconciliation",
     query: params,
   });
 }

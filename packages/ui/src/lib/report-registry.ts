@@ -217,6 +217,15 @@ export const REPORT_REGISTRY: ReportDefinition[] = [
     availability: "available",
   },
   {
+    id: "vat-reconciliation",
+    title: "VAT Reconciliation",
+    description: "Compare VAT register activity with mapped tax GL accounts; internal accounting review, not a statutory filing.",
+    category: "Taxation and Compliance",
+    path: "/reports/vat-reconciliation",
+    icon: "tax",
+    availability: "available",
+  },
+  {
     id: "tax-summary",
     title: "Tax Summary",
     description: "Review tax totals available from recorded transactions.",
