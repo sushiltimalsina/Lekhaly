@@ -73,6 +73,15 @@ export const REPORT_REGISTRY: ReportDefinition[] = [
     availability: "available",
   },
   {
+    id: "cash-bank-movements",
+    title: "Cash and Bank Movement Summary",
+    description: "Review opening, period debit/credit, and closing balances for configured cash and bank ledgers.",
+    category: "Accounting and Ledgers",
+    path: "/reports/cash-bank-movements",
+    icon: "ledger",
+    availability: "available",
+  },
+  {
     id: "expenses-details",
     title: "Expense Details",
     description: "Review posted expense transactions.",

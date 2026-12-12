@@ -4,7 +4,7 @@
   "base_head": "cf4ae238",
   "latest_commit": "24f14c8f",
   "status": "IN_PROGRESS",
-  "current_task": "U08 VAT register and reconciliation",
+  "current_task": "U03.18 Cash and Bank Movement Summary",
   "tasks": {
     "U00": {
       "status": "VERIFIED",
@@ -115,6 +115,16 @@
         }
       }
     },
+    "U03.18_cash_bank_movement_summary": {
+      "status": "IMPLEMENTED_UNVERIFIED",
+      "routes": {
+        "web": "/reports/cash-bank-movements",
+        "desktop": "/reports/cash-bank-movements"
+      },
+      "api": "GET /reports/cash-bank-movements",
+      "behavior": "Uses server-provided opening, period debit/credit, closing balances, full-filtered totals, and pagination; date filters and print are supported.",
+      "verification": "Web production build PASS; desktop production build PASS; focused mocked browser test PASS 1/1; live API acceptance NOT RUN."
+    },
     "U03-U18": {
       "status": "IN_PROGRESS"
     }
@@ -122,7 +132,7 @@
   "verification": {
     "web_typecheck": "PASS via successful Next production build",
     "desktop_typecheck": "PASS via successful desktop production build",
-    "browser_tests": "PASS: 11/11 mocked Reports Center, cash-flow, sales/purchase invoice/return registers, VAT register, VAT reconciliation and tax-summary scenarios",
+    "browser_tests": "PASS: 12/12 mocked Reports Center, cash-flow, cash/bank movements, sales/purchase invoice/return registers, VAT register, VAT reconciliation and tax-summary scenarios",
     "web_build": "PASS",
     "desktop_build": "PASS",
     "live_api": "NOT_RUN"

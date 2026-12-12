@@ -117,6 +117,7 @@ import PrintStudioPage from "@/pages/print-studio";
 import ReportsDashboardPage from "@/pages/reports/index";
 import BalanceSheetPage from "@/pages/reports/balance-sheet";
 import CashFlowPage from "@/pages/reports/cash-flow";
+import CashBankMovementsPage from "@/pages/reports/cash-bank-movements";
 import DayBookPage from "@/pages/reports/day-book";
 import ExpensesDetailsPage from "@/pages/reports/expenses-details";
 import LedgerReportPage from "@/pages/reports/ledger";
@@ -392,6 +393,7 @@ export default function App() {
                 <Route path="/reports" element={<ReportsDashboardPage />} />
                 <Route path="/reports/balance-sheet" element={<BalanceSheetPage />} />
                 <Route path="/reports/cash-flow" element={<CashFlowPage />} />
+                <Route path="/reports/cash-bank-movements" element={<CashBankMovementsPage />} />
                 <Route path="/reports/day-book" element={<DayBookPage />} />
                 <Route path="/reports/expenses-details" element={<ExpensesDetailsPage />} />
                 <Route path="/reports/ledger" element={<LedgerReportPage />} />

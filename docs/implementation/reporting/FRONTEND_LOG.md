@@ -53,3 +53,11 @@
 - Implementation commit: `24f14c8f`.
 - The VAT reports are `IMPLEMENTED_UNVERIFIED`, not `VERIFIED`.
 - Remaining: authenticated live API acceptance, statutory formats/filing support (not claimed), broader U08 reports, mobile coverage, and the rest of the reporting backlog.
+
+## 2026-12-12 — U03.18 Cash and Bank Movement Summary
+
+- Added the shared web/desktop report view for `GET /reports/cash-bank-movements`, using only backend-provided per-ledger balances and full-filtered totals.
+- Added AD date filters, server pagination, loading/empty/error/retry states, print, registry discovery, and the desktop route.
+- Added a mocked browser acceptance check verifying server-returned totals and date query parameters; focused test PASS 1/1.
+- Web and desktop production builds PASS; live API acceptance NOT RUN.
+- Status: `IMPLEMENTED_UNVERIFIED`; no report balance is calculated in the frontend.

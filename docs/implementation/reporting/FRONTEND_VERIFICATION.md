@@ -63,6 +63,21 @@ These checks verify mocked contract-shaped responses only. VAT reports remain `I
 
 Implementation commit: `24f14c8f`.
 
+## U03.18 — Cash and Bank Movement Summary
+
+| Check | Result |
+|---|---|
+| Web/desktop routes and API client | Implemented: `GET /reports/cash-bank-movements` |
+| Backend values and totals | Displays returned per-ledger balances and response totals; no frontend financial aggregation |
+| Date filter and server pagination | Implemented |
+| Focused browser test | PASS: 1/1 mocked contract-shaped response and date query |
+| Complete report-center spec | PASS: 12/12 mocked scenarios |
+| Web production build | PASS |
+| Desktop production build | PASS |
+| Live API acceptance | NOT RUN |
+
+This report remains `IMPLEMENTED_UNVERIFIED`; builds and mocked UI acceptance do not establish live API/accounting correctness.
+
 ## U04.02 and U05.02 — Return registers
 
 | Check | Result |

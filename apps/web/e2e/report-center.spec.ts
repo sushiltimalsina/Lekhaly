@@ -72,6 +72,40 @@ test("cash-flow route renders only server-returned figures and supports retry", 
   await expect(page.getByText("254000")).toHaveCount(0);
 });
 
+test("cash and bank movement report displays backend totals and sends period filters", async ({ page }) => {
+  const requestedUrls: string[] = [];
+  await page.route("**/v1/reports/cash-bank-movements**", (route) => {
+    requestedUrls.push(route.request().url());
+    return route.fulfill({
+      json: {
+        metadata: { companyName: "Reports E2E", currency: "NPR", timezone: "Asia/Kathmandu", from: "2026-07-01", to: "2027-06-30" },
+        mode: "cash-bank",
+        groupId: null,
+        rows: [{
+          account: {
+            id: "cash-account-1", code: "1010", name: "Main Cash", type: "asset",
+            parentId: null, controlPurpose: "cash", isGroup: false, isPostable: true,
+          },
+          openingBalance: "1000", debit: "500", credit: "200", closingBalance: "1300",
+        }],
+        pagination: { page: 1, pageSize: 50, total: 1 },
+        totals: { openingBalance: "1000", debit: "500", credit: "200", closingBalance: "1300" },
+      },
+    });
+  });
+  await page.goto("/reports/cash-bank-movements", { waitUntil: "domcontentloaded" });
+  await expect(page.getByRole("heading", { name: "Cash and Bank Movement Summary" })).toBeVisible();
+  await expect(page.getByRole("cell", { name: /Main Cash/ })).toBeVisible();
+  await expect(page.getByText(/NPR 1,300/).first()).toBeVisible();
+
+  await page.getByLabel("Period from").fill("2026-07-01");
+  await page.getByLabel("Period to").fill("2027-06-30");
+  await page.getByRole("button", { name: "Apply filters" }).click();
+  await expect.poll(() => requestedUrls.length).toBe(2);
+  expect(new URL(requestedUrls[1]).searchParams.get("from")).toBe("2026-07-01");
+  expect(new URL(requestedUrls[1]).searchParams.get("to")).toBe("2027-06-30");
+});
+
 test("sales register displays server totals instead of re-summing voucher rows", async ({ page }) => {
   await page.route("**/v1/reports/sales/register**", (route) => route.fulfill({
     json: {
