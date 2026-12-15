@@ -7,12 +7,14 @@ import { CashFlowReportService } from "./cash-flow-report.service";
 import {
   AccountSummaryQuerySchema, AuditReportQuerySchema, CashFlowExportSchema, CashFlowQuerySchema, ControlReportSchema,
   LedgerBookQuerySchema, LedgerBookSchema, RegisterSchema, ReportPageSchema,
-  PartyReportQuerySchema, PurchaseReportSchema, ReconciliationStatementQuerySchema, ReportingPeriodSchema, SalesReportSchema, SalesReportQuerySchema,
-  StatementIdSchema, StockReportSchema, StockReportQuerySchema, VoucherRegisterQuerySchema
+  PartyReportQuerySchema, PurchaseReportSchema, ReconciliationStatementQuerySchema, ReportingPeriodSchema,
+  ForecastQuerySchema, SalesReportSchema, SalesReportQuerySchema,
+  StatementIdSchema, StockExpiryQuerySchema, StockHealthReportSchema, StockHealthQuerySchema, StockReportSchema, StockReportQuerySchema, VoucherRegisterQuerySchema
 } from "./dto/operations-report.schemas";
 import type {
   AccountSummaryQuery, AuditReportQuery, CashFlowExportQuery, CashFlowQuery, ControlReport, LedgerBook, LedgerBookQuery,
-  PartyReportQuery, PurchaseReport, ReportPageQuery, ReportingPeriodQuery, SalesReport, SalesReportQuery, StockReport, StockReportQuery,
+  PartyReportQuery, PurchaseReport, ReportPageQuery, ReportingPeriodQuery, ForecastQuery, SalesReport, SalesReportQuery,
+  StockExpiryQuery, StockHealthReport, StockHealthQuery, StockReport, StockReportQuery,
   VoucherRegister, VoucherRegisterQuery
 } from "./dto/operations-report.schemas";
 import { OperationsReportsService } from "./operations-reports.service";
@@ -22,6 +24,7 @@ import { VatReconciliationReportService } from "./vat-reconciliation-report.serv
 import { StockReportsService } from "./stock-reports.service";
 import { PartyReportsService } from "./party-reports.service";
 import { ControlReportsService } from "./control-reports.service";
+import { InventoryReconciliationReportService } from "./inventory-reconciliation-report.service";
 
 @Controller("reports")
 @RequirePerm("reports.view")
@@ -30,8 +33,17 @@ export class OperationsReportsController {
     private readonly operations: OperationsReportsService, private readonly cashFlow: CashFlowReportService,
     private readonly sales: SalesReportsService, private readonly purchases: PurchaseReportsService,
     private readonly vat: VatReconciliationReportService, private readonly stock: StockReportsService,
-    private readonly parties: PartyReportsService, private readonly controls: ControlReportsService
+    private readonly parties: PartyReportsService, private readonly controls: ControlReportsService,
+    private readonly inventoryReconciliationReport: InventoryReconciliationReportService
   ) {}
+
+  @Get("inventory-reconciliation")
+  inventoryReconciliation(
+    @CurrentUser() user: AuthUser,
+    @Query(new ZodValidationPipe(ReconciliationStatementQuerySchema.strict())) query: ReportPageQuery
+  ) {
+    return this.inventoryReconciliationReport.current(user.companyId, query);
+  }
 
   @Get("voucher-controls/:report")
   voucherControls(
@@ -85,6 +97,47 @@ export class OperationsReportsController {
     @Query(new ZodValidationPipe(StockReportQuerySchema)) query: StockReportQuery
   ) {
     return this.stock.run(user.companyId, report, query);
+  }
+
+  @Get("stock-health/:report")
+  stockHealth(
+    @CurrentUser() user: AuthUser,
+    @Param("report", new ZodValidationPipe(StockHealthReportSchema)) report: StockHealthReport,
+    @Query(new ZodValidationPipe(StockHealthQuerySchema)) query: StockHealthQuery
+  ) {
+    return this.stock.health(user.companyId, report, query);
+  }
+
+  @Get("stock-expiry")
+  stockExpiry(
+    @CurrentUser() user: AuthUser,
+    @Query(new ZodValidationPipe(StockExpiryQuerySchema)) query: StockExpiryQuery
+  ) {
+    return this.stock.expiry(user.companyId, query);
+  }
+
+  @Get("sales-forecast")
+  salesForecast(
+    @CurrentUser() user: AuthUser,
+    @Query(new ZodValidationPipe(ForecastQuerySchema)) query: ForecastQuery
+  ) {
+    return this.sales.forecast(user.companyId, query);
+  }
+
+  @Get("cash-flow-forecast")
+  cashFlowForecast(
+    @CurrentUser() user: AuthUser,
+    @Query(new ZodValidationPipe(ForecastQuerySchema)) query: ForecastQuery
+  ) {
+    return this.cashFlow.forecast(user.companyId, query);
+  }
+
+  @Get("expense-forecast")
+  expenseForecast(
+    @CurrentUser() user: AuthUser,
+    @Query(new ZodValidationPipe(ForecastQuerySchema)) query: ForecastQuery
+  ) {
+    return this.operations.expenseForecast(user.companyId, query);
   }
 
   @Get("vat-reconciliation")

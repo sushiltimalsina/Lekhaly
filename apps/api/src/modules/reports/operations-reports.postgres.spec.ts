@@ -20,6 +20,8 @@ import { VatReconciliationReportService } from "./vat-reconciliation-report.serv
 import { StockReportsService } from "./stock-reports.service";
 import { PartyReportsService } from "./party-reports.service";
 import { ControlReportsService } from "./control-reports.service";
+import { InventoryReconciliationReportService } from "./inventory-reconciliation-report.service";
+import { localDateLabel } from "./reporting-period";
 
 const run = process.env.LEKHALY_REPORTING_TEST_DB === "1" ? describe : describe.skip;
 
@@ -59,7 +61,8 @@ run("Reporting API on PostgreSQL", () => {
         { provide: PrismaService, useValue: db }, { provide: APP_GUARD, useClass: PermissionsGuard },
         { provide: APP_GUARD, useClass: StepUpGuard },
         OperationsReportsService, CashFlowReportService, SalesReportsService, PurchaseReportsService,
-        VatReconciliationReportService, StockReportsService, PartiesService, PartyReportsService, ControlReportsService
+        VatReconciliationReportService, StockReportsService, PartiesService, PartyReportsService, ControlReportsService,
+        InventoryReconciliationReportService
       ]
     }).compile();
     app = mod.createNestApplication();
@@ -132,7 +135,7 @@ run("Reporting API on PostgreSQL", () => {
     })).id;
 
     const [product, income, cost, outputVat, inputVat] = await Promise.all([
-      db.item.create({ data: { companyId, name: "Reporting product", baseUnit: "pcs" } }),
+      db.item.create({ data: { companyId, name: "Reporting product", baseUnit: "pcs", reorderLevel: 8 } }),
       db.chartOfAccount.create({ data: { companyId, code: "4110", name: "Sales", type: "income" } }),
       db.chartOfAccount.create({ data: { companyId, code: "5110", name: "COGS", type: "expense" } }),
       db.chartOfAccount.create({ data: { companyId, code: "3112", name: "Output VAT", type: "liability" } }),
@@ -154,6 +157,13 @@ run("Reporting API on PostgreSQL", () => {
       { ...stock, date: at("2026-08-10"), warehouseId: north.id, qtyIn: 0, qtyOut: 2, amount: 40, sourceDocumentType: "transfer" },
       { ...stock, date: at("2026-08-10"), warehouseId: south.id, qtyIn: 2, qtyOut: 0, amount: 40, sourceDocumentType: "transfer" }
     ] });
+    await db.inventoryLayer.create({
+      data: { companyId, itemId: productId, qtyIn: 7, remainingQty: 7, unitCost: 20, totalCost: 140, receivedDate: at("2026-08-10") }
+    });
+    const inventoryAccount = await db.chartOfAccount.create({
+      data: { companyId, code: "INV", name: "Configured inventory", type: "asset", controlPurpose: "inventory" }
+    });
+    await createVoucher("2026-08-20", inventoryAccount.id, capitalId, "142", "journal");
     const soldOn = at("2026-08-02");
     const sale = await db.voucher.create({
       data: {
@@ -232,6 +242,7 @@ run("Reporting API on PostgreSQL", () => {
       await db.auditLog.deleteMany({ where: { companyId } });
       await db.auditSnapshot.deleteMany({ where: { companyId } });
       await db.stockLedger.deleteMany({ where: { companyId } });
+      await db.inventoryLayer.deleteMany({ where: { companyId } });
       await db.warehouse.deleteMany({ where: { companyId } });
       await db.vatRegisterLine.deleteMany({ where: { companyId } });
       await db.invoice.deleteMany({ where: { companyId } });
@@ -364,6 +375,168 @@ run("Reporting API on PostgreSQL", () => {
     const transfers = await get("stock/transfers" + dates).expect(200);
     expect(transfers.body.pagination.total).toBe(2);
     expect(transfers.body.totals).toEqual({ qtyIn: "2", qtyOut: "2" });
+  });
+
+  it("reports a valuation-to-GL difference without synthesizing missing layer costs", async () => {
+    const result = await get("inventory-reconciliation").expect(200);
+    expect(result.body).toMatchObject({
+      valuationSource: "remaining-cost-layers", layerValue: "140", ledgerValue: "142", difference: "2",
+      reconciled: false, quantityExceptions: []
+    });
+    const unrelated = await get("inventory-reconciliation", "other").expect(200);
+    expect(unrelated.body).toMatchObject({
+      layerValue: "0", ledgerValue: "0", reconciled: false, reasons: ["No inventory control accounts are configured"]
+    });
+  });
+
+  it("reports low and excess on-hand quantities using configured and requested thresholds", async () => {
+    const filters = "?itemId=" + productId + "&asOf=2026-10-01";
+    const low = await get("stock-health/low-stock" + filters).expect(200);
+    expect(low.body.rows).toEqual([expect.objectContaining({ onHand: "7", threshold: "8" })]);
+    await get("stock-health/overstock" + filters).expect(400);
+    const excess = await get("stock-health/overstock" + filters + "&maximumQuantity=5").expect(200);
+    expect(excess.body.rows).toEqual([expect.objectContaining({ onHand: "7", threshold: "5", excess: "2" })]);
+    await get("stock-health/low-stock" + filters, "other").expect(404);
+  });
+
+  it("uses customer issues for stock inactivity and surfaces unidentified issues", async () => {
+    const filters = "?itemId=" + productId;
+    const slow = await get("stock-health/slow-moving" + filters + "&asOf=2026-10-01").expect(200);
+    expect(slow.body.rows).toEqual([expect.objectContaining({ lastIssueDate: null, inactivityDays: 62 })]);
+    const dead = await get("stock-health/dead-stock" + filters + "&asOf=2026-11-01").expect(200);
+    expect(dead.body.rows).toEqual([expect.objectContaining({ lastIssueDate: null, inactivityDays: 93 })]);
+    const issue = await db.stockLedger.create({
+      data: { companyId, itemId: productId, date: at("2026-10-22"), qtyIn: 0, qtyOut: 1, amount: 20, rate: 20 }
+    });
+    try {
+      const unclear = await get("stock-health/dead-stock" + filters + "&asOf=2026-11-01").expect(200);
+      expect(unclear.body).toMatchObject({ rows: [], unclassifiableItems: 1 });
+      await db.stockLedger.update({ where: { id: issue.id }, data: { sourceDocumentType: "dispatch" } });
+      const dispatched = await get("stock-health/dead-stock" + filters + "&asOf=2026-11-01").expect(200);
+      expect(dispatched.body).toMatchObject({ rows: [], unclassifiableItems: 0 });
+    } finally {
+      await db.stockLedger.delete({ where: { id: issue.id } });
+    }
+  });
+
+  it("lists remaining expired and near-expiry lots without listing consumed or distant layers", async () => {
+    const today = at(localDateLabel(new Date(), "Asia/Kathmandu"));
+    const offsetDate = (days: number) => new Date(today.getTime() + days * 86_400_000);
+    const datesAndStocks = [
+      ["old", -2, 1], ["today", 0, 4], ["near", 6, 2], ["distant", 8, 3], ["consumed", 3, 0]
+    ] as const;
+    const ids = [];
+    try {
+      for (const [lotNo, days, remainingQty] of datesAndStocks) {
+        const layer = await db.inventoryLayer.create({
+          data: {
+            companyId, itemId: productId, lotNo, expiryDate: offsetDate(days),
+            qtyIn: 4, remainingQty, unitCost: 1, totalCost: 4, receivedDate: offsetDate(-20)
+          }
+        });
+        ids.push(layer.id);
+      }
+      const path = "stock-expiry?itemId=" + productId + "&daysAhead=7";
+      const result = await get(path).expect(200);
+      expect(result.body.rows).toMatchObject([
+        { lotNo: "old", remainingQty: "1", daysUntilExpiry: -2, status: "expired" },
+        { lotNo: "today", remainingQty: "4", daysUntilExpiry: 0, status: "expires-today" },
+        { lotNo: "near", remainingQty: "2", daysUntilExpiry: 6, status: "near-expiry" }
+      ]);
+      const upcoming = await get(path + "&includeExpired=false&pageSize=1").expect(200);
+      expect(upcoming.body.pagination.total).toBe(2);
+      expect(upcoming.body.rows[0].lotNo).toBe("today");
+      await get(path, "other").expect(404);
+    } finally {
+      await db.inventoryLayer.deleteMany({ where: { companyId, id: { in: ids } } });
+    }
+  });
+
+  it("separates sales projections from completed-month actuals and rejects incomplete history", async () => {
+    const path = "sales-forecast?throughMonth=2026-11&historyMonths=3&forecastMonths=2";
+    const unavailable = await get(path).expect(200);
+    expect(unavailable.body).toMatchObject({ available: false, forecast: [] });
+    const added: string[] = [];
+    try {
+      for (const [month, net] of [["2026-10", 120], ["2026-11", 180]] as const) {
+        const date = at(month + "-04");
+        const invoiceVoucher = await db.voucher.create({
+          data: {
+            companyId, voucherType: "sales_invoice", status: "posted", voucherDate: date, postedAt: date,
+            invoice: { create: {
+              companyId, type: "sales", status: "posted", date, subtotal: net, vatAmount: 13, total: net + 13
+            } }
+          }
+        });
+        added.push(invoiceVoucher.id);
+      }
+      const response = await get(path).expect(200);
+      expect(response.body).toMatchObject({
+        method: "trailing-monthly-mean", available: true,
+        actuals: [
+          { month: "2026-09", kind: "actual", netSales: "-100" },
+          { month: "2026-10", kind: "actual", netSales: "120" },
+          { month: "2026-11", kind: "actual", netSales: "180" }
+        ],
+        forecast: [
+          { month: "2026-12", kind: "forecast", netSales: "66.67" },
+          { month: "2027-01", kind: "forecast", netSales: "66.67" }
+        ]
+      });
+    } finally {
+      await db.invoice.deleteMany({ where: { companyId, voucherId: { in: added } } });
+      await db.voucher.deleteMany({ where: { companyId, id: { in: added } } });
+    }
+  });
+
+  it("projects reconciled external cash movements without counting opening entries and transfers", async () => {
+    const result = await get("cash-flow-forecast?throughMonth=2026-08&historyMonths=3&forecastMonths=2").expect(200);
+    expect(result.body).toMatchObject({
+      available: true,
+      actuals: [
+        { month: "2026-06", kind: "actual", inflows: "50.25", outflows: "15.5", netMovement: "34.75", closingCash: "134.75" },
+        { month: "2026-07", kind: "actual", inflows: "3", outflows: "41.25", netMovement: "-38.25", closingCash: "96.5" },
+        { month: "2026-08", kind: "actual", inflows: "0", outflows: "45.2", netMovement: "-45.2", closingCash: "51.3" }
+      ],
+      forecast: [
+        { month: "2026-09", kind: "forecast", inflows: "17.75", outflows: "33.98", netMovement: "-16.23", closingCash: "35.07" },
+        { month: "2026-10", kind: "forecast", closingCash: "18.84" }
+      ]
+    });
+    const missing = await get("cash-flow-forecast?throughMonth=2026-07&historyMonths=3").expect(200);
+    expect(missing.body).toMatchObject({ available: false, forecast: [] });
+    expect(missing.body.actuals[0]).toMatchObject({ month: "2026-05", netMovement: null, closingCash: "100" });
+  });
+
+  it("projects net posted expenses including effective credit reversals", async () => {
+    const path = "expense-forecast?throughMonth=2026-10&historyMonths=3&forecastMonths=1";
+    const missing = await get(path).expect(200);
+    expect(missing.body).toMatchObject({ available: false, forecast: [] });
+    const expense = await db.chartOfAccount.findFirstOrThrow({ where: { companyId, code: "5110" } });
+    const date = at("2026-10-22");
+    const voucher = await db.voucher.create({
+      data: {
+        companyId, voucherType: "journal", status: "posted", voucherDate: date, postedAt: date,
+        lines: { create: [
+          { companyId, accountId: expense.id, lineNo: 1, debit: 30 },
+          { companyId, accountId: capitalId, lineNo: 2, credit: 30 }
+        ] }
+      }
+    });
+    try {
+      const result = await get(path).expect(200);
+      expect(result.body).toMatchObject({
+        available: true,
+        actuals: [
+          { month: "2026-08", kind: "actual", netExpense: "55" },
+          { month: "2026-09", kind: "actual", netExpense: "-55" },
+          { month: "2026-10", kind: "actual", netExpense: "30" }
+        ],
+        forecast: [{ month: "2026-11", kind: "forecast", netExpense: "10" }]
+      });
+    } finally {
+      await db.voucher.delete({ where: { id: voucher.id } });
+    }
   });
 
   it("compares bank statement arithmetic to historical bank ledger and enforces bank permission", async () => {

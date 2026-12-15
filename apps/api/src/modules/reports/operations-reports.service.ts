@@ -3,8 +3,9 @@ import { Prisma } from "@prisma/client";
 import type { VoucherType } from "@prisma/client";
 import { PrismaService } from "../../common/prisma/prisma.service";
 import type {
-  AccountSummaryQuery, LedgerBook, LedgerBookQuery, ReportPageQuery, VoucherRegister, VoucherRegisterQuery
+  AccountSummaryQuery, ForecastQuery, LedgerBook, LedgerBookQuery, ReportPageQuery, VoucherRegister, VoucherRegisterQuery
 } from "./dto/operations-report.schemas";
+import { forecastWindow, trailingMean } from "./reporting-forecast";
 import {
   accountingDateLabel, accountingDateWhere, postedVoucherWhere, reportingMetadata, resolveReportingPeriod
 } from "./reporting-period";
@@ -65,6 +66,38 @@ function sourceReference(source: Source, period: ReportingPeriod) {
 @Injectable()
 export class OperationsReportsService {
   constructor(private readonly prisma: PrismaService) {}
+
+  async expenseForecast(companyId: string, query: ForecastQuery) {
+    return this.prisma.$transaction(async (db) => {
+      const company = await db.company.findUnique({ where: { id: companyId }, select: { timezone: true } });
+      if (!company) throw new NotFoundException("Company not found");
+      const window = forecastWindow(query, company.timezone);
+      const period = await resolveReportingPeriod(db, companyId, { from: window.from, to: window.to });
+      const expensePostings: Prisma.VoucherWhereInput = {
+        ...postedVoucherWhere(companyId),
+        NOT: [{ voucherType: "opening" }, { reversalOfVoucher: { voucherType: "opening" } }]
+      };
+      const actuals = await Promise.all(window.history.map(async ({ month, from, to }) => {
+        const subperiod = await resolveReportingPeriod(db, companyId, { from, to });
+        const aggregate = await db.voucherLine.aggregate({
+          where: {
+            companyId, account: { companyId, type: "expense", isGroup: false, isPostable: true },
+            voucher: { AND: [expensePostings, accountingDateWhere(subperiod)] }
+          },
+          _sum: amounts, _count: { _all: true }
+        });
+        return { month, kind: "actual", netExpense: aggregate._count._all ? net(aggregate._sum) : null };
+      }));
+      const projected = trailingMean(actuals.map((row) => row.netExpense));
+      return {
+        metadata: reportingMetadata(period), method: "trailing-monthly-mean", available: projected !== null,
+        reason: projected === null ? "Every history month needs a posted expense movement" : null,
+        actuals, forecast: projected === null ? [] : window.projected.map((month) => ({
+          month, kind: "forecast", netExpense: projected
+        }))
+      };
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead, timeout: 20_000 });
+  }
 
   async bankReconciliation(companyId: string, statementId: string, query: ReportPageQuery) {
     return this.prisma.$transaction(async (db) => {

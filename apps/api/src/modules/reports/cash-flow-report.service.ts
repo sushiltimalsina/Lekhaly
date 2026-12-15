@@ -2,7 +2,8 @@ import { BadRequestException, Injectable, NotFoundException, UnprocessableEntity
 import { Prisma } from "@prisma/client";
 import type { CoaControlPurpose, VoucherType } from "@prisma/client";
 import { PrismaService } from "../../common/prisma/prisma.service";
-import type { CashFlowQuery } from "./dto/operations-report.schemas";
+import type { CashFlowQuery, ForecastQuery } from "./dto/operations-report.schemas";
+import { forecastWindow, trailingMean } from "./reporting-forecast";
 import { encodeReportTable } from "./report-table-export";
 import { encodeReportPdf } from "./report-pdf-export";
 import {
@@ -64,6 +65,54 @@ function classifyMovements(
 @Injectable()
 export class CashFlowReportService {
   constructor(private readonly prisma: PrismaService) {}
+
+  async forecast(companyId: string, query: ForecastQuery) {
+    return this.prisma.$transaction(async (db) => {
+      const company = await db.company.findUnique({ where: { id: companyId }, select: { timezone: true } });
+      if (!company) throw new NotFoundException("Company not found");
+      const window = forecastWindow(query, company.timezone);
+      const period = await resolveReportingPeriod(db, companyId, { from: window.from, to: window.to });
+      const report = await this.calculate(db, period, { page: 1, pageSize: 50 }, new Map(), true);
+      const byMonth = new Map<string, { inflows: Prisma.Decimal; outflows: Prisma.Decimal; adjustments: Prisma.Decimal; activity: boolean }>();
+      for (const row of report.rows) {
+        const month = row.accountingDate.slice(0, 7);
+        const totals = byMonth.get(month) ?? { inflows: zero, outflows: zero, adjustments: zero, activity: false };
+        if (row.allocations.some((allocation) => allocation.category === "openingAdjustment")) {
+          totals.adjustments = totals.adjustments.add(row.netCash);
+        } else if (row.netCash.gt(0)) {
+          totals.inflows = totals.inflows.add(row.netCash);
+          totals.activity = true;
+        } else if (row.netCash.lt(0)) {
+          totals.outflows = totals.outflows.sub(row.netCash);
+          totals.activity = true;
+        }
+        byMonth.set(month, totals);
+      }
+      let historicalCash = report.openingCash;
+      const actuals = window.history.map(({ month }) => {
+        const totals = byMonth.get(month);
+        const movement = (totals?.inflows ?? zero).sub(totals?.outflows ?? zero);
+        historicalCash = historicalCash.add(movement).add(totals?.adjustments ?? zero);
+        return {
+          month, kind: "actual", inflows: totals?.activity ? totals.inflows : null,
+          outflows: totals?.activity ? totals.outflows : null, netMovement: totals?.activity ? movement : null,
+          closingCash: historicalCash
+        };
+      });
+      const inflows = trailingMean(actuals.map((row) => row.inflows));
+      const outflows = trailingMean(actuals.map((row) => row.outflows));
+      const reason = !report.reconciliationDifference.isZero() || !historicalCash.equals(report.closingCash)
+        ? "Historical cash movements did not reconcile"
+        : inflows === null || outflows === null ? "Every history month needs a recorded external cash movement" : null;
+      let projectedCash = report.closingCash;
+      const forecast = reason || inflows === null || outflows === null ? [] : window.projected.map((month) => {
+        const netMovement = inflows.sub(outflows);
+        projectedCash = projectedCash.add(netMovement);
+        return { month, kind: "forecast", inflows, outflows, netMovement, closingCash: projectedCash };
+      });
+      return { metadata: report.metadata, method: "trailing-monthly-mean", available: reason === null, reason, actuals, forecast };
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead, timeout: 20_000 });
+  }
 
   async statement(companyId: string, query: CashFlowQuery, exportAll = false) {
     return this.prisma.$transaction(async (db) => {

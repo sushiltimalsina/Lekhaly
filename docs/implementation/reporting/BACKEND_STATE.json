@@ -1,7 +1,7 @@
 {
   "parent": "F32",
   "branch": "parallel/codex-reporting-backend",
-  "checkpoint": "2026-12-11",
+  "checkpoint": "2026-12-15",
   "status": "IN_PROGRESS",
   "tasks": {
     "B00.01": {
@@ -557,8 +557,8 @@
     },
     "B06.13": {
       "description": "Expiry and Near-Expiry",
-      "status": "IMPLEMENTED_UNVERIFIED",
-      "evidence": "Published operational stock reports and existing inventory surfaces. Historical valuation requires provenance review."
+      "status": "VERIFIED",
+      "evidence": "Current remaining lots, local expiry date, inclusive upcoming window, page totals and tenant boundaries verified on PostgreSQL."
     },
     "B06.14": {
       "description": "Damaged Stock",
@@ -580,28 +580,34 @@
     },
     "B06.17": {
       "description": "Low Stock Report",
-      "status": "IMPLEMENTED_UNVERIFIED",
-      "evidence": "Published operational stock reports and existing inventory surfaces. Historical valuation requires provenance review."
+      "status": "VERIFIED",
+      "evidence": "Low stock compares on-hand quantity with the greatest configured positive threshold."
     },
     "B06.18": {
       "description": "Overstock Report",
-      "status": "NOT_STARTED"
+      "status": "VERIFIED",
+      "evidence": "Overstock accepts an explicit maximum in the selected item unit."
     },
     "B06.19": {
       "description": "Slow-moving Stock",
-      "status": "NOT_STARTED"
+      "status": "VERIFIED",
+      "evidence": "Slow-moving stock uses a configurable customer-issue inactivity window."
     },
     "B06.20": {
       "description": "Dead Stock Report",
-      "status": "NOT_STARTED"
+      "status": "VERIFIED",
+      "evidence": "Dead-stock view handles missing outbound source evidence."
     },
     "B06.21": {
       "description": "Inventory Turnover",
-      "status": "NOT_STARTED"
+      "status": "BLOCKED_DEPENDENCY",
+      "evidence": "Inventory turnover needs period-average inventory values on a reconciled basis.",
+      "dependency": "Reliable historical cost layers or reconciled historic value snapshots."
     },
     "B06.22": {
       "description": "Inventory-to-GL Reconciliation",
-      "status": "NOT_STARTED"
+      "status": "VERIFIED",
+      "evidence": "Current cost layers compared with the company inventory GL and quantity records."
     },
     "B06.23": {
       "description": "Goods Receipt Report",
@@ -741,74 +747,74 @@
     "B08.01": {
       "description": "Identify approved trading revenue classification",
       "status": "BLOCKED_DEPENDENCY",
-      "evidence": "Reserved P&L uses current-status-only inclusion. Sales metrics and posted COGS are available independently.",
-      "dependency": "Share the approved gross profit classification with compatible historical accounting dates."
+      "evidence": "The live owner's Profit & Loss uses historical posting inclusion. The reporting branch carries the prior financial statement method.",
+      "dependency": "Integrate the approved financial statement classification and compare Trading Account totals against that contract."
     },
     "B08.02": {
       "description": "Gross sales",
       "status": "BLOCKED_DEPENDENCY",
-      "evidence": "Reserved P&L uses current-status-only inclusion. Sales metrics and posted COGS are available independently.",
-      "dependency": "Share the approved gross profit classification with compatible historical accounting dates."
+      "evidence": "The live owner's Profit & Loss uses historical posting inclusion. The reporting branch carries the prior financial statement method.",
+      "dependency": "Integrate the approved financial statement classification and compare Trading Account totals against that contract."
     },
     "B08.03": {
       "description": "Sales returns and adjustments",
       "status": "BLOCKED_DEPENDENCY",
-      "evidence": "Reserved P&L uses current-status-only inclusion. Sales metrics and posted COGS are available independently.",
-      "dependency": "Share the approved gross profit classification with compatible historical accounting dates."
+      "evidence": "The live owner's Profit & Loss uses historical posting inclusion. The reporting branch carries the prior financial statement method.",
+      "dependency": "Integrate the approved financial statement classification and compare Trading Account totals against that contract."
     },
     "B08.04": {
       "description": "Net sales",
       "status": "BLOCKED_DEPENDENCY",
-      "evidence": "Reserved P&L uses current-status-only inclusion. Sales metrics and posted COGS are available independently.",
-      "dependency": "Share the approved gross profit classification with compatible historical accounting dates."
+      "evidence": "The live owner's Profit & Loss uses historical posting inclusion. The reporting branch carries the prior financial statement method.",
+      "dependency": "Integrate the approved financial statement classification and compare Trading Account totals against that contract."
     },
     "B08.05": {
       "description": "Actual cost of goods sold",
       "status": "BLOCKED_DEPENDENCY",
-      "evidence": "Reserved P&L uses current-status-only inclusion. Sales metrics and posted COGS are available independently.",
-      "dependency": "Share the approved gross profit classification with compatible historical accounting dates."
+      "evidence": "The live owner's Profit & Loss uses historical posting inclusion. The reporting branch carries the prior financial statement method.",
+      "dependency": "Integrate the approved financial statement classification and compare Trading Account totals against that contract."
     },
     "B08.06": {
       "description": "Eligible direct expenses",
       "status": "BLOCKED_DEPENDENCY",
-      "evidence": "Reserved P&L uses current-status-only inclusion. Sales metrics and posted COGS are available independently.",
-      "dependency": "Share the approved gross profit classification with compatible historical accounting dates."
+      "evidence": "The live owner's Profit & Loss uses historical posting inclusion. The reporting branch carries the prior financial statement method.",
+      "dependency": "Integrate the approved financial statement classification and compare Trading Account totals against that contract."
     },
     "B08.07": {
       "description": "Gross profit or loss",
       "status": "BLOCKED_DEPENDENCY",
-      "evidence": "Reserved P&L uses current-status-only inclusion. Sales metrics and posted COGS are available independently.",
-      "dependency": "Share the approved gross profit classification with compatible historical accounting dates."
+      "evidence": "The live owner's Profit & Loss uses historical posting inclusion. The reporting branch carries the prior financial statement method.",
+      "dependency": "Integrate the approved financial statement classification and compare Trading Account totals against that contract."
     },
     "B08.08": {
       "description": "Gross profit margin",
       "status": "BLOCKED_DEPENDENCY",
-      "evidence": "Reserved P&L uses current-status-only inclusion. Sales metrics and posted COGS are available independently.",
-      "dependency": "Share the approved gross profit classification with compatible historical accounting dates."
+      "evidence": "The live owner's Profit & Loss uses historical posting inclusion. The reporting branch carries the prior financial statement method.",
+      "dependency": "Integrate the approved financial statement classification and compare Trading Account totals against that contract."
     },
     "B08.09": {
       "description": "Comparative period support",
       "status": "BLOCKED_DEPENDENCY",
-      "evidence": "Reserved P&L uses current-status-only inclusion. Sales metrics and posted COGS are available independently.",
-      "dependency": "Share the approved gross profit classification with compatible historical accounting dates."
+      "evidence": "The live owner's Profit & Loss uses historical posting inclusion. The reporting branch carries the prior financial statement method.",
+      "dependency": "Integrate the approved financial statement classification and compare Trading Account totals against that contract."
     },
     "B08.10": {
       "description": "Drill-down data",
       "status": "BLOCKED_DEPENDENCY",
-      "evidence": "Reserved P&L uses current-status-only inclusion. Sales metrics and posted COGS are available independently.",
-      "dependency": "Share the approved gross profit classification with compatible historical accounting dates."
+      "evidence": "The live owner's Profit & Loss uses historical posting inclusion. The reporting branch carries the prior financial statement method.",
+      "dependency": "Integrate the approved financial statement classification and compare Trading Account totals against that contract."
     },
     "B08.11": {
       "description": "Export integration",
       "status": "BLOCKED_DEPENDENCY",
-      "evidence": "Reserved P&L uses current-status-only inclusion. Sales metrics and posted COGS are available independently.",
-      "dependency": "Share the approved gross profit classification with compatible historical accounting dates."
+      "evidence": "The live owner's Profit & Loss uses historical posting inclusion. The reporting branch carries the prior financial statement method.",
+      "dependency": "Integrate the approved financial statement classification and compare Trading Account totals against that contract."
     },
     "B08.12": {
       "description": "Reconciliation against the user's P&L implementation",
       "status": "BLOCKED_DEPENDENCY",
-      "evidence": "Reserved P&L uses current-status-only inclusion. Sales metrics and posted COGS are available independently.",
-      "dependency": "Share the approved gross profit classification with compatible historical accounting dates."
+      "evidence": "The live owner's Profit & Loss uses historical posting inclusion. The reporting branch carries the prior financial statement method.",
+      "dependency": "Integrate the approved financial statement classification and compare Trading Account totals against that contract."
     },
     "B09.01": {
       "description": "Identify eligible cash and cash-equivalent accounts",
@@ -935,7 +941,8 @@
     },
     "B10.12": {
       "description": "Inventory Reconciliation",
-      "status": "NOT_STARTED"
+      "status": "VERIFIED",
+      "evidence": "Inventory reconciliation exposes current value and quantity differences."
     },
     "B10.13": {
       "description": "Tax Reconciliation",
@@ -979,8 +986,8 @@
     },
     "B11.08": {
       "description": "Cash Inflow and Outflow",
-      "status": "IMPLEMENTED_UNVERIFIED",
-      "evidence": "Independent source reports are available. Combined analytics and profitability attribution remain incomplete."
+      "status": "VERIFIED",
+      "evidence": "Direct cash flow and historical inflow/outflow forecast inputs passed PostgreSQL acceptance."
     },
     "B11.09": {
       "description": "Working Capital Analysis",
@@ -1006,21 +1013,18 @@
     },
     "B11.13": {
       "description": "Cash Flow Forecast",
-      "status": "BLOCKED_DEPENDENCY",
-      "evidence": "Classified cost, budget or approved forecasting inputs are unavailable.",
-      "dependency": "Explicit company source data and forecasting model selection."
+      "status": "VERIFIED",
+      "evidence": "Cash forecast uses reconciled external voucher movements and carries the mean forward from the actual close."
     },
     "B11.14": {
       "description": "Sales Forecast",
-      "status": "BLOCKED_DEPENDENCY",
-      "evidence": "Classified cost, budget or approved forecasting inputs are unavailable.",
-      "dependency": "Explicit company source data and forecasting model selection."
+      "status": "VERIFIED",
+      "evidence": "Completed-month sales actuals and trailing mean tested, including unavailable history."
     },
     "B11.15": {
       "description": "Expense Forecast",
-      "status": "BLOCKED_DEPENDENCY",
-      "evidence": "Classified cost, budget or approved forecasting inputs are unavailable.",
-      "dependency": "Explicit company source data and forecasting model selection."
+      "status": "VERIFIED",
+      "evidence": "Expense forecast uses net expense postings including effective reversals."
     },
     "B12.01": {
       "description": "Statement of Changes in Equity",
@@ -1236,8 +1240,8 @@
     },
     "B15.09": {
       "description": "Spreadsheet formula injection protection",
-      "status": "IMPLEMENTED_UNVERIFIED",
-      "evidence": "Cash-flow CSV/XLSX/PDF. Support and limitations vary by report; full streaming is pending."
+      "status": "VERIFIED",
+      "evidence": "Cash flow, legacy reports and audit CSV protect formula-like input."
     },
     "B15.10": {
       "description": "Large-report pagination or streaming",

@@ -1,7 +1,8 @@
 import { Injectable, NotFoundException, UnprocessableEntityException } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
 import { PrismaService } from "../../common/prisma/prisma.service";
-import type { SalesReport, SalesReportQuery } from "./dto/operations-report.schemas";
+import type { ForecastQuery, SalesReport, SalesReportQuery } from "./dto/operations-report.schemas";
+import { forecastWindow, trailingMean } from "./reporting-forecast";
 import {
   accountingDateLabel, accountingDateWhere, postedVoucherWhere, reportingMetadata, resolveReportingPeriod
 } from "./reporting-period";
@@ -52,6 +53,29 @@ function withProfit(amount: Totals) {
 @Injectable()
 export class SalesReportsService {
   constructor(private readonly prisma: PrismaService) {}
+
+  async forecast(companyId: string, query: ForecastQuery) {
+    const company = await this.prisma.company.findUnique({
+      where: { id: companyId }, select: { timezone: true, baseCurrency: true }
+    });
+    if (!company) throw new NotFoundException("Company not found");
+    const window = forecastWindow(query, company.timezone);
+    const { from, to } = window;
+    const history = await this.run(companyId, "monthly", { from, to, page: 1, pageSize: 200 });
+    const netSalesByMonth = new Map(history.rows.flatMap((row) =>
+      "netSales" in row && "id" in row && row.id && row.currency === company.baseCurrency ? [[row.id, row.netSales] as const] : []));
+    const actuals = window.history.map(({ month }) => ({ month, kind: "actual", netSales: netSalesByMonth.get(month) ?? null }));
+    const reason = history.incompleteDocuments ? "The selected history contains incomplete posted documents"
+      : history.pagination.total > history.rows.length ? "The selected history could not be read in full"
+        : actuals.some((row) => row.netSales === null) ? "Every history month needs recorded base-currency sales activity" : null;
+    const monthlyMean = reason ? null : trailingMean(actuals.map((row) => row.netSales));
+    return {
+      metadata: history.metadata, method: "trailing-monthly-mean", available: monthlyMean !== null, reason, actuals,
+      forecast: monthlyMean === null ? [] : window.projected.map((month) => ({
+        month, kind: "forecast", netSales: monthlyMean
+      }))
+    };
+  }
 
   async run(companyId: string, report: SalesReport, query: SalesReportQuery) {
     return this.prisma.$transaction(async (db) => {

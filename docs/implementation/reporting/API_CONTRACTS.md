@@ -120,3 +120,40 @@ Verification results and commit references are maintained in [BACKEND_VERIFICATI
 | B04.08, B06.23/.24/.25/.27 | `/inventory/goods-receipts`, `/inventory/dispatches`, `/inventory/reservations`, `/inventory/period-closes` | `masters.read`; operational source lists and status filters. |
 | B05.09/.10 | `/vouchers/advance-applications`, `/vouchers/:id/allocations` | Existing voucher history permissions. Application and settlement links preserve explicit amounts and reversal evidence. |
 | B10.01/.02/.06/.10 | `/audit`, `/fiscal-sessions`, `/integrity/dashboard` | `settings.security` for audit, `masters.read` for fiscal sessions, `reports.view` for integrity dashboard. Audit can filter by `actorUserId`; fiscal records include lock state and metadata. |
+
+## Revision 4 · Inventory controls and legacy export filters
+
+`GET /reports/inventory-reconciliation` (B06.22, B10.12) requires `reports.view`. It accepts only `page` and `pageSize`, with pagination applied to quantity exceptions. It compares the value of remaining current cost layers to posted inventory GL balances in the company currency. Supported account mappings include inventory-purpose, seeded inventory and asset accounts assigned to tracked goods. The response contains `metadata`, `asOf`, `valuationSource`, nullable `costingMethod`, `layerValue`, `ledgerValue`, `difference`, `reconciled`, `reasons`, `futureMovements`, `accounts`, `quantityExceptions` and `pagination`. A failed quantity cross-check, missing account or future stock activity prevents the report from claiming reconciliation. This contract exposes the current cost-layer snapshot. Historical filters return 400.
+
+```json
+{"valuationSource":"remaining-cost-layers","layerValue":"140","ledgerValue":"142","difference":"2","reconciled":false,"quantityExceptions":[]}
+```
+
+`POST /reports/export` also accepts `fromBs` and `toBs` alongside the existing AD filters. Aging exports accept the same `asOf` and `asOfBs` as the aging read endpoint, and return the resolved cutoff under `period.asOf`. Ledger exports require an `accountId`, `partyId`, or both. CSV exports for reports and audit handle spreadsheet formula prefixes in text values. Existing export names, content envelope and permissions are preserved.
+
+## Revision 5 · Stock thresholds, inactivity and sales forecast
+
+`GET /reports/stock-health/:report` requires `reports.view` and accepts `low-stock`, `overstock`, `slow-moving` and `dead-stock` (B06.17–B06.20). Query fields are `asOf` or `asOfBs`, optional `itemId` and `warehouseId`, and standard page parameters. The default cutoff is the company's current local accounting date. Values report physical on-hand quantities before reservations. Low stock uses the greatest configured positive reorder, safety or minimum quantity. Overstock requires the selected item and `maximumQuantity` in that item's stock unit. A warehouse filter scopes quantities and activity to that warehouse. Low-stock thresholds still come from the item configuration.
+
+Inactivity is measured in calendar days from the last recorded customer issue or the first in-scope movement when no customer issue is recorded. Positive on-hand stock is required. The slow-moving window starts at `slowDays` (default 30) and ends before `deadDays` (default 90). Dead stock starts at `deadDays`. Transfers and adjustments are excluded as evidence of customer demand. `unclassifiableItems` counts otherwise eligible items with unidentified outbound movement that prevents a reliable inactivity classification. Rows carry item identity and on-hand quantity, plus the threshold or inactivity evidence for the selected view.
+
+`GET /reports/sales-forecast` (B11.14) requires `reports.view`. It accepts `throughMonth` in AD `YYYY-MM` (default last completed month), `historyMonths` from 3 to 24 (default 6), and `forecastMonths` from 1 to 12 (default 3). Historical net sales reuse monthly posted invoices and their effective reversals, in company base currency and excluding VAT. `actuals` carries observed monthly values and explicit nulls for missing observations. `forecast` uses the trailing mean rounded to two decimals. It labels every projected row and returns an empty array with a reason if a history month is missing or documents are incomplete. The method is a historical baseline without seasonal or forward-order assumptions.
+
+```json
+{"method":"trailing-monthly-mean","available":true,"reason":null,"forecast":[{"month":"2026-12","kind":"forecast","netSales":"66.67"}]}
+```
+
+## Revision 6 · Cash flow and expense forecasts
+
+`GET /reports/cash-flow-forecast` (B11.13) and `GET /reports/expense-forecast` (B11.15) require `reports.view` and accept the same completed AD month, history and horizon inputs as the sales forecast. Each response includes `metadata`, `method`, `available`, nullable `reason`, `actuals`, and `forecast`. All amounts are base-currency decimal strings. Actuals and projections carry `kind` labels, and a month without a recorded source movement has null actual amounts. A missing month returns no projections.
+
+- The cash forecast uses the reconciled direct cash flow report. Monthly inflows and outflows are based on signed external cash movement by voucher. Internal transfers and opening adjustments do not inform the means. Posted opening adjustments still affect the actual closing balance. Projected closing cash rolls forward from the final actual close using the rounded mean inflows and outflows. A reconciliation difference returns no projections.
+- The expense forecast uses net debit less credit on postable company expense accounts, including effective reversals. Opening postings and their reversals are excluded. The resulting mean is based on historic ledger postings, including recorded cost of sales and other expense accounts.
+
+```json
+{"method":"trailing-monthly-mean","available":true,"reason":null,"forecast":[{"month":"2026-09","kind":"forecast","inflows":"17.75","outflows":"33.98","netMovement":"-16.23","closingCash":"35.07"}]}
+```
+
+## Revision 7 · Expired and near-expiry stock
+
+`GET /reports/stock-expiry` (B06.13) requires `reports.view`. It accepts optional `itemId` and `warehouseId`, standard pagination, `daysAhead` from 0 to 365 (default 30), and `includeExpired=true|false` (default true). It reads current tracked layers with a recorded expiry and positive remaining quantity. Dates use the company's calendar date, and the forecast horizon is inclusive. Rows label `expired`, `expires-today` or `near-expiry` and expose item, location, batch, lot, expiry dates, remaining quantity and source ledger reference. Historical requests are outside the contract. The report reads expiry evidence without changing stock custody or valuation.

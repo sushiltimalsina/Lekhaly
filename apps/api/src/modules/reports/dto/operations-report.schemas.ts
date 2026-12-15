@@ -43,6 +43,12 @@ export const SalesReportSchema = z.enum(["register", "returns", "by-customer", "
 export const SalesReportQuerySchema = VoucherRegisterQuerySchema;
 export type SalesReport = z.infer<typeof SalesReportSchema>;
 export type SalesReportQuery = z.infer<typeof SalesReportQuerySchema>;
+export const ForecastQuerySchema = z.object({
+  throughMonth: z.string().regex(/^[1-9]\d{3}-(?:0[1-9]|1[0-2])$/).optional(),
+  historyMonths: z.coerce.number().int().min(3).max(24).default(6),
+  forecastMonths: z.coerce.number().int().min(1).max(12).default(3)
+}).strict();
+export type ForecastQuery = z.infer<typeof ForecastQuerySchema>;
 export const PurchaseReportSchema = z.enum([
   "register", "returns", "by-supplier", "by-product", "by-category", "price-analysis", "imports", "landed-cost"
 ]);
@@ -51,6 +57,27 @@ export const StockReportSchema = z.enum(["summary", "ledger", "warehouse", "move
 export const StockReportQuerySchema = ReportPageSchema.extend({ itemId: z.uuid().optional(), warehouseId: z.uuid().optional() });
 export type StockReport = z.infer<typeof StockReportSchema>;
 export type StockReportQuery = z.infer<typeof StockReportQuerySchema>;
+export const StockHealthReportSchema = z.enum(["low-stock", "overstock", "slow-moving", "dead-stock"]);
+export const StockHealthQuerySchema = ReconciliationStatementQuerySchema.extend({
+  asOf: z.iso.date().optional(),
+  asOfBs: bsDate.optional(),
+  itemId: z.uuid().optional(),
+  warehouseId: z.uuid().optional(),
+  maximumQuantity: z.coerce.number().positive().max(999999999999.99).optional(),
+  slowDays: z.coerce.number().int().min(1).max(3_649).default(30),
+  deadDays: z.coerce.number().int().min(2).max(3_650).default(90)
+}).strict().refine((query) => query.slowDays < query.deadDays, {
+  message: "Slow-moving days must be less than dead-stock days."
+});
+export type StockHealthReport = z.infer<typeof StockHealthReportSchema>;
+export type StockHealthQuery = z.infer<typeof StockHealthQuerySchema>;
+export const StockExpiryQuerySchema = ReconciliationStatementQuerySchema.extend({
+  itemId: z.uuid().optional(),
+  warehouseId: z.uuid().optional(),
+  daysAhead: z.coerce.number().int().min(0).max(365).default(30),
+  includeExpired: z.enum(["true", "false"]).default("true").transform((value) => value === "true")
+}).strict();
+export type StockExpiryQuery = z.infer<typeof StockExpiryQuerySchema>;
 export const PartyReportQuerySchema = ReconciliationStatementQuerySchema.extend({
   asOf: z.iso.date().optional(), asOfBs: bsDate.optional()
 });

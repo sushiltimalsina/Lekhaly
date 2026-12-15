@@ -6,6 +6,7 @@ import { OutboxService } from "../outbox/outbox.service";
 import { PartiesService } from "../parties/parties.service";
 import * as XLSX from "xlsx";
 import { encodeReportPdf } from "./report-pdf-export";
+import { protectSpreadsheetText } from "../../common/exports/spreadsheet-csv";
 
 type ReportFilters = { from?: Date; fromBs?: string; to?: Date; toBs?: string };
 type PartyAgingFilters = ReportFilters & { asOf?: Date; asOfBs?: string };
@@ -160,8 +161,9 @@ export class ReportsService {
     const headers = Object.keys(rows[0]);
     const escape = (value: unknown) => {
       if (value === null || value === undefined) return "";
-      const text = String(value);
-      if (text.includes(",") || text.includes("\"") || text.includes("\n")) {
+      const raw = String(value);
+      const text = /^-?\d+(?:\.\d+)?$/.test(raw) ? raw : protectSpreadsheetText(raw);
+      if (/[,"\r\n]/.test(text)) {
         return `"${text.replace(/\"/g, "\"\"")}"`;
       }
       return text;
@@ -646,10 +648,10 @@ export class ReportsService {
 
   async exportPdf(
     companyId: string,
-    input: { report: string; format?: string; from?: Date; to?: Date; partyId?: string; accountId?: string },
+    input: PartyAgingFilters & { report: string; format?: string; partyId?: string; accountId?: string },
     actorUserId: string
   ) {
-    const filters = { from: input.from, to: input.to };
+    const filters = { from: input.from, to: input.to, fromBs: input.fromBs, toBs: input.toBs };
     const range = await this.resolveReportRange(companyId, filters);
     let data: any;
     let contentText = "";
@@ -669,7 +671,7 @@ export class ReportsService {
       contentText =
         format === "csv" ? this.buildBalanceSheetCsv(data) : this.buildBalanceSheetText(data, range);
     } else if (input.report === "party-aging") {
-      data = await this.partyAging(companyId, filters);
+      data = await this.partyAging(companyId, { ...filters, asOf: input.asOf, asOfBs: input.asOfBs });
       const agingColumns = [
         "Party", "0-30", "31-60", "61-90", "91+", "Total",
         "AR not due", "AR 1-30", "AR 31-60", "AR 61-90", "AR over 90", "AR undated", "AR unaged opening", "AR control balance", "AR unapplied credits",
@@ -786,8 +788,9 @@ export class ReportsService {
     const exportEvent = await this.outbox.enqueue(companyId, "report.export", {
       report: input.report,
       format,
-      from: input.from ? input.from.toISOString() : null,
-      to: input.to ? input.to.toISOString() : null,
+      from: range.from?.toISOString() ?? null,
+      to: range.to?.toISOString() ?? null,
+      asOf: input.report === "party-aging" ? data.asOf.toISOString() : null,
       partyId: input.partyId || null,
       accountId: input.accountId || null,
       fileName,
@@ -804,7 +807,8 @@ export class ReportsService {
       contentBase64,
       period: {
         from: range.from ? range.from.toISOString() : null,
-        to: range.to ? range.to.toISOString() : null
+        to: range.to ? range.to.toISOString() : null,
+        asOf: input.report === "party-aging" ? data.asOf.toISOString() : null
       },
       data
     };
@@ -812,7 +816,8 @@ export class ReportsService {
 
   private rowsToCsv(headers: string[], rows: unknown[][]) {
     const cell = (value: unknown) => {
-      const raw = value instanceof Prisma.Decimal ? value.toString() : value instanceof Date ? value.toISOString().slice(0, 10) : String(value ?? "");
+      const raw = value instanceof Date ? value.toISOString().slice(0, 10)
+        : typeof value === "string" ? protectSpreadsheetText(value) : String(value ?? "");
       return `"${raw.replace(/"/g, '""')}"`;
     };
     return [headers.map(cell).join(","), ...rows.map((row) => row.map(cell).join(","))].join("\n");

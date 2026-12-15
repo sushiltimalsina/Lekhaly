@@ -25,11 +25,11 @@ export const LedgerQuerySchema = z
     message: "Either accountId or partyId is required."
   });
 
-export const ExportReportSchema = z.object({
+export const ExportReportSchema = PartyAgingQuerySchema.extend({
   report: z.enum(["trial-balance", "profit-loss", "balance-sheet", "party-aging", "ledger"]),
   format: z.enum(["pdf", "csv", "xlsx"]).default("pdf"),
-  from: z.coerce.date().optional(),
-  to: z.coerce.date().optional(),
   partyId: z.string().uuid().optional(),
   accountId: z.string().uuid().optional()
+}).refine((value) => value.report !== "ledger" || !!value.accountId || !!value.partyId, {
+  message: "Either accountId or partyId is required for a ledger export."
 });

@@ -1,14 +1,13 @@
 import { Prisma } from "@prisma/client";
 import * as XLSX from "xlsx";
+import { protectSpreadsheetText } from "../../common/exports/spreadsheet-csv";
 
 type Cell = string | number | Prisma.Decimal | null;
 
 function csvCell(value: Cell) {
   if (value instanceof Prisma.Decimal) return value.toFixed(2);
   if (typeof value === "number") return String(value);
-  let text = value ?? "";
-  // Formula prefixes can follow whitespace, and leading control characters are unsafe by themselves.
-  if (/^[\s\u0000-\u001f]*[=+\-@＝＋－＠]|^[\t\r\n]/u.test(text)) text = "'" + text;
+  const text = protectSpreadsheetText(value ?? "");
   return `"${text.replace(/"/g, '""')}"`;
 }
 
