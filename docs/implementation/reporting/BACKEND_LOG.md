@@ -13,3 +13,5 @@ The next checkpoint adds current layer-to-GL reconciliation, stock thresholds an
 The shared forecast window now supports cash flow and net expenses. Cash flows reconcile to the ledger close before projecting, and the expense basis uses posted expense amounts and their reversals. Revision 6 records the limits and response shapes.
 
 Revision 7 publishes expiry from current positive cost-layer quantities. The test includes expired, expires-today, near-expiry, consumed and out-of-window layers plus tenant isolation.
+
+Implementation checkpoint `7018e4fd` includes Revisions 4–7. The API build and the 21-test PostgreSQL reporting suite passed after the expiry change.
