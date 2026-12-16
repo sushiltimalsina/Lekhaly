@@ -79,11 +79,12 @@ export async function getCashFlow(params: CashFlowQuery) {
   });
 }
 
-export async function exportCashFlow(body: CashFlowQuery & { format: "csv" | "xlsx" | "pdf" }) {
+export async function exportCashFlow(body: CashFlowQuery & { format: "csv" | "xlsx" | "pdf" }, stepUpToken?: string) {
   return apiRequest<{ contentBase64: string; contentType: string; fileName: string }>({
     method: "POST",
     path: "/reports/cash-flow/export",
     body,
+    ...(stepUpToken ? { auth: false, headers: { Authorization: `Bearer ${stepUpToken}` } } : {}),
   });
 }
 

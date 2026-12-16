@@ -350,8 +350,8 @@ export async function totpDisable(body: { challengeToken: string; method: "authe
   return result;
 }
 
-export async function stepUp(body: { totpCode: string }) {
-  return apiRequest<any>({
+export async function stepUp(body: { code: string }) {
+  return apiRequest<{ stepUpToken: string }>({
     method: "POST",
     path: "/auth/step-up",
     body,

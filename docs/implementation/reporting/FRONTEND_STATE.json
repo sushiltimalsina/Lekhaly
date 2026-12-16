@@ -8,5 +8,10 @@
   "api_dependency": "GET /v1/reports/cash-flow; POST /v1/reports/cash-flow/export",
   "backend_ownership": "Not independent frontend accounting calculation",
   "exports": ["print", "csv", "xlsx", "pdf"],
-  "remaining": ["Live API and PostgreSQL acceptance", "Indirect method policy decision"]
+  "remaining": [
+    "Authenticated API and PostgreSQL acceptance",
+    "Cash Flow Mobile preview and export",
+    "BS and fiscal-session filters, account mapping and linked voucher navigation",
+    "Indirect method policy decision"
+  ]
 }

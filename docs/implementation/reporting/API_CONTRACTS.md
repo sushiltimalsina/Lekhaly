@@ -6,6 +6,7 @@
 - `POST /v1/reports/cash-flow/export`
 - Permission: `reports.view`
 - Export permission: `export.pdf` and sensitive step-up
+- A normal export request that receives 403 with `Step-up required` can be retried with the `stepUpToken` from `POST /v1/auth/step-up` using `{ "code": "<authenticator code>" }`. Web and Desktop send the temporary token only on the export retry and use the last successfully loaded report query.
 
 Query fields:
 
