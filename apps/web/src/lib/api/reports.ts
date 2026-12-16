@@ -1,8 +1,34 @@
 // apps/web/src/lib/api/reports.ts
 import { apiRequest } from "./client";
+import type {
+  BalanceSheetComparisonMode,
+  BalanceSheetReportResponse,
+  CashFlowQuery,
+  CashFlowReportResult,
+  ProfitLossReportResponse,
+  ReportingFramework,
+  TrialBalanceReportResponse
+} from "@lekhaly/ui";
 
-export async function getTrialBalance(params?: Record<string, any>) {
-  return apiRequest<any>({
+export type TrialBalanceReportParams = {
+  from?: string;
+  fromBs?: string;
+  to?: string;
+  toBs?: string;
+  fiscalPeriod?: "current" | "previous";
+};
+
+export type BalanceSheetReportParams = {
+  asOf?: string;
+  asOfBs?: string;
+  compareAsOf?: string;
+  compareAsOfBs?: string;
+  comparison?: BalanceSheetComparisonMode;
+  search?: string;
+};
+
+export async function getTrialBalance(params?: TrialBalanceReportParams) {
+  return apiRequest<TrialBalanceReportResponse>({
     method: "GET",
     path: "/reports/trial-balance",
     query: params,
@@ -10,19 +36,23 @@ export async function getTrialBalance(params?: Record<string, any>) {
 }
 
 export async function getProfitLoss(params?: Record<string, any>) {
-  return apiRequest<any>({
+  return apiRequest<ProfitLossReportResponse>({
     method: "GET",
     path: "/reports/profit-loss",
     query: params,
   });
 }
 
-export async function getBalanceSheet(params?: Record<string, any>) {
-  return apiRequest<any>({
+export async function getBalanceSheet(params?: BalanceSheetReportParams) {
+  return apiRequest<BalanceSheetReportResponse>({
     method: "GET",
     path: "/reports/balance-sheet",
     query: params,
   });
+}
+
+export async function setBalanceSheetFramework(framework: ReportingFramework) {
+  return apiRequest({ method: "PATCH", path: "/reports/balance-sheet/framework", body: { framework } });
 }
 
 export async function getPartyAging(params?: Record<string, any>) {
@@ -38,6 +68,22 @@ export async function getLedger(params?: Record<string, any>) {
     method: "GET",
     path: "/reports/ledger",
     query: params,
+  });
+}
+
+export async function getCashFlow(params: CashFlowQuery) {
+  return apiRequest<CashFlowReportResult>({
+    method: "GET",
+    path: "/reports/cash-flow",
+    query: params,
+  });
+}
+
+export async function exportCashFlow(body: CashFlowQuery & { format: "csv" | "xlsx" | "pdf" }) {
+  return apiRequest<{ contentBase64: string; contentType: string; fileName: string }>({
+    method: "POST",
+    path: "/reports/cash-flow/export",
+    body,
   });
 }
 

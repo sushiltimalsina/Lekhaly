@@ -179,8 +179,13 @@ export default function LedgerPage() {
 
   // Initialize with This Year
   const initialRange = getDateRange("this_year");
-  const [from, setFrom] = React.useState<Date | null>(initialRange.from);
-  const [to, setTo] = React.useState<Date | null>(initialRange.to);
+  const [from, setFrom] = React.useState<Date | null>(() =>
+    searchParams.get("from") ? new Date(searchParams.get("from")!) : initialRange.from
+  );
+  const [to, setTo] = React.useState<Date | null>(() =>
+    searchParams.get("to") ? new Date(searchParams.get("to")!) : initialRange.to
+  );
+  const preserveUrlRange = React.useRef(!!(searchParams.get("from") || searchParams.get("to")));
   const [accountId, setAccountId] = React.useState(() => searchParams.get("accountId") ?? "");
   const [partyId, setPartyId] = React.useState(() => searchParams.get("partyId") ?? "");
 
@@ -589,6 +594,10 @@ export default function LedgerPage() {
 
   const handleFilterChange = (filters: any) => {
     if (filters.dateRange) {
+      if (preserveUrlRange.current) {
+        preserveUrlRange.current = false;
+        return;
+      }
       setFrom(filters.dateRange.from || null);
       setTo(filters.dateRange.to || null);
     }

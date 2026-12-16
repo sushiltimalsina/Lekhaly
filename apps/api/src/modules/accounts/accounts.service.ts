@@ -117,8 +117,18 @@ export class AccountsService {
     throw new BadRequestException(`No account codes remain in the ${type} code range. Enter a code manually.`);
   }
 
+  private validateBalanceSheetClass(type: CoaType, classification: string | null | undefined) {
+    if (classification && type !== CoaType.asset && type !== CoaType.liability) {
+      throw new BadRequestException("Only assets and liabilities have a balance sheet classification");
+    }
+    if (classification === "current_quick" && type !== CoaType.asset) {
+      throw new BadRequestException("Only current assets can be quick assets");
+    }
+  }
+
   async create(user: AuthUser, input: Prisma.ChartOfAccountCreateInput) {
     const type = input.type as CoaType;
+    this.validateBalanceSheetClass(type, input.balanceSheetClass);
     const isGroup = input.isGroup ?? false;
     const isContra = (input as any).isContra ?? false;
     const requestedPurpose = (input as any).controlPurpose as CoaControlPurpose | undefined;
@@ -150,6 +160,7 @@ export class AccountsService {
             code,
             name: input.name,
             type,
+            balanceSheetClass: input.balanceSheetClass,
             parentId: parent.parentId,
             level: parent.level,
             isGroup,
@@ -178,6 +189,9 @@ export class AccountsService {
     if (!account) throw new NotFoundException("Account not found");
     const parentId = Object.prototype.hasOwnProperty.call(input, "parentId") ? (input as any).parentId : account.parentId;
     const type = (input as any).type ?? account.type;
+    const balanceSheetClass = input.balanceSheetClass as typeof account.balanceSheetClass | undefined;
+    const nextBalanceSheetClass = balanceSheetClass === undefined ? account.balanceSheetClass : balanceSheetClass;
+    this.validateBalanceSheetClass(type, nextBalanceSheetClass);
     const parent = await this.validateParent(user.companyId, parentId, type, id, tx);
     const isGroup = (input as any).isGroup ?? account.isGroup;
     const isContra = (input as any).isContra ?? account.isContra;
@@ -226,6 +240,7 @@ export class AccountsService {
         code: (input as any).code,
         name: (input as any).name,
         type,
+        balanceSheetClass,
         parentId: parent.parentId,
         level: parent.level,
         isGroup,
@@ -250,6 +265,9 @@ export class AccountsService {
     }
     if (controlPurpose !== account.controlPurpose || parentId !== account.parentId) {
       await tx.auditLog.create({ data: { companyId: user.companyId, actorType: "user", actorUserId: user.sub, action: "account_purpose_or_parent_changed", entityType: "ChartOfAccount", entityId: id } });
+    }
+    if (nextBalanceSheetClass !== account.balanceSheetClass) {
+      await tx.auditLog.create({ data: { companyId: user.companyId, actorType: "user", actorUserId: user.sub, action: "balance_sheet_class_changed", entityType: "ChartOfAccount", entityId: id } });
     }
     return updated;
     });

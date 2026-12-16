@@ -250,7 +250,7 @@ export async function reversePartyAdvanceApplication(
 export type VoucherListParams = {
   type?: VoucherType;
   q?: string;
-  status?: "draft" | "posted" | "void";
+  status?: "draft" | "pending_post" | "posted" | "void" | "unposted";
   from?: Date | string;
   to?: Date | string;
   skip?: number;

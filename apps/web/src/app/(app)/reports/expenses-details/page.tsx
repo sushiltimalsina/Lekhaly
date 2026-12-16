@@ -38,17 +38,11 @@ export default function ExpensesDetailsPage() {
                 to: to?.toISOString()
             });
 
-            // Extract expenses from P&L response
-            // Structure: { operatingExpenses: { accounts: [...] }, costOfSales: { accounts: [...] } }
-            const opExp = res?.operatingExpenses?.accounts || [];
-            const cogs = res?.costOfSales?.accounts || [];
-            const combined = [...opExp, ...cogs].map((a: any) => ({
-                id: a.id,
-                name: a.name,
-                amount: Math.abs(a.balance ?? a.amount ?? 0)
-            })).sort((a, b) => b.amount - a.amount);
+            const combined = res.rows.filter((row) => row.section === "expense" || row.section === "cogs")
+                .map((row) => ({ id: row.accountId, name: row.name, amount: Number(row.amount) }))
+                .sort((a, b) => b.amount - a.amount);
 
-            const total = combined.reduce((acc, r) => acc + r.amount, 0);
+            const total = Number(res.operatingExpenses) + Number(res.costOfSales);
             setTotalExpenses(total);
 
             setRows(combined.map(r => ({
@@ -69,7 +63,7 @@ export default function ExpensesDetailsPage() {
         {
             key: "allocation", header: "Allocation", width: 250, cell: r => (
                 <div className="space-y-1.5 pt-1">
-                    <Progress value={r.percentage} className="h-2" />
+                    <Progress value={Math.min(100, Math.max(0, r.percentage ?? 0))} className="h-2" />
                     <div className="text-[10px] text-muted-foreground font-medium">{r.percentage?.toFixed(1)}% of total</div>
                 </div>
             )

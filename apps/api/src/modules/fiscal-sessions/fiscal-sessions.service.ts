@@ -272,6 +272,7 @@ export class FiscalSessionsService {
           data: {
             companyId: user.companyId,
             voucherType: VoucherType.opening,
+            source: "fiscal_rollover",
             status: VoucherStatus.posted,
             voucherDate: nextStartDate,
             voucherNumber: `OB-${nextSession.id}`,

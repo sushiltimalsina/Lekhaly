@@ -793,6 +793,7 @@ describe("VouchersService", () => {
 
     const result = await service.getById(user, "voucher-1");
 
+    if (!("sundries" in result)) throw new Error("Purchase voucher sundries are missing");
     expect(result.sundries.map((sundry: any) => sundry.name)).toEqual([
       "Current bill summary",
       "New custom charge"

@@ -548,6 +548,19 @@ paths:
       responses: { "200": { description: OK } }
   /reports/profit-loss:
     get:
+      parameters:
+        - name: fiscalPeriod
+          in: query
+          schema: { type: string, enum: [current, previous] }
+          description: Select the company's fiscal period. Omit when sending custom dates.
+        - name: from
+          in: query
+          schema: { type: string }
+          description: Start date in YYYY-MM-DD or an exact ISO timestamp.
+        - name: to
+          in: query
+          schema: { type: string }
+          description: End date in YYYY-MM-DD or an exact ISO timestamp. Date-only values include the full company-local day.
       responses: { "200": { description: OK } }
   /reports/balance-sheet:
     get:

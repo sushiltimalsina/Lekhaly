@@ -41,6 +41,19 @@ enum CoaType {
   expense
 }
 
+enum BalanceSheetClass {
+  current
+  current_quick
+  non_current
+}
+
+enum ReportingFramework {
+  nfrs
+  nfrs_sme
+  nas_me
+  nas_npo
+}
+
 enum CoaControlPurpose {
   general
   general_asset
@@ -161,6 +174,7 @@ model Company {
   ownerName                 String?
   tradeName                 String?
   legalStructure            String?
+  reportingFramework        ReportingFramework?
   industry                  String?
   businessActivity          String?
   website                   String?
@@ -493,6 +507,7 @@ model ChartOfAccount {
   code            String
   name            String
   type            CoaType
+  balanceSheetClass BalanceSheetClass?
   controlPurpose  CoaControlPurpose @default(general)
   purposeOverride Boolean           @default(false)
   level           Int               @default(0)

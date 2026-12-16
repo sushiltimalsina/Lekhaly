@@ -35,6 +35,7 @@ export const DATE_RANGE_ORDER: DateRangeKey[] = [
     "today",
     "this_week",
     "this_month",
+    "previous_month",
     "this_year",
     "previous_year",
     "custom",

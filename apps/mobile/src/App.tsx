@@ -834,8 +834,8 @@ export default function App() {
     if (report === "party-aging") {
       params.set("asOf", to || localIsoDate());
     } else if (report !== "stock-valuation") {
-      if (from) params.set("from", `${from}T00:00:00.000Z`);
-      if (to) params.set("to", `${to}T23:59:59.999Z`);
+      if (from) params.set("from", report === "profit-loss" ? from : `${from}T00:00:00.000Z`);
+      if (to) params.set("to", report === "profit-loss" ? to : `${to}T23:59:59.999Z`);
     }
     if (report === "ledger") {
       if (filters?.partyId) params.set("partyId", filters.partyId);
@@ -877,8 +877,8 @@ export default function App() {
           }, token)).stepUpToken
         : token;
       const request: Record<string, string> = { report, format: "pdf" };
-      if (from) request.from = `${from}T00:00:00.000Z`;
-      if (to) request.to = `${to}T23:59:59.999Z`;
+      if (from) request.from = report === "profit-loss" ? from : `${from}T00:00:00.000Z`;
+      if (to) request.to = report === "profit-loss" ? to : `${to}T23:59:59.999Z`;
       if (filters?.partyId) request.partyId = filters.partyId;
       if (filters?.accountId) request.accountId = filters.accountId;
       const stockParams = new URLSearchParams();
@@ -890,11 +890,17 @@ export default function App() {
         method: "POST",
         body: report === "stock-summary" ? undefined : JSON.stringify(request)
       }, reportToken);
-      const html = report === "stock-summary"
-        ? buildStockReportHtml(company?.name || "Lekhaly", Array.isArray(result) ? result : result?.items || [], selectedWarehouseId ? warehouses.find((row) => row.id === selectedWarehouseId)?.name : undefined)
-        : buildReportHtml(report, result.data, company?.name || "Lekhaly", result.generatedAt, result.period);
-      const file = await Print.printToFileAsync({ html });
-      const fileUri = file.uri;
+      let fileUri: string;
+      if (report === "profit-loss" && typeof result.contentBase64 === "string" &&
+          result.contentBase64.startsWith("JVBERi0") && FileSystem.cacheDirectory) {
+        fileUri = `${FileSystem.cacheDirectory}profit-loss-${Date.now()}.pdf`;
+        await FileSystem.writeAsStringAsync(fileUri, result.contentBase64, { encoding: FileSystem.EncodingType.Base64 });
+      } else {
+        const html = report === "stock-summary"
+          ? buildStockReportHtml(company?.name || "Lekhaly", Array.isArray(result) ? result : result?.items || [], selectedWarehouseId ? warehouses.find((row) => row.id === selectedWarehouseId)?.name : undefined)
+          : buildReportHtml(report, result.data, company?.name || "Lekhaly", result.generatedAt, result.period);
+        fileUri = (await Print.printToFileAsync({ html })).uri;
+      }
       if (action === "share") {
         if (!await Sharing.isAvailableAsync()) throw new Error("Sharing is not available on this device.");
         await Sharing.shareAsync(fileUri, { mimeType: "application/pdf", dialogTitle: `Share ${reportTitle(report)} PDF`, UTI: "com.adobe.pdf" });
@@ -2737,10 +2743,7 @@ function ReportsSheet({ calendar, language, devanagariDigits, palette, online, c
       value: `Taxable ${money(row.taxableAmount)} · VAT ${money(row.vatAmount)}`
     }));
     if (report === "trial-balance") return (previewData.rows || []).map((row: RecordRow) => ({ section: "", name: `${row.accountCode || ""} ${row.accountName || ""}`.trim(), value: `${money(row.debit)} / ${money(row.credit)}` }));
-    if (report === "profit-loss") return [
-      ...(previewData.income || []).map((row: RecordRow) => ({ section: "Income", name: row.label, value: money(row.amount) })),
-      ...(previewData.expense || []).map((row: RecordRow) => ({ section: "Expense", name: row.label, value: money(row.amount) })),
-    ];
+    if (report === "profit-loss") return profitLossPreviewRows(previewData);
     if (report === "party-aging") return (previewData.rows || []).flatMap((row: RecordRow) => {
       const buckets = [
         ["Current", "current"],
@@ -4729,6 +4732,38 @@ function reportTitle(report: ReportKind) {
   return "Profit and loss";
 }
 
+function profitLossPreviewRows(data: RecordRow) {
+  const amount = (value: unknown) => `${data.currency || "NPR"} ${new Intl.NumberFormat("en-IN", {
+    minimumFractionDigits: 2, maximumFractionDigits: 2
+  }).format(Number(value))}`;
+  const details: RecordRow[] = Array.isArray(data.rows) ? data.rows : [];
+  const lines = [
+    ["Net revenue", "totalRevenue", "income"],
+    ["Cost of sales", "costOfSales", "cogs"],
+    ["Gross profit", "grossProfit"],
+    ["Operating expenses", "operatingExpenses", "expense"],
+    ["Operating profit", "operatingProfit"],
+    ["Other income", "otherIncome", "other-income"],
+    ["Finance costs", "financeCosts", "finance-costs"],
+    ["Profit before tax", "profitBeforeTax"],
+    ["Income tax expense", "incomeTax", "tax"],
+    ["Net profit after tax", "netProfit"]
+  ];
+  if (!Array.isArray(data.rows)) {
+    return [
+      ...(data.income || []).map((row: RecordRow) => ({ section: "Income", name: row.label, value: amount(row.amount) })),
+      ...(data.expense || []).map((row: RecordRow) => ({ section: "Expenses", name: row.label, value: amount(row.amount) })),
+      { section: "Total", name: "Net profit after tax", value: amount(data.netProfit) }
+    ];
+  }
+  return lines.flatMap(([name, field, section]) => [
+    ...details.filter((row) => row.section === section).map((row) => ({
+      section: name, name: String(row.label), value: amount(row.amount)
+    })),
+    { section: "", name, value: amount(data[field]) }
+  ]);
+}
+
 function buildStockReportHtml(companyName: string, rows: RecordRow[], warehouseName?: string) {
   const cell = (value: unknown) => escapeHtml(value ?? "");
   const body = rows.map((row) => `<tr><td>${cell(row.name || row.sku || "Item")}</td><td>${cell(row.sku || "")}</td><td>${Number(row.closingQty ?? 0).toLocaleString()}</td><td>${cell(row.unit || "")}</td><td>${money(row.closingAmt)}</td><td>${row.isLowStock ? "Low" : "In stock"}</td></tr>`).join("");
@@ -4764,9 +4799,7 @@ function buildReportHtml(
       amount(row.credit)
     ]))}<div class="summary"><span>Total debits <strong>${amount(data.totalDebit)}</strong></span><span>Total credits <strong>${amount(data.totalCredit)}</strong></span><span>Status <strong>${data.balanced ? "Balanced" : "Out of balance"}</strong></span></div>`;
   } else if (report === "profit-loss") {
-    content = `${section("Income", Array.isArray(data.income) ? data.income : [], "Total income", data.totalIncome)}
-      ${section("Expenses", Array.isArray(data.expense) ? data.expense : [], "Total expenses", data.totalExpense)}
-      <p class="net">Net profit <strong>${amount(data.netProfit)}</strong></p>`;
+    content = table(["Account", "Amount"], profitLossPreviewRows(data).map((row) => [row.name, row.value]));
   } else if (report === "party-aging") {
     const rows = Array.isArray(data.rows) ? data.rows : [];
     content = `${table(["Party", "Side", "Current", "1–30", "31–60", "61–90", "Over 90", "Undated", "Unaged opening", "Gross control", "Unapplied credits"], rows.flatMap((row: RecordRow) => (["receivable", "payable"] as const).map((side) => [

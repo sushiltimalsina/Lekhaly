@@ -78,7 +78,7 @@ function VouchersListContent() {
     type: searchParams.get("type") || "all",
     status: searchParams.get("status") || "all",
     from: null as Date | null,
-    to: null as Date | null,
+    to: Number.isFinite(Date.parse(searchParams.get("to") ?? "")) ? new Date(searchParams.get("to")!) : null,
   });
 
   /* Pagination State */
@@ -175,6 +175,7 @@ function VouchersListContent() {
       multiple: false,
       options: [
         { value: "draft", label: "Draft" },
+        { value: "unposted", label: "Unposted" },
         { value: "posted", label: "Posted" },
         { value: "void", label: "Void" },
       ]
@@ -228,7 +229,7 @@ function VouchersListContent() {
                 loadRows={() => listAllVouchers({
                   q: filters.q || undefined,
                   type: isContraList ? "contra" : filters.type === "all" ? undefined : filters.type as VoucherType,
-                  status: filters.status === "all" ? undefined : filters.status as "draft" | "posted" | "void",
+                  status: filters.status === "all" ? undefined : filters.status as "draft" | "pending_post" | "posted" | "void" | "unposted",
                   from: filters.from || undefined,
                   to: filters.to || undefined,
                 })}

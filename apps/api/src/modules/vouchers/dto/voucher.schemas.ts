@@ -186,7 +186,7 @@ export const ListPartyAdvanceApplicationsSchema = z.object({
 export const ListOpenVoucherBalancesSchema = z.object({ partyId: z.string().uuid() });
 
 export const ListVoucherQuerySchema = z.object({
-  status: z.enum(["draft", "posted", "void"]).optional(),
+  status: z.enum(["draft", "pending_post", "posted", "void", "unposted"]).optional(),
   voucherType: z.enum([
     "sales_invoice",
     "sales_return",

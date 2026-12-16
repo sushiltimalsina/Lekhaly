@@ -412,10 +412,10 @@ export default function VoucherDetailPage() {
                                 <tfoot className="bg-slate-50/50 dark:bg-slate-900/20 border-t border-slate-200 dark:border-slate-800">
                                     <tr>
                                         <td className="px-6 py-5 font-black text-xs uppercase tracking-widest text-slate-500">Totals</td>
-                                        <td className="px-6 py-5 text-right font-black text-emerald-500 text-base underline underline-offset-4 decoration-emerald-200 tabular-nums">
+                                        <td className="px-6 py-5 text-right font-black text-emerald-500 text-base underline underline-offset-4 decoration-emerald-200 tabular-nums whitespace-nowrap">
                                             <MoneyText value={totals.dr} />
                                         </td>
-                                        <td className="px-6 py-5 text-right font-black text-red-500 text-base underline underline-offset-4 decoration-red-200 tabular-nums">
+                                        <td className="px-6 py-5 text-right font-black text-red-500 text-base underline underline-offset-4 decoration-red-200 tabular-nums whitespace-nowrap">
                                             <MoneyText value={totals.cr} />
                                         </td>
                                         <td className="px-6 py-5" />

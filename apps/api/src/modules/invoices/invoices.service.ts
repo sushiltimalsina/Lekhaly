@@ -10,10 +10,11 @@ import {
   returnableSerialNumbers as getReturnableSerialNumbers, validateReturnSerials, type ReturnStockMode
 } from "../../common/transactions/return-allocation";
 import { lockCompanyPosting } from "../../common/transactions/posting-lock";
+import { SALES_RETURN_RECLASSIFICATION } from "../../common/transactions/sales-return-reclassification";
 import { deriveDueDate, isVatRegistered, requireImportedGoodsHsCode, validateRegistrationIdentifiers } from "../../common/transactions/transaction-validation";
 import { requireMatchingFulfillment } from "../../common/transactions/fulfilled-quantity";
 import { identitySnapshot, itemSnapshot } from "../../common/transactions/document-snapshot";
-import { CoaSeederService } from "../accounts/coa-seeder.service";
+import { CoaSeederService, findSalesReturnsAccount } from "../accounts/coa-seeder.service";
 import { CreateInvoiceDraftSchema } from "./dto/invoice.schemas";
 
 type InvoiceLineInput = {
@@ -630,18 +631,27 @@ export class InvoicesService {
     }
 
     const itemMap = new Map<string, string>();
-    if (itemsWithTax.some((i) => i.itemId)) {
+    const salesReturnsAccount = original ? await findSalesReturnsAccount(db, user.companyId) : null;
+    if (original && !salesReturnsAccount) {
+      throw new BadRequestException("Configure an active, postable Sales Returns contra-income account under Revenue from Operations");
+    }
+    if (!original && itemsWithTax.some((i) => i.itemId)) {
       const itemIds = itemsWithTax.map((i) => i.itemId).filter(Boolean) as string[];
       const [dbItems, fallbackIncome] = await Promise.all([
         db.item.findMany({ where: { id: { in: itemIds }, companyId: user.companyId } }),
         db.chartOfAccount.findFirst({
-          where: { companyId: user.companyId, type: "income", code: "4000" }
+          where: {
+            companyId: user.companyId, type: "income", isPostable: true, isActive: true, isContra: false,
+            code: { in: ["4000", "4110"] }
+          },
+          orderBy: { code: "asc" }
         })
       ]);
       const incomeFallback =
         fallbackIncome ??
         (await db.chartOfAccount.findFirst({
-          where: { companyId: user.companyId, type: "income" }
+          where: { companyId: user.companyId, type: "income", isPostable: true, isActive: true, isContra: false },
+          orderBy: { code: "asc" }
         }));
       for (const dbItem of dbItems) {
         const incomeId = dbItem.incomeAccountId || incomeFallback?.id;
@@ -653,7 +663,7 @@ export class InvoicesService {
     }
 
     for (const item of itemsWithTax) {
-      const accountId = item.itemId ? itemMap.get(item.itemId) : undefined;
+      const accountId = salesReturnsAccount?.id ?? (item.itemId ? itemMap.get(item.itemId) : undefined);
       // Map item lines
       if (accountId) {
         if (input.type === "sales") {
@@ -1674,27 +1684,35 @@ export class InvoicesService {
       const sequence = session.nextReversalNumber;
       const prefix = session.reversalPrefix || "REV";
       const suffix = session.reversalSuffix ? (session.reversalSuffix.startsWith("-") ? session.reversalSuffix : `-${session.reversalSuffix}`) : "";
-      const voucherNumber = `${prefix.endsWith("-") ? prefix : `${prefix}-`}${sequence}${suffix}`;
+      const reversalPrefix = prefix.endsWith("-") ? prefix : `${prefix}-`;
       const originalVoucher = await tx.voucher.findUnique({ where: { id: voucherId }, include: { lines: true } });
       if (!originalVoucher) throw new NotFoundException("Invoice voucher not found");
+      const reclassifications = invoice.type === "sales_return" ? await tx.voucher.findMany({
+        where: {
+          companyId: user.companyId, revisionOfVoucherId: voucherId,
+          source: SALES_RETURN_RECLASSIFICATION, status: VoucherStatus.posted
+        },
+        orderBy: { id: "asc" },
+        include: { lines: true }
+      }) : [];
 
-      const reversal = await tx.voucher.create({
+      const postReversal = (entry: typeof originalVoucher, number: number) => tx.voucher.create({
         data: {
           companyId: user.companyId,
           voucherType: VoucherType.reversal,
           status: VoucherStatus.posted,
-          voucherNumber,
+          voucherNumber: `${reversalPrefix}${number}${suffix}`,
           voucherDate: reversalDate,
-          partyId: originalVoucher.partyId,
-          memo: `Reversal of ${originalVoucher.voucherNumber || invoice.invoiceNo || invoice.id}`,
+          partyId: entry.partyId,
+          memo: `Reversal of ${entry.voucherNumber || entry.id}`,
           postedAt: reversalDate,
           postedByUserId: user.sub,
           fiscalSessionId: session.id,
-          reversalOfVoucherId: voucherId,
+          reversalOfVoucherId: entry.id,
           documentCurrency: company.baseCurrency,
           documentExchangeRate: new Prisma.Decimal(1),
           lines: {
-            create: originalVoucher.lines.map((line, index) => ({
+            create: entry.lines.map((line, index) => ({
               companyId: user.companyId,
               lineNo: index + 1,
               accountId: line.accountId,
@@ -1709,6 +1727,10 @@ export class InvoicesService {
           }
         }
       });
+      const reversal = await postReversal(originalVoucher, sequence);
+      for (const [index, adjustment] of reclassifications.entries()) {
+        await postReversal(adjustment, sequence + index + 1);
+      }
 
       const stockMovements = await tx.stockLedger.findMany({ where: { companyId: user.companyId, voucherId } });
       for (const movement of stockMovements) {
@@ -1760,10 +1782,12 @@ export class InvoicesService {
         data: { status: "available", salesInvoiceId: null }
       });
 
-      await tx.fiscalSession.update({ where: { id: session.id }, data: { nextReversalNumber: { increment: 1 } } });
-      await tx.voucher.update({
-        where: { id: voucherId },
-        data: { status: VoucherStatus.void, voidedAt: new Date(), voidedByUserId: user.sub }
+      await tx.fiscalSession.update({
+        where: { id: session.id }, data: { nextReversalNumber: { increment: 1 + reclassifications.length } }
+      });
+      await tx.voucher.updateMany({
+        where: { companyId: user.companyId, id: { in: [voucherId, ...reclassifications.map((entry) => entry.id)] } },
+        data: { status: VoucherStatus.void, voidedAt: reversalDate, voidedByUserId: user.sub }
       });
 
       await tx.invoice.update({

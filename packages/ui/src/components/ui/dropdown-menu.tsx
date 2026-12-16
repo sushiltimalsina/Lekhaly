@@ -64,6 +64,8 @@ export function DropdownMenuTrigger({
     if (asChild && React.isValidElement(children)) {
         return React.cloneElement(children as React.ReactElement<any>, {
             onClick: handleClick,
+            "aria-expanded": context.open,
+            "data-dropdown-trigger": "",
         })
     }
 
@@ -78,18 +80,35 @@ export function DropdownMenuContent({
     children,
     align = "end",
     className,
-    sideOffset
+    sideOffset,
+    width = 288,
+    dialogLabel
 }: {
     children: React.ReactNode
     align?: "start" | "end"
     className?: string
     sideOffset?: number
+    width?: number
+    dialogLabel?: string
 }) {
     const context = React.useContext(DropdownMenuContext)
     if (!context) throw new Error("DropdownMenuContent must be used within DropdownMenu")
 
-    const [position, setPosition] = React.useState<{ top: number; left: number } | null>(null)
+    const [position, setPosition] = React.useState<React.CSSProperties | null>(null)
     const contentRef = React.useRef<HTMLDivElement>(null)
+    const mounted = position !== null
+
+    React.useEffect(() => {
+        if (!context.open || !mounted || !dialogLabel) return
+        contentRef.current?.focus()
+        const closeOnEscape = (event: KeyboardEvent) => {
+            if (event.key !== "Escape") return
+            context.setOpen(false)
+            context.containerRef.current?.querySelector<HTMLElement>("[data-dropdown-trigger]")?.focus()
+        }
+        document.addEventListener("keydown", closeOnEscape)
+        return () => document.removeEventListener("keydown", closeOnEscape)
+    }, [context.open, context.setOpen, context.containerRef, mounted, dialogLabel])
 
     React.useEffect(() => {
         if (!context.open) return
@@ -99,10 +118,21 @@ export function DropdownMenuContent({
             if (!container) return
 
             const rect = container.getBoundingClientRect()
-            const top = rect.bottom + (sideOffset || 4)
-            const left = align === "end" ? rect.right - 288 : rect.left // 288px is w-72 width
+            const margin = 12
+            const offset = sideOffset ?? 4
+            const panelWidth = Math.min(width, window.innerWidth - margin * 2)
+            const anchorLeft = align === "end" ? rect.right - panelWidth : rect.left
+            const left = Math.min(Math.max(margin, anchorLeft), window.innerWidth - margin - panelWidth)
+            const below = window.innerHeight - rect.bottom - offset - margin
+            const above = rect.top - offset - margin
+            const openAbove = !!dialogLabel && below < 260 && above > below
 
-            setPosition({ top, left })
+            setPosition({
+                left,
+                width: panelWidth,
+                ...(openAbove ? { bottom: window.innerHeight - rect.top + offset } : { top: rect.bottom + offset }),
+                ...(dialogLabel ? { maxHeight: Math.max(0, openAbove ? above : below) } : {})
+            })
         }
 
         updatePosition()
@@ -113,24 +143,23 @@ export function DropdownMenuContent({
             window.removeEventListener('resize', updatePosition)
             window.removeEventListener('scroll', updatePosition)
         }
-    }, [context.open, align, sideOffset])
+    }, [context.open, align, sideOffset, width, dialogLabel])
 
     if (!context.open || !position) return null
 
     return createPortal(
         <div
             ref={contentRef}
+            role={dialogLabel ? "dialog" : undefined}
+            aria-label={dialogLabel}
+            tabIndex={dialogLabel ? -1 : undefined}
             onMouseDown={(event) => event.stopPropagation()}
             onClick={(event) => event.stopPropagation()}
             className={cn(
                 "fixed z-[10000] overflow-hidden rounded-[20px] border border-slate-200 bg-white p-1 shadow-xl shadow-slate-200/50 outline-none dark:border-slate-800 dark:bg-slate-950 dark:shadow-none animate-in fade-in zoom-in-95 duration-150",
                 className
             )}
-            style={{
-                top: position.top,
-                left: position.left,
-                width: '288px' // w-72
-            }}
+            style={position}
         >
             {children}
         </div>,
@@ -178,6 +207,9 @@ export function DropdownMenuItem({
         onClick?.()
         if (closeOnSelect !== false) {
             context.setOpen(false)
+            if ((e.currentTarget as HTMLElement).closest('[role="dialog"]')) {
+                context.containerRef.current?.querySelector<HTMLElement>("[data-dropdown-trigger]")?.focus()
+            }
         }
     }
 

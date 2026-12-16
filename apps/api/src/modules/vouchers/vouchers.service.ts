@@ -2662,6 +2662,7 @@ export class VouchersService {
           memo: `Reversal of ${voucher.voucherNumber || voucher.id}`,
           postedAt: reversalDate,
           postedByUserId: user.sub,
+          fiscalSessionId: session.id,
           reversalOfVoucherId: voucher.id,
           lines: {
             create: voucher.lines.map((l, idx) => ({
@@ -2814,7 +2815,7 @@ export class VouchersService {
   async list(
     user: AuthUser,
     filters: {
-      status?: VoucherStatus;
+      status?: VoucherStatus | "unposted";
       voucherType?: VoucherType;
       partyId?: string;
       createdByUserId?: string;
@@ -2830,7 +2831,7 @@ export class VouchersService {
     }
   ) {
     const where: Prisma.VoucherWhereInput = { companyId: user.companyId };
-    if (filters.status) where.status = filters.status;
+    if (filters.status) where.status = filters.status === "unposted" ? { in: ["draft", "pending_post"] } : filters.status;
     if (filters.voucherType) where.voucherType = filters.voucherType;
     if (filters.partyId) where.partyId = filters.partyId;
     if (filters.createdByUserId) where.createdByUserId = filters.createdByUserId;
