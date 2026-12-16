@@ -13,19 +13,23 @@ import {
   LedgerQuerySchema,
   ProfitLossQuerySchema,
   ReportQuerySchema,
-  ReportingFrameworkSchema
+  ReportingFrameworkSchema,
+  TradingAccountQuerySchema,
+  TradingAccountExportSchema
 } from "./dto/report.schemas";
-import type { CashFlowExportQuery, CashFlowQuery } from "./dto/report.schemas";
+import type { CashFlowExportQuery, CashFlowQuery, TradingAccountExportQuery, TradingAccountQuery } from "./dto/report.schemas";
 import { ReportsService } from "./reports.service";
 import { DashboardService } from "./dashboard.service";
 import { CashFlowReportService } from "./cash-flow-report.service";
+import { TradingAccountService } from "./trading-account.service";
 
 @Controller("reports")
 export class ReportsController {
   constructor(
     private reports: ReportsService,
     private dashboard: DashboardService,
-    private cashFlowReports: CashFlowReportService
+    private cashFlowReports: CashFlowReportService,
+    private tradingAccounts: TradingAccountService
   ) {}
 
   @Get("dashboard/stats")
@@ -59,6 +63,26 @@ export class ReportsController {
     @Query(new ZodValidationPipe(ProfitLossQuerySchema)) query: any
   ) {
     return this.reports.profitAndLoss(user.companyId, query);
+  }
+
+  @Get("trading-account")
+  @RequirePerm("reports.view")
+  tradingAccount(
+    @CurrentUser() user: AuthUser,
+    @Query(new ZodValidationPipe(TradingAccountQuerySchema)) query: TradingAccountQuery
+  ) {
+    return this.tradingAccounts.statement(user.companyId, query);
+  }
+
+  @Post("trading-account/export")
+  @Audit({ entityType: "report_export" })
+  @RequirePerm("reports.view", "export.pdf")
+  @RequireStep("sensitive")
+  exportTradingAccount(
+    @CurrentUser() user: AuthUser,
+    @Body(new ZodValidationPipe(TradingAccountExportSchema)) { format, ...query }: TradingAccountExportQuery
+  ) {
+    return this.tradingAccounts.export(user.companyId, query, format);
   }
 
   @Get("balance-sheet")

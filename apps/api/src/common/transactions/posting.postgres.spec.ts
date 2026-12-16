@@ -1931,6 +1931,23 @@ run("Transaction posting on PostgreSQL", () => {
       });
       expect(await profitLoss(returnDate, returnDate)).toMatchObject({ totalRevenue: "-45", rows: [{ amount: "5" }, { amount: "-50" }] });
 
+      const filters = { from: "2026-07-02", to: "2026-07-03", compare: true };
+      const trading = await request(app.getHttpServer()).get("/v1/reports/trading-account")
+        .set("Authorization", `Bearer ${token}`).query(filters).expect(200);
+      expect(trading.body).toMatchObject({
+        totals: { grossSales: "100", salesReturns: "50", salesAdjustments: "5", netSales: "45",
+          costOfSales: "0", grossProfit: "45", grossMarginPercent: "100" },
+        comparison: { totals: { netSales: "0", grossProfit: "0", grossMarginPercent: null } }
+      });
+      await request(app.getHttpServer()).post("/v1/reports/trading-account/export")
+        .set("Authorization", `Bearer ${token}`).send({ ...filters, format: "csv" }).expect(403);
+      const exportToken = app.get(JwtService).sign({
+        sub: user.sub, companyId: user.companyId, perms: ["reports.view", "export.pdf"], step: "sensitive", ver: 0
+      });
+      const csv = await request(app.getHttpServer()).post("/v1/reports/trading-account/export")
+        .set("Authorization", `Bearer ${exportToken}`).send({ ...filters, format: "csv" }).expect(201);
+      expect(Buffer.from(csv.body.contentBase64, "base64").toString("utf8")).toContain('"Gross profit",45.00');
+
       await invoices.void(user, credit.id);
       expect(await profitLoss(saleDate, returnDate)).toMatchObject({ totalRevenue: "45", netProfit: "45" });
       const reversal = await db.voucher.findUniqueOrThrow({ where: { reversalOfVoucherId: credit.voucherId! } });

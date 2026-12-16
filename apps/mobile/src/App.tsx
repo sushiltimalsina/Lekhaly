@@ -104,7 +104,8 @@ type MobileAdvanceHistoryRow = {
   applicationVoucher: { id: string; voucherNumber: string | null; voucherDate: string; status: string };
   targetVoucher: { id: string; voucherNumber: string | null; voucherType: string };
 };
-type ReportKind = "trial-balance" | "profit-loss" | "balance-sheet" | "party-aging" | "ledger" | "stock-summary" | "stock-valuation" | "vat";
+type ReportKind = "trading-account" | "trial-balance" | "profit-loss" | "balance-sheet" | "cash-flow" | "party-aging" | "ledger" | "stock-summary" | "stock-valuation" | "vat" | "vat-summary";
+type ReportFilters = { partyId?: string; accountId?: string; page?: number };
 type OrderKind = "quotation" | "sales-order" | "purchase-order";
 type TransactionCategory = "sales" | "purchases" | "quotations" | "sales-orders" | "purchase-orders" | "vouchers";
 type SaleLine = { item: RecordRow; qty: number; rate: number; taxCodeIds: string[] };
@@ -828,15 +829,18 @@ export default function App() {
     return !id && Array.isArray(created.duplicateWarnings) ? created.duplicateWarnings : [];
   };
 
-  const previewReport = async (report: ReportKind, from?: string, to?: string, filters?: { partyId?: string; accountId?: string }) => {
+  const previewReport = async (report: ReportKind, from?: string, to?: string, filters?: ReportFilters) => {
     if (!token) throw new Error("Sign in again to load report data.");
     const params = new URLSearchParams();
     if (report === "party-aging" || report === "balance-sheet") {
       params.set("asOf", to || localIsoDate());
     } else if (report !== "stock-valuation") {
-      if (from) params.set("from", report === "profit-loss" ? from : `${from}T00:00:00.000Z`);
-      if (to) params.set("to", report === "profit-loss" ? to : `${to}T23:59:59.999Z`);
+      const dateOnly = report === "profit-loss" || report === "cash-flow" || report === "trading-account";
+      if (from) params.set("from", dateOnly ? from : `${from}T00:00:00.000Z`);
+      if (to) params.set("to", dateOnly ? to : `${to}T23:59:59.999Z`);
     }
+    if (report === "cash-flow" && filters?.page) params.set("page", String(filters.page));
+    if (report === "trading-account") params.set("compare", "true");
     if (report === "ledger") {
       if (filters?.partyId) params.set("partyId", filters.partyId);
       if (filters?.accountId) params.set("accountId", filters.accountId);
@@ -850,7 +854,9 @@ export default function App() {
       if (selectedWarehouseId) params.set("warehouseId", selectedWarehouseId);
       return api<RecordRow>(`/inventory/valuation${params.size ? `?${params.toString()}` : ""}`, {}, token);
     }
-    const path = report === "vat" ? "/taxes/reports/vat" : `/reports/${report}`;
+    const path = report === "vat" ? "/taxes/reports/vat"
+      : report === "vat-summary" ? "/taxes/reports/vat/summary"
+        : `/reports/${report}`;
     return api<RecordRow>(`${path}${params.size ? `?${params.toString()}` : ""}`, {}, token);
   };
 
@@ -859,7 +865,7 @@ export default function App() {
       setReportsError("Your role does not allow PDF exports.");
       return;
     }
-    if (report === "vat" || report === "stock-valuation") {
+    if (report === "vat" || report === "vat-summary" || report === "stock-valuation") {
       setReportsError("The current backend export contract does not support PDF export for this report. Use the live preview instead.");
       return;
     }
@@ -880,10 +886,12 @@ export default function App() {
       if (report === "party-aging" || report === "balance-sheet") {
         request.asOf = to || localIsoDate();
       } else {
-        if (from) request.from = report === "profit-loss" ? from : `${from}T00:00:00.000Z`;
-        if (to) request.to = report === "profit-loss" ? to : `${to}T23:59:59.999Z`;
+        const dateOnly = report === "profit-loss" || report === "cash-flow" || report === "trading-account";
+        if (from) request.from = dateOnly ? from : `${from}T00:00:00.000Z`;
+        if (to) request.to = dateOnly ? to : `${to}T23:59:59.999Z`;
       }
       if (report === "trial-balance") request.allColumns = true;
+      if (report === "trading-account") request.compare = true;
       if (report === "balance-sheet") {
         request.showZero = true;
         request.includeInactive = true;
@@ -895,12 +903,15 @@ export default function App() {
       if (report === "stock-summary" && from) stockParams.set("from", `${from}T00:00:00.000Z`);
       if (report === "stock-summary" && to) stockParams.set("to", `${to}T23:59:59.999Z`);
       const stockQuery = stockParams.size ? `?${stockParams.toString()}` : "";
-      const result = await api<RecordRow>(report === "stock-summary" ? `/inventory/report/export${stockQuery}` : "/reports/export", {
+      const exportPath = report === "stock-summary" ? `/inventory/report/export${stockQuery}`
+        : report === "cash-flow" || report === "trading-account" ? `/reports/${report}/export` : "/reports/export";
+      const result = await api<RecordRow>(exportPath, {
         method: "POST",
         body: report === "stock-summary" ? undefined : JSON.stringify(request)
       }, reportToken);
       let fileUri: string;
-      if (report === "profit-loss" || report === "balance-sheet" || report === "trial-balance") {
+      if (report === "profit-loss" || report === "balance-sheet" || report === "trial-balance" ||
+          report === "cash-flow" || report === "trading-account") {
         if (typeof result.contentBase64 !== "string" || !result.contentBase64.startsWith("JVBERi0") || !FileSystem.cacheDirectory) {
           throw new Error("The statement PDF could not be saved on this device.");
         }
@@ -2718,7 +2729,7 @@ function ReportsSheet({ calendar, language, devanagariDigits, palette, online, c
   calendar: AppPreferences["calendar"]; language: AppPreferences["language"]; devanagariDigits: boolean; palette: typeof C;
   online: boolean; canExport: boolean; canViewInventory: boolean; exporting: boolean; stepUpRequired: boolean; error: string;
   updatedAt: string | null; initialPartyId: string; initialReport: ReportKind | null; parties: RecordRow[]; accounts: RecordRow[]; onClose: () => void;
-  onPreview: (report: ReportKind, from?: string, to?: string, filters?: { partyId?: string; accountId?: string }) => Promise<RecordRow>;
+  onPreview: (report: ReportKind, from?: string, to?: string, filters?: ReportFilters) => Promise<RecordRow>;
   onExport: (report: ReportKind, stepUpCode: string, from?: string, to?: string, filters?: { partyId?: string; accountId?: string }, action?: "export" | "share") => void;
 }) {
   const [report, setReport] = useState<ReportKind>("profit-loss");
@@ -2753,6 +2764,35 @@ function ReportsSheet({ calendar, language, devanagariDigits, palette, online, c
       name: `${String(row.date || "").slice(0, 10)} ${row.voucherNumber || row.voucherId || row.partyName || row.partyId || ""}`.trim(),
       value: `Taxable ${money(row.taxableAmount)} · VAT ${money(row.vatAmount)}`
     }));
+    if (report === "vat-summary") return [
+      { section: "VAT summary", name: "Sales VAT", value: money(previewData.totalSalesVat) },
+      { section: "VAT summary", name: "Purchase VAT", value: money(previewData.totalPurchaseVat) },
+      { section: "VAT summary", name: "Net VAT", value: money(previewData.netVat) }
+    ];
+    if (report === "cash-flow") return (previewData.rows || []).map((row: RecordRow) => ({
+      section: [row.accountingDate, row.exception].filter(Boolean).join(" · "),
+      name: row.voucherNumber || "Voucher",
+      value: money(row.netCash)
+    }));
+    if (report === "trading-account") {
+      const labels = {
+        grossSales: "Gross sales", salesReturns: "Sales returns", salesAdjustments: "Sales adjustments",
+        netSales: "Net sales", costOfSales: "Cost of sales", grossProfit: "Gross profit", grossMarginPercent: "Gross margin"
+      } as const;
+      const periods = [{ section: "Current period", data: previewData }];
+      if (previewData.comparison) periods.push({ section: "Comparison period", data: previewData.comparison });
+      return [
+        ...periods.flatMap(({ section, data }) => Object.entries(labels).map(([key, name]) => ({
+          section, name, value: key === "grossMarginPercent"
+            ? data.totals[key] === null ? "—" : `${data.totals[key]}%`
+            : money(data.totals[key])
+        }))),
+        ...(previewData.rows || []).map((row: RecordRow) => ({
+          section: labels[row.group as keyof typeof labels] || "Trading activity",
+          name: `${row.accountCode} ${row.name}`, value: money(row.amount)
+        }))
+      ];
+    }
     if (report === "trial-balance") return (previewData.rows || []).map((row: RecordRow) => {
       const amounts = row.isGroup ? row.subtotal : row;
       return {
@@ -2800,21 +2840,26 @@ function ReportsSheet({ calendar, language, devanagariDigits, palette, online, c
   }, [previewData, report]);
   const filteredPreviewRows = previewRows.filter((row: { section: string; name: string; value: string }) => `${row.section} ${row.name}`.toLowerCase().includes(previewSearch.toLowerCase()));
   const reportOptions: { key: ReportKind; title: string; detail: string }[] = [
+    { key: "trading-account", title: "Trading account", detail: "Gross sales, adjustments, cost of sales and gross profit" },
     { key: "profit-loss", title: "Profit & loss", detail: "Income, expenses and net profit" },
     { key: "trial-balance", title: "Trial balance", detail: "Debits and credits by account" },
     { key: "balance-sheet", title: "Balance sheet", detail: "Assets, liabilities and equity" },
+    { key: "cash-flow", title: "Cash flow statement", detail: "Direct cash movements and reconciliation" },
     { key: "party-aging", title: "Party aging", detail: "Server invoice-due aging for receivables and payables" },
     { key: "ledger", title: "Ledger", detail: "Account or party transactions" },
     { key: "stock-summary", title: "Stock summary", detail: "Server quantities, movements and availability" },
     { key: "stock-valuation", title: "Inventory valuation", detail: "Server-valued on-hand quantities and costs" },
-    { key: "vat", title: "VAT register", detail: "Posted sales/purchases and recorded taxable/VAT amounts" }
+    { key: "vat", title: "VAT register", detail: "Posted sales/purchases and recorded taxable/VAT amounts" },
+    { key: "vat-summary", title: "VAT summary", detail: "Sales VAT, purchase VAT and net VAT" }
   ];
   const inventoryReport = report === "stock-summary" || report === "stock-valuation";
   const pointInTimeReport = report === "party-aging" || report === "balance-sheet";
   const canPreviewSelected = !inventoryReport || canViewInventory;
-  const canExportSelected = canExport && report !== "vat" && report !== "stock-valuation";
+  const previewOnly = report === "vat" || report === "vat-summary" || report === "stock-valuation";
+  const canExportSelected = canExport && !previewOnly;
   const setRangePresetDates = (preset: string) => {
     setRangePreset(preset);
+    setPreviewData(null);
     const dateString = (date: Date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
     const today = new Date();
     let start = new Date(today.getFullYear(), today.getMonth(), today.getDate());
@@ -2845,10 +2890,10 @@ function ReportsSheet({ calendar, language, devanagariDigits, palette, online, c
     if (report === "ledger" && !partyId && !accountId) { setValidationError("Choose a party or account for the ledger."); return; }
     onExport(report, stepUpCode, pointInTimeReport ? undefined : from || undefined, to || undefined, { partyId: partyId || undefined, accountId: accountId || undefined }, action);
   };
-  const showPreview = async () => {
+  const showPreview = async (page = 1) => {
     setValidationError(""); setPreviewError(""); setPreviewBusy(true); setPreviewData(null); setPreviewLimit(20);
     if (report === "ledger" && !partyId && !accountId) { setValidationError("Choose a party or account for the ledger."); setPreviewBusy(false); return; }
-    try { setPreviewData(await onPreview(report, pointInTimeReport ? undefined : from || undefined, to || undefined, { partyId: partyId || undefined, accountId: accountId || undefined })); }
+    try { setPreviewData(await onPreview(report, pointInTimeReport ? undefined : from || undefined, to || undefined, { partyId: partyId || undefined, accountId: accountId || undefined, page })); }
     catch (previewFailure) { setPreviewError(apiMessage(previewFailure)); }
     finally { setPreviewBusy(false); }
   };
@@ -2883,7 +2928,7 @@ function ReportsSheet({ calendar, language, devanagariDigits, palette, online, c
         {inventoryReport && !canViewInventory && <Text style={[s.errorText, { marginTop: 8 }]}>Inventory reports require masters.read permission.</Text>}
         <Pressable onPress={() => void showPreview()} disabled={!online || previewBusy || !canPreviewSelected} style={[s.secondaryAction, { marginTop: 10, minHeight: 44, flex: 0 }, (!online || previewBusy || !canPreviewSelected) && { opacity: 0.5 }]}>{previewBusy ? <ActivityIndicator size="small" color={C.blue} /> : <Ionicons name="eye-outline" size={17} color={C.blue} />}<Text style={s.secondaryActionText}>{previewBusy ? "Loading preview..." : "Preview report"}</Text></Pressable>
         {!!previewError && <Text style={[s.errorText, { marginTop: 8 }]}>{previewError}</Text>}
-        {(report === "vat" || report === "stock-valuation") && <Text style={[s.activitySubtitle, { marginTop: 10, color: C.amber }]}>The backend export contract does not support PDF export for {report === "vat" ? "VAT registers" : "inventory valuation"}; preview is available.</Text>}
+        {previewOnly && <Text style={[s.activitySubtitle, { marginTop: 10, color: C.amber }]}>PDF export is unavailable for this report.</Text>}
         {previewData && <View style={{ marginTop: 14 }}>
           {report === "stock-valuation" && previewData.meta?.valuationSource === "disabled" && <Text style={[s.activitySubtitle, { color: C.amber }]}>Inventory tracking is disabled by company settings; the server returned no valuation rows.</Text>}
           {report === "party-aging" && previewData.asOf && <Text style={s.activitySubtitle}>As of {String(previewData.asOf).slice(0, 10)} · server-reported buckets</Text>}
@@ -2892,9 +2937,19 @@ function ReportsSheet({ calendar, language, devanagariDigits, palette, online, c
             <Text style={s.activitySubtitle}>Assets {money(previewData.totals.assets)} · Liabilities {money(previewData.totals.liabilities)} · Equity including profit {money(previewData.totals.equityIncludingProfit)}</Text>
             <Text style={s.activitySubtitle}>Balance difference {money(previewData.totals.balanceDifference)} · {previewData.totals.balanced ? "Balanced" : "Out of balance"}</Text>
           </View>}
+          {report === "cash-flow" && previewData.totals && <View>
+            <Text style={s.activitySubtitle}>Opening cash {money(previewData.openingCash)} · Closing cash {money(previewData.closingCash)}</Text>
+            <Text style={s.activitySubtitle}>Operating {money(previewData.totals.operating)} · Investing {money(previewData.totals.investing)} · Financing {money(previewData.totals.financing)}</Text>
+            <Text style={s.activitySubtitle}>Unclassified {money(previewData.totals.unclassified)} · Opening adjustments {money(previewData.totals.openingAdjustment)}</Text>
+            <Text style={s.activitySubtitle}>Reconciliation difference {money(previewData.reconciliationDifference)} · {previewData.exceptionCount} classification exceptions</Text>
+          </View>}
           <Text style={s.formSection}>REPORT PREVIEW · {filteredPreviewRows.length} ROWS</Text><TextInput value={previewSearch} onChangeText={(value) => { setPreviewSearch(value); setPreviewLimit(20); }} placeholder="Search this report" placeholderTextColor={C.muted} style={s.searchInput} />
           <View style={s.reportOptionList}>{filteredPreviewRows.slice(0, previewLimit).map((row, index) => <View key={`${row.section}-${row.name}-${index}`} style={s.documentLine}><View style={s.documentLineCopy}><Text style={s.itemChoiceName}>{row.name || "—"}</Text>{!!row.section && <Text style={s.activitySubtitle}>{row.section}</Text>}</View><Text style={s.activityValue}>{row.value}</Text></View>)}</View>
           {filteredPreviewRows.length > previewLimit && <Pressable style={s.refreshLink} onPress={() => setPreviewLimit((limit) => limit + 20)}><Text style={s.refreshLinkText}>Load more rows</Text></Pressable>}
+          {report === "cash-flow" && previewData.pagination && <View style={s.choiceRail}>
+            {previewData.pagination.page > 1 && <Pressable accessibilityRole="button" style={s.choiceChip} onPress={() => void showPreview(previewData.pagination.page - 1)}><Text style={s.choiceText}>Previous page</Text></Pressable>}
+            {previewData.pagination.page * previewData.pagination.pageSize < previewData.pagination.total && <Pressable accessibilityRole="button" style={s.choiceChip} onPress={() => void showPreview(previewData.pagination.page + 1)}><Text style={s.choiceText}>Next page</Text></Pressable>}
+          </View>}
         </View>}
         {stepUpRequired && <View style={{ marginTop: 14 }}><Text style={s.fieldLabel}>AUTHENTICATOR CODE</Text><TextInput value={stepUpCode} onChangeText={setStepUpCode} placeholder="Enter your 6-digit code" placeholderTextColor="#A7B0BF" style={s.input} keyboardType="number-pad" maxLength={10} /></View>}
         {!!validationError && <Text style={[s.errorText, { marginTop: 8 }]}>{validationError}</Text>}
@@ -4747,13 +4802,16 @@ function ItemDetailsSheet({ item, stock, warehouseName, onClose }: {
 }
 
 function reportTitle(report: ReportKind) {
+  if (report === "trading-account") return "Trading account";
   if (report === "trial-balance") return "Trial balance";
   if (report === "balance-sheet") return "Balance sheet";
+  if (report === "cash-flow") return "Cash flow statement";
   if (report === "party-aging") return "Party aging";
   if (report === "ledger") return "Ledger";
   if (report === "stock-summary") return "Stock summary";
   if (report === "stock-valuation") return "Inventory valuation";
   if (report === "vat") return "VAT register";
+  if (report === "vat-summary") return "VAT summary";
   return "Profit and loss";
 }
 

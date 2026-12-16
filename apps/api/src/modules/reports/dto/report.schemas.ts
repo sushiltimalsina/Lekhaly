@@ -21,6 +21,16 @@ export const ProfitLossQuerySchema = ReportQuerySchema.extend({
   fiscalPeriod: z.enum(["current", "previous"]).optional()
 });
 
+export const TradingAccountQuerySchema = ProfitLossQuerySchema.extend({
+  compare: z.union([z.boolean(), z.stringbool()]).optional()
+});
+export type TradingAccountQuery = z.infer<typeof TradingAccountQuerySchema>;
+
+export const TradingAccountExportSchema = TradingAccountQuerySchema.extend({
+  format: z.enum(["csv", "xlsx", "pdf"])
+});
+export type TradingAccountExportQuery = z.infer<typeof TradingAccountExportSchema>;
+
 export const BalanceSheetQuerySchema = ReportQuerySchema.pick({
   from: true,
   fromBs: true,

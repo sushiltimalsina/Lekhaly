@@ -1,4 +1,5 @@
 import * as React from "react";
+import { useReportDownload } from "./report-download";
 
 export type CashFlowQuery = {
   from?: string;
@@ -51,17 +52,14 @@ export function CashFlowReportPage({ getReport, exportReport, authorizeExport }:
   const [filters, setFilters] = React.useState(firstPage);
   const [report, setReport] = React.useState<{ data: CashFlowReportResult; query: CashFlowQuery } | null>(null);
   const [loadError, setLoadError] = React.useState<string | null>(null);
-  const [exportError, setExportError] = React.useState<string | null>(null);
   const [loading, setLoading] = React.useState(false);
-  const [exporting, setExporting] = React.useState(false);
-  const [pendingExport, setPendingExport] = React.useState<CashFlowExportQuery | null>(null);
-  const [totpCode, setTotpCode] = React.useState("");
-  const dialog = React.useRef<HTMLDialogElement>(null);
+  const lastRequest = React.useRef(firstPage);
+  const exportAction = useReportDownload(exportReport, authorizeExport);
 
   const load = React.useCallback(async (query: CashFlowQuery) => {
     setLoading(true);
     setLoadError(null);
-    setExportError(null);
+    lastRequest.current = query;
     try {
       setReport({ data: await getReport(query), query });
     } catch (error) {
@@ -72,43 +70,6 @@ export function CashFlowReportPage({ getReport, exportReport, authorizeExport }:
   }, [getReport]);
 
   React.useEffect(() => { void load(firstPage); }, [load]);
-  React.useEffect(() => {
-    if (pendingExport) dialog.current?.showModal();
-    else dialog.current?.close();
-  }, [pendingExport]);
-
-  const closeChallenge = () => {
-    setPendingExport(null);
-    setTotpCode("");
-    setExportError(null);
-  };
-
-  async function download(query: CashFlowExportQuery, authenticate = false) {
-    setExporting(true);
-    setExportError(null);
-    try {
-      const token = authenticate ? (await authorizeExport({ code: totpCode })).stepUpToken : undefined;
-      const file = await exportReport(query, token);
-      const bytes = Uint8Array.from(atob(file.contentBase64), (character) => character.charCodeAt(0));
-      const url = URL.createObjectURL(new Blob([bytes], { type: file.contentType }));
-      const link = document.createElement("a");
-      link.href = url;
-      link.download = file.fileName || `cash-flow.${query.format}`;
-      link.click();
-      window.setTimeout(() => URL.revokeObjectURL(url), 0);
-      closeChallenge();
-    } catch (error) {
-      if (!authenticate && error instanceof Error && "status" in error &&
-          error.status === 403 && error.message === "Step-up required") {
-        setPendingExport(query);
-        return;
-      }
-      if (authenticate) setTotpCode("");
-      setExportError(error instanceof Error ? error.message : "Could not export the cash flow statement.");
-    } finally {
-      setExporting(false);
-    }
-  }
 
   return (
     <>
@@ -117,36 +78,15 @@ export function CashFlowReportPage({ getReport, exportReport, authorizeExport }:
         filters={filters}
         loading={loading}
         error={loadError}
-        exporting={exporting}
+        exporting={exportAction.busy}
         onFilterChange={setFilters}
         onApply={() => void load({ ...filters, page: 1 })}
-        onRetry={() => void load(filters)}
-        onExport={(format) => { if (report) void download({ ...report.query, format }); }}
+        onRetry={() => void load(lastRequest.current)}
+        onExport={(format) => { if (report) void exportAction.download({ ...report.query, format }); }}
         onPageChange={(page) => { if (report) void load({ ...report.query, page }); }}
         onPrint={() => window.print()}
       />
-      {exportError && !pendingExport && <p role="alert" className="mt-3 text-sm text-destructive">{exportError}</p>}
-      <dialog ref={dialog} aria-labelledby="cash-flow-export-title"
-        className="w-full max-w-sm rounded-xl border border-border bg-card p-6 text-card-foreground shadow-xl backdrop:bg-black/50"
-        onCancel={(event) => { event.preventDefault(); if (!exporting) closeChallenge(); }}>
-        <form className="space-y-4" onSubmit={(event) => {
-          event.preventDefault();
-          if (pendingExport && !exporting) void download(pendingExport, true);
-        }}>
-          <h2 id="cash-flow-export-title" className="text-lg font-semibold">Verify report export</h2>
-          <label className="block text-sm">
-            Authenticator code
-            <input autoFocus type="text" inputMode="numeric" autoComplete="one-time-code" required pattern="[0-9]{6}"
-              value={totpCode} onChange={(event) => setTotpCode(event.target.value)}
-              className="mt-1 w-full rounded-lg border border-border bg-background px-3 py-2" />
-          </label>
-          {exportError && <p role="alert" className="text-sm text-destructive">{exportError}</p>}
-          <div className="flex justify-end gap-2">
-            <button type="button" disabled={exporting} onClick={closeChallenge} className="rounded-lg border border-border px-3 py-2 text-sm">Cancel</button>
-            <button type="submit" disabled={exporting} className="rounded-lg bg-primary px-3 py-2 text-sm text-primary-foreground disabled:opacity-60">Verify and download</button>
-          </div>
-        </form>
-      </dialog>
+      {exportAction.feedback}
     </>
   );
 }

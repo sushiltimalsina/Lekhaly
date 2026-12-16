@@ -121,6 +121,10 @@ import CashFlowPage from "@/pages/reports/cash-flow";
 import CashBankMovementsPage from "@/pages/reports/cash-bank-movements";
 import OpeningBalancesPage from "@/pages/reports/opening-balances";
 import DayBookPage from "@/pages/reports/day-book";
+import GeneralLedgerPage from "@/pages/reports/general-ledger";
+import CashBookPage from "@/pages/reports/cash-book";
+import BankBookPage from "@/pages/reports/bank-book";
+import TradingAccountPage from "@/pages/reports/trading-account";
 import ExpensesDetailsPage from "@/pages/reports/expenses-details";
 import LedgerReportPage from "@/pages/reports/ledger";
 import OtherReportPage from "@/pages/reports/other";
@@ -398,6 +402,10 @@ export default function App() {
                 <Route path="/reports/cash-bank-movements" element={<CashBankMovementsPage />} />
                 <Route path="/reports/opening-balances" element={<OpeningBalancesPage />} />
                 <Route path="/reports/day-book" element={<DayBookPage />} />
+                <Route path="/reports/general-ledger" element={<GeneralLedgerPage />} />
+                <Route path="/reports/cash-book" element={<CashBookPage />} />
+                <Route path="/reports/bank-book" element={<BankBookPage />} />
+                <Route path="/reports/trading-account" element={<TradingAccountPage />} />
                 <Route path="/reports/expenses-details" element={<ExpensesDetailsPage />} />
                 <Route path="/reports/ledger" element={<LedgerReportPage />} />
                 <Route path="/reports/other" element={<OtherReportPage />} />

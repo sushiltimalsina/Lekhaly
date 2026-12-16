@@ -9,7 +9,7 @@ import { companyDateExclusiveCutoff } from "../../common/date/company-date-bound
 import { returnableSerialNumbers as getReturnableSerialNumbers } from "../../common/transactions/return-allocation";
 import { InventoryService } from "../inventory/inventory.service";
 import { assertPhysicalReturnCarryingValue, calculatePurchaseReturn, type PurchaseReturnDetails } from "./purchase-return";
-import { lockCompanyPosting } from "../../common/transactions/posting-lock";
+import { lockCompanyPosting, runSettlementTransaction } from "../../common/transactions/posting-lock";
 import { requireMatchingFulfillment } from "../../common/transactions/fulfilled-quantity";
 import { identitySnapshot, itemSnapshot } from "../../common/transactions/document-snapshot";
 import { purchaseVat } from "../../common/transactions/purchase-vat";
@@ -1617,8 +1617,7 @@ export class VouchersService {
     const guard = await this.idempotencyGuard(user, action, idempotencyKey, request);
     if (guard?.kind === "existing") return guard.response;
 
-    return this.prisma.$transaction(async (tx) => {
-      await lockCompanyPosting(tx, user.companyId);
+    return runSettlementTransaction(this.prisma, user.companyId, async (tx) => {
       const repeated = await this.idempotencyGuard(user, action, idempotencyKey, request, tx);
       if (repeated?.kind === "existing") return repeated.response;
       const [company, source, target] = await Promise.all([
@@ -1945,7 +1944,7 @@ export class VouchersService {
       const json = this.toJsonSafe(result);
       await this.storeIdempotency(user, action, idempotencyKey, repeated?.kind === "new" ? repeated.requestHash : null, json, tx);
       return result;
-    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    });
   }
 
   async reverseSettlementAllocation(
@@ -1961,8 +1960,7 @@ export class VouchersService {
     const guard = await this.idempotencyGuard(user, action, idempotencyKey, request);
     if (guard?.kind === "existing") return guard.response;
 
-    return this.prisma.$transaction(async (tx) => {
-      await lockCompanyPosting(tx, user.companyId);
+    return runSettlementTransaction(this.prisma, user.companyId, async (tx) => {
       const repeated = await this.idempotencyGuard(user, action, idempotencyKey, request, tx);
       if (repeated?.kind === "existing") return repeated.response;
 
@@ -1990,7 +1988,7 @@ export class VouchersService {
       const json = this.toJsonSafe(result);
       await this.storeIdempotency(user, action, idempotencyKey, repeated?.kind === "new" ? repeated.requestHash : null, json, tx);
       return result;
-    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    });
   }
 
   async post(user: AuthUser, voucherId: string, idempotencyKey?: string) {

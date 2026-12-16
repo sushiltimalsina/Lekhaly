@@ -15,6 +15,7 @@ import { CashFlowReportService } from "./cash-flow-report.service";
 import { ReportsController } from "./reports.controller";
 import { DashboardService } from "./dashboard.service";
 import { ReportsService } from "./reports.service";
+import { TradingAccountService } from "./trading-account.service";
 import { OperationsReportsController } from "./operations-reports.controller";
 import { OperationsReportsService } from "./operations-reports.service";
 import { SalesReportsService } from "./sales-reports.service";
@@ -64,6 +65,7 @@ run("Reporting API on PostgreSQL", () => {
       providers: [
         { provide: PrismaService, useValue: db }, { provide: APP_GUARD, useClass: PermissionsGuard },
         { provide: DashboardService, useValue: {} }, { provide: ReportsService, useValue: {} },
+        { provide: TradingAccountService, useValue: {} },
         { provide: APP_GUARD, useClass: StepUpGuard },
         OperationsReportsService, CashFlowReportService, SalesReportsService, PurchaseReportsService,
         VatReconciliationReportService, StockReportsService, PartiesService, PartyReportsService, ControlReportsService,

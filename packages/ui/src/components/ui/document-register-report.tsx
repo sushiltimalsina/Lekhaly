@@ -94,6 +94,7 @@ export type RegisterReportColumn<Row> = {
 type SummaryValue = { label: string; value: string | null; currency: string };
 
 type Props<Row extends {
+  lineId?: string;
   voucherId: string;
   voucherNumber: string;
   accountingDate: string;
@@ -128,6 +129,7 @@ function formatAmount(value: string, currency: string) {
 }
 
 export function DocumentRegisterReport<Row extends {
+  lineId?: string;
   voucherId: string;
   voucherNumber: string;
   accountingDate: string;
@@ -223,7 +225,7 @@ export function DocumentRegisterReport<Row extends {
                   </thead>
                   <tbody>
                     {rows.map((row) => (
-                      <tr key={row.voucherId} className="border-t border-border">
+                      <tr key={row.lineId ?? row.voucherId} className="border-t border-border">
                         {columns.map((column) => (
                           <td key={column.key} className={`px-4 py-3 ${column.align === "right" ? "text-right" : ""}`}>
                             {column.render(row)}

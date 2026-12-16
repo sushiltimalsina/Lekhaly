@@ -37,6 +37,31 @@ import type {
 
 type RegisterQuery = { from?: string; to?: string; page: number; pageSize: number };
 
+import type {
+  LedgerBookReport, LedgerReportKind, LedgerReportQuery, VoucherReport,
+  TradingExportQuery, TradingQuery, TradingReport
+} from "@lekhaly/ui";
+
+export async function getLedgerBookReport(kind: LedgerReportKind, query: LedgerReportQuery) {
+  if (kind === "day-book") {
+    return apiRequest<VoucherReport>({ method: "GET", path: "/reports/voucher-registers/day-book", query });
+  }
+  return apiRequest<LedgerBookReport>({ method: "GET", path: `/reports/ledger-books/${kind}`, query });
+}
+
+export async function getTradingAccount(query: TradingQuery) {
+  return apiRequest<TradingReport>({ method: "GET", path: "/reports/trading-account", query });
+}
+
+export async function exportTradingAccount(body: TradingExportQuery, stepUpToken?: string) {
+  return apiRequest<{ contentBase64: string; contentType: string; fileName: string }>({
+    method: "POST",
+    path: "/reports/trading-account/export",
+    body,
+    ...(stepUpToken ? { auth: false, headers: { Authorization: `Bearer ${stepUpToken}` } } : {}),
+  });
+}
+
 export async function getSalesRegister(params: RegisterQuery) {
   return apiRequest<SalesRegisterResponse>({
     method: "GET",

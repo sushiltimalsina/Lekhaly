@@ -993,6 +993,7 @@ export class ReportsService {
       section: ProfitLossSection;
       groupName?: string;
       kind?: "sales-return";
+      isContra: boolean;
       amount: Prisma.Decimal;
     }>();
 
@@ -1020,6 +1021,7 @@ export class ReportsService {
           type: line.account.type,
           section,
           groupName: accountGroup?.name ?? group?.name,
+          isContra: line.account.isContra,
           ...(isSalesReturnsAccount || legacyReturn ? { kind: "sales-return" } : {}),
           amount
         });

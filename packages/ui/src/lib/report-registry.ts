@@ -28,6 +28,15 @@ export type ReportDefinition = {
 
 export const REPORT_REGISTRY: ReportDefinition[] = [
   {
+    id: "trading-account",
+    title: "Trading Account",
+    description: "Review posted sales, sales deductions, cost of sales, and gross profit.",
+    category: "Financial Statements",
+    path: "/reports/trading-account",
+    icon: "balance",
+    availability: "available",
+  },
+  {
     id: "trial-balance",
     title: "Trial Balance",
     description: "Review debit and credit totals for posted ledger activity.",
@@ -57,6 +66,15 @@ export const REPORT_REGISTRY: ReportDefinition[] = [
   {
     id: "general-ledger",
     title: "General Ledger",
+    description: "Review whole-company posted ledger activity and running balances.",
+    category: "Accounting and Ledgers",
+    path: "/reports/general-ledger",
+    icon: "ledger",
+    availability: "available",
+  },
+  {
+    id: "account-ledger",
+    title: "Account or Party Ledger",
     description: "Inspect account activity with transaction-level references.",
     category: "Accounting and Ledgers",
     path: "/reports/ledger",
@@ -69,6 +87,24 @@ export const REPORT_REGISTRY: ReportDefinition[] = [
     description: "Review voucher activity in date order.",
     category: "Accounting and Ledgers",
     path: "/reports/day-book",
+    icon: "ledger",
+    availability: "available",
+  },
+  {
+    id: "cash-book",
+    title: "Cash Book",
+    description: "Review transactions in configured cash accounts.",
+    category: "Accounting and Ledgers",
+    path: "/reports/cash-book",
+    icon: "ledger",
+    availability: "available",
+  },
+  {
+    id: "bank-book",
+    title: "Bank Book",
+    description: "Review transactions in configured bank accounts.",
+    category: "Accounting and Ledgers",
+    path: "/reports/bank-book",
     icon: "ledger",
     availability: "available",
   },

@@ -23,6 +23,8 @@ export * from "./components/ui/reports-center";
 export * from "./components/ui/cash-flow-report";
 export * from "./components/ui/cash-bank-movements-report";
 export * from "./components/ui/document-register-report";
+export * from "./components/ui/ledger-book-report";
+export * from "./components/ui/trading-account-report";
 export * from "./components/ui/vat-reconciliation-report";
 export * from "./components/ui/vat-register-report";
 export * from "./components/ui/tax-summary-report";

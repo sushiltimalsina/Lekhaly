@@ -14,6 +14,7 @@ import { StockReportsService } from "./stock-reports.service";
 import { PartyReportsService } from "./party-reports.service";
 import { ControlReportsService } from "./control-reports.service";
 import { InventoryReconciliationReportService } from "./inventory-reconciliation-report.service";
+import { TradingAccountService } from "./trading-account.service";
 
 @Module({
   imports: [OutboxModule, PartiesModule],
@@ -21,7 +22,7 @@ import { InventoryReconciliationReportService } from "./inventory-reconciliation
   providers: [
     ReportsService, DashboardService, OperationsReportsService, CashFlowReportService, SalesReportsService,
     PurchaseReportsService, VatReconciliationReportService, StockReportsService, PartyReportsService, ControlReportsService,
-    InventoryReconciliationReportService
+    InventoryReconciliationReportService, TradingAccountService
   ]
 })
 export class ReportsModule {}
