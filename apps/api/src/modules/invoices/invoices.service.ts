@@ -1,21 +1,18 @@
-import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException, Optional } from "@nestjs/common";
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from "@nestjs/common";
 import { Prisma, VoucherStatus, VoucherType } from "@prisma/client";
 import { PrismaService } from "../../common/prisma/prisma.service";
 import type { AuthUser } from "../../common/auth/auth.types";
-import { adToBsDate, normalizeFiscalYearSuffix, resolveAdDate } from "../../common/date/nepali-date";
+import { adToBsDate, resolveAdDate } from "../../common/date/nepali-date";
 import { InventoryService } from "../inventory/inventory.service";
 import crypto from "crypto";
 import {
   allocateReturnAmount, requireReturnReason, returnQuantity, sumDecimals,
-  returnableSerialNumbers as getReturnableSerialNumbers, validateReturnSerials, type ReturnStockMode
+  validateReturnSerials, type ReturnStockMode
 } from "../../common/transactions/return-allocation";
 import { lockCompanyPosting } from "../../common/transactions/posting-lock";
-import { SALES_RETURN_RECLASSIFICATION } from "../../common/transactions/sales-return-reclassification";
 import { deriveDueDate, isVatRegistered, requireImportedGoodsHsCode, validateRegistrationIdentifiers } from "../../common/transactions/transaction-validation";
 import { requireMatchingFulfillment } from "../../common/transactions/fulfilled-quantity";
 import { identitySnapshot, itemSnapshot } from "../../common/transactions/document-snapshot";
-import { CoaSeederService, findSalesReturnsAccount } from "../accounts/coa-seeder.service";
-import { CreateInvoiceDraftSchema } from "./dto/invoice.schemas";
 
 type InvoiceLineInput = {
   originalLineId?: string;
@@ -71,8 +68,7 @@ type NormalizedInventoryLine = {
 export class InvoicesService {
   constructor(
     private prisma: PrismaService,
-    private inventory: InventoryService,
-    @Optional() private coaSeeder?: CoaSeederService
+    private inventory: InventoryService
   ) { }
 
   private async getInventorySettings(companyId: string, tx?: Prisma.TransactionClient) {
@@ -331,7 +327,7 @@ export class InvoicesService {
         }
       }
     });
-    if (!source || source.partyId !== input.partyId || source.subtotal === null || source.total === null) {
+    if (!source || source.partyId !== input.partyId) {
       throw new BadRequestException("Select a posted sales invoice belonging to this customer");
     }
     if (date < source.date) throw new BadRequestException("Return date cannot precede the original invoice");
@@ -406,8 +402,9 @@ export class InvoicesService {
       };
     });
 
-    const useAmount = source.subtotal.gt(0);
-    const sourceWeight = useAmount ? source.subtotal : sumDecimals(source.items, (item) => item.qty);
+    const sourceSubtotal = source.subtotal ?? new Prisma.Decimal(0);
+    const useAmount = sourceSubtotal.gt(0);
+    const sourceWeight = useAmount ? sourceSubtotal : sumDecimals(source.items, (item) => item.qty);
     const priorWeight = sumDecimals(previousItems, (item) => useAmount ? item.amount : item.qty);
     const returnWeight = sumDecimals(items, (item) => useAmount ? item.amount : new Prisma.Decimal(item.qty));
     const sundries = source.sundries.map((sundry) => ({
@@ -579,8 +576,19 @@ export class InvoicesService {
     }
     totals.total = totals.total.add(sundryNet);
     if (totals.total.lt(0)) throw new BadRequestException("Document total cannot be negative");
-    if (original && totals.total.add(sumDecimals(original.source.salesReturns, (entry) => entry.total ?? new Prisma.Decimal(0))).gt(original.source.total ?? new Prisma.Decimal(0))) {
-      throw new BadRequestException("Return exceeds the remaining value of the original invoice");
+    if (original) {
+      if (original.source.total === null) {
+        throw new BadRequestException("The original invoice is missing its total");
+      }
+      const returnedTotal = original.source.salesReturns.reduce((sum, entry) => {
+        if (entry.total === null) {
+          throw new BadRequestException("A previously posted sales return is missing its total");
+        }
+        return sum.add(entry.total);
+      }, new Prisma.Decimal(0));
+      if (totals.total.add(returnedTotal).gt(original.source.total)) {
+        throw new BadRequestException("Return exceeds the remaining value of the original invoice");
+      }
     }
 
     const voucherLines: Array<{
@@ -593,65 +601,36 @@ export class InvoicesService {
       taxAmount?: Prisma.Decimal;
     }> = [];
 
-    let defaultReceivable = party.receivableAccountId
+    const defaultReceivable = party.receivableAccountId
       ? null
       : await db.chartOfAccount.findFirst({
         where: { companyId: user.companyId, type: "asset", controlPurpose: "trade_receivable", isActive: true, isPostable: true },
         orderBy: [{ code: "asc" }],
         select: { id: true }
       });
-    if (!defaultReceivable && this.coaSeeder) {
-      await this.coaSeeder.seedNfrs(db, user.companyId);
-      await db.chartOfAccount.updateMany({
-        where: { companyId: user.companyId, code: "1121" },
-        data: { type: "asset", controlPurpose: "trade_receivable", purposeOverride: true, isGroup: false, isPostable: true, isActive: true }
-      });
-      defaultReceivable = await db.chartOfAccount.findFirst({
-        where: { companyId: user.companyId, code: "1121", type: "asset", controlPurpose: "trade_receivable", isActive: true, isPostable: true },
-        select: { id: true }
-      });
-    }
-    const candidateReceivableIds = [
-      original?.source.receivableAccountId,
-      party.receivableAccountId,
-      defaultReceivable?.id
-    ].filter((id): id is string => Boolean(id));
-    const receivableAccounts = candidateReceivableIds.length
-      ? await db.chartOfAccount.findMany({
-        where: { id: { in: candidateReceivableIds }, companyId: user.companyId, type: "asset", controlPurpose: "trade_receivable", isActive: true, isPostable: true }
-      })
-      : [];
-    const receivable = candidateReceivableIds
-      .map((id) => receivableAccounts.find((account: { id: string }) => account.id === id))
-      .find(Boolean);
-    if (!receivable) throw new BadRequestException("No active, postable Trade Receivables account is configured for this company");
-    const receivableAccountId = receivable.id;
+    const receivableAccountId = original?.source.receivableAccountId ?? party.receivableAccountId ?? defaultReceivable?.id;
+    if (!receivableAccountId) throw new BadRequestException("Customer is not linked to an Accounts Receivable account");
+    const receivable = await db.chartOfAccount.findFirst({
+      where: { id: receivableAccountId, companyId: user.companyId, type: "asset", controlPurpose: "trade_receivable", isActive: true, isPostable: true }
+    });
+    if (!receivable) throw new BadRequestException("Receivable account not found");
     if (receivable.type !== "asset") {
       throw new BadRequestException("Receivable account must be an asset");
     }
 
     const itemMap = new Map<string, string>();
-    const salesReturnsAccount = original ? await findSalesReturnsAccount(db, user.companyId) : null;
-    if (original && !salesReturnsAccount) {
-      throw new BadRequestException("Configure an active, postable Sales Returns contra-income account under Revenue from Operations");
-    }
-    if (!original && itemsWithTax.some((i) => i.itemId)) {
+    if (itemsWithTax.some((i) => i.itemId)) {
       const itemIds = itemsWithTax.map((i) => i.itemId).filter(Boolean) as string[];
       const [dbItems, fallbackIncome] = await Promise.all([
         db.item.findMany({ where: { id: { in: itemIds }, companyId: user.companyId } }),
         db.chartOfAccount.findFirst({
-          where: {
-            companyId: user.companyId, type: "income", isPostable: true, isActive: true, isContra: false,
-            code: { in: ["4000", "4110"] }
-          },
-          orderBy: { code: "asc" }
+          where: { companyId: user.companyId, type: "income", code: "4000" }
         })
       ]);
       const incomeFallback =
         fallbackIncome ??
         (await db.chartOfAccount.findFirst({
-          where: { companyId: user.companyId, type: "income", isPostable: true, isActive: true, isContra: false },
-          orderBy: { code: "asc" }
+          where: { companyId: user.companyId, type: "income" }
         }));
       for (const dbItem of dbItems) {
         const incomeId = dbItem.incomeAccountId || incomeFallback?.id;
@@ -663,7 +642,7 @@ export class InvoicesService {
     }
 
     for (const item of itemsWithTax) {
-      const accountId = salesReturnsAccount?.id ?? (item.itemId ? itemMap.get(item.itemId) : undefined);
+      const accountId = item.itemId ? itemMap.get(item.itemId) : undefined;
       // Map item lines
       if (accountId) {
         if (input.type === "sales") {
@@ -835,40 +814,6 @@ export class InvoicesService {
           return invoice;
         }
       }
-      const completeInput = CreateInvoiceDraftSchema.safeParse(input);
-      if (!completeInput.success) {
-        const resolved = resolveAdDate(input.date, input.dateBs);
-        const draftData = JSON.parse(JSON.stringify(input));
-        return await this.prisma.$transaction(async (tx) => {
-          const invoice = await tx.invoice.create({
-            data: {
-              companyId: user.companyId,
-              type: input.type,
-              date: resolved.date,
-              dateBs: resolved.bs || null,
-              subtotal: null,
-              vatAmount: null,
-              total: null,
-              status: "draft",
-              draftData
-            }
-          });
-          if (idempotencyKey && requestHash) {
-            await tx.apiIdempotency.create({
-              data: {
-                companyId: user.companyId,
-                userId: user.sub,
-                key: idempotencyKey,
-                action: "invoice.createDraft",
-                requestHash,
-                responseJson: { invoiceId: invoice.id }
-              }
-            });
-          }
-          return invoice;
-        });
-      }
-      input = completeInput.data;
       const preview = await this.preview(user, input, { checkStock: !orderSource, tx: orderSource?.tx });
       const totals = preview.totals;
 
@@ -897,7 +842,6 @@ export class InvoicesService {
             memo: input.memo,
             additionalNote: input.additionalNote,
             termsText: input.termsText,
-            draftData: JSON.parse(JSON.stringify(input)),
             paymentMethodId: input.paymentMethodId,
             saleTypeId: input.saleTypeId,
             items: {
@@ -984,6 +928,22 @@ export class InvoicesService {
     }
   }
 
+  async deleteDraft(user: AuthUser, invoiceId: string) {
+    return this.prisma.$transaction(async (tx) => {
+      await lockCompanyPosting(tx, user.companyId);
+      const invoice = await tx.invoice.findFirst({
+        where: { id: invoiceId, companyId: user.companyId },
+        select: { id: true, status: true, voucherId: true }
+      });
+      if (!invoice) {
+        throw new NotFoundException("Invoice not found");
+      }
+      if (invoice.status !== "draft" || invoice.voucherId) throw new ForbiddenException("Only draft invoices can be deleted");
+      await tx.invoice.delete({ where: { id: invoice.id } });
+      return { id: invoice.id, deleted: true };
+    });
+  }
+
   async post(user: AuthUser, invoiceId: string) {
     return this.prisma.$transaction(async (tx) => {
       await lockCompanyPosting(tx, user.companyId);
@@ -994,17 +954,15 @@ export class InvoicesService {
       if (!invoice) throw new NotFoundException("Invoice not found");
       if (invoice.status === "posted") return invoice;
       if (invoice.status !== "draft") throw new ForbiddenException("Only draft invoices can be posted");
-      if (!invoice.partyId || !invoice.receivableAccountId || invoice.items.length === 0 ||
-        (invoice.draftData && !CreateInvoiceDraftSchema.safeParse(invoice.draftData).success)) {
-        throw new BadRequestException("Complete the invoice before posting it");
-      }
+      const partyId = invoice.partyId;
+      if (!partyId) throw new BadRequestException("Select a customer before posting the invoice");
       if (invoice.type === "sales" && !invoice.paymentMethodId) {
         throw new BadRequestException("Select a payment method before posting the sales invoice");
       }
 
       const preview = await this.preview(user, {
         type: invoice.type as "sales" | "sales_return",
-        partyId: invoice.partyId,
+        partyId,
         date: invoice.date,
         dateBs: invoice.dateBs || undefined,
         dueDate: invoice.dueDate || undefined,
@@ -1014,7 +972,7 @@ export class InvoicesService {
         returnReason: invoice.returnReason ?? undefined,
         returnStockMode: (invoice.returnStockMode ?? undefined) as ReturnStockMode | undefined,
         referenceNo: invoice.referenceNo || undefined,
-        receivableAccountId: invoice.receivableAccountId,
+        receivableAccountId: invoice.receivableAccountId ?? undefined,
         paymentMethodId: invoice.paymentMethodId,
         saleTypeId: invoice.saleTypeId,
         items: invoice.items.map((item) => ({
@@ -1054,7 +1012,7 @@ export class InvoicesService {
           id: true,
           activeFiscalSessionId: true,
           lockDate: true,
-          baseCurrency: true, name: true, address: true, tole: true, province: true, district: true, localLevel: true, ward: true, panNumber: true, vatNumber: true, taxRegistrationStatus: true,
+          baseCurrency: true, name: true, address: true, panNumber: true, vatNumber: true, taxRegistrationStatus: true,
           invoicePrefix: true,
           invoiceSuffix: true,
           nextInvoiceNumber: true,
@@ -1096,7 +1054,7 @@ export class InvoicesService {
         }) : [];
       const dispatchLines = dispatches.flatMap((dispatch) => dispatch.lines);
       if (invoice.stockDispatchId && !dispatches.length) throw new BadRequestException("Linked dispatch is unavailable");
-      if (dispatches.some((dispatch) => dispatch.customerId !== invoice.partyId || dispatch.date > invoice.date ||
+      if (dispatches.some((dispatch) => dispatch.customerId !== partyId || dispatch.date > invoice.date ||
           (dispatch.invoice && dispatch.invoice.id !== invoice.id && dispatch.invoice.status === "posted"))) {
         throw new BadRequestException("Linked dispatch has already been invoiced or does not match the invoice customer and date");
       }
@@ -1119,14 +1077,14 @@ export class InvoicesService {
       const documentCurrency = preview.originalCurrency ?? numberingCompany.baseCurrency;
       if (!isSalesReturn) {
         const customerTerms = await tx.party.findFirst({
-          where: { id: invoice.partyId, companyId: user.companyId },
+          where: { id: partyId, companyId: user.companyId },
           select: { creditLimit: true }
         });
         if (customerTerms?.creditLimit) {
           const receivableLines = await tx.voucherLine.findMany({
             where: {
               companyId: user.companyId,
-              partyId: invoice.partyId,
+              partyId,
               voucher: { status: "posted" },
               account: { controlPurpose: "trade_receivable" }
             },
@@ -1148,7 +1106,7 @@ export class InvoicesService {
       let dueDateBs = isSalesReturn ? undefined : invoice.dueDateBs ?? undefined;
       if (!isSalesReturn && !dueDate) {
         const customerTerms = await tx.party.findFirst({
-          where: { id: invoice.partyId, companyId: user.companyId }, select: { creditDays: true }
+          where: { id: partyId, companyId: user.companyId }, select: { creditDays: true }
         });
         dueDate = deriveDueDate(invoice.date, customerTerms?.creditDays);
         if (dueDate) dueDateBs = adToBsDate(dueDate);
@@ -1156,24 +1114,18 @@ export class InvoicesService {
       if (dueDate && dueDate < invoice.date) throw new BadRequestException("Invoice due date cannot be before the invoice date");
       if (!isSalesReturn && preview.totals.vatAmount.gt(0)) {
         if (!isVatRegistered(numberingCompany.taxRegistrationStatus, numberingCompany.vatNumber)) throw new BadRequestException("A VAT-registered company is required to issue an invoice with VAT");
-        // Draft snapshots can predate a later address update. Validate the
-        // current tenant/party records so saving an address fixes existing drafts.
-        const billingParty = await tx.party.findFirst({
-          where: { id: invoice.partyId, companyId: user.companyId },
-          select: { address: true, taxRegistrationStatus: true, panNumber: true, vatNumber: true }
-        });
-        const savedCompanyAddress = numberingCompany.address?.trim()
-          || [numberingCompany.tole, numberingCompany.localLevel, numberingCompany.district, numberingCompany.province, numberingCompany.ward ? `Ward ${numberingCompany.ward}` : ""].filter(Boolean).join(", ").trim()
-          || (issuerSnapshot as { address?: string } | null)?.address?.trim();
-        const savedCustomerAddress = billingParty?.address?.trim() || (preview.partySnapshot as { address?: string } | null)?.address?.trim();
-        if (!savedCompanyAddress || !savedCustomerAddress) {
+        if (!numberingCompany.address?.trim() || !("address" in (preview.partySnapshot as object)) ||
+            !(preview.partySnapshot as { address?: string }).address?.trim()) {
           throw new BadRequestException("Enter the company and customer billing addresses before issuing a full tax invoice");
         }
         validateRegistrationIdentifiers({
           status: numberingCompany.taxRegistrationStatus, panNumber: numberingCompany.panNumber,
           vatNumber: numberingCompany.vatNumber, label: "Issuing company"
         });
-        const buyer = billingParty;
+        const buyer = await tx.party.findFirst({
+          where: { id: partyId, companyId: user.companyId },
+          select: { taxRegistrationStatus: true, panNumber: true, vatNumber: true }
+        });
         if (!buyer) throw new BadRequestException("Invoice customer is unavailable");
         validateRegistrationIdentifiers({
           status: buyer.taxRegistrationStatus, panNumber: buyer.panNumber, vatNumber: buyer.vatNumber, label: "Customer"
@@ -1190,9 +1142,9 @@ export class InvoicesService {
       const prefix = isSalesReturn
         ? activeSession?.salesReturnPrefix || numberingCompany.salesReturnPrefix
         : activeSession?.invoicePrefix || numberingCompany.invoicePrefix;
-      const suffix = activeSession
-        ? normalizeFiscalYearSuffix(isSalesReturn ? activeSession.salesReturnSuffix : activeSession.invoiceSuffix, activeSession.startDate, activeSession.endDate)
-        : (isSalesReturn ? numberingCompany.salesReturnSuffix : numberingCompany.invoiceSuffix) || "";
+      const suffix = isSalesReturn
+        ? activeSession?.salesReturnSuffix || numberingCompany.salesReturnSuffix || ""
+        : activeSession?.invoiceSuffix || numberingCompany.invoiceSuffix || "";
       const formattedPrefix = prefix ? (prefix.endsWith("-") ? prefix : `${prefix}-`) : "";
       const formattedSuffix = suffix ? (suffix.startsWith("-") ? suffix : `-${suffix}`) : "";
       const voucherNumber = `${formattedPrefix}${sequence}${formattedSuffix}`;
@@ -1204,7 +1156,7 @@ export class InvoicesService {
           status: VoucherStatus.posted,
           voucherDate: invoice.date,
           voucherDateBs: invoice.dateBs,
-          partyId: invoice.partyId,
+          partyId,
           referenceNo: invoice.referenceNo,
           partySnapshot: preview.partySnapshot,
           issuerSnapshot,
@@ -1232,7 +1184,7 @@ export class InvoicesService {
       });
 
       const vatRows = preview.items.flatMap((item) => item.taxBreakdown.map((tax) => ({
-        companyId: user.companyId, voucherId: voucher.id, partyId: invoice.partyId, date: invoice.date,
+        companyId: user.companyId, voucherId: voucher.id, partyId, date: invoice.date,
         type: "sales", taxCodeId: tax.taxCodeId,
         taxableAmount: isSalesReturn ? item.amount.neg() : item.amount,
         vatAmount: isSalesReturn ? tax.taxAmount.neg() : tax.taxAmount
@@ -1356,7 +1308,10 @@ export class InvoicesService {
               binId: scope.binId,
               batchNo: scope.batchNo,
               lotNo: scope.lotNo,
-              expiryDate: scope.expiryDate
+              expiryDate: scope.expiryDate,
+              excludeExpired: itemRecord?.tracksExpiry === true || Boolean(scope.expiryDate),
+              excludeBlocked: itemRecord?.tracksBatch === true || itemRecord?.tracksLot === true || itemRecord?.tracksExpiry === true,
+              movementDate: invoice.date
             });
             stockLedgerData.push({
               companyId: user.companyId,
@@ -1398,7 +1353,8 @@ export class InvoicesService {
                 itemId: comp.componentId,
                 qty: new Prisma.Decimal(compQty),
                 costingMethod: inventorySettings.costingMethod,
-                allowNegative: inventorySettings.allowNegativeStock
+                allowNegative: inventorySettings.allowNegativeStock,
+                movementDate: invoice.date
               });
 
               stockLedgerData.push({
@@ -1453,7 +1409,10 @@ export class InvoicesService {
               binId: scope.binId,
               batchNo: scope.batchNo,
               lotNo: scope.lotNo,
-              expiryDate: scope.expiryDate
+              expiryDate: scope.expiryDate,
+              excludeExpired: itemRecord?.tracksExpiry === true || Boolean(scope.expiryDate),
+              excludeBlocked: itemRecord?.tracksBatch === true || itemRecord?.tracksLot === true || itemRecord?.tracksExpiry === true,
+              movementDate: invoice.date
             });
             finalRate = Number(cost.unitCost.toString());
             finalAmount = Number(cost.amount.toString());
@@ -1640,17 +1599,6 @@ export class InvoicesService {
     });
   }
 
-  async deleteDraft(user: AuthUser, invoiceId: string) {
-    return this.prisma.$transaction(async (tx) => {
-      await lockCompanyPosting(tx, user.companyId);
-      const invoice = await tx.invoice.findFirst({ where: { id: invoiceId, companyId: user.companyId }, select: { id: true, status: true } });
-      if (!invoice) throw new NotFoundException("Invoice not found");
-      if (invoice.status !== "draft") throw new ForbiddenException("Only draft invoices can be deleted");
-      await tx.invoice.delete({ where: { id: invoice.id } });
-      return { id: invoice.id, deleted: true };
-    });
-  }
-
   async void(user: AuthUser, invoiceId: string) {
     await this.prisma.$transaction(async (tx) => {
       await lockCompanyPosting(tx, user.companyId);
@@ -1660,134 +1608,15 @@ export class InvoicesService {
         throw new ForbiddenException("Only posted invoices can be voided");
       }
       const voucherId = invoice.voucherId;
-      const existingReversal = await tx.voucher.findFirst({
-        where: { companyId: user.companyId, reversalOfVoucherId: voucherId },
-        select: { id: true, voucherNumber: true }
-      });
-      if (existingReversal) {
-        throw new ConflictException(`Invoice is already voided by reversal ${existingReversal.voucherNumber || existingReversal.id}`);
-      }
       const linkedReturn = await tx.invoice.findFirst({
         where: { companyId: user.companyId, originalInvoiceId: invoice.id, status: "posted" }, select: { id: true }
       });
       if (linkedReturn) throw new ConflictException("Reverse the linked sales returns before voiding the original sale");
-
-      const company = await tx.company.findUnique({ where: { id: user.companyId } });
-      if (!company) throw new NotFoundException("Company not found");
-      const reversalDate = new Date();
-      const session = await tx.fiscalSession.findFirst({
-        where: { companyId: user.companyId, startDate: { lte: reversalDate }, endDate: { gte: reversalDate } },
-        orderBy: { startDate: "desc" }
-      });
-      if (!session || session.isLocked) throw new BadRequestException("An active unlocked fiscal session is required for reversal");
-
-      const sequence = session.nextReversalNumber;
-      const prefix = session.reversalPrefix || "REV";
-      const suffix = session.reversalSuffix ? (session.reversalSuffix.startsWith("-") ? session.reversalSuffix : `-${session.reversalSuffix}`) : "";
-      const reversalPrefix = prefix.endsWith("-") ? prefix : `${prefix}-`;
-      const originalVoucher = await tx.voucher.findUnique({ where: { id: voucherId }, include: { lines: true } });
-      if (!originalVoucher) throw new NotFoundException("Invoice voucher not found");
-      const reclassifications = invoice.type === "sales_return" ? await tx.voucher.findMany({
-        where: {
-          companyId: user.companyId, revisionOfVoucherId: voucherId,
-          source: SALES_RETURN_RECLASSIFICATION, status: VoucherStatus.posted
-        },
-        orderBy: { id: "asc" },
-        include: { lines: true }
-      }) : [];
-
-      const postReversal = (entry: typeof originalVoucher, number: number) => tx.voucher.create({
-        data: {
-          companyId: user.companyId,
-          voucherType: VoucherType.reversal,
-          status: VoucherStatus.posted,
-          voucherNumber: `${reversalPrefix}${number}${suffix}`,
-          voucherDate: reversalDate,
-          partyId: entry.partyId,
-          memo: `Reversal of ${entry.voucherNumber || entry.id}`,
-          postedAt: reversalDate,
-          postedByUserId: user.sub,
-          fiscalSessionId: session.id,
-          reversalOfVoucherId: entry.id,
-          documentCurrency: company.baseCurrency,
-          documentExchangeRate: new Prisma.Decimal(1),
-          lines: {
-            create: entry.lines.map((line, index) => ({
-              companyId: user.companyId,
-              lineNo: index + 1,
-              accountId: line.accountId,
-              partyId: line.partyId,
-              itemId: line.itemId,
-              description: `Reverse: ${line.description || "Invoice entry"}`,
-              debit: line.credit,
-              credit: line.debit,
-              taxCodeId: line.taxCodeId,
-              taxAmount: line.taxAmount
-            }))
-          }
-        }
-      });
-      const reversal = await postReversal(originalVoucher, sequence);
-      for (const [index, adjustment] of reclassifications.entries()) {
-        await postReversal(adjustment, sequence + index + 1);
-      }
-
-      const stockMovements = await tx.stockLedger.findMany({ where: { companyId: user.companyId, voucherId } });
-      for (const movement of stockMovements) {
-        const qtyIn = new Prisma.Decimal(movement.qtyOut ?? 0);
-        const qtyOut = new Prisma.Decimal(movement.qtyIn ?? 0);
-        const inverse = await tx.stockLedger.create({
-          data: {
-            companyId: user.companyId,
-            itemId: movement.itemId,
-            date: new Date(),
-            voucherId: reversal.id,
-            sourceDocumentType: "reversal",
-            sourceDocumentId: invoice.id,
-            sourceDocumentLineId: movement.sourceDocumentLineId,
-            warehouseId: movement.warehouseId,
-            binId: movement.binId,
-            qtyIn,
-            qtyOut,
-            rate: movement.rate,
-            amount: movement.amount,
-            batchNo: movement.batchNo,
-            lotNo: movement.lotNo,
-            expiryDate: movement.expiryDate,
-            expiryDateBs: movement.expiryDateBs
-          }
-        });
-        if (qtyIn.gt(0)) {
-          await this.inventory.receiveInventoryLayer(tx, {
-            companyId: user.companyId,
-            itemId: movement.itemId,
-            qty: qtyIn,
-            unitCost: qtyIn.gt(0) ? new Prisma.Decimal(movement.amount).div(qtyIn) : new Prisma.Decimal(0),
-            date: inverse.date,
-            sourceLedgerId: inverse.id,
-            sourceVoucherId: reversal.id,
-            sourceType: "reversal",
-            warehouseId: movement.warehouseId,
-            binId: movement.binId,
-            batchNo: movement.batchNo,
-            lotNo: movement.lotNo,
-            expiryDate: movement.expiryDate,
-            expiryDateBs: movement.expiryDateBs
-          });
-        }
-      }
-
-      await tx.serialNumber.updateMany({
-        where: { companyId: user.companyId, salesInvoiceId: invoice.id, status: "sold" },
-        data: { status: "available", salesInvoiceId: null }
-      });
-
-      await tx.fiscalSession.update({
-        where: { id: session.id }, data: { nextReversalNumber: { increment: 1 + reclassifications.length } }
-      });
-      await tx.voucher.updateMany({
-        where: { companyId: user.companyId, id: { in: [voucherId, ...reclassifications.map((entry) => entry.id)] } },
-        data: { status: VoucherStatus.void, voidedAt: reversalDate, voidedByUserId: user.sub }
+      const stockMovement = await tx.stockLedger.findFirst({ where: { voucherId }, select: { id: true } });
+      if (stockMovement) throw new ConflictException("Voiding a document with stock movements requires an inventory reversal");
+      await tx.voucher.update({
+        where: { id: voucherId },
+        data: { status: VoucherStatus.void, voidedAt: new Date(), voidedByUserId: user.sub }
       });
 
       await tx.invoice.update({
@@ -1849,12 +1678,9 @@ export class InvoicesService {
         originalInvoice: { select: { id: true, invoiceNo: true, date: true, dateBs: true } },
         voucher: {
           select: {
-            id: true, voucherNumber: true, postedAt: true, status: true, reversalOfVoucherId: true,
+            voucherNumber: true, postedAt: true,
             referenceNo: true,
             party: { select: { id: true, name: true } },
-            lines: { include: { account: { select: { id: true, name: true, code: true } }, party: { select: { id: true, name: true } } } },
-            reversalOfVoucher: { select: { id: true, voucherNumber: true, voucherDate: true, status: true } },
-            reversals: { select: { id: true, voucherNumber: true, voucherDate: true, status: true, createdAt: true } }
           },
         },
         paymentMethod: { select: { id: true, name: true } },
@@ -1862,7 +1688,7 @@ export class InvoicesService {
         items: {
           include: {
             item: { select: { id: true, name: true, hsCode: true, productType: true, size: true, model: true, brand: true, unit: true, type: true, trackInventory: true, isSerialized: true } },
-            returnLines: { where: { invoice: { companyId: user.companyId, status: "posted" } }, select: { qty: true, amount: true, serialNumbers: true } },
+            returnLines: { where: { invoice: { companyId: user.companyId, status: "posted" } }, select: { qty: true } },
             taxes: { include: { taxCode: true } }
           }
         },
@@ -1875,32 +1701,23 @@ export class InvoicesService {
       invoiceNumber: invoice.invoiceNo || invoice.voucher?.voucherNumber || null,
       referenceNo: invoice.referenceNo || invoice.voucher?.referenceNo || null,
       partyName: invoice.party?.name || invoice.voucher?.party?.name || null,
-      reversalOfVoucher: invoice.voucher?.reversalOfVoucher ?? null,
-      reversals: invoice.voucher?.reversals ?? [],
       sundries: invoice.sundries.map((sundry) => ({
         ...sundry,
-        name: sundry.billSundry?.name || sundry.name
+        name: sundry.billSundry?.name ?? sundry.name
       })),
-      items: invoice.items.map(({ returnLines, ...it }) => {
-        const returnedSerialNumbers = returnLines.flatMap((line) => line.serialNumbers ?? []);
-        return {
-          ...it,
-          returnedQty: sumDecimals(returnLines, (line) => line.qty),
-          returnableQty: it.qty.sub(sumDecimals(returnLines, (line) => line.qty)),
-          returnedAmount: sumDecimals(returnLines, (line) => line.amount),
-          returnableAmount: Prisma.Decimal.max(it.amount.sub(sumDecimals(returnLines, (line) => line.amount)), new Prisma.Decimal(0)),
-          returnedSerialNumbers,
-          returnableSerialNumbers: getReturnableSerialNumbers(it.serialNumbers, returnedSerialNumbers),
-          itemName: it.item?.name ?? undefined,
-          hsCode: it.item?.hsCode ?? undefined,
-          taxBreakdown: it.taxes?.map((t: any) => ({
-            taxCodeId: t.taxCodeId,
-            name: t.taxCode?.name,
-            rate: t.taxCode?.rate,
-            taxAmount: t.taxAmount
-          }))
-        };
-      })
+      items: invoice.items.map(({ returnLines, ...it }) => ({
+        ...it,
+        returnedQty: sumDecimals(returnLines, (line) => line.qty),
+        returnableQty: it.qty.sub(sumDecimals(returnLines, (line) => line.qty)),
+        itemName: it.item?.name ?? undefined,
+        hsCode: it.item?.hsCode ?? undefined,
+        taxBreakdown: it.taxes?.map((t: any) => ({
+          taxCodeId: t.taxCodeId,
+          name: t.taxCode?.name,
+          rate: t.taxCode?.rate,
+          taxAmount: t.taxAmount
+        }))
+      }))
     };
   }
 
@@ -1911,71 +1728,9 @@ export class InvoicesService {
   ) {
     return this.prisma.$transaction(async (tx) => {
       await lockCompanyPosting(tx, user.companyId);
-      const existing = await tx.invoice.findFirst({
-        where: { id, companyId: user.companyId },
-        include: { items: { include: { taxes: true } }, sundries: true }
-      });
+      const existing = await tx.invoice.findFirst({ where: { id, companyId: user.companyId } });
       if (!existing) throw new NotFoundException("Invoice not found");
       if (existing.status !== "draft") throw new ForbiddenException("Only draft invoices can be updated");
-      {
-        const fallback = existing.draftData as Record<string, any> | null ?? {
-          type: existing.type,
-          partyId: existing.partyId ?? undefined,
-          date: existing.date,
-          dateBs: existing.dateBs ?? undefined,
-          dueDate: existing.dueDate ?? undefined,
-          dueDateBs: existing.dueDateBs ?? undefined,
-          referenceNo: existing.referenceNo ?? undefined,
-          originalInvoiceId: existing.originalInvoiceId ?? undefined,
-          stockDispatchId: existing.stockDispatchId ?? undefined,
-          returnReason: existing.returnReason ?? undefined,
-          returnStockMode: existing.returnStockMode ?? undefined,
-          receivableAccountId: existing.receivableAccountId ?? undefined,
-          memo: existing.memo ?? undefined,
-          additionalNote: existing.additionalNote ?? undefined,
-          termsText: existing.termsText ?? undefined,
-          paymentMethodId: existing.paymentMethodId ?? undefined,
-          saleTypeId: existing.saleTypeId ?? undefined,
-          items: existing.items.map((item) => ({
-            originalLineId: item.originalLineId ?? undefined,
-            itemId: item.itemId ?? undefined,
-            description: item.description ?? undefined,
-            qty: Number(item.qty),
-            rate: Number(item.rate),
-            adjustmentAmount: item.adjustmentAmount === null ? undefined : Number(item.adjustmentAmount),
-            taxCodeId: item.taxCodeId ?? undefined,
-            taxCodeIds: item.taxes.map((tax) => tax.taxCodeId),
-            warehouseId: item.warehouseId ?? undefined,
-            binId: item.binId ?? undefined,
-            batchNo: item.batchNo ?? undefined,
-            lotNo: item.lotNo ?? undefined,
-            expiryDate: item.expiryDate ?? undefined,
-            expiryDateBs: item.expiryDateBs ?? undefined,
-            serialNumbers: item.serialNumbers
-          })),
-          sundries: existing.sundries.map((sundry) => ({
-            billSundryId: sundry.billSundryId ?? undefined,
-            name: sundry.name,
-            type: sundry.type,
-            rate: sundry.rate === null ? null : Number(sundry.rate),
-            amount: Number(sundry.amount)
-          }))
-        };
-        const merged = { ...fallback, ...input, type: input.type ?? existing.type };
-        const parsed = CreateInvoiceDraftSchema.safeParse(merged);
-        if (!parsed.success) {
-          const dateChanged = input.date !== undefined || input.dateBs !== undefined;
-          const resolved = dateChanged ? resolveAdDate(input.date, input.dateBs) : null;
-          return tx.invoice.update({
-            where: { id },
-            data: {
-              draftData: JSON.parse(JSON.stringify(merged)),
-              ...(resolved ? { date: resolved.date, dateBs: resolved.bs || null } : {})
-            }
-          });
-        }
-        input = parsed.data;
-      }
       if (existing.type !== input.type) throw new BadRequestException("The invoice type cannot be changed");
       if (existing.salesOrderId && existing.partyId !== input.partyId) {
         throw new BadRequestException("The customer must match the linked sales order");
@@ -2010,7 +1765,6 @@ export class InvoicesService {
           memo: input.memo,
           additionalNote: input.additionalNote,
           termsText: input.termsText,
-          draftData: JSON.parse(JSON.stringify(input)),
           paymentMethodId: input.paymentMethodId,
           saleTypeId: input.saleTypeId,
           items: {

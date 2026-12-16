@@ -128,7 +128,6 @@ function useOutsideClick<T extends HTMLElement>(
 
   return ref;
 }
-
 function SearchableSelect<T extends { id: string; name?: string }>(props: {
   label?: string;
   placeholder?: string;
@@ -2706,4 +2705,3 @@ function SalesDocumentContent({ mode }: { mode: DocumentMode }) {
     </div>
   );
 }
-

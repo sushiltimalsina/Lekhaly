@@ -148,7 +148,8 @@ export const CreateVoucherSettlementAllocationSchema = z.object({
 });
 
 export const ReverseVoucherSettlementAllocationSchema = z.object({
-  reason: z.string().trim().min(8).max(500)
+  reason: z.string().trim().min(8).max(500),
+  voucherDate: z.coerce.date().optional()
 });
 
 const AdvanceAmountSchema = z.number().finite().positive().max(999999999999.99)

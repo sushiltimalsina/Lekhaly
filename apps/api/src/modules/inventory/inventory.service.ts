@@ -1,9 +1,24 @@
-import { BadRequestException, Injectable } from "@nestjs/common";
+import { BadRequestException, ConflictException, Injectable, NotFoundException } from "@nestjs/common";
 import { CoaType, Prisma, SalesOrderStatus, VoucherStatus, VoucherType } from "@prisma/client";
 import { PrismaService } from "../../common/prisma/prisma.service";
 import type { AuthUser } from "../../common/auth/auth.types";
 import { resolveAdDate } from "../../common/date/nepali-date";
 import { lockCompanyPosting } from "../../common/transactions/posting-lock";
+
+const calendarDayNumber = (date: Date) => Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate());
+
+function companyLocalDate(timeZone: string, now = new Date()) {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone, year: "numeric", month: "2-digit", day: "2-digit"
+  }).formatToParts(now);
+  const value = (type: "year" | "month" | "day") => Number(parts.find((part) => part.type === type)?.value);
+  return new Date(Date.UTC(value("year"), value("month") - 1, value("day")));
+}
+
+function trackedLayerKey(row: { warehouseId?: string | null; binId?: string | null; batchNo?: string | null; lotNo?: string | null; expiryDate?: Date | null }) {
+  const expiryDay = row.expiryDate ? calendarDayNumber(row.expiryDate) : "";
+  return [row.warehouseId ?? "", row.binId ?? "", row.batchNo ?? "", row.lotNo ?? "", expiryDay].join("\u0000");
+}
 
 @Injectable()
 export class InventoryService {
@@ -578,6 +593,11 @@ export class InventoryService {
       batchNo?: string | null;
       lotNo?: string | null;
       expiryDate?: Date | null;
+      /** Expired layers remain in custody/value, but cannot be issued to customers or production. */
+      excludeExpired?: boolean;
+      /** Quarantined batch/lot master rows remain in custody/value but cannot be issued. */
+      excludeBlocked?: boolean;
+      movementDate?: Date;
     }
   ) {
     if (input.qty.lte(0)) return { unitCost: new Prisma.Decimal(0), amount: new Prisma.Decimal(0), consumedQty: new Prisma.Decimal(0) };
@@ -601,7 +621,40 @@ export class InventoryService {
         })
       : [];
 
+    const issueDate = input.movementDate ?? new Date();
+    let blockedScopes: any[] = [];
+    if (input.excludeBlocked) {
+      if (!db.inventoryTrackedStockMaster) {
+        throw new BadRequestException("Cannot verify quarantine disposition without batch/lot stock tracking");
+      }
+      blockedScopes = await db.inventoryTrackedStockMaster.findMany({
+        where: { companyId: input.companyId, itemId: input.itemId, status: "blocked" },
+        select: { warehouseId: true, binId: true, batchNo: true, lotNo: true, expiryDate: true }
+      }).catch((error: unknown) => {
+        if (this.isMissingInventoryTableError(error)) {
+          throw new BadRequestException("Cannot verify quarantine disposition without batch/lot stock tracking");
+        }
+        throw error;
+      });
+    }
+    const sameDate = (left: Date | null, right: Date | null) =>
+      left === null || right === null ? left === right : calendarDayNumber(left) === calendarDayNumber(right);
+    const isBlocked = (layer: any) => blockedScopes.some((scope) =>
+      (scope.warehouseId ?? null) === (layer.warehouseId ?? null)
+      && (scope.binId ?? null) === (layer.binId ?? null)
+      && (scope.batchNo ?? null) === (layer.batchNo ?? null)
+      && (scope.lotNo ?? null) === (layer.lotNo ?? null)
+      && sameDate(scope.expiryDate ?? null, layer.expiryDate ?? null)
+    );
+    const eligibleLayers = layers.filter((layer: any) => {
+      const expired = Boolean(input.excludeExpired && layer.expiryDate && calendarDayNumber(layer.expiryDate) < calendarDayNumber(issueDate));
+      return !expired && !(input.excludeBlocked && isBlocked(layer));
+    });
+
     if (!layers.length) {
+      if (input.excludeExpired || input.excludeBlocked) {
+        throw new BadRequestException("Cannot verify expiry and quarantine eligibility without inventory layers");
+      }
       const fallback = await this.fallbackAverageCost(tx, input.companyId, input.itemId, input);
       if (!input.allowNegative) {
         const stock = await tx.stockLedger.aggregate({
@@ -614,18 +667,20 @@ export class InventoryService {
       return { unitCost: fallback, amount: fallback.mul(input.qty), consumedQty: input.qty };
     }
 
-    const totalQty = layers.reduce((sum: Prisma.Decimal, layer: any) => sum.add(layer.remainingQty), new Prisma.Decimal(0));
+    const totalQty = eligibleLayers.reduce((sum: Prisma.Decimal, layer: any) => sum.add(layer.remainingQty), new Prisma.Decimal(0));
     if (totalQty.lt(input.qty) && !input.allowNegative) {
-      throw new BadRequestException("Insufficient stock layers to consume inventory cost");
+      throw new BadRequestException(input.excludeExpired || input.excludeBlocked
+        ? "Insufficient unexpired, non-quarantined stock layers to consume inventory cost"
+        : "Insufficient stock layers to consume inventory cost");
     }
     const weightedCost = totalQty.gt(0)
-      ? layers.reduce((sum: Prisma.Decimal, layer: any) => sum.add(layer.remainingQty.mul(layer.unitCost)), new Prisma.Decimal(0)).div(totalQty)
+      ? eligibleLayers.reduce((sum: Prisma.Decimal, layer: any) => sum.add(layer.remainingQty.mul(layer.unitCost)), new Prisma.Decimal(0)).div(totalQty)
       : new Prisma.Decimal(0);
 
     let remaining = input.qty;
     let amount = new Prisma.Decimal(0);
     let consumedQty = new Prisma.Decimal(0);
-    for (const layer of layers) {
+    for (const layer of eligibleLayers) {
       if (remaining.lte(0)) break;
       const take = layer.remainingQty.gte(remaining) ? remaining : layer.remainingQty;
       const cost = input.costingMethod === "fifo" ? layer.unitCost : weightedCost;
@@ -2502,13 +2557,28 @@ export class InventoryService {
       if (this.isMissingInventoryTableError(error)) return [];
       throw error;
     });
+    const priorRows = await db.inventoryTrackedStockMaster.findMany({
+      where: { companyId, itemId },
+      select: {
+        warehouseId: true, binId: true, batchNo: true, lotNo: true, expiryDate: true,
+        expiryDateBs: true, status: true, firstReceivedAt: true, lastMovementAt: true, unitCost: true
+      }
+    }).catch((error: unknown) => {
+      if (this.isMissingInventoryTableError(error)) return [];
+      throw error;
+    });
+    const blockedKeys = new Set(priorRows.filter((row: any) => row.status === "blocked").map(trackedLayerKey));
+    const companyDelegate = (tx as any).company;
+    const company = companyDelegate?.findUnique
+      ? await companyDelegate.findUnique({ where: { id: companyId }, select: { timezone: true } })
+      : null;
+    const today = companyLocalDate(company?.timezone || "UTC");
     await db.inventoryTrackedStockMaster.deleteMany({ where: { companyId, itemId } }).catch((error: unknown) => {
       if (this.isMissingInventoryTableError(error)) return null;
       throw error;
     });
-    if (!layers.length) return;
-    await db.inventoryTrackedStockMaster.createMany({
-      data: layers.map((layer: any) => ({
+    const layerKeys = new Set(layers.map(trackedLayerKey));
+    const refreshedRows = layers.map((layer: any) => ({
         companyId,
         itemId,
         warehouseId: layer.warehouseId ?? null,
@@ -2522,8 +2592,30 @@ export class InventoryService {
         currentQty: layer._sum.remainingQty ?? new Prisma.Decimal(0),
         unitCost: layer._avg.unitCost ?? new Prisma.Decimal(0),
         value: layer._sum.totalCost ?? new Prisma.Decimal(0),
-        status: layer.expiryDate && layer.expiryDate < new Date() ? "expired" : "active"
-      }))
+        status: blockedKeys.has(trackedLayerKey(layer))
+          ? "blocked"
+          : layer.expiryDate && calendarDayNumber(layer.expiryDate) < calendarDayNumber(today) ? "expired" : "active"
+      }));
+    const blockedTombstones = priorRows
+      .filter((row: any) => row.status === "blocked" && !layerKeys.has(trackedLayerKey(row)))
+      .map((row: any) => ({
+        companyId,
+        itemId,
+        warehouseId: row.warehouseId ?? null,
+        binId: row.binId ?? null,
+        batchNo: row.batchNo ?? null,
+        lotNo: row.lotNo ?? null,
+        expiryDate: row.expiryDate ?? null,
+        expiryDateBs: row.expiryDateBs ?? null,
+        firstReceivedAt: row.firstReceivedAt ?? null,
+        lastMovementAt: row.lastMovementAt ?? null,
+        currentQty: new Prisma.Decimal(0),
+        unitCost: row.unitCost ?? new Prisma.Decimal(0),
+        value: new Prisma.Decimal(0),
+        status: "blocked"
+      }));
+    if (refreshedRows.length || blockedTombstones.length) await db.inventoryTrackedStockMaster.createMany({
+      data: [...refreshedRows, ...blockedTombstones]
     }).catch((error: unknown) => {
       if (this.isMissingInventoryTableError(error)) return null;
       throw error;
@@ -3015,7 +3107,10 @@ export class InventoryService {
           binId: movement.binId,
           batchNo: line.batchNo || null,
           lotNo: line.lotNo || null,
-          expiryDate: line.expiryDate || null
+          expiryDate: line.expiryDate || null,
+          excludeExpired: item.tracksExpiry === true || Boolean(line.expiryDate),
+          excludeBlocked: item.tracksBatch === true || item.tracksLot === true || item.tracksExpiry === true,
+          movementDate: resolved.date
         });
         const ledger = await tx.stockLedger.create({
           data: {
@@ -3083,6 +3178,45 @@ export class InventoryService {
         postedLines.push(savedLine);
       }
       return { ok: true, dispatchId: dispatch.id, lines: postedLines };
+    });
+  }
+
+  async setBatchLotDisposition(
+    user: AuthUser,
+    input: {
+      itemId: string;
+      warehouseId: string | null;
+      binId: string | null;
+      batchNo: string | null;
+      lotNo: string | null;
+      expiryDate: Date | null;
+      status: "active" | "blocked";
+    }
+  ) {
+    const db = this.prisma as any;
+    if (!db.inventoryTrackedStockMaster || !db.inventoryLayer) {
+      throw new BadRequestException("Run the inventory tracking migration before changing batch/lot disposition");
+    }
+    return this.prisma.$transaction(async (tx) => {
+      await lockCompanyPosting(tx, user.companyId);
+      await this.refreshTrackedStockMaster(tx, user.companyId, input.itemId);
+      const txDb = tx as any;
+      const row = await txDb.inventoryTrackedStockMaster.findFirst({
+        where: {
+          companyId: user.companyId,
+          itemId: input.itemId,
+          warehouseId: input.warehouseId,
+          binId: input.binId,
+          batchNo: input.batchNo,
+          lotNo: input.lotNo,
+          expiryDate: input.expiryDate
+        }
+      });
+      if (!row) throw new NotFoundException("Tracked batch/lot stock not found");
+      const company = await tx.company.findUnique({ where: { id: user.companyId }, select: { timezone: true } });
+      const expired = row.expiryDate && calendarDayNumber(row.expiryDate) < calendarDayNumber(companyLocalDate(company?.timezone || "UTC"));
+      const status = input.status === "blocked" ? "blocked" : expired ? "expired" : "active";
+      return txDb.inventoryTrackedStockMaster.update({ where: { id: row.id }, data: { status } });
     });
   }
 
@@ -3414,6 +3548,39 @@ export class InventoryService {
         reopenedByUserId: user.sub,
         reopenedAt: new Date()
       }
+    });
+  }
+
+  async setSerialDisposition(user: AuthUser, id: string, status: "available" | "quarantined") {
+    return this.prisma.$transaction(async (tx) => {
+      await lockCompanyPosting(tx, user.companyId);
+      const serial = await tx.serialNumber.findFirst({
+        where: { id, companyId: user.companyId },
+        select: { id: true, itemId: true, serialNo: true, status: true, warehouseId: true, binId: true }
+      });
+      if (!serial) throw new NotFoundException("Serial number not found");
+      if (serial.status !== "available" && serial.status !== "quarantined") {
+        throw new ConflictException("Only available or quarantined serial numbers can change custody disposition");
+      }
+      if (serial.status === status) return serial;
+      const company = await tx.company.findUnique({ where: { id: user.companyId }, select: { timezone: true } });
+      const changed = await tx.serialNumber.updateMany({
+        where: { id, companyId: user.companyId, status: serial.status },
+        data: { status }
+      });
+      if (changed.count !== 1) throw new ConflictException("Serial disposition changed concurrently");
+      await this.recordSerialMovements(tx, {
+        companyId: user.companyId,
+        itemId: serial.itemId,
+        serials: [serial],
+        movementType: status === "quarantined" ? "quarantine" : "quarantine_release",
+        statusTo: status,
+        movementDate: companyLocalDate(company?.timezone || "UTC")
+      });
+      return tx.serialNumber.findFirst({
+        where: { id, companyId: user.companyId },
+        select: { id: true, itemId: true, serialNo: true, status: true, warehouseId: true, binId: true }
+      });
     });
   }
 

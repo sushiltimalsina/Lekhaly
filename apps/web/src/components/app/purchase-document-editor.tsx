@@ -87,7 +87,6 @@ const PurchaseAccentContext = React.createContext(purchaseAccent.invoice);
 function datePart(value?: string | Date | null) {
     return typeof value === "string" ? value.split("T")[0] : value?.toISOString().slice(0, 10) ?? "";
 }
-
 function assertImportedGoodsHs(lines: Array<{ itemId?: string }>, items: ItemRecord[]) {
     const missingIndex = lines.findIndex((line) => {
         const item = items.find((candidate) => candidate.id === line.itemId);
@@ -2492,4 +2491,3 @@ function PurchaseDocumentContent({ mode }: { mode: PurchaseDocumentMode }) {
         </div>
     );
 }
-

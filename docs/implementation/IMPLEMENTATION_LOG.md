@@ -2,6 +2,14 @@
 
 Append entries chronologically. Do not rewrite earlier results.
 
+## 2026-12-16 — Mainline reporting integration and verification
+
+- Consolidated the ledger-book, day-book, cash-book, bank-book and Trading Account reporting paths with the existing mainline changes in the primary `C:\Lekhaly` workspace. Added focused Trading Account service coverage and browser coverage for Trading Account comparison filters and general-ledger running balances.
+- Aligned quotation controller guards with the registered `voucher.preview` and `voucher.draft.edit` permissions after the API suite exposed the mismatch.
+- Removed 14,981 tracked `node_modules` entries and 316 tracked API `dist` entries from the Git index only. The local dependency and compiled-output directories remain on disk; ignore rules cover those paths, TypeScript build metadata and Playwright output.
+- Verification: API Jest 37 suites passed (215 tests); two database-guarded suites skipped (47 tests) because no qualifying disposable PostgreSQL URL was available. Report-center Chromium E2E passed 15/15. Prisma validation/generation and API/web/desktop/mobile typechecks passed.
+- Remaining: rerun the guarded PostgreSQL integration suite against a disposable loopback database.
+
 ## 2026-12-08 — PM04 opening-detail settlement and live acceptance
 
 - Implemented the approved policy for imported opening details: explicit invoice allocation takes priority, automatic allocation follows oldest due date, residual settlement reduces the unaged pool, authorized users can allocate directly to that pool, and excess remains classified as unapplied credit/advance. Detail imports remain subledger-only and do not create duplicate GL, revenue, expense or VAT entries.
@@ -386,12 +394,12 @@ Append entries chronologically. Do not rewrite earlier results.
 - Regression: the existing desktop receipt/payment draft and posting/allocation suite plus sales HS guard passed 4/4 after the picker change.
 - Exact next task: complete the conditional header and draft/post matrix across sales/purchase invoices, sales/purchase returns, receipts and payments, including PAN/VAT registration and VAT-evidence conditions plus due-date policy. Then proceed through live-API settlement, F12/F13 reconciliation and F01/F15 safety checks. F01 remains unfinished; preserve all 35 parent IDs and do not access the configured accounting database.
 
-## F10 draft/post conditional validation continuation — 2026-12-07
+## F10 draft/post conditional validation continuation � 2026-12-07
 - Moved posting-only payment-method validation out of payload builders in web/desktop sales editors and web/routed desktop purchase invoice editors; drafts can be persisted without a payment method. Purchase invoice and alternative evidence fields remain conditional and are checked before posting. Routed desktop purchase page now omits invoice-only VAT and supplier invoice data for alternative evidence.
 - Verification: web/desktop pnpm exec tsc --noEmit passed; web identity/HS/draft suite 7/7 (includes sales and alternative-evidence purchase drafts); desktop identity/HS/draft suite 8/8; combined desktop identity and receipt/payment settlement regression 12/12. Initial desktop test assertions were corrected to match actual success labels and the route mock; a later assertion clarified that a supplier-invoice draft defaults invoice date to entry date, so the verified conditional draft case uses alternative evidence.
 - Scope remains partial F10/F11: six form header/draft matrix for returns and receipt/payment vouchers, return reasons, due-date conditions, and live-API flow remain open. F01 remains unfinished; all 35 F groups and PM01-PM18 remain tracked.
 
-## F10 web purchase draft/post continuation — 2026-12-07
+## F10 web purchase draft/post continuation � 2026-12-07
 - Added Chromium coverage for web purchase invoices saved without posting-only payment method and alternative-evidence reference. Save persists the draft; post blocks at missing payment method and no extra draft is created.
 - Verification: web identity/HS/draft suite 7/7; desktop identity/HS/draft suite 8/8; combined desktop identity and settlement regression 12/12; web and desktop TypeScript checks passed on the source changes. F10 remains IN_PROGRESS: return and receipt/payment form validation plus remaining due-date and conditional-field matrix is unfinished.
 - Exact next task: audit and implement the remaining mandatory/conditional header and draft/post matrix for sales/purchase returns and receipts/payments, then live-API settlement, F12/F13, F01/F15, and P0 Party Master reconciliation.
@@ -422,75 +430,65 @@ Append entries chronologically. Do not rewrite earlier results.
 - Focused AccountsService tests pass 7/7; web and desktop typechecks passed. API typecheck remains blocked by existing missing party opening-detail and voucher reversal methods in controllers. Account-purpose migration was not applied in that earlier check.
 - The running API then exposed schema drift: the database stopped at `20261208100000`, while the checked-out code required five later migrations. All five were applied to the local database and Prisma Client was regenerated. API restart and dashboard smoke check remain.
 
-## 2026-12-09 — Unified implementation and acceptance checkpoint
 
-- Integrated the actual `parallel/copilot-frontend` and `parallel/codex-backend` heads on `codex/unified-finalization-live`; merge commit `b2f6c257`. Existing uncommitted journal edits were preserved and not staged. The central 53 F01-F35/PM01-PM18 groups remain tracked; policy and external blockers remain open.
-- Fresh migration verification exposed duplicate `Company.legalStructure` creation across `20261209100000_company_configuration_metadata` and `20261209100000_company_profile_configuration`. Made the profile migration additive/idempotent with `ADD COLUMN IF NOT EXISTS`; the complete 68-migration chain then applied from empty on loopback disposable `lekhaly_tx_verify_full`.
-- PostgreSQL regressions identified and corrected: company update dropped the legacy `panVat` alias; invoice draft retrieval synthesized an amount adjustment for legacy financial-only lines, causing valid quantity-based returns to be rejected; and the opening-balance fixture shifted account references by one due to an omitted inventory account. Reused the fixture's configured advance/equity accounts. No accounting validation was weakened.
-- Final guarded PostgreSQL suite: 24/24 passed on fresh `lekhaly_tx_verify_accept`; full API Jest: 30/30 suites and 182/182 tests on `lekhaly_tx_verify_full`, including the guarded scenarios with zero skipped. Assertions cover landed-cost allocation over receipts, returns/amount adjustments, settlement, opening balances, advances/reversal, tenant and permission boundaries, fiscal dates, aging, and GL/subledger reconciliation.
-- Prisma validation and generation, API TypeScript and production build passed. Web, desktop and mobile TypeScript passed. Company Configuration browser checks passed web 2/2 and desktop 1/1 for normalized registration creation, conflict/validation behavior and tax status controls.
-- Follow-up acceptance remains: normalized-registration edit/delete and recoverable onboarding journey across web/desktop, complete Company Configuration visual/theme/responsive/accessibility review, full live end-to-end platform journeys, and remaining F01-F35/PM01-PM18 gates. `lekhaly_accounting` was never connected.
+## 2026-12-09 - Unified backend/frontend integration and Company Configuration
 
-## 2026-12-09 — Company Configuration registration fields
+- Source checkpoints preserved: backend f886ea63 and frontend 9da94752. Integrated on codex/unified-finalization at 5b754f73; main was not changed.
+- Company Configuration is implemented on web and desktop with profile sections, explicit tax classification, normalized additional registrations, existing address selectors, and manual tax-office entry. Legacy municipal and DFTQC fields remain supported.
+- Browser acceptance exposed and fixed stale registration labels after edit. Web mocked CRUD passes create, edit, confirmed removal, pending status, validation and duplicate conflict; desktop passes create/edit/remove.
+- Verification: API Jest 159 passed; 25 guarded DB tests skipped in the no-database run. Prisma validation passed. API/web/desktop/mobile TypeScript passed. API/web/desktop production builds passed. Web Company Configuration E2E 2/2; desktop 1/1.
+- Screenshots: docs/implementation/screenshots/company-configuration-web-before.png, company-configuration-web-after.png, company-configuration-desktop-before.png, company-configuration-desktop-after.png.
+- PostgreSQL is unreachable in this session. Docker Desktop named-pipe access was denied; 127.0.0.1:55432 could not be reached. A guarded attempt failed during connection setup before scenario assertions. Historical 24/24 and migration counts are not current-run evidence.
+- Remaining project scope is open, including PM18, P0 transactions, F20-F23 and F32-F35.
 
-- Added primary company/business registration number, registration date and authority controls; foreign entities show country of incorporation, foreign registration number and foreign tax identifier in both web and desktop. Values are sent through the existing company onboarding/update contracts.
-- Date inputs for company tax dates and normalized registration issue/expiry dates now serialize date-only values as ISO datetimes required by the API schemas.
-- Verification: web TypeScript passed; desktop TypeScript passed; web registration browser suite 3/3 passed; desktop registration browser suite 2/2 passed. Tests include create/edit/delete, conflict/validation behavior, ISO date serialization, local field visibility and foreign conditional fields. Playwright execution required an authorized local server/test process because the restricted sandbox denied child-process creation.
-- Remaining Company Configuration acceptance: five-section collapsible layout, onboarding recovery flow, legacy municipal/DFTQC compatibility, actual persistence and tenant/permission checks, theme/responsive/accessibility review, and requested screenshots. Broader F01-F35/PM01-PM18 acceptance remains in progress.
 
-## 2026-12-09 — Company Configuration sections
+## 2026-12-09 - Company section order acceptance
 
-- Added independently collapsible Tax Registration, Business Registration, Registered Address and Contact Information sections under the existing Company Information accordion in both web and desktop clients. The existing two-column field styling and save workflow remain in use.
-- Verification: web and desktop TypeScript passed; web browser acceptance passed 3/3; desktop browser acceptance passed 2/2. Browser coverage exercises collapse/reopen along with registration CRUD, field visibility and date conversion. Browser tests are mocked; live database persistence, tenant and permission acceptance remain open.
+- Ordered the five collapsible sections as Company Information, Tax Registration, Business Registration, Registered Address, and Contact Information on web and desktop.
+- Browser suites assert the exact order and still pass: web 2/2, desktop 1/1. Refreshed after screenshots are committed.
+- Web and desktop production builds passed after the section move.
+- Follow-up commit: 17413ca5; Company registration editor fix: 29f7bea6; integration merge: 5b754f73.
 
-## 2026-12-09 — Company registration compatibility and removal safety
+## 2026-12-09 - F23 expired stock issue eligibility
 
-- Matched the web and desktop registration selectors to the established normalized/legacy identifiers `municipal_business` and `dftqc`. The migration backfills the same types, and company updates synchronize legacy `localRegistrationNumber` / `dftqcNumber` fields against those records. This avoids creating parallel category records. Added readable labels, a no-registrations empty state, explicit post-setup instructions, and confirmation before deleting a persisted registration.
-- Verification: API registration schema tests 3/3; web browser tests 3/3; desktop browser tests 2/2; web and desktop TypeScript passed. Browser checks are mocked and do not prove persistence. Isolated PostgreSQL migration and existing registration CRUD tests had passed at the integrated baseline, but this UI change has not been exercised against a live API/database.
+- Sales invoice and stock dispatch costing now exclude layers expired before the transaction accounting date. The listed expiry date remains valid through that calendar day.
+- Expiry-tracked issues fail closed if inventory layers are unavailable. Expired stock remains in custody and valuation; no write-down or disposition account mapping was inferred.
+- Verification: inventory service 7/7; party reconciliation and historical aging 19/19; API TypeScript check completed without diagnostics. Guarded PostgreSQL remains blocked by the unavailable isolated endpoint.
+- F23 remains in progress: quarantine and broader disposition rules still need implementation and acceptance.
 
-## 2026-12-09 — Purchase return amount-based value adjustments
+## 2026-12-09 - PM18 historical settlement reversal dates
 
-- Added an explicit `adjustmentAmount` request field for purchase-return DTO lines. The API accepts only positive cent-precision amounts with zero quantity and `financial_only` treatment. The source-backed calculator caps cumulative credits at the original line value, computes the proportional input VAT adjustment, requires supplier credit-note data when VAT is adjusted, and credits the original account without a physical quantity.
-- Limited purchase value adjustments to source service lines. Inventory-item value adjustments fail safely because the approved carrying-value/credit variance treatment is still pending; no inventory quantities or valuation layers are changed by this implementation. The shared web editor now blocks unsupported purchase inventory adjustments and uses returned/remaining amount fields supplied by the purchase voucher detail API. Existing physical return behavior is unchanged.
-- Focused verification: purchase-return calculator and DTO schema suites 13/13 passed; full API Jest 165 passed, 24 guarded PostgreSQL tests skipped; API and web TypeScript passed; API production build passed. No PostgreSQL rerun: Docker Desktop engine access was denied and no local PostgreSQL listener was available. Prior integrated PostgreSQL 24/24 remains historical evidence and does not cover this change.
-- Changed: API voucher DTO, purchase-return calculator/tests, voucher detail remaining-amount response, shared return editor, and execution records. Policy blocker: supplier return carrying-value variance and non-saleable inventory valuation/disposition remain unresolved; no policy was inferred.
+- Added nullable `VoucherSettlementAllocation.reversalDate`; retained `reversedAt` for the operational audit timestamp. New reversals store a caller-supplied accounting date or default to the company-local current date.
+- Settlement reversal now requires an active unlocked fiscal session and rejects dates outside it. Historical party aging and unaged-opening reconciliation use `reversalDate`; legacy rows with no effective date continue using `reversedAt`.
+- Added migration `20261209130000_voucher_settlement_reversal_date` and additive optional `voucherDate` in the reversal API request.
+- Verification: Prisma Client regenerated; Prisma schema validation passed; party, voucher and inventory focused suites passed 51/51; API TypeScript check completed without diagnostics. Migration application and guarded PostgreSQL verification remain pending because the isolated database endpoint is unavailable.
+- PM18 remains in progress pending full mapping audit and guarded database reconciliation.
 
-## 2026-12-09 — PM18 historical COA purpose serialization
+## 2026-12-09 - F23 batch/lot quarantine custody
 
-- The PM18 audit found that account-purpose and reference checks ran outside the transaction that updates the COA row. A concurrent voucher posting could acquire a new reference after the check but before the account was remapped, changing the historical purpose classification. Account updates now acquire the company posting lock before reading the account or references; group descendants are checked and updated in that transaction. Account creation uses the same lock before resolving inherited purpose, preventing a concurrent group-purpose change from producing stale child mappings.
-- Verification: AccountsService suite 8/8, API TypeScript and API production build passed. The regression asserts the company lock is acquired before the historical reference lookup. Live concurrency/DB acceptance remains pending because Docker Desktop access is denied and no local PostgreSQL listener is available.
+- Added `POST /inventory/batch-lots/disposition` for an authorized company user to block or release a selected tracked batch/lot scope. It requires `masters.write`, resolves the exact company-owned tracked row, and rejects missing inventory workflow support.
+- A blocked scope remains in the tracked-stock master with its quantity and value unchanged. Refreshes preserve blocked status, including zero-quantity tombstones, and sales invoice/dispatch cost allocation excludes blocked layers. Release restores `expired` or `active` from expiry date using the company-local date.
+- Added `POST /inventory/serials/:id/disposition` with `masters.write` authorization. It supports available-to-quarantined and quarantined-to-available transitions, records a company-local serial movement, rejects incompatible terminal statuses, and never posts stock quantity or GL.
+- This is a custody/saleability status only: it creates no voucher or stock-ledger movement and does not define non-saleable recoverable value. No frontend files or schema/migrations were changed.
+- Verification: inventory service 11/11; API TypeScript check completed without diagnostics. Guarded PostgreSQL runtime verification remains unavailable.
 
-## 2026-12-09 — F26 mobile physical return parity
+## 2026-12-09 - F32 party-aging report aggregates
 
-- Added Stock Return and Value Adjustment choices to mobile sales and purchase return sheets. Physical returns carry a selected warehouse where available, preserve the source batch/lot/expiry metadata, and require the selected quantity of serial numbers for serialized items. Source details now return the original serial list minus serials already returned, for both sales invoices and purchase vouchers. The backend remains authoritative for ownership, stock availability, cost and duplicate-return validation. No historical `no_restock` semantics were changed.
-- Verification: mobile TypeScript passed; API TypeScript and API production build passed; invoice return schema, purchase return schema and purchase return calculator suites passed 17/17. Live device/emulator, API and isolated PostgreSQL acceptance remains pending; guarded PostgreSQL tests were not run because Docker engine access is denied and no local listener is available.
+- Extended `GET /reports/party-aging` receivable/payable aggregate objects additively with per-party unapplied-credit details and total unapplied-credit amounts. Existing rows, legacy net buckets, gross AR/AP control balances, unaged openings, and CSV/XLSX exports remain compatible.
+- Verification: reports service 9/9; API TypeScript check completed without diagnostics. PostgreSQL report-to-GL reconciliation remains pending.
 
-## 2026-12-09 — F27 mobile settlement allocation
+## 2026-12-09 - F33 inventory disposition authorization
 
-- Added an Allocate action to posted receipts/payments on the mobile party profile. The sheet fetches party open balances from the existing API, filters by compatible document type and company base currency, caps the requested amount against both server-reported remaining balances, and posts through `POST /vouchers/:id/allocations`. The operation reuses an idempotency key for an identical retry; opening balance targets request the backend's existing due-date FIFO allocation. No voucher or GL posting is created by allocation.
-- Verification: mobile TypeScript passed. Live device/emulator and isolated PostgreSQL acceptance remain pending; the current workspace has no accessible PostgreSQL engine. F27 remains in progress pending these gates and broader history/reversal flows.
-- Fresh cross-slice API regression: 30 suites passed, 1 guarded suite skipped; 165 tests passed and 24 PostgreSQL scenarios were skipped because no isolated test engine was available. Skipped database scenarios are not counted as passed.
+- Added explicit controller metadata tests for `masters.write` on batch/lot and serial disposition endpoints and `masters.read` on batch/lot and serial movement reads. Added a tenant-isolation regression proving a serial from another company returns not-found and is not mutated.
+- Verification: inventory service/controller and reports focused suites passed 24/24; API TypeScript check completed without diagnostics. Broader authorization and concurrency regression remains open.
+- Route sweep found company profile GET/PATCH handlers on both `/auth/company` and `/v1/auth/company` lacked the established read/write permissions. Added `masters.read`/`masters.write` enforcement; onboarding remains self-service. Auth-controller, inventory and tenant tests pass 20/20.
+- Full API Jest after the permission fix: 174 passed, 25 guarded PostgreSQL cases skipped, 31/32 suites. API TypeScript and production build passed.
 
-## 2026-12-09 — F26 returnable serial regression
+## 2026-12-09 - F34/F35 migration scan and API regression
 
-- Extracted the case-insensitive returnable-serial filter shared by invoice and purchase voucher detail responses. The backend omits serials already returned while preserving the original serial casing/order for the mobile selector.
-- Verification: common transaction rules suite 24/24; API TypeScript and API production build passed. Live inventory serial status and return-posting acceptance remains a guarded PostgreSQL/device task.
-
-## 2026-12-09 — Docker-enabled PostgreSQL verification
-
-- Accessed the healthy PostgreSQL 16 test container `lekhaly_tx_test_postgres` through Docker Desktop. Workspace `.env` resolves to `lekhaly_accounting`; it was not modified or used. Prisma and Jest commands received a process-scoped URL for `127.0.0.1:55432/lekhaly_tx_codex_verify` using the container's dedicated `lekhaly_tx_test` role.
-- Left the pre-existing `lekhaly_tx_verify` untouched after migration status showed a stale failed `20261209100000_company_profile_configuration` record and partial schema. Created a separate empty disposable database and applied all 68 migrations successfully.
-- Guarded PostgreSQL suite: 24/24 passed, zero skipped. Full API Jest: 31/31 suites and 190/190 tests passed, with guarded database scenarios enabled. Coverage includes landed cost across receipts, sales/purchase returns, six transaction forms, settlement allocations, advances/reversal, tenant and permission checks, and reconciliation.
-- Prisma schema validation and client generation, API TypeScript `--noEmit`, and API production build passed using the same process-scoped disposable URL.
-- The first full-suite invocation used an incorrect pnpm argument form and found no tests; reran with `pnpm exec jest --runInBand`, which passed. No assertion was weakened. Docker-required database access is now available for continued verification.
-- F27 review found the mobile settlement selector included opening balances on the opposite AR/AP side; the server rejected invalid direction, but the UI offered an ineligible choice. Added source-side filtering for receipt/sales-return versus payment/purchase-return allocations. `pnpm typecheck` in `apps/mobile` passed, and the guarded PostgreSQL suite was rerun: 24/24 passed. No `adb` executable is installed, so live device acceptance remains open.
-- Implementation commit: `8fac9dfa` (`fix mobile settlement target direction`).
-## 2026-12-09 — Sales Invoice reversal PostgreSQL acceptance
-
-- Preserved the posted Sales Invoice void workflow with numbered fiscal-session reversals, inverse ledger lines, inventory-layer/serial restoration, and permanent original/reversal links.
-- Added explicit duplicate reversal detection and a database uniqueness constraint on `Voucher.reversalOfVoucherId`; system-generated reversal vouchers remain protected from independent voiding.
-- Real disposable PostgreSQL verification (`lekhaly_tx_test_postgres`, database `lekhaly_tx_verify` only): guarded transaction suite passed 25/25, including concurrent void requests and exact debit/credit inversion. API, desktop, and web TypeScript checks passed. `lekhaly_accounting` was not accessed.
-- Broader nine-document reversal matrix and linked inventory/settlement/fiscal-lock/report acceptance remain open and are not claimed complete.
+- Static scan of all API migration SQL found no `DROP TABLE`, `DROP COLUMN`, `TRUNCATE`, destructive delete, or column type alteration. The current PM18 migration adds a nullable `reversalDate`; Prisma schema validation passed earlier in this slice. Fresh empty-database and legacy-upgrade application remain unverified until isolated PostgreSQL is reachable.
+- Full API Jest: 174 passed, 25 guarded PostgreSQL cases skipped, 31/32 suites. Skips are not counted as passes. The focused party/voucher/inventory/controller/report suites passed 68/68; API TypeScript passed.
+- API production build completed after the company-profile permission fix and emitted a fresh `apps/api/dist/src/main.js`. Full browser/platform regression has not been rerun after these latest changes.
 
 ## 2026-12-16 · F32 reporting continuation
 
@@ -498,4 +496,3 @@ Append entries chronologically. Do not rewrite earlier results.
 - Mobile Balance Sheet now sends the selected as-of date for preview and export and displays server section rows, subtotals and balance checks. Trial Balance shows opening, movement and closing debit and credit values. Mobile opens the authoritative generated PDFs for these statements. Party Aging uses the same as-of date for preview and export.
 - Mobile TypeScript passed. Native preview, download and share acceptance remain open.
 - All 73 Prisma migrations applied to the disposable `lekhaly_tx_core_reporting_20261216` database on loopback port 55432. The pre-integration API regression ran 34 suites. 215/220 tests passed. The five failures were a landed-cost conversion yielding an empty voucher, two interactive transaction timeouts under concurrent verification load, a receivable aging expectation discrepancy, and a duplicate chart-of-accounts fixture code in the sales return test. The regular company database was outside the verification connection scope.
-

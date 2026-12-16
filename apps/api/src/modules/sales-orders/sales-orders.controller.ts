@@ -3,7 +3,11 @@ import { Audit } from "../../common/audit/audit.decorator";
 import { CurrentUser, RequirePerm } from "../../common/auth/auth.decorator";
 import { ZodValidationPipe } from "../../common/zod/zod.pipe";
 import type { AuthUser } from "../../common/auth/auth.types";
-import { SalesOrderListQuerySchema, SaveSalesOrderSchema, UpdateSalesOrderDraftSchema } from "./dto/sales-order.schemas";
+import {
+    SalesOrderListQuerySchema,
+    SaveSalesOrderSchema,
+    UpdateSalesOrderDraftSchema
+} from "./dto/sales-order.schemas";
 import { SalesOrdersService } from "./sales-orders.service";
 
 @Controller("/sales-orders")

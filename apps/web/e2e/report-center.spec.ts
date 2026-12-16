@@ -310,3 +310,84 @@ test("tax summary exposes API errors and retries successfully", async ({ page })
   await expect(page.getByText("9", { exact: true })).toBeVisible();
   await expect(page.locator("section[role='alert']")).toHaveCount(0);
 });
+
+test("trading account shows server totals and applies comparison filters", async ({ page }) => {
+  const requestedUrls: string[] = [];
+  await page.route("**/v1/reports/trading-account**", (route) => {
+    requestedUrls.push(route.request().url());
+    const compare = new URL(route.request().url()).searchParams.get("compare") === "true";
+    return route.fulfill({
+      json: {
+        companyName: "Reports E2E",
+        currency: "NPR",
+        period: { from: "2026-07-01", to: "2026-07-31" },
+        totals: {
+          grossSales: "100.00", salesReturns: "10.00", salesAdjustments: "5.00",
+          netSales: "85.00", costOfSales: "40.00", grossProfit: "45.00", grossMarginPercent: "52.94",
+        },
+        rows: [{
+          accountId: "sales-account", accountCode: "4000", name: "Sales",
+          group: "grossSales", amount: "100.00",
+        }],
+        comparison: compare ? {
+          period: { from: "2026-06-01", to: "2026-06-30" },
+          totals: {
+            grossSales: "80.00", salesReturns: "0.00", salesAdjustments: "0.00",
+            netSales: "80.00", costOfSales: "30.00", grossProfit: "50.00", grossMarginPercent: "62.50",
+          },
+          rows: [],
+        } : null,
+      },
+    });
+  });
+  await page.goto("/reports/trading-account", { waitUntil: "domcontentloaded" });
+  await expect(page.getByRole("heading", { name: "Trading Account" })).toBeVisible();
+  await expect.poll(() => requestedUrls.length).toBe(1);
+  await expect(page.getByText("NPR 45.00")).toBeVisible({ timeout: 15000 });
+  await expect(page.getByText("52.94%")).toBeVisible({ timeout: 15000 });
+
+  await page.getByRole("textbox", { name: "From", exact: true }).fill("2026-07-01");
+  await page.getByRole("textbox", { name: "To", exact: true }).fill("2026-07-31");
+  await page.getByRole("checkbox", { name: "Compare period" }).check();
+  await page.getByRole("button", { name: "Apply filters" }).click();
+  await expect.poll(() => requestedUrls.length).toBe(2);
+  const query = new URL(requestedUrls[1]).searchParams;
+  expect(query.get("from")).toBe("2026-07-01");
+  expect(query.get("to")).toBe("2026-07-31");
+  expect(query.get("compare")).toBe("true");
+  await expect(page.getByText("2026-06-01 to 2026-06-30")).toBeVisible();
+});
+
+test("general ledger displays server-returned running balances", async ({ page }) => {
+  const requestedUrls: string[] = [];
+  await page.route("**/v1/reports/ledger-books/general**", (route) => {
+    requestedUrls.push(route.request().url());
+    return route.fulfill({
+      json: {
+        book: "general",
+        metadata: { companyName: "Reports E2E", currency: "NPR", timezone: "Asia/Kathmandu", from: null, to: null },
+        rows: [{
+          id: "ledger-line-1",
+          account: { code: "1010", name: "Main Cash" },
+          debit: "100.00",
+          credit: "25.00",
+          runningBalance: "75.00",
+          party: { name: "Example Customer" },
+          source: {
+            id: "voucher-1", voucherNumber: "JV-2026-1", voucherType: "journal",
+            accountingDate: "2026-07-02", status: "posted", partyName: "Example Customer",
+            reversalOfVoucherId: null,
+          },
+        }],
+        totals: { openingBalance: "0.00", debit: "100.00", credit: "25.00", closingBalance: "75.00" },
+        pagination: { page: 1, pageSize: 50, total: 1 },
+      },
+    });
+  });
+  await page.goto("/reports/general-ledger", { waitUntil: "domcontentloaded" });
+  await expect(page.getByRole("heading", { name: "General Ledger" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "JV-2026-1" })).toBeVisible();
+  await expect(page.getByText("Main Cash")).toBeVisible();
+  await expect(page.getByText("75.00").first()).toBeVisible();
+  expect(new URL(requestedUrls[0]).searchParams.get("page")).toBe("1");
+});

@@ -2,7 +2,6 @@ import { BadRequestException, ConflictException, ForbiddenException, Injectable,
 import { JwtService } from "@nestjs/jwt";
 import type { JwtSignOptions } from "@nestjs/jwt";
 import { PrismaService } from "../../common/prisma/prisma.service";
-import { normalizeFiscalYearSuffix } from "../../common/date/nepali-date";
 import { Prisma } from "@prisma/client";
 import { FiscalSessionsService } from "../fiscal-sessions/fiscal-sessions.service";
 import { CoaSeederService } from "../accounts/coa-seeder.service";
@@ -845,7 +844,6 @@ export class AuthService {
             receiptPrefix: "RV",
             paymentPrefix: "PV",
             journalPrefix: "JV",
-            reversalPrefix: "REV",
             invoiceSuffix: "80/81",
             purchaseSuffix: "80/81",
             salesReturnSuffix: "80/81",
@@ -856,7 +854,6 @@ export class AuthService {
             receiptSuffix: "80/81",
             paymentSuffix: "80/81",
             journalSuffix: "80/81",
-            reversalSuffix: "80/81",
             nextInvoiceNumber: 1,
             onboardingCompleted: false,
           }
@@ -946,7 +943,7 @@ export class AuthService {
       select: { companyId: true }
     });
     if (!user) throw new UnauthorizedException();
-    const company: any = await this.prisma.company.findUnique({
+    return this.prisma.company.findUnique({
       where: { id: user.companyId },
       select: {
         id: true,
@@ -965,7 +962,6 @@ export class AuthService {
         receiptPrefix: true,
         paymentPrefix: true,
         journalPrefix: true,
-        reversalPrefix: true,
         invoiceSuffix: true,
         purchaseSuffix: true,
         salesReturnSuffix: true,
@@ -976,7 +972,6 @@ export class AuthService {
         receiptSuffix: true,
         paymentSuffix: true,
         journalSuffix: true,
-        reversalSuffix: true,
         nextInvoiceNumber: true,
         nextPurchaseNumber: true,
         nextSalesReturnNumber: true,
@@ -996,29 +991,21 @@ export class AuthService {
         email: true,
         ownerName: true,
         tradeName: true,
-        legalStructure: true,
-        industry: true,
-        businessActivity: true,
         website: true,
-        registrationDate: true,
+        country: true,
+        legalStructure: true,
+        businessActivity: true,
         businessRegistrationDate: true,
         registrationAuthority: true,
-        country: true,
-        stateRegion: true,
-        city: true,
-        postalCode: true,
-        taxOffice: true,
-        taxOfficeCode: true,
-        taxOfficeCategory: true,
-        taxOfficeName: true,
-        panRegistrationDate: true,
-        vatEffectiveDate: true,
-        registrationApplicationReference: true,
-        taxApplicationReference: true,
         foreignCountryOfIncorp: true,
         foreignRegistrationNumber: true,
         foreignTaxIdentifier: true,
-        additionalRegistrations: true,
+        panRegistrationDate: true,
+        vatEffectiveDate: true,
+        taxApplicationReference: true,
+        taxOfficeCode: true,
+        taxOfficeCategory: true,
+        taxOfficeName: true,
         panNumber: true,
         vatNumber: true,
         panVatNumber: true,
@@ -1037,39 +1024,6 @@ export class AuthService {
         onboardingCompleted: true,
       } as any
     });
-    if (!company) return company;
-    const activePointer = await this.prisma.company.findUnique({ where: { id: user.companyId }, select: { activeFiscalSessionId: true } });
-    const activeSession = activePointer?.activeFiscalSessionId
-      ? await this.prisma.fiscalSession.findUnique({ where: { id: activePointer.activeFiscalSessionId }, select: {
-        startDate: true, endDate: true,
-        nextInvoiceNumber: true, nextPurchaseNumber: true, nextSalesReturnNumber: true, nextPurchaseReturnNumber: true,
-        nextOrderNumber: true, nextQuotationNumber: true, nextPurchaseOrderNumber: true, nextReceiptNumber: true,
-        nextPaymentNumber: true, nextJournalNumber: true, nextContraNumber: true, nextReversalNumber: true
-      } })
-      : null;
-    if (!activeSession) return company;
-    const suffix = (value: string | null | undefined) => normalizeFiscalYearSuffix(value, activeSession.startDate, activeSession.endDate);
-    return {
-      ...company,
-      invoiceSuffix: suffix(company.invoiceSuffix), purchaseSuffix: suffix(company.purchaseSuffix),
-      salesReturnSuffix: suffix(company.salesReturnSuffix), purchaseReturnSuffix: suffix(company.purchaseReturnSuffix),
-      orderSuffix: suffix(company.orderSuffix), quotationSuffix: suffix(company.quotationSuffix),
-      purchaseOrderSuffix: suffix(company.purchaseOrderSuffix), receiptSuffix: suffix(company.receiptSuffix),
-      paymentSuffix: suffix(company.paymentSuffix), journalSuffix: suffix(company.journalSuffix),
-      reversalSuffix: suffix(company.reversalSuffix),
-      nextInvoiceNumber: Math.max(company.nextInvoiceNumber ?? 1, activeSession.nextInvoiceNumber ?? 1),
-      nextPurchaseNumber: Math.max(company.nextPurchaseNumber ?? 1, activeSession.nextPurchaseNumber ?? 1),
-      nextSalesReturnNumber: Math.max(company.nextSalesReturnNumber ?? 1, activeSession.nextSalesReturnNumber ?? 1),
-      nextPurchaseReturnNumber: Math.max(company.nextPurchaseReturnNumber ?? 1, activeSession.nextPurchaseReturnNumber ?? 1),
-      nextOrderNumber: Math.max(company.nextOrderNumber ?? 1, activeSession.nextOrderNumber ?? 1),
-      nextQuotationNumber: Math.max(company.nextQuotationNumber ?? 1, activeSession.nextQuotationNumber ?? 1),
-      nextPurchaseOrderNumber: Math.max(company.nextPurchaseOrderNumber ?? 1, activeSession.nextPurchaseOrderNumber ?? 1),
-      nextReceiptNumber: Math.max(company.nextReceiptNumber ?? 1, activeSession.nextReceiptNumber ?? 1),
-      nextPaymentNumber: Math.max(company.nextPaymentNumber ?? 1, activeSession.nextPaymentNumber ?? 1),
-      nextJournalNumber: Math.max(company.nextJournalNumber ?? 1, activeSession.nextJournalNumber ?? 1),
-      nextContraNumber: Math.max(company.nextContraNumber ?? 1, activeSession.nextContraNumber ?? 1),
-      nextReversalNumber: Math.max(company.nextReversalNumber ?? 1, activeSession.nextReversalNumber ?? 1)
-    };
   }
 
   private async companyIdForRegistration(userId: string) {
@@ -1161,7 +1115,6 @@ export class AuthService {
     receiptPrefix?: string;
     paymentPrefix?: string;
     journalPrefix?: string;
-    reversalPrefix?: string;
     invoiceSuffix?: string;
     purchaseSuffix?: string;
     salesReturnSuffix?: string;
@@ -1172,7 +1125,6 @@ export class AuthService {
     receiptSuffix?: string;
     paymentSuffix?: string;
     journalSuffix?: string;
-    reversalSuffix?: string;
     nextInvoiceNumber?: number;
     nextPurchaseNumber?: number;
     nextSalesReturnNumber?: number;
@@ -1183,7 +1135,6 @@ export class AuthService {
     nextReceiptNumber?: number;
     nextPaymentNumber?: number;
     nextJournalNumber?: number;
-    nextReversalNumber?: number;
     lockDate?: string | null;
     creditLimitAmount?: number;
     printLogo?: boolean;
@@ -1193,29 +1144,21 @@ export class AuthService {
     email?: string | null;
     ownerName?: string | null;
     tradeName?: string | null;
-    legalStructure?: string | null;
-    industry?: string | null;
-    businessActivity?: string | null;
     website?: string | null;
-    registrationDate?: string | null;
+    country?: string | null;
+    legalStructure?: string | null;
+    businessActivity?: string | null;
     businessRegistrationDate?: string | null;
     registrationAuthority?: string | null;
-    country?: string | null;
-    stateRegion?: string | null;
-    city?: string | null;
-    postalCode?: string | null;
-    taxOffice?: string | null;
-    taxOfficeCode?: string | null;
-    taxOfficeCategory?: string | null;
-    taxOfficeName?: string | null;
     foreignCountryOfIncorp?: string | null;
     foreignRegistrationNumber?: string | null;
     foreignTaxIdentifier?: string | null;
     panRegistrationDate?: string | null;
     vatEffectiveDate?: string | null;
-    registrationApplicationReference?: string | null;
     taxApplicationReference?: string | null;
-    additionalRegistrations?: unknown;
+    taxOfficeCode?: string | null;
+    taxOfficeCategory?: string | null;
+    taxOfficeName?: string | null;
     panNumber?: string;
     vatNumber?: string;
     panVatNumber?: string | null;
@@ -1237,45 +1180,14 @@ export class AuthService {
 
     const company = await this.prisma.company.findUnique({ where: { id: user.companyId } });
     if (!company) throw new UnauthorizedException();
-    const nextStatus = dto.taxRegistrationStatus ?? company.taxRegistrationStatus;
-    const nextPan = dto.panNumber === undefined ? company.panNumber : dto.panNumber;
-    // Nepal commonly uses the same taxpayer identifier for PAN and VAT.
-    // Accept the single PAN/VAT value from the UI for VAT-registered companies.
-    const nextVat = dto.vatNumber === undefined ? (nextStatus === "vat_registered" ? (nextPan ?? company.vatNumber) : company.vatNumber) : dto.vatNumber;
     validateRegistrationIdentifiers({
-      status: nextStatus,
-      panNumber: nextPan,
-      vatNumber: nextVat,
+      status: dto.taxRegistrationStatus ?? company.taxRegistrationStatus,
+      panNumber: dto.panNumber === undefined ? company.panNumber : dto.panNumber,
+      vatNumber: dto.vatNumber === undefined ? company.vatNumber : dto.vatNumber,
       label: "Company"
     });
 
     return this.prisma.$transaction(async (tx) => {
-      const activeSession = company.activeFiscalSessionId
-        ? await tx.fiscalSession.findUnique({ where: { id: company.activeFiscalSessionId } })
-        : null;
-      const issued = (companyValue: number, sessionValue?: number | null) => companyValue > 1 || (sessionValue ?? 1) > 1;
-      const series = [
-        ["invoice", "invoicePrefix", "invoiceSuffix", "nextInvoiceNumber"],
-        ["purchase", "purchasePrefix", "purchaseSuffix", "nextPurchaseNumber"],
-        ["sales return", "salesReturnPrefix", "salesReturnSuffix", "nextSalesReturnNumber"],
-        ["purchase return", "purchaseReturnPrefix", "purchaseReturnSuffix", "nextPurchaseReturnNumber"],
-        ["receipt", "receiptPrefix", "receiptSuffix", "nextReceiptNumber"],
-        ["payment", "paymentPrefix", "paymentSuffix", "nextPaymentNumber"],
-        ["journal", "journalPrefix", "journalSuffix", "nextJournalNumber"],
-        ["contra", "contraPrefix", "contraSuffix", "nextContraNumber"],
-        ["reversal", "reversalPrefix", "reversalSuffix", "nextReversalNumber"]
-      ] as const;
-      for (const [label, prefixKey, suffixKey, nextKey] of series) {
-        const companyNext = Number((company as any)[nextKey] ?? 1);
-        const sessionNext = activeSession ? Number((activeSession as any)[nextKey] ?? 1) : 1;
-        if (!issued(companyNext, sessionNext)) continue;
-        const prefixChanged = (dto as any)[prefixKey] !== undefined && (dto as any)[prefixKey] !== (company as any)[prefixKey];
-        const suffixChanged = (dto as any)[suffixKey] !== undefined && (dto as any)[suffixKey] !== (company as any)[suffixKey];
-        const nextChanged = (dto as any)[nextKey] !== undefined && Number((dto as any)[nextKey]) !== companyNext;
-        if (prefixChanged || suffixChanged || nextChanged) {
-          throw new BadRequestException(`The ${label} numbering series is locked after its first issued document`);
-        }
-      }
       const updated = await tx.company.update({
       where: { id: user.companyId },
       data: {
@@ -1294,7 +1206,6 @@ export class AuthService {
         receiptPrefix: dto.receiptPrefix ?? undefined,
         paymentPrefix: dto.paymentPrefix ?? undefined,
         journalPrefix: dto.journalPrefix ?? undefined,
-        reversalPrefix: dto.reversalPrefix ?? undefined,
         invoiceSuffix: dto.invoiceSuffix ?? undefined,
         purchaseSuffix: dto.purchaseSuffix ?? undefined,
         salesReturnSuffix: dto.salesReturnSuffix ?? undefined,
@@ -1305,7 +1216,6 @@ export class AuthService {
         receiptSuffix: dto.receiptSuffix ?? undefined,
         paymentSuffix: dto.paymentSuffix ?? undefined,
         journalSuffix: dto.journalSuffix ?? undefined,
-        reversalSuffix: dto.reversalSuffix ?? undefined,
         nextInvoiceNumber: dto.nextInvoiceNumber ?? undefined,
         nextPurchaseNumber: dto.nextPurchaseNumber ?? undefined,
         nextSalesReturnNumber: dto.nextSalesReturnNumber ?? undefined,
@@ -1316,7 +1226,6 @@ export class AuthService {
         nextReceiptNumber: dto.nextReceiptNumber ?? undefined,
         nextPaymentNumber: dto.nextPaymentNumber ?? undefined,
         nextJournalNumber: dto.nextJournalNumber ?? undefined,
-        nextReversalNumber: dto.nextReversalNumber ?? undefined,
         lockDate: dto.lockDate !== undefined ? (dto.lockDate ? new Date(dto.lockDate) : null) : undefined,
         creditLimitAmount: dto.creditLimitAmount ?? undefined,
         printLogo: dto.printLogo ?? undefined,
@@ -1326,31 +1235,23 @@ export class AuthService {
         email: dto.email !== undefined ? dto.email : undefined,
         ownerName: dto.ownerName !== undefined ? dto.ownerName : undefined,
         tradeName: dto.tradeName !== undefined ? dto.tradeName : undefined,
-        legalStructure: dto.legalStructure !== undefined ? dto.legalStructure : undefined,
-        industry: dto.industry !== undefined ? dto.industry : undefined,
-        businessActivity: dto.businessActivity !== undefined ? dto.businessActivity : undefined,
         website: dto.website !== undefined ? dto.website : undefined,
-        registrationDate: dto.registrationDate !== undefined ? (dto.registrationDate ? new Date(dto.registrationDate) : null) : undefined,
+        country: dto.country !== undefined ? dto.country : undefined,
+        legalStructure: dto.legalStructure !== undefined ? dto.legalStructure : undefined,
+        businessActivity: dto.businessActivity !== undefined ? dto.businessActivity : undefined,
         businessRegistrationDate: dto.businessRegistrationDate !== undefined ? (dto.businessRegistrationDate ? new Date(dto.businessRegistrationDate) : null) : undefined,
         registrationAuthority: dto.registrationAuthority !== undefined ? dto.registrationAuthority : undefined,
-        country: dto.country !== undefined ? dto.country : undefined,
-        stateRegion: dto.stateRegion !== undefined ? dto.stateRegion : undefined,
-        city: dto.city !== undefined ? dto.city : undefined,
-        postalCode: dto.postalCode !== undefined ? dto.postalCode : undefined,
-        taxOffice: dto.taxOffice !== undefined ? dto.taxOffice : undefined,
-        taxOfficeCode: dto.taxOfficeCode !== undefined ? dto.taxOfficeCode : undefined,
-        taxOfficeCategory: dto.taxOfficeCategory !== undefined ? dto.taxOfficeCategory : undefined,
-        taxOfficeName: dto.taxOfficeName !== undefined ? dto.taxOfficeName : undefined,
         foreignCountryOfIncorp: dto.foreignCountryOfIncorp !== undefined ? dto.foreignCountryOfIncorp : undefined,
         foreignRegistrationNumber: dto.foreignRegistrationNumber !== undefined ? dto.foreignRegistrationNumber : undefined,
         foreignTaxIdentifier: dto.foreignTaxIdentifier !== undefined ? dto.foreignTaxIdentifier : undefined,
         panRegistrationDate: dto.panRegistrationDate !== undefined ? (dto.panRegistrationDate ? new Date(dto.panRegistrationDate) : null) : undefined,
         vatEffectiveDate: dto.vatEffectiveDate !== undefined ? (dto.vatEffectiveDate ? new Date(dto.vatEffectiveDate) : null) : undefined,
-        registrationApplicationReference: dto.registrationApplicationReference !== undefined ? dto.registrationApplicationReference : undefined,
         taxApplicationReference: dto.taxApplicationReference !== undefined ? dto.taxApplicationReference : undefined,
-        additionalRegistrations: dto.additionalRegistrations as any,
+        taxOfficeCode: dto.taxOfficeCode !== undefined ? dto.taxOfficeCode : undefined,
+        taxOfficeCategory: dto.taxOfficeCategory !== undefined ? dto.taxOfficeCategory : undefined,
+        taxOfficeName: dto.taxOfficeName !== undefined ? dto.taxOfficeName : undefined,
         panNumber: dto.panNumber ?? undefined,
-        vatNumber: nextVat ?? undefined,
+        vatNumber: dto.vatNumber ?? undefined,
         panVatNumber: dto.panVatNumber !== undefined ? dto.panVatNumber : dto.panVat !== undefined ? dto.panVat : undefined,
         companyRegistrationNumber: dto.companyRegistrationNumber !== undefined ? dto.companyRegistrationNumber : undefined,
         localRegistrationNumber: dto.localRegistrationNumber !== undefined ? dto.localRegistrationNumber : undefined,
@@ -1379,7 +1280,6 @@ export class AuthService {
         receiptPrefix: true,
         paymentPrefix: true,
         journalPrefix: true,
-        reversalPrefix: true,
         invoiceSuffix: true,
         purchaseSuffix: true,
         salesReturnSuffix: true,
@@ -1390,7 +1290,6 @@ export class AuthService {
         receiptSuffix: true,
         paymentSuffix: true,
         journalSuffix: true,
-        reversalSuffix: true,
         nextInvoiceNumber: true,
         nextPurchaseNumber: true,
         nextSalesReturnNumber: true,
@@ -1401,7 +1300,6 @@ export class AuthService {
         nextReceiptNumber: true,
         nextPaymentNumber: true,
         nextJournalNumber: true,
-        nextReversalNumber: true,
         lockDate: true,
         creditLimitAmount: true,
         printLogo: true,
@@ -1411,29 +1309,21 @@ export class AuthService {
         email: true,
         ownerName: true,
         tradeName: true,
-        legalStructure: true,
-        industry: true,
-        businessActivity: true,
         website: true,
-        registrationDate: true,
+        country: true,
+        legalStructure: true,
+        businessActivity: true,
         businessRegistrationDate: true,
         registrationAuthority: true,
-        country: true,
-        stateRegion: true,
-        city: true,
-        postalCode: true,
-        taxOffice: true,
-        taxOfficeCode: true,
-        taxOfficeCategory: true,
-        taxOfficeName: true,
-        panRegistrationDate: true,
-        vatEffectiveDate: true,
-        registrationApplicationReference: true,
-        taxApplicationReference: true,
         foreignCountryOfIncorp: true,
         foreignRegistrationNumber: true,
         foreignTaxIdentifier: true,
-        additionalRegistrations: true,
+        panRegistrationDate: true,
+        vatEffectiveDate: true,
+        taxApplicationReference: true,
+        taxOfficeCode: true,
+        taxOfficeCategory: true,
+        taxOfficeName: true,
         panNumber: true,
         vatNumber: true,
         panVatNumber: true,

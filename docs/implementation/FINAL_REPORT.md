@@ -1,52 +1,30 @@
-# Cumulative implementation status
+# Integrated implementation checkpoint - 2026-12-09
 
-This report is maintained during execution. It is not a declaration of project completion.
+This is a progress checkpoint, not project completion or release approval.
 
-## Current backlog counts
+## Branch
 
-- Total parent tasks: 35.
-- Additional Party Master task groups: 18 (PM01-PM18), tracked separately from the 35 F parent tasks.
-- Fully verified parent tasks: 3 (F02, F03, F14); F09 core rules are verified, with edge-policy audit still open. Task statuses are maintained individually in `EXECUTION_STATE.json`; Party Master task groups are counted separately.
-- Implemented but unverified: 12.
-- In progress: 8.
-- Not started: 8.
-- Blocked by policy/external dependencies: 3 (F29-F31).
+- Unified branch: codex/unified-finalization
+- Integration commit: 5b754f73
+- Latest tested section-order commit: 17413ca5
+- Registration editor fix commit: 29f7bea6
+- Preserved source checkpoints: backend f886ea63; frontend 9da94752
+- Main was not changed and no production deployment occurred.
 
-- Branch: `codex/transaction-standardization`; latest Party Master implementation commit: `c02dd0c3`. The worktree has 3,189 changed paths, predominantly tracked generated API build output; unrelated source, generated and dependency changes remain unstaged and preserved.
-- Phase 1 transaction standardization: existing implementation preserved.
-- Phase 2: registration/PAN/VAT classification, imported goods origin/HS checks, VAT evidence, party credit days and invoice due-date work exist in the working tree; complete acceptance audit remains.
-- Phase 3 mobile returns: mobile sales returns now post when authorized; mobile purchase returns create and post online financial-only returns using existing APIs. Mobile typecheck passed. API/database integration was not run for this UI slice.
-- Current task: P0 Party Master closeout across PM01-PM07 and PM18. The approved invoice-detail settlement policy and implementation are verified; CSV statements and profile duplicate/credit-limit warnings are implemented and browser-tested. PDF, full live desktop/transaction journeys, credit/permission acceptance and broader PM18 audit remain.
-- F02-F09 update: Added durable settlement allocations, same-party/control-account/base-currency validation, company-locked idempotent allocation API, open-balance/list-allocation endpoints, and web/desktop detail panels for invoices and returns. Detail pages link to prefilled receipt/payment drafts. Allocations link existing GL postings without duplicating cash/bank journal entries. PostgreSQL coverage includes receipts, payments, credit notes, refunds, partial/excess allocation, concurrency, mixed cash/bank tenders, and customer/supplier due-date derivation/rejection. Chromium journeys verify sales invoice/receipt, purchase/payment, and both return/refund directions; sales invoice also verifies remaining amount on the prefilled receipt. A separate mixed-tender editor journey verifies a balanced cash 40 + bank 60 receipt. Settlement/refund browser coverage also exercises customer credit-note→sales invoice and supplier credit-note→purchase allocation; return suite passes 4/4 with mocked APIs. Browser tests use mocked APIs; actual accounting effects are covered by PostgreSQL. F10 covers catalog item/unit rules, inherited descriptions, six-form draft editing/retrieval, payment method and due dates, and order identity print fields. F11 requires four numeric HS digits for imported goods per IRD VAT Rules Rule 17, validates declared PAN/VAT statuses and conditional addresses, stores product type/size/model/brand in snapshots, and preserves return identities in print output. F13 reconciles sales and purchase party statements and input/output VAT registers against GL. Latest isolated PostgreSQL transaction suite 14/14; full API suite 108 passed/14 skipped. API/web/desktop typechecks passed after PM03/PM05 changes.
-- Migration note: all 63 migrations are applied to isolated local database `lekhaly_tx_verify`; Prisma reports the schema up to date. Prisma migration deployment still fails with `spawn EPERM`, so official migrator verification remains an F34 release gate. No production or configured accounting database was accessed.
-- Playwright harness installed. The authenticated live browser-to-API party flow passes 1/1; mocked web directory/profile/statement passes 1/1 from a cold server start after raising the targeted test timeout. Previous mocked settlement/refund coverage remains; clean serial desktop regression and full live transaction/refund journeys remain open.
-- PM01/PM02/PM03/PM05/PM08/PM09/PM13 remain in progress: web/desktop use server-filtered pages, profile editing, purpose-aware AR/AP statements and as-of aging. Opening details reconcile as subledger-only components; approved settlement allocation behavior is implemented and reconciles to GL. CSV statement export, duplicate-candidate warnings, and gross-receivable credit-limit warnings are verified on both platforms; PDF export, full posting-path/history audit and broader credit/tenant acceptance remain.
-- Overall executable work remains: complete P0 F and PM gates, six-form field/print matrix and validation, FX, advances, remaining landed cost cases, import documentation acceptance, inventory dispositions, mobile parity, reporting, security, builds and regression.
-- Genuine blockers: F29 policy decision; F30/F31 official external specs and credentials; F34 official Prisma migrator deployment verification. See `BLOCKERS.md`.
-- Current test errors: none in the latest focused runs. Guarded PostgreSQL suite: 17/17, including opening-detail conservation, duplicate/cross-tenant rejection, settlement/reversal and GL reconciliation. Focused party/voucher API unit suites: 45/45. Authenticated browser-to-live-API acceptance: 1/1; mocked routed party browser test: 1/1 cold-start pass (54.9 seconds including compilation). Web TypeScript check passed; API and desktop checks passed in the prior verification slice. Desktop focused profile coverage passed 3/3 earlier; the later concurrent full run timed out and collided in shared artifacts, so a clean serial full-suite result is not claimed.
-- Latest continuation checkpoint: Chromium print-media assertions for sales and purchase orders passed 2/2, covering identities, addresses, PANs, dates, descriptions, HS codes and totals. Guarded PostgreSQL assertions cover sales/purchase invoice and return outputs; F14 six-document print verification is now VERIFIED. Guarded PostgreSQL transaction suite passed 15/15 with authenticated six-form draft persistence. An accidental parallel full-web E2E invocation (eight workers) timed out all 11 tests under resource contention; the corrected focused order suite passed.
-- F10 audit found and fixed a web/desktop sales editor mismatch: validation now requires the selected payment-method ID that the API receives. Web and desktop typechecks passed. This does not close the broader six-form conditional-field audit.
-- F11 frontend progress: web/desktop invoice and return editors now expose both PAN and VAT separately when available. Chromium checks passed for sales invoice, purchase invoice, sales return and purchase return (4/4), asserting both identifiers and address. The remaining six-form conditional identity and HS audit is incomplete.
-- F11 HS UI progress: web and desktop sales/purchase item selectors now display imported HS codes; Chromium invoice selector checks confirm search and display of `8471.30`. Combined four-page identity/HS suite passed 4/4; web and desktop typechecks passed. Backend imported-code validation is covered by existing transaction rule and PostgreSQL tests; remaining six-form conditional audit continues.
+## Company Configuration
 
-The exact checkpoint and resumption action are in `EXECUTION_STATE.json`.
+Web and desktop retain the existing application layout and provide company profile fields, explicit tax-status classification, normalized additional registrations, manual tax-office entry, and the existing address selectors. Registration APIs are under /v1/auth/company/registrations and use masters.read / masters.write. Additional registrations require authenticated company context after onboarding; the initial onboarding schema does not accept a registration array. Legacy localRegistrationNumber and dftqcNumber remain supported and are synchronized by profile updates.
 
-- Continuation checkpoint 2026-12-07: web sales and desktop purchase draft/post split implemented and focused browser/typechecks passed; F10 remains open pending all six forms and live-API settlement. Desktop identity/HS/draft suite 8/8 and combined desktop settlement regression 12/12; web identity/HS/draft suite 7/7. Party Master backlog PM01-PM18 remains tracked separately, with PM01-PM06 and PM18 still part of P0 closeout.
-- Settlement checkpoint 2026-12-07: web receipt/payment allocation and refund/credit E2E passed 6/6; desktop identity and settlement suite passed 12/12; guarded PostgreSQL integration passed 15/15 against the named localhost test database. Joint browser-to-live-API and remaining six-form header rules remain unfinished.
+## Verification
 
-## Historical checkpoint — 2026-12-08 (HEAD `9bcab269`)
+- API Jest: 159 passed; 25 guarded DB tests skipped in the no-database run.
+- Prisma validation, API/web/desktop/mobile TypeScript, and API/web/desktop production builds passed.
+- Mocked Company Configuration E2E: web 2/2 and desktop 1/1, including normalized registration CRUD.
+- Before/after screenshots are under docs/implementation/screenshots.
+- PostgreSQL was unreachable in this session. The guarded attempt failed during connection setup before accounting assertions. Historical counts are not reported as fresh.
 
-- Branch remains `codex/transaction-standardization`; starting HEAD was `9bcab269`. The dirty worktree contains thousands of unrelated generated and existing changes; they were preserved.
-- The nine pending migrations were applied only to local isolated `lekhaly_tx_verify`; migration status is up to date. No production or configured accounting database was accessed.
-- Authenticated opening-voucher integration verifies USD 133 conversion, separate gross AR/AP and advance balances, a balanced counterpart, unchanged `both` role, party-ledger reconciliation, HTTP 409 duplicate rejection and cross-tenant HTTP 404. Customer receipts and supplier payments allocated to the linked opening voucher reduce the unaged balance and reconcile to statement, open-balance and GL totals without duplicate postings. Historical aging keeps opening amounts outside dated buckets. A 100 sales invoice partially settled by 30 continues to reconcile the remaining 70 across profile, allocation, party ledger and GL. Routed web/desktop profiles show unaged amounts and as-of aging with mocked APIs.
-- The focused integration tests were committed as `359d3917`, `8d58a4b3`, `b843540d` and `e3cc2f15`; the remaining dirty worktree was preserved.
-- PM05/PM06 and PM18 remained in progress at that historical checkpoint. The aggregate unaged-opening policy was resolved; invoice-detail behavior was not yet implemented.
+## Remaining work
 
-## Current continuation checkpoint — 2026-12-08
+The original F01-F35 and PM01-PM18 scope remains in progress. Priorities include PM18 historical reconciliation, executable P0 transactions, F20-F23 inventory/customs/disposition, F32 reporting, F33 security and tenant checks, F34 migration upgrade safety, and F35 regression. FX, NFRS 15, ECL, non-saleable valuation and supplier-return differences retain policy blockers. Live API, database, desktop runtime and mobile runtime acceptance are not established by mocked browser tests.
 
-- Branch: `codex/transaction-standardization`; latest Party Master implementation commit: `c02dd0c3`. The worktree has 3,189 changed paths, mostly generated API output; unrelated changes were preserved and not staged.
-- The approved PM04 policy is implemented: explicit invoice allocations take priority, automatic allocations use oldest due date, remaining settlement reduces unaged opening balances, authorized users can allocate directly to that unaged pool, and excess remains classified as unapplied credit/advance. Opening details are subledger-only.
-- Verification: focused party/voucher unit suites 45/45; isolated PostgreSQL 17/17; authenticated live web-to-API party flow 1/1; mocked routed directory/profile/statement 1/1 from a cold start; web TypeScript check passed. All 63 migrations are applied to the isolated local database and Prisma reports the schema up to date. Production/configured accounting databases were not accessed.
-- PM04 policy decision is removed from blockers. Remaining Party Master work includes PDF statement export, full live desktop/transaction journeys, create-time duplicate warning, zero-limit edge verification and broader historical mapping/tenant audit. F18/F19 advance application still needs balanced reclassification vouchers, audited reversal and GL/subledger reconciliation.
-- The verified implementation slice was committed as `c02dd0c3`; no unrelated worktree changes were staged.
-- The clean full desktop regression remains unverified after a prior concurrent run timed out and collided on shared test artifacts. Keep F29/F30/F31 and PM14 as genuine policy/external blockers; F34 official Prisma migrator verification remains environment-limited.
+Company Configuration is integrated, but the full backend branch is not release-ready and the project is not complete.

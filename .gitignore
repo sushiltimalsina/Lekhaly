@@ -11,6 +11,7 @@ dist/
 **/dist/
 build/
 **/build/
+*.tsbuildinfo
 
 # Tauri/Rust build artifacts
 target/
@@ -57,4 +58,9 @@ check_db.js
 **/check_db.js
 test_api.js
 .gemini/
+
+# Browser test artifacts
+playwright-report/
+test-results/
+pw-results-*/
 

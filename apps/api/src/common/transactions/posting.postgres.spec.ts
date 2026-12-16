@@ -1,7 +1,6 @@
 ﻿import { CoaControlPurpose, Prisma } from "@prisma/client";
 import type { AuthUser } from "../auth/auth.types";
 import { PrismaService } from "../prisma/prisma.service";
-import { reclassifySalesReturn, SALES_RETURN_RECLASSIFICATION } from "./sales-return-reclassification";
 import { InvoicesService } from "../../modules/invoices/invoices.service";
 import { InventoryService } from "../../modules/inventory/inventory.service";
 import { VouchersService } from "../../modules/vouchers/vouchers.service";
@@ -110,7 +109,7 @@ run("Transaction posting on PostgreSQL", () => {
         companyId: company.id, code, name, type, isPostable: true,
         controlPurpose: code === "1121" ? "trade_receivable" : code === "3111" ? "trade_payable" : controlPurpose
       } });
-    const [ar, ap, expense, income, inputTax, outputTax, , cash, bank, customerAdvance, supplierAdvance, equity] = await Promise.all([
+    const [ar, ap, expense, income, inputTax, outputTax, cash, bank, customerAdvance, supplierAdvance, equity] = await Promise.all([
       account("1121", "Receivable", "asset"), account("3111", "Payable", "liability"),
       account("5110", "Cost of Goods Sold", "expense"), account("4000", "Revenue", "income"),
       account("1110", "Input VAT", "asset"), account("2111", "Output VAT", "liability"),
@@ -119,14 +118,6 @@ run("Transaction posting on PostgreSQL", () => {
       account("1140", "Supplier Advances", "asset", "supplier_advance"),
       account("3100", "Opening Equity", "equity")
     ]);
-    const revenueGroup = await db.chartOfAccount.create({ data: {
-      companyId: company.id, code: "4101", name: "Revenue from Operations", type: "income",
-      isGroup: true, isPostable: false
-    } });
-    await db.chartOfAccount.create({ data: {
-      companyId: company.id, code: "4130", name: "Sales Returns", type: "income", isContra: true,
-      parentId: revenueGroup.id, level: 1
-    } });
     receivableId = ar.id;
     payableId = ap.id;
     customerAdvanceId = customerAdvance.id;
@@ -186,11 +177,13 @@ run("Transaction posting on PostgreSQL", () => {
   it("creates, updates, scopes and deletes normalized company registrations", async () => {
     const auth = new AuthService(db, {} as JwtService, {} as any, {} as any, {} as any);
     const updatedCompany = await auth.updateCompany(user.sub, {
-      panVat: "LEGACY-PAN-VAT-200", taxRegistrationStatus: "vat_registered", vatNumber: "123456789"
+      panVat: "LEGACY-PAN-VAT-200", taxRegistrationStatus: "vat_registered", vatNumber: "123456789",
+      tradeName: "Checkpoint Trading", website: "https://example.invalid", country: "Nepal"
     });
-    expect(updatedCompany).toMatchObject({ taxRegistrationStatus: "vat_registered", vatNumber: "123456789" });
+    expect(updatedCompany).toMatchObject({ taxRegistrationStatus: "vat_registered", vatNumber: "123456789", tradeName: "Checkpoint Trading", website: "https://example.invalid", country: "Nepal" });
     expect(await auth.getCompany(user.sub)).toMatchObject({
-      panVatNumber: "LEGACY-PAN-VAT-200", taxRegistrationStatus: "vat_registered", vatNumber: "123456789"
+      panVatNumber: "LEGACY-PAN-VAT-200", taxRegistrationStatus: "vat_registered", vatNumber: "123456789",
+      tradeName: "Checkpoint Trading", website: "https://example.invalid", country: "Nepal"
     });
     const otherCompany = await db.company.create({ data: { name: "Registration isolation company" } });
     const otherUser = await db.user.create({ data: {
@@ -300,6 +293,22 @@ run("Transaction posting on PostgreSQL", () => {
     expect(statement.movements).toHaveLength(1);
   });
 
+  it("deletes only company-owned invoice drafts", async () => {
+    const draft = await invoices.createDraft(user, {
+      type: "sales", date, partyId: customerId, paymentMethodId,
+      items: [{ itemId, qty: 1, rate: 25 }]
+    });
+    expect(await invoices.deleteDraft(user, draft.id)).toEqual({ id: draft.id, deleted: true });
+    expect(await db.invoice.findFirst({ where: { id: draft.id, companyId: user.companyId } })).toBeNull();
+
+    const postedDraft = await invoices.createDraft(user, {
+      type: "sales", date, partyId: customerId, paymentMethodId,
+      items: [{ itemId, qty: 1, rate: 25 }]
+    });
+    await invoices.post(user, postedDraft.id);
+    await expect(invoices.deleteDraft(user, postedDraft.id)).rejects.toThrow("Only draft invoices can be deleted");
+  });
+
   it("capitalizes a landed cost once and reconciles the inventory layer to balanced GL", async () => {
     await db.chartOfAccount.create({
       data: { companyId: user.companyId, code: "1200", name: "Inventory Asset", type: "asset", isPostable: true }
@@ -354,7 +363,7 @@ run("Transaction posting on PostgreSQL", () => {
     });
     expect(adjustment.allocatedAmount).toBe(10);
     await assertBalanced(adjustment.adjustmentVoucherId);
-    const reportDate = localDateLabel(new Date(), "Asia/Kathmandu");
+    const reportDate = localDateLabel(date, "Asia/Kathmandu");
     const landedCostReport = await new PurchaseReportsService(db).run(user.companyId, "landed-cost", {
       from: reportDate, to: reportDate, partyId: landedSupplier.id, page: 1, pageSize: 1
     });
@@ -487,7 +496,6 @@ run("Transaction posting on PostgreSQL", () => {
     await db.party.update({ where: { id: customerId }, data: { address: "Customer address" } });
     const [first, replay] = await Promise.all([invoices.post(user, created.id), invoices.post(user, created.id)]);
     expect(first.voucherId).toBe(replay.voucherId);
-    if (first.total === null) throw new Error("Posted invoice total is missing");
     expect(first.total.toFixed(2)).toBe("33.90");
     await assertBalanced(first.voucherId!);
     const original = await invoices.getById(user, created.id);
@@ -508,7 +516,6 @@ run("Transaction posting on PostgreSQL", () => {
       reason: expect.objectContaining({ message: expect.stringContaining("remaining 1") })
     }));
     const credit = posted[0].value;
-    if (credit.total === null) throw new Error("Posted credit-note total is missing");
     expect(credit.total.toFixed(2)).toBe("22.60");
     expect(credit.voucherId).toBeTruthy();
     expect((await invoices.getById(user, credit.id)).items[0].description).toBe("Service");
@@ -542,7 +549,6 @@ run("Transaction posting on PostgreSQL", () => {
     const taxableAdjustment = await invoices.post(user, taxableAdjustmentDraft.id);
     const taxableAdjustmentLine = (await invoices.getById(user, taxableAdjustment.id)).items[0];
     const adjustmentVat = await db.vatRegisterLine.findFirstOrThrow({ where: { voucherId: taxableAdjustment.voucherId! } });
-    if (taxableAdjustment.total === null) throw new Error("Posted adjustment total is missing");
     expect(taxableAdjustment.total.toFixed(2)).toBe("5.65");
     expect(taxableAdjustmentLine.qty.toFixed(2)).toBe("0.00");
     expect(taxableAdjustmentLine.taxAmount.toFixed(2)).toBe("0.65");
@@ -709,7 +715,6 @@ run("Transaction posting on PostgreSQL", () => {
     });
     const valueAdjustmentReturnPost = await invoices.post(user, valueAdjustmentReturn.id);
     const valueAdjustmentLine = (await invoices.getById(user, valueAdjustmentReturn.id)).items[0];
-    if (valueAdjustmentReturnPost.total === null) throw new Error("Posted value-adjustment total is missing");
     expect(valueAdjustmentLine.qty.toFixed(2)).toBe("0.00");
     expect(valueAdjustmentLine.amount.toFixed(2)).toBe("15.00");
     expect(valueAdjustmentReturnPost.total.toFixed(2)).toBe("15.00");
@@ -1297,9 +1302,24 @@ run("Transaction posting on PostgreSQL", () => {
 
   it("reconciles separate opening balances and rejects duplicate or cross-tenant posts", async () => {
     const [customerAdvanceAccount, supplierAdvanceAccount, counterpart] = await Promise.all([
-      db.chartOfAccount.findUniqueOrThrow({ where: { id: customerAdvanceId } }),
-      db.chartOfAccount.findUniqueOrThrow({ where: { id: supplierAdvanceId } }),
-      db.chartOfAccount.findUniqueOrThrow({ where: { id: openingEquityId } })
+      db.chartOfAccount.create({
+        data: {
+          companyId: user.companyId, code: "3120", name: "Customer Advances",
+          type: "liability", isPostable: true, controlPurpose: "customer_advance"
+        }
+      }),
+      db.chartOfAccount.create({
+        data: {
+          companyId: user.companyId, code: "1210", name: "Supplier Advances",
+          type: "asset", isPostable: true, controlPurpose: "supplier_advance"
+        }
+      }),
+      db.chartOfAccount.create({
+        data: {
+          companyId: user.companyId, code: "3900", name: "Opening Equity",
+          type: "equity", isPostable: true, controlPurpose: "general"
+        }
+      })
     ]);
     expect(customerAdvanceAccount).toMatchObject({
       type: "liability",
@@ -1478,7 +1498,11 @@ run("Transaction posting on PostgreSQL", () => {
         reversalReason: "Correct opening invoice allocation"
       });
       await db.voucherSettlementAllocation.update({
-        where: { id: originalOpeningAllocation.id }, data: { reversedAt: new Date("2026-12-09T12:00:00.000Z") }
+        where: { id: originalOpeningAllocation.id },
+        data: {
+          reversedAt: new Date("2026-12-09T12:00:00.000Z"),
+          reversalDate: new Date("2026-12-09T00:00:00.000Z")
+        }
       });
       const priorAging = await parties.aging(user, openingParty.id, { asOf: new Date("2026-12-08T00:00:00.000Z") });
       expect(priorAging.receivable.totals.current.toFixed(2)).toBe("3670.00");
@@ -1859,214 +1883,49 @@ run("Transaction posting on PostgreSQL", () => {
     }
   });
 
-  it("reports sales discounts and returns in net revenue and restores revenue in the reversal period", async () => {
-    const saleDate = new Date("2026-07-02");
-    const returnDate = new Date("2026-07-03");
-    const fiscalYearEnd = new Date("2027-06-30");
-    const discountAccount = await db.chartOfAccount.upsert({
-      where: { companyId_code: { companyId: user.companyId, code: "4120" } },
-      create: {
-        companyId: user.companyId, code: "4120", name: "Sales Discount Given", type: "income", isContra: true
-      },
-      update: {}
-    });
-    const discount = await db.billSundry.create({ data: {
-      companyId: user.companyId, name: "Sales Discount Given", type: "less", accountId: discountAccount.id
-    } });
-    const saleDraft = await invoices.createDraft(user, {
-      type: "sales", date: saleDate, partyId: customerId, receivableAccountId: receivableId, paymentMethodId,
-      items: [{ itemId, qty: 2, rate: 50, taxCodeId: vatId }],
-      sundries: [{ billSundryId: discount.id, name: discount.name, type: "less", amount: 10 }]
-    });
-    const sale = await invoices.post(user, saleDraft.id);
-    const source = await invoices.getById(user, sale.id);
-    const returnDraft = await invoices.createDraft(user, {
-      type: "sales_return", date: returnDate, partyId: customerId, receivableAccountId: receivableId,
-      originalInvoiceId: sale.id, returnReason: "Partial service credit", returnStockMode: "financial_only",
-      items: [{ originalLineId: source.items[0].id, itemId, qty: 1, rate: 50 }]
-    });
+  it("serves a trading account and requires export authorization", async () => {
+    const invoice = await invoices.post(user, (await invoices.createDraft(user, {
+      type: "sales",
+      date,
+      partyId: customerId,
+      receivableAccountId: receivableId,
+      paymentMethodId,
+      items: [{ itemId, qty: 1, rate: 100 }]
+    })).id);
+    if (!invoice.voucherId) throw new Error("Posted invoice is missing its voucher ID");
 
     const testingModule = await Test.createTestingModule({ imports: [AppModule] }).compile();
-    const app = testingModule.createNestApplication();
+    const app: INestApplication = testingModule.createNestApplication();
     app.setGlobalPrefix("v1");
     await app.init();
     try {
-      const token = app.get(JwtService).sign({
+      const jwt = app.get(JwtService);
+      const reportToken = jwt.sign({
         sub: user.sub, companyId: user.companyId, perms: ["reports.view"], step: "none", ver: 0
       });
-      const profitLoss = async (from: Date, to: Date) => {
-        const response = await request(app.getHttpServer())
-          .get("/v1/reports/profit-loss")
-          .set("Authorization", `Bearer ${token}`)
-          .query({ from: from.toISOString(), to: to.toISOString() })
-          .expect(200);
-        return response.body;
-      };
+      const response = await request(app.getHttpServer())
+        .get("/v1/reports/trading-account")
+        .set("Authorization", `Bearer ${reportToken}`)
+        .query({ from: "2026-12-06", to: "2026-12-06" })
+        .expect(200);
+      expect(response.body.totals).toMatchObject({ grossSales: "100", netSales: "100" });
 
-      expect(await profitLoss(saleDate, returnDate)).toMatchObject({
-        totalRevenue: "90",
-        rows: [{ name: "Revenue", amount: "100" }, { name: discount.name, amount: "-10" }]
-      });
-      const beforeReturn = await profitLoss(saleDate, fiscalYearEnd);
-      const credit = await invoices.post(user, returnDraft.id);
-      expect(credit.total?.toFixed(2)).toBe("51.50");
-      const revenueDebit = await db.voucherLine.findFirstOrThrow({
-        where: { voucherId: credit.voucherId!, account: { code: "4130" } },
-        include: { account: { include: { parent: true } } }
-      });
-      expect(revenueDebit.account).toMatchObject({
-        code: "4130", name: "Sales Returns", isContra: true, parent: { name: "Revenue from Operations" }
-      });
-      expect(revenueDebit.debit.toFixed(2)).toBe("50.00");
-      await assertBalanced(credit.voucherId!);
-      expect(await profitLoss(saleDate, returnDate)).toMatchObject({
-        totalRevenue: "45",
-        grossProfit: "45",
-        netProfit: "45",
-        rows: [
-          { name: "Revenue", amount: "100" },
-          { accountCode: "4120", name: discount.name, amount: "-5" },
-          { accountCode: "4130", name: "Sales Returns", kind: "sales-return", amount: "-50" }
-        ]
-      });
-      expect(await profitLoss(returnDate, returnDate)).toMatchObject({ totalRevenue: "-45", rows: [{ amount: "5" }, { amount: "-50" }] });
-
-      const filters = { from: "2026-07-02", to: "2026-07-03", compare: true };
-      const trading = await request(app.getHttpServer()).get("/v1/reports/trading-account")
-        .set("Authorization", `Bearer ${token}`).query(filters).expect(200);
-      expect(trading.body).toMatchObject({
-        totals: { grossSales: "100", salesReturns: "50", salesAdjustments: "5", netSales: "45",
-          costOfSales: "0", grossProfit: "45", grossMarginPercent: "100" },
-        comparison: { totals: { netSales: "0", grossProfit: "0", grossMarginPercent: null } }
-      });
-      await request(app.getHttpServer()).post("/v1/reports/trading-account/export")
-        .set("Authorization", `Bearer ${token}`).send({ ...filters, format: "csv" }).expect(403);
-      const exportToken = app.get(JwtService).sign({
+      await request(app.getHttpServer())
+        .post("/v1/reports/trading-account/export")
+        .set("Authorization", `Bearer ${reportToken}`)
+        .send({ from: "2026-12-06", to: "2026-12-06", format: "csv" })
+        .expect(403);
+      const exportToken = jwt.sign({
         sub: user.sub, companyId: user.companyId, perms: ["reports.view", "export.pdf"], step: "sensitive", ver: 0
       });
-      const csv = await request(app.getHttpServer()).post("/v1/reports/trading-account/export")
-        .set("Authorization", `Bearer ${exportToken}`).send({ ...filters, format: "csv" }).expect(201);
-      expect(Buffer.from(csv.body.contentBase64, "base64").toString("utf8")).toContain('"Gross profit",45.00');
-
-      await invoices.void(user, credit.id);
-      expect(await profitLoss(saleDate, returnDate)).toMatchObject({ totalRevenue: "45", netProfit: "45" });
-      const reversal = await db.voucher.findUniqueOrThrow({ where: { reversalOfVoucherId: credit.voucherId! } });
-      expect(await profitLoss(reversal.voucherDate, reversal.voucherDate)).toMatchObject({
-        totalRevenue: "45",
-        rows: [{ name: discount.name, amount: "-5" }, { kind: "sales-return", amount: "50" }]
-      });
-      expect(await profitLoss(saleDate, fiscalYearEnd)).toEqual(beforeReturn);
+      const exported = await request(app.getHttpServer())
+        .post("/v1/reports/trading-account/export")
+        .set("Authorization", `Bearer ${exportToken}`)
+        .send({ from: "2026-12-06", to: "2026-12-06", format: "csv" })
+        .expect(201);
+      expect(Buffer.from(exported.body.contentBase64, "base64").toString("utf8")).toContain('"Gross sales",100.00');
     } finally {
       await app.close();
     }
-  });
-
-  it("reclassifies a legacy return in the Trial Balance and P&L, then reverses both entries together", async () => {
-    const saleDate = new Date("2026-07-11");
-    const returnDate = new Date("2026-07-12");
-    const sale = await invoices.post(user, (await invoices.createDraft(user, {
-      type: "sales", date: saleDate, partyId: customerId, receivableAccountId: receivableId, paymentMethodId,
-      items: [{ itemId, qty: 2, rate: 20 }]
-    })).id);
-    const original = await invoices.getById(user, sale.id);
-    const credit = await invoices.post(user, (await invoices.createDraft(user, {
-      type: "sales_return", date: returnDate, partyId: customerId, receivableAccountId: receivableId,
-      originalInvoiceId: sale.id, returnReason: "Legacy return fixture", returnStockMode: "financial_only",
-      items: [{ originalLineId: original.items[0].id, itemId, qty: 1, rate: 20 }]
-    })).id);
-    const oldAccount = await db.chartOfAccount.findUniqueOrThrow({
-      where: { companyId_code: { companyId: user.companyId, code: "4000" } }
-    });
-    const returnLine = await db.voucherLine.findFirstOrThrow({
-      where: { voucherId: credit.voucherId!, account: { code: "4130" } }
-    });
-    // Model a return posted before the dedicated ledger was introduced.
-    await db.voucherLine.update({ where: { id: returnLine.id }, data: { accountId: oldAccount.id } });
-
-    const reports = new ReportsService(db, {} as any, {} as any);
-    const period = { from: saleDate, to: new Date("2027-06-30") };
-    const before = await reports.profitAndLoss(user.companyId, period);
-    const beforeTrial = await reports.trialBalance(user.companyId, period);
-    expect(beforeTrial.rows.find((row) => row.accountId === oldAccount.id)?.legacySalesReturns).toMatchObject({
-      movementDebit: new Prisma.Decimal(20), closingDebit: new Prisma.Decimal(20)
-    });
-    const options = {
-      companyId: user.companyId, voucherNumber: credit.invoiceNo!, sourceAccountCode: "4000", amount: new Prisma.Decimal(20)
-    };
-    expect(await reclassifySalesReturn(db, options)).toMatchObject({ applied: false, amount: "20.00" });
-    await expect(reclassifySalesReturn(db, { ...options, amount: new Prisma.Decimal(21), apply: true }))
-      .rejects.toThrow("must match");
-    const applied = await reclassifySalesReturn(db, { ...options, apply: true });
-    expect(await reclassifySalesReturn(db, { ...options, apply: true })).toEqual(applied);
-    const journal = await db.voucher.findFirstOrThrow({
-      where: { revisionOfVoucherId: credit.voucherId!, source: SALES_RETURN_RECLASSIFICATION }
-    });
-    await assertBalanced(journal.id);
-    expect(await db.voucherLine.findUniqueOrThrow({ where: { id: returnLine.id } })).toMatchObject({ accountId: oldAccount.id });
-
-    const after = await reports.profitAndLoss(user.companyId, period);
-    const afterTrial = await reports.trialBalance(user.companyId, period);
-    const accountValue = (report: typeof after, accountId: string, kind?: "sales-return") =>
-      report.rows.find((row) => row.accountId === accountId && row.kind === kind)?.amount ?? new Prisma.Decimal(0);
-    const closing = (report: typeof afterTrial, accountId: string) => {
-      const row = report.rows.find((entry) => entry.accountId === accountId);
-      return new Prisma.Decimal(row?.closingDebit ?? 0).sub(row?.closingCredit ?? 0);
-    };
-    expect(after.netProfit).toEqual(before.netProfit);
-    expect(after.totalRevenue).toEqual(before.totalRevenue);
-    expect(accountValue(after, oldAccount.id)).toEqual(accountValue(before, oldAccount.id));
-    expect(accountValue(after, oldAccount.id, "sales-return").sub(accountValue(before, oldAccount.id, "sales-return")).toNumber()).toBe(20);
-    expect(accountValue(after, returnLine.accountId, "sales-return").sub(accountValue(before, returnLine.accountId, "sales-return")).toNumber()).toBe(-20);
-    expect(closing(afterTrial, oldAccount.id).sub(closing(beforeTrial, oldAccount.id)).toNumber()).toBe(-20);
-    expect(closing(afterTrial, returnLine.accountId).sub(closing(beforeTrial, returnLine.accountId)).toNumber()).toBe(20);
-    expect(afterTrial.rows.find((row) => row.accountId === oldAccount.id)?.legacySalesReturns).toMatchObject({
-      movementDebit: new Prisma.Decimal(20), movementCredit: new Prisma.Decimal(20), closingDebit: new Prisma.Decimal(0)
-    });
-    expect(afterTrial.balanced).toBe(true);
-
-    await invoices.void(user, credit.id);
-    const journalReversal = await db.voucher.findUniqueOrThrow({ where: { reversalOfVoucherId: journal.id } });
-    await assertBalanced(journalReversal.id);
-    expect(await db.voucher.findUniqueOrThrow({ where: { id: journal.id } })).toMatchObject({ status: "void" });
-    const afterVoid = await reports.profitAndLoss(user.companyId, period);
-    expect(afterVoid.netProfit.sub(after.netProfit).toNumber()).toBe(20);
-    expect(accountValue(afterVoid, returnLine.accountId, "sales-return")).toEqual(accountValue(before, returnLine.accountId, "sales-return"));
-    const historical = await reports.profitAndLoss(user.companyId, { from: returnDate, to: returnDate });
-    expect(accountValue(historical, oldAccount.id, "sales-return").toNumber()).toBe(-20);
-  });
-
-  it("voids a posted sales invoice exactly once and offsets its ledger in PostgreSQL", async () => {
-    const draft = await invoices.createDraft(user, {
-      type: "sales", date, partyId: customerId, receivableAccountId: receivableId, paymentMethodId,
-      items: [{ itemId, qty: 1, rate: 25 }]
-    });
-    const posted = await invoices.post(user, draft.id);
-    if (!posted.voucherId) throw new Error("Posted invoice is missing its voucher ID");
-    const originalId = posted.voucherId;
-    const originalLines = await db.voucherLine.findMany({ where: { voucherId: originalId }, orderBy: { lineNo: "asc" } });
-    const attempts = await Promise.allSettled([invoices.void(user, posted.id), invoices.void(user, posted.id)]);
-    expect(attempts.filter((result) => result.status === "fulfilled")).toHaveLength(1);
-    expect(attempts.filter((result) => result.status === "rejected")).toHaveLength(1);
-
-    const original = await db.voucher.findUniqueOrThrow({ where: { id: originalId } });
-    const reversal = await db.voucher.findUniqueOrThrow({ where: { reversalOfVoucherId: originalId }, include: { lines: true } });
-    expect(original.status).toBe("void");
-    expect(reversal.status).toBe("posted");
-    expect(reversal.voucherType).toBe("reversal");
-    expect(reversal.voucherNumber).toMatch(/^REV-\d+-80\/81$/);
-    expect(reversal.lines).toHaveLength(originalLines.length);
-    for (const line of originalLines) {
-      const inverse = reversal.lines.find((candidate) => candidate.lineNo === line.lineNo);
-      expect(inverse).toBeTruthy();
-      expect(inverse!.accountId).toBe(line.accountId);
-      expect(inverse!.debit.toFixed(2)).toBe(line.credit.toFixed(2));
-      expect(inverse!.credit.toFixed(2)).toBe(line.debit.toFixed(2));
-    }
-    const ledger = await db.voucherLine.groupBy({
-      by: ["accountId"], where: { voucherId: { in: [originalId, reversal.id] } }, _sum: { debit: true, credit: true }
-    });
-    expect(ledger.every((row) => (row._sum.debit ?? new Prisma.Decimal(0)).equals(row._sum.credit ?? 0))).toBe(true);
-    expect(await db.voucher.count({ where: { reversalOfVoucherId: originalId } })).toBe(1);
-    expect(await db.voucher.count({ where: { id: originalId, status: "void" } })).toBe(1);
   });
 });

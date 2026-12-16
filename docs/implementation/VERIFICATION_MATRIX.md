@@ -48,7 +48,34 @@ Status vocabulary: VERIFIED, IMPLEMENTED_UNVERIFIED, NOT_STARTED, NOT_APPLICABLE
 | PM07 shared party create/edit metadata | Existing unified Party model | Create/update accepts roles, identifiers, credit days and control accounts | Web/desktop profile edit and create forms | Tax status, credit days and control-account selectors | Tax status, credit days and control-account selectors | NOT_STARTED | Party role and control mappings remain server validated | N/A | Registration validation preserved | Tenant-scoped party update | Party service passed 10/10; web/desktop typechecks passed | Live Both-role creation verifies default AR/AP mapping; duplicate/edit acceptance remains |
 | PM09–PM11 party aging and limits | Existing invoices, vouchers and allocations | As-of dated buckets plus separate unaged opening AR/AP; credit-limit posting guard | Aging/profile APIs; allocations reduce linked opening balances | Web/desktop profile warns when gross AR exceeds configured limit | Web/desktop profile warns when gross AR exceeds configured limit | NOT_STARTED | Unaged opening amounts excluded from dated buckets/overdue totals; credit-limit API guard and UI warning use actual trade-receivable exposure; zero-limit posting edge remains under audit | N/A | N/A | Tenant, posting and credit exposure guards | Focused party/voucher suites 45/45; web/desktop typechecks passed | Isolated PostgreSQL detail settlement and historical aging acceptance passed | Mocked routed web/desktop portal tests assert over-limit warning; live opening/settlement flow 1/1 |
 | PM12/PM15 duplicate and related-party integrity | Party identifiers and related-party effective-date metadata | Warning-only duplicate lookup; no automatic merge | Duplicate candidates API | Profile shows candidate and match reasons | Profile shows candidate and match reasons | NOT_STARTED | No financial inference or merge | N/A | Explicit user classifications | Tenant-scoped normalized identifier lookup | Party suite passed 13/13; API/web/desktop typechecks passed | Live duplicate-warning acceptance pending | Mocked routed web/desktop tests assert warning-only PAN match; real-auth duplicate match remains |
-| F18/F19 customer and supplier advance application | Existing opening and posted receipt/payment balances; no new migration yet | Reclassification/application workflow not implemented | No advance-application endpoint | No application flow verified | No application flow verified | NOT_STARTED | Must debit customer advance liability/credit AR, or debit AP/credit supplier advance asset; preserve audit, reversal and GL/subledger reconciliation | N/A | No duplicate revenue/expense/tax | Tenant/permission/idempotency controls required | NOT_STARTED | NOT_STARTED | NOT_STARTED |
+| F18/F19 customer and supplier advance application | Migration 20261208200000_party_advance_application is present; historical 67-migration deployment, fresh current run blocked | Explicit base-currency application, account balances and audited reversal implemented | POST/GET advance applications and reversal; idempotency and available-balance validation | Explicit invoice/opening-detail/unaged allocations and history; mocked CRUD/reversal journeys | Explicit application/history/reversal; mocked acceptance reported | Implemented; typecheck passed; mobile runtime remains open | Customer advance liability to AR; supplier AP to advance asset; no duplicate cash/bank/revenue/expense/VAT | N/A | N/A | Company, permission, fiscal and tenant guards implemented; fresh DB verification pending | API Jest 159 passed; 25 guarded tests skipped without DB guard | Current guarded run blocked before assertions: 127.0.0.1:55432 unreachable | Mocked web/desktop/mobile flows; no live API journey on this checkpoint | Historical as-of and GL/subledger reconciliation need fresh isolated DB rerun |
 | F16 foreign-currency voucher posting | Document currency/rate fields and additive migration-ready schema | Posting converts foreign amounts and tax lines to base-currency totals | Draft/update/post carry currency/rate | Existing currency fields can be supplied via API | Existing currency fields can be supplied via API | NOT_STARTED | Base-currency double-entry totals required | N/A | N/A | Positive rate and balanced totals | Voucher suite passed 26/26 combined; API/web/desktop typechecks passed | Realized/unrealized FX still pending F17 |
 
 Core reporting uses the [F32 report acceptance matrix](reporting/CORE_REPORTING_MATRIX.md).
+
+## Unified branch checks - 2026-12-09 (latest source 17413ca5; integration 5b754f73)
+
+| Area | Result | Scope / limitation |
+|---|---|---|
+| Prisma validation | PASS | Explicit disposable test URL; no connection |
+| API Jest without DB guard | 159 passed; 25 skipped; 29/30 suites | Guarded tests skipped |
+| Guarded PostgreSQL attempt | BLOCKED before assertions | Docker pipe denied; 127.0.0.1:55432 unreachable |
+| API/web/desktop/mobile TypeScript | PASS | API/web no-emit build-info redirected to temp |
+| API/web/desktop builds | PASS | Web Tailwind and desktop chunk/import warnings are non-blocking |
+| Web Company Configuration browser tests | PASS 2/2 | Mocked API; exact five-section order; normalized create/edit/delete, pending status, validation and duplicate conflict |
+| Desktop Company Configuration browser test | PASS 1/1 | Mocked API; exact five-section order and normalized create/edit/delete |
+| Live API persistence, tenant authorization | NOT RUN | Isolated PostgreSQL unavailable |
+| Full 53-group completion and mobile runtime | NOT RUN | These checks do not close project backlog |
+
+Historical PostgreSQL counts remain historical and are not a fresh run on this commit.
+
+## Unified branch checks - 2026-12-16
+
+| Area | Result | Scope / limitation |
+|---|---|---|
+| Prisma validation and client generation | PASS | Completed in the primary `C:\Lekhaly` workspace |
+| API Jest | PASS: 215 passed; 47 skipped | 37 suites passed; two guarded PostgreSQL suites skipped without a qualifying disposable URL |
+| API/web/desktop/mobile TypeScript | PASS | API checked without emit; desktop and mobile checks passed |
+| Report-center browser tests | PASS: 15/15 | Includes Trading Account comparison filters and general-ledger running balances |
+| Tracked generated files | CLEANED FROM INDEX | 14,981 dependency entries and 316 API `dist` entries; local files were preserved |
+| Disposable PostgreSQL integration | NOT RUN | No qualifying loopback `DATABASE_URL` available |

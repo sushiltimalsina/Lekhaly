@@ -163,6 +163,8 @@ model Company {
   onboardingCompleted Boolean @default(true)
   baseCurrency        String  @default("NPR")
   timezone            String  @default("Asia/Kathmandu")
+  reportingFramework  ReportingFramework?
+  industry            String?
 
   fiscalYearStartMonth Int @default(4) // Nepal common FY start is mid-April; UI can configure.
 
@@ -173,30 +175,21 @@ model Company {
   email                     String?
   ownerName                 String?
   tradeName                 String?
-  legalStructure            String?
-  reportingFramework        ReportingFramework?
-  industry                  String?
-  businessActivity          String?
   website                   String?
-  registrationDate          DateTime?
+  country                   String?
+  legalStructure            String?
+  businessActivity          String?
   businessRegistrationDate  DateTime?
   registrationAuthority     String?
-  country                   String? @default("Nepal")
-  stateRegion               String?
-  city                      String?
-  postalCode                String?
-  taxOffice                 String?
-  taxOfficeCode             String?
-  taxOfficeCategory         String?
-  taxOfficeName             String?
-  panRegistrationDate       DateTime?
-  vatEffectiveDate          DateTime?
-  registrationApplicationReference String?
-  taxApplicationReference   String?
   foreignCountryOfIncorp    String?
   foreignRegistrationNumber String?
   foreignTaxIdentifier      String?
-  additionalRegistrations   Json? @db.JsonB
+  panRegistrationDate       DateTime?
+  vatEffectiveDate          DateTime?
+  taxApplicationReference   String?
+  taxOfficeCode             String?
+  taxOfficeCategory         String?
+  taxOfficeName             String?
   panNumber                 String?
   vatNumber                 String?
   taxRegistrationStatus     TaxRegistrationStatus @default(unknown)
@@ -223,7 +216,6 @@ model Company {
   paymentPrefix        String @default("PV")
   journalPrefix        String @default("JV")
   contraPrefix         String @default("CV")
-  reversalPrefix       String @default("REV")
 
   invoiceSuffix        String @default("80/81")
   purchaseSuffix       String @default("80/81")
@@ -236,7 +228,6 @@ model Company {
   paymentSuffix        String @default("80/81")
   journalSuffix        String @default("80/81")
   contraSuffix         String @default("80/81")
-  reversalSuffix       String @default("80/81")
 
   nextInvoiceNumber        Int @default(1)
   nextPurchaseNumber       Int @default(1)
@@ -249,6 +240,8 @@ model Company {
   nextPaymentNumber        Int @default(1)
   nextJournalNumber        Int @default(1)
   nextContraNumber         Int @default(1)
+  reversalPrefix           String @default("REV")
+  reversalSuffix           String @default("80/81")
   nextReversalNumber       Int @default(1)
 
   lockDate            DateTime?
@@ -865,7 +858,7 @@ model SerialNumber {
   binId String?
   bin   WarehouseBin? @relation(fields: [binId], references: [id])
 
-  status String @default("available") // available, sold, returned, reserved
+  status String @default("available") // available, sold, returned, reserved, damaged, quarantined
 
   purchaseInvoiceId String?
   purchaseInvoice   Invoice? @relation("SerialNumberPurchase", fields: [purchaseInvoiceId], references: [id])
@@ -897,6 +890,7 @@ model Voucher {
 
   voucherType VoucherType
   status      VoucherStatus @default(draft)
+  draftData   Json?
 
   voucherNumber String?
   referenceNo   String?
@@ -932,7 +926,6 @@ model Voucher {
   memo                 String?
   additionalNote       String? @db.Text
   termsText            String? @db.Text
-  draftData            Json?
   partySnapshot        Json?
   issuerSnapshot       Json?
   documentCurrency     String?
@@ -992,7 +985,6 @@ model Voucher {
   @@index([companyId, status, voucherDate])
   @@index([companyId, originalPurchaseId, status])
   @@index([companyId, partyId, vendorInvoiceNo])
-  @@unique([reversalOfVoucherId])
 }
 
 model VoucherSettlementAllocation {
@@ -1012,6 +1004,7 @@ model VoucherSettlementAllocation {
   amount                     Decimal                       @db.Decimal(14, 2)
   createdAt                  DateTime                      @default(now())
   reversedAt                 DateTime?
+  reversalDate               DateTime?
   reversedByUserId           String?
   reversalReason             String?                       @db.Text
   reassignmentOfAllocationId String?
@@ -1106,7 +1099,7 @@ model Invoice {
   type        String // sales | sales_return
 
   partyId String?
-  party   Party? @relation(fields: [partyId], references: [id])
+  party   Party?  @relation(fields: [partyId], references: [id])
 
   receivableAccountId String?
   receivableAccount   ChartOfAccount? @relation("InvoiceReceivableAccount", fields: [receivableAccountId], references: [id])
@@ -1119,11 +1112,11 @@ model Invoice {
   subtotal       Decimal? @db.Decimal(14, 2)
   vatAmount      Decimal? @db.Decimal(14, 2)
   total          Decimal? @db.Decimal(14, 2)
+  draftData      Json?
   status         String
   memo           String?
   additionalNote String? @db.Text
   termsText      String? @db.Text
-  draftData      Json?
 
   partySnapshot    Json?
   issuerSnapshot   Json?
@@ -1940,7 +1933,7 @@ model Quotation {
   status      QuotationStatus @default(draft)
 
   partyId String?
-  party   Party? @relation(fields: [partyId], references: [id])
+  party   Party?  @relation(fields: [partyId], references: [id])
 
   date         DateTime
   dateBs       String?
@@ -1950,11 +1943,11 @@ model Quotation {
   subtotal  Decimal? @db.Decimal(14, 2)
   vatAmount Decimal? @db.Decimal(14, 2)
   total     Decimal? @db.Decimal(14, 2)
+  draftData Json?
 
   memo           String?
   additionalNote String? @db.Text
   terms          String? @db.Text
-  draftData      Json?
 
   items    QuotationItem[]
   sundries QuotationSundry[]
@@ -2017,7 +2010,7 @@ model SalesOrder {
   status        SalesOrderStatus @default(draft)
 
   partyId String?
-  party   Party? @relation(fields: [partyId], references: [id])
+  party   Party?  @relation(fields: [partyId], references: [id])
 
   paymentMethodId String?
   saleTypeId      String?
@@ -2032,11 +2025,11 @@ model SalesOrder {
   subtotal  Decimal? @db.Decimal(14, 2)
   vatAmount Decimal? @db.Decimal(14, 2)
   total     Decimal? @db.Decimal(14, 2)
+  draftData Json?
 
   memo           String?
   additionalNote String? @db.Text
   terms          String? @db.Text
-  draftData      Json?
 
   items    SalesOrderItem[]
   sundries SalesOrderSundry[]
@@ -2111,7 +2104,7 @@ model PurchaseOrder {
   status    PurchaseOrderStatus @default(draft)
 
   partyId String?
-  party   Party? @relation(fields: [partyId], references: [id])
+  party   Party?  @relation(fields: [partyId], references: [id])
 
   purchaseTypeId  String?
   purchaseType    PurchaseType? @relation(fields: [purchaseTypeId], references: [id])
@@ -2127,11 +2120,11 @@ model PurchaseOrder {
   subtotal  Decimal? @db.Decimal(14, 2)
   vatAmount Decimal? @db.Decimal(14, 2)
   total     Decimal? @db.Decimal(14, 2)
+  draftData Json?
 
   memo           String?
   additionalNote String? @db.Text
   terms          String? @db.Text
-  draftData      Json?
 
   items    PurchaseOrderItem[]
   sundries PurchaseOrderSundry[]
@@ -2218,7 +2211,6 @@ model FiscalSession {
   paymentPrefix        String @default("PV")
   journalPrefix        String @default("JV")
   contraPrefix         String @default("CV")
-  reversalPrefix       String @default("REV")
 
   invoiceSuffix        String @default("80/81")
   purchaseSuffix       String @default("80/81")
@@ -2231,7 +2223,6 @@ model FiscalSession {
   paymentSuffix        String @default("80/81")
   journalSuffix        String @default("80/81")
   contraSuffix         String @default("80/81")
-  reversalSuffix       String @default("80/81")
 
   nextInvoiceNumber        Int @default(1)
   nextPurchaseNumber       Int @default(1)
@@ -2244,6 +2235,8 @@ model FiscalSession {
   nextPaymentNumber        Int @default(1)
   nextJournalNumber        Int @default(1)
   nextContraNumber         Int @default(1)
+  reversalPrefix           String @default("REV")
+  reversalSuffix           String @default("80/81")
   nextReversalNumber       Int @default(1)
 
   vouchers Voucher[]

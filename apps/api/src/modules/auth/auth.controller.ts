@@ -136,11 +136,13 @@ export class AuthController {
   }
 
   @Get("company")
+  @RequirePerm("masters.read")
   company(@CurrentUser("sub") userId: string) {
     return this.auth.getCompany(userId);
   }
 
   @Patch("company")
+  @RequirePerm("masters.write")
   updateCompany(
     @CurrentUser("sub") userId: string,
     @Body(new ZodValidationPipe(CompanySchema)) body: any

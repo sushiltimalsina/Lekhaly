@@ -32,7 +32,13 @@ export function unreversedDocumentWhere(companyId: string, cutoff: Date): Prisma
 export function settlementAsOf(companyId: string, cutoff: Date): Prisma.VoucherSettlementAllocationWhereInput {
   return {
     AND: [
-      { OR: [{ reversedAt: null }, { reversedAt: { gte: cutoff } }] },
+      {
+        OR: [
+          { reversedAt: null },
+          { reversalDate: { gte: cutoff } },
+          { reversalDate: null, reversedAt: { gte: cutoff } }
+        ]
+      },
       { OR: [
         { reassignmentOfAllocationId: null },
         { reassignmentOfAllocation: { companyId, reversedAt: { lt: cutoff } } }

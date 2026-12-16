@@ -72,16 +72,6 @@ export const CreateInvoiceDraftSchema = z.object({
       }
     });
   }
-  if (data.type === "sales_return" && data.returnStockMode !== "financial_only") {
-    data.items.forEach((item, index) => {
-      if (item.qty <= 0) ctx.addIssue({ code: "custom", message: "Return quantity is required", path: ["items", index, "qty"] });
-    });
-  }
-  if (data.type === "sales_return" && data.returnStockMode === "financial_only") {
-    data.items.forEach((item, index) => {
-      if (item.adjustmentAmount == null && item.qty <= 0) ctx.addIssue({ code: "custom", message: "Adjustment amount is required for value adjustments", path: ["items", index, "adjustmentAmount"] });
-    });
-  }
 });
 
 const InvoiceDraftFields = z.object({

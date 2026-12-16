@@ -1952,10 +1952,11 @@ export class VouchersService {
     sourceVoucherId: string,
     allocationId: string,
     reason: string,
-    idempotencyKey?: string
+    idempotencyKey?: string,
+    reversalDate?: Date
   ) {
     if (!idempotencyKey?.trim()) throw new BadRequestException("Idempotency-Key is required for settlement allocation reversal");
-    const request = { sourceVoucherId, allocationId, reason: reason.trim() };
+    const request = { sourceVoucherId, allocationId, reason: reason.trim(), voucherDate: reversalDate?.toISOString() ?? null };
     const action = "voucher.settlement.reverse";
     const guard = await this.idempotencyGuard(user, action, idempotencyKey, request);
     if (guard?.kind === "existing") return guard.response;
@@ -1970,10 +1971,30 @@ export class VouchersService {
       });
       if (!allocation) throw new NotFoundException("Settlement allocation not found");
       if (allocation.reversedAt) throw new ConflictException("Settlement allocation has already been reversed");
+      const company = await tx.company.findUnique({
+        where: { id: user.companyId },
+        select: { timezone: true, activeFiscalSessionId: true }
+      });
+      if (!company) throw new NotFoundException("Company not found");
+      const session = company.activeFiscalSessionId
+        ? await tx.fiscalSession.findFirst({ where: { id: company.activeFiscalSessionId, companyId: user.companyId } })
+        : null;
+      if (!session || session.isLocked) throw new BadRequestException("An active unlocked fiscal session is required for reversal");
+      let effectiveReversalDate = reversalDate;
+      if (!effectiveReversalDate) {
+        const parts = new Intl.DateTimeFormat("en-US", {
+          timeZone: company.timezone || "UTC", year: "numeric", month: "2-digit", day: "2-digit"
+        }).formatToParts(new Date());
+        const value = (type: "year" | "month" | "day") => Number(parts.find((part) => part.type === type)?.value);
+        effectiveReversalDate = new Date(Date.UTC(value("year"), value("month") - 1, value("day")));
+      }
+      if (effectiveReversalDate < session.startDate || effectiveReversalDate > session.endDate) {
+        throw new BadRequestException("Reversal date is outside the active fiscal session");
+      }
       const reversedAt = new Date();
       const updated = await tx.voucherSettlementAllocation.updateMany({
         where: { id: allocationId, companyId: user.companyId, sourceVoucherId, reversedAt: null },
-        data: { reversedAt, reversedByUserId: user.sub, reversalReason: reason.trim() }
+        data: { reversedAt, reversalDate: effectiveReversalDate, reversedByUserId: user.sub, reversalReason: reason.trim() }
       });
       if (updated.count !== 1) throw new ConflictException("Settlement allocation was reversed by another request");
       const result = await tx.voucherSettlementAllocation.findFirst({

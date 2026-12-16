@@ -6,6 +6,7 @@ import type { AuthUser } from "../../common/auth/auth.types";
 import {
   InventoryAlertsQuerySchema,
   BatchLotMasterQuerySchema,
+  BatchLotDispositionSchema,
   GoodsReceiptQuerySchema,
   GoodsReceiptSchema,
   InventoryPeriodCloseQuerySchema,
@@ -18,6 +19,7 @@ import {
   MovementApprovalRequestSchema,
   ReservationQuerySchema,
   SerialMovementQuerySchema,
+  SerialDispositionSchema,
   SerialQuerySchema,
   SalesOrderReservationSchema,
   StockAgingQuerySchema,
@@ -58,6 +60,16 @@ export class InventoryController {
     @Query(new ZodValidationPipe(SerialQuerySchema)) query: any
   ) {
     return this.inventory.listSerialNumbers(user, query);
+  }
+
+  @Post("serials/:id/disposition")
+  @RequirePerm("masters.write")
+  dispositionSerial(
+    @CurrentUser() user: AuthUser,
+    @Param("id") id: string,
+    @Body(new ZodValidationPipe(SerialDispositionSchema)) body: any
+  ) {
+    return this.inventory.setSerialDisposition(user, id, body.status);
   }
 
   @Get("serial-movements")
@@ -183,6 +195,15 @@ export class InventoryController {
     @Query(new ZodValidationPipe(BatchLotMasterQuerySchema)) query: any
   ) {
     return this.inventory.listBatchLotMaster(user, query);
+  }
+
+  @Post("batch-lots/disposition")
+  @RequirePerm("masters.write")
+  dispositionBatchLot(
+    @CurrentUser() user: AuthUser,
+    @Body(new ZodValidationPipe(BatchLotDispositionSchema)) body: any
+  ) {
+    return this.inventory.setBatchLotDisposition(user, body);
   }
 
   @Get("reorder-suggestions")
