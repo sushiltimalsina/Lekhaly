@@ -831,7 +831,7 @@ export default function App() {
   const previewReport = async (report: ReportKind, from?: string, to?: string, filters?: { partyId?: string; accountId?: string }) => {
     if (!token) throw new Error("Sign in again to load report data.");
     const params = new URLSearchParams();
-    if (report === "party-aging") {
+    if (report === "party-aging" || report === "balance-sheet") {
       params.set("asOf", to || localIsoDate());
     } else if (report !== "stock-valuation") {
       if (from) params.set("from", report === "profit-loss" ? from : `${from}T00:00:00.000Z`);
@@ -876,9 +876,18 @@ export default function App() {
             body: JSON.stringify({ code: stepUpCode.trim() })
           }, token)).stepUpToken
         : token;
-      const request: Record<string, string> = { report, format: "pdf" };
-      if (from) request.from = report === "profit-loss" ? from : `${from}T00:00:00.000Z`;
-      if (to) request.to = report === "profit-loss" ? to : `${to}T23:59:59.999Z`;
+      const request: Record<string, string | boolean> = { report, format: "pdf" };
+      if (report === "party-aging" || report === "balance-sheet") {
+        request.asOf = to || localIsoDate();
+      } else {
+        if (from) request.from = report === "profit-loss" ? from : `${from}T00:00:00.000Z`;
+        if (to) request.to = report === "profit-loss" ? to : `${to}T23:59:59.999Z`;
+      }
+      if (report === "trial-balance") request.allColumns = true;
+      if (report === "balance-sheet") {
+        request.showZero = true;
+        request.includeInactive = true;
+      }
       if (filters?.partyId) request.partyId = filters.partyId;
       if (filters?.accountId) request.accountId = filters.accountId;
       const stockParams = new URLSearchParams();
@@ -891,9 +900,11 @@ export default function App() {
         body: report === "stock-summary" ? undefined : JSON.stringify(request)
       }, reportToken);
       let fileUri: string;
-      if (report === "profit-loss" && typeof result.contentBase64 === "string" &&
-          result.contentBase64.startsWith("JVBERi0") && FileSystem.cacheDirectory) {
-        fileUri = `${FileSystem.cacheDirectory}profit-loss-${Date.now()}.pdf`;
+      if (report === "profit-loss" || report === "balance-sheet" || report === "trial-balance") {
+        if (typeof result.contentBase64 !== "string" || !result.contentBase64.startsWith("JVBERi0") || !FileSystem.cacheDirectory) {
+          throw new Error("The statement PDF could not be saved on this device.");
+        }
+        fileUri = `${FileSystem.cacheDirectory}${report}-${Date.now()}.pdf`;
         await FileSystem.writeAsStringAsync(fileUri, result.contentBase64, { encoding: FileSystem.EncodingType.Base64 });
       } else {
         const html = report === "stock-summary"
@@ -2742,7 +2753,14 @@ function ReportsSheet({ calendar, language, devanagariDigits, palette, online, c
       name: `${String(row.date || "").slice(0, 10)} ${row.voucherNumber || row.voucherId || row.partyName || row.partyId || ""}`.trim(),
       value: `Taxable ${money(row.taxableAmount)} · VAT ${money(row.vatAmount)}`
     }));
-    if (report === "trial-balance") return (previewData.rows || []).map((row: RecordRow) => ({ section: "", name: `${row.accountCode || ""} ${row.accountName || ""}`.trim(), value: `${money(row.debit)} / ${money(row.credit)}` }));
+    if (report === "trial-balance") return (previewData.rows || []).map((row: RecordRow) => {
+      const amounts = row.isGroup ? row.subtotal : row;
+      return {
+        section: row.isGroup ? "Group subtotal" : "Account",
+        name: `${row.accountCode || ""} ${row.accountName || ""}`.trim(),
+        value: `Opening ${money(amounts.openingDebit)} / ${money(amounts.openingCredit)}\nMovement ${money(amounts.movementDebit)} / ${money(amounts.movementCredit)}\nClosing ${money(amounts.closingDebit)} / ${money(amounts.closingCredit)}`
+      };
+    });
     if (report === "profit-loss") return profitLossPreviewRows(previewData);
     if (report === "party-aging") return (previewData.rows || []).flatMap((row: RecordRow) => {
       const buckets = [
@@ -2773,11 +2791,12 @@ function ReportsSheet({ calendar, language, devanagariDigits, palette, online, c
       ...(previewData.rows || []).map((row: RecordRow) => ({ section: row.ref || "Ledger entry", name: `${row.date ? new Date(row.date).toLocaleDateString() : ""} ${row.partyName || ""} ${row.memo || ""}`.trim(), value: `${money(row.debit)} / ${money(row.credit)} · ${money(row.balance)}` })),
       { section: "Closing balance", name: "Closing balance", value: money(previewData.balance) }
     ];
-    return [
-      ...(previewData.assets || []).map((row: RecordRow) => ({ section: "Assets", name: row.label, value: money(row.amount) })),
-      ...(previewData.liabilities || []).map((row: RecordRow) => ({ section: "Liabilities", name: row.label, value: money(row.amount) })),
-      ...(previewData.equity || []).map((row: RecordRow) => ({ section: "Equity", name: row.label, value: money(row.amount) })),
-    ];
+    const sectionNames: Record<string, string> = { assets: "Assets", liabilities: "Liabilities", equity: "Equity" };
+    return (previewData.rows || []).map((row: RecordRow) => ({
+      section: sectionNames[row.section] || "Balance sheet",
+      name: [row.accountCode, row.name].filter(Boolean).join(" "),
+      value: money(row.isGroup ? row.subtotal : row.balance)
+    }));
   }, [previewData, report]);
   const filteredPreviewRows = previewRows.filter((row: { section: string; name: string; value: string }) => `${row.section} ${row.name}`.toLowerCase().includes(previewSearch.toLowerCase()));
   const reportOptions: { key: ReportKind; title: string; detail: string }[] = [
@@ -2791,6 +2810,7 @@ function ReportsSheet({ calendar, language, devanagariDigits, palette, online, c
     { key: "vat", title: "VAT register", detail: "Posted sales/purchases and recorded taxable/VAT amounts" }
   ];
   const inventoryReport = report === "stock-summary" || report === "stock-valuation";
+  const pointInTimeReport = report === "party-aging" || report === "balance-sheet";
   const canPreviewSelected = !inventoryReport || canViewInventory;
   const canExportSelected = canExport && report !== "vat" && report !== "stock-valuation";
   const setRangePresetDates = (preset: string) => {
@@ -2823,12 +2843,12 @@ function ReportsSheet({ calendar, language, devanagariDigits, palette, online, c
     }
     setValidationError("");
     if (report === "ledger" && !partyId && !accountId) { setValidationError("Choose a party or account for the ledger."); return; }
-    onExport(report, stepUpCode, report === "party-aging" ? undefined : from || undefined, to || undefined, { partyId: partyId || undefined, accountId: accountId || undefined }, action);
+    onExport(report, stepUpCode, pointInTimeReport ? undefined : from || undefined, to || undefined, { partyId: partyId || undefined, accountId: accountId || undefined }, action);
   };
   const showPreview = async () => {
     setValidationError(""); setPreviewError(""); setPreviewBusy(true); setPreviewData(null); setPreviewLimit(20);
     if (report === "ledger" && !partyId && !accountId) { setValidationError("Choose a party or account for the ledger."); setPreviewBusy(false); return; }
-    try { setPreviewData(await onPreview(report, report === "party-aging" ? undefined : from || undefined, to || undefined, { partyId: partyId || undefined, accountId: accountId || undefined })); }
+    try { setPreviewData(await onPreview(report, pointInTimeReport ? undefined : from || undefined, to || undefined, { partyId: partyId || undefined, accountId: accountId || undefined })); }
     catch (previewFailure) { setPreviewError(apiMessage(previewFailure)); }
     finally { setPreviewBusy(false); }
   };
@@ -2840,7 +2860,7 @@ function ReportsSheet({ calendar, language, devanagariDigits, palette, online, c
         {!canExport && <View style={s.offlineNotice}><Ionicons name="lock-closed-outline" size={17} color={C.amber} /><View style={{ flex: 1 }}><Text style={s.offlineNoticeTitle}>Export permission required</Text><Text style={s.offlineNoticeText}>Ask your company administrator to grant PDF export access.</Text></View></View>}
         <Text style={s.formSection}>CHOOSE REPORT</Text>
         <View style={s.reportOptionList}>{reportOptions.map((option) => <Pressable key={option.key} onPress={() => {
-          if (option.key === "party-aging" && report !== "party-aging") { setFrom(""); setTo(localIsoDate()); setRangePreset("Custom"); }
+          if ((option.key === "party-aging" || option.key === "balance-sheet") && !pointInTimeReport) { setFrom(""); setTo(localIsoDate()); setRangePreset("Custom"); }
           setReport(option.key); setPreviewData(null);
         }}
           style={[s.reportOption, report === option.key && s.reportOptionActive]}>
@@ -2848,7 +2868,7 @@ function ReportsSheet({ calendar, language, devanagariDigits, palette, online, c
           <View style={s.moreCopy}><Text style={s.moreTitle}>{option.title}</Text><Text style={s.moreSubtitle}>{option.detail}</Text></View>
         </Pressable>)}</View>
         {report === "ledger" && <View style={{ marginTop: 12 }}><Text style={s.fieldLabel}>PARTY (OPTIONAL)</Text><ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.choiceRail}><Pressable onPress={() => setPartyId("")} style={[s.choiceChip, !partyId && s.choiceChipActive]}><Text style={[s.choiceText, !partyId && s.choiceTextActive]}>Any party</Text></Pressable>{parties.map((party) => <Pressable key={party.id} onPress={() => setPartyId(party.id)} style={[s.choiceChip, partyId === party.id && s.choiceChipActive]}><Text style={[s.choiceText, partyId === party.id && s.choiceTextActive]}>{party.name}</Text></Pressable>)}</ScrollView><Text style={[s.fieldLabel, { marginTop: 10 }]}>ACCOUNT (OPTIONAL)</Text><ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.choiceRail}><Pressable onPress={() => setAccountId("")} style={[s.choiceChip, !accountId && s.choiceChipActive]}><Text style={[s.choiceText, !accountId && s.choiceTextActive]}>Any account</Text></Pressable>{accounts.map((account) => <Pressable key={account.id} onPress={() => setAccountId(account.id)} style={[s.choiceChip, accountId === account.id && s.choiceChipActive]}><Text style={[s.choiceText, accountId === account.id && s.choiceTextActive]}>{account.code ? `${account.code} ` : ""}{account.name}</Text></Pressable>)}</ScrollView></View>}
-        {report === "party-aging" ? <View style={{ marginTop: 17 }}>
+        {pointInTimeReport ? <View style={{ marginTop: 17 }}>
           <Text style={s.formSection}>AS OF DATE</Text>
           <CalendarDatePicker value={to || localIsoDate()} calendar={calendar} language={language} devanagariDigits={devanagariDigits} palette={palette} label="As of date" onChange={(value) => { setTo(value); setPreviewData(null); }} />
         </View> : report !== "stock-valuation" && <>
@@ -2863,10 +2883,15 @@ function ReportsSheet({ calendar, language, devanagariDigits, palette, online, c
         {inventoryReport && !canViewInventory && <Text style={[s.errorText, { marginTop: 8 }]}>Inventory reports require masters.read permission.</Text>}
         <Pressable onPress={() => void showPreview()} disabled={!online || previewBusy || !canPreviewSelected} style={[s.secondaryAction, { marginTop: 10, minHeight: 44, flex: 0 }, (!online || previewBusy || !canPreviewSelected) && { opacity: 0.5 }]}>{previewBusy ? <ActivityIndicator size="small" color={C.blue} /> : <Ionicons name="eye-outline" size={17} color={C.blue} />}<Text style={s.secondaryActionText}>{previewBusy ? "Loading preview..." : "Preview report"}</Text></Pressable>
         {!!previewError && <Text style={[s.errorText, { marginTop: 8 }]}>{previewError}</Text>}
-        {!canExportSelected && <Text style={[s.activitySubtitle, { marginTop: 10, color: C.amber }]}>The backend export contract does not support PDF export for {report === "vat" ? "VAT registers" : "inventory valuation"}; preview is available.</Text>}
+        {(report === "vat" || report === "stock-valuation") && <Text style={[s.activitySubtitle, { marginTop: 10, color: C.amber }]}>The backend export contract does not support PDF export for {report === "vat" ? "VAT registers" : "inventory valuation"}; preview is available.</Text>}
         {previewData && <View style={{ marginTop: 14 }}>
           {report === "stock-valuation" && previewData.meta?.valuationSource === "disabled" && <Text style={[s.activitySubtitle, { color: C.amber }]}>Inventory tracking is disabled by company settings; the server returned no valuation rows.</Text>}
           {report === "party-aging" && previewData.asOf && <Text style={s.activitySubtitle}>As of {String(previewData.asOf).slice(0, 10)} · server-reported buckets</Text>}
+          {report === "balance-sheet" && previewData.totals && <View>
+            <Text style={s.activitySubtitle}>As of {String(previewData.asOf).slice(0, 10)}</Text>
+            <Text style={s.activitySubtitle}>Assets {money(previewData.totals.assets)} · Liabilities {money(previewData.totals.liabilities)} · Equity including profit {money(previewData.totals.equityIncludingProfit)}</Text>
+            <Text style={s.activitySubtitle}>Balance difference {money(previewData.totals.balanceDifference)} · {previewData.totals.balanced ? "Balanced" : "Out of balance"}</Text>
+          </View>}
           <Text style={s.formSection}>REPORT PREVIEW · {filteredPreviewRows.length} ROWS</Text><TextInput value={previewSearch} onChangeText={(value) => { setPreviewSearch(value); setPreviewLimit(20); }} placeholder="Search this report" placeholderTextColor={C.muted} style={s.searchInput} />
           <View style={s.reportOptionList}>{filteredPreviewRows.slice(0, previewLimit).map((row, index) => <View key={`${row.section}-${row.name}-${index}`} style={s.documentLine}><View style={s.documentLineCopy}><Text style={s.itemChoiceName}>{row.name || "—"}</Text>{!!row.section && <Text style={s.activitySubtitle}>{row.section}</Text>}</View><Text style={s.activityValue}>{row.value}</Text></View>)}</View>
           {filteredPreviewRows.length > previewLimit && <Pressable style={s.refreshLink} onPress={() => setPreviewLimit((limit) => limit + 20)}><Text style={s.refreshLinkText}>Load more rows</Text></Pressable>}
@@ -4771,7 +4796,7 @@ function buildStockReportHtml(companyName: string, rows: RecordRow[], warehouseN
 }
 
 function buildReportHtml(
-  report: ReportKind,
+  report: "party-aging" | "ledger",
   data: RecordRow,
   companyName: string,
   generatedAt: string,
@@ -4786,21 +4811,8 @@ function buildReportHtml(
     `<table><thead><tr>${headers.map((header) => `<th>${escapeHtml(header)}</th>`).join("")}</tr></thead><tbody>${rows.map((row) =>
       `<tr>${row.map((cell) => `<td>${escapeHtml(cell)}</td>`).join("")}</tr>`
     ).join("")}</tbody></table>`;
-  const section = (title: string, rows: RecordRow[], totalLabel: string, totalValue: unknown) =>
-    `<h2>${escapeHtml(title)}</h2>${table(["Account", "Amount"], rows.map((row) => [String(row.label || ""), amount(row.amount)]))}<p class="total">${escapeHtml(totalLabel)} <strong>${amount(totalValue)}</strong></p>`;
-
   let content = "";
-  if (report === "trial-balance") {
-    const rows = Array.isArray(data.rows) ? data.rows : [];
-    content = `${table(["Code", "Account", "Debit", "Credit"], rows.map((row: RecordRow) => [
-      String(row.accountCode || ""),
-      String(row.accountName || ""),
-      amount(row.debit),
-      amount(row.credit)
-    ]))}<div class="summary"><span>Total debits <strong>${amount(data.totalDebit)}</strong></span><span>Total credits <strong>${amount(data.totalCredit)}</strong></span><span>Status <strong>${data.balanced ? "Balanced" : "Out of balance"}</strong></span></div>`;
-  } else if (report === "profit-loss") {
-    content = table(["Account", "Amount"], profitLossPreviewRows(data).map((row) => [row.name, row.value]));
-  } else if (report === "party-aging") {
+  if (report === "party-aging") {
     const rows = Array.isArray(data.rows) ? data.rows : [];
     content = `${table(["Party", "Side", "Current", "1–30", "31–60", "61–90", "Over 90", "Undated", "Unaged opening", "Gross control", "Unapplied credits"], rows.flatMap((row: RecordRow) => (["receivable", "payable"] as const).map((side) => [
       String(row.partyName || ""),
@@ -4815,14 +4827,9 @@ function buildReportHtml(
       amount(row[side]?.controlBalance),
       amount(row[side]?.unappliedCreditTotal)
     ])))}`;
-  } else if (report === "ledger") {
+  } else {
     const rows = Array.isArray(data.rows) ? data.rows : [];
     content = `<p>Opening balance: <strong>${amount(data.openingBalance)}</strong></p>${table(["Date", "Reference", "Party", "Memo", "Debit", "Credit", "Balance"], rows.map((row: RecordRow) => [row.date ? new Date(row.date).toLocaleDateString() : "", String(row.ref || ""), String(row.partyName || ""), String(row.memo || ""), amount(row.debit), amount(row.credit), amount(row.balance)]))}<p class="total">Closing balance <strong>${amount(data.balance)}</strong></p>`;
-  } else {
-    content = `${section("Assets", Array.isArray(data.assets) ? data.assets : [], "Total assets", data.totalAssets)}
-      ${section("Liabilities", Array.isArray(data.liabilities) ? data.liabilities : [], "Total liabilities", data.totalLiabilities)}
-      ${section("Equity", Array.isArray(data.equity) ? data.equity : [], "Total equity", data.totalEquity)}
-      <div class="summary"><span>Net profit <strong>${amount(data.netProfit)}</strong></span><span>Balance check <strong>${data.balanced ? "Balanced" : "Out of balance"}</strong></span></div>`;
   }
   const dateLabel = generatedAt ? new Date(generatedAt).toLocaleString() : new Date().toLocaleString();
   const dateOnly = (value?: string | null) => value ? value.slice(0, 10) : null;

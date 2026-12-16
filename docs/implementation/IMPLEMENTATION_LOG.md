@@ -492,3 +492,10 @@ Append entries chronologically. Do not rewrite earlier results.
 - Real disposable PostgreSQL verification (`lekhaly_tx_test_postgres`, database `lekhaly_tx_verify` only): guarded transaction suite passed 25/25, including concurrent void requests and exact debit/credit inversion. API, desktop, and web TypeScript checks passed. `lekhaly_accounting` was not accessed.
 - Broader nine-document reversal matrix and linked inventory/settlement/fiscal-lock/report acceptance remain open and are not claimed complete.
 
+## 2026-12-16 · F32 reporting continuation
+
+- U10 Cash Flow Web/Desktop export authorization and filter consistency shipped in `ac49dc8a`. Desktop TypeScript and the focused mocked browser flow passed. See [frontend verification](reporting/FRONTEND_VERIFICATION.md).
+- Mobile Balance Sheet now sends the selected as-of date for preview and export and displays server section rows, subtotals and balance checks. Trial Balance shows opening, movement and closing debit and credit values. Mobile opens the authoritative generated PDFs for these statements. Party Aging uses the same as-of date for preview and export.
+- Mobile TypeScript passed. Native preview, download and share acceptance remain open.
+- All 73 Prisma migrations applied to the disposable `lekhaly_tx_core_reporting_20261216` database on loopback port 55432. The pre-integration API regression ran 34 suites. 215/220 tests passed. The five failures were a landed-cost conversion yielding an empty voucher, two interactive transaction timeouts under concurrent verification load, a receivable aging expectation discrepancy, and a duplicate chart-of-accounts fixture code in the sales return test. The regular company database was outside the verification connection scope.
+
