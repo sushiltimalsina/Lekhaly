@@ -2,6 +2,14 @@
 
 Append entries chronologically. Do not rewrite earlier results.
 
+## 2026-12-16 — Day Book and ledger-book full-dataset exports
+
+- Added repeatable-read server exports for Day Book and general, cash, bank, expense and account ledger books in CSV, XLSX and PDF. Exports query the full requested company/date/account/party dataset rather than the visible page, include totals and running balances, and reuse the report export encoders.
+- Protected both export routes with `reports.view`, `export.pdf`, sensitive step-up and report-export audit metadata. Web/Desktop offer all three formats through the shared report UI; Mobile uses the same server PDF exports and its native save/share flow.
+- Verification: isolated PostgreSQL reporting integration passed 22/22, including authorization/step-up checks and decoded Day Book CSV, ledger XLSX and PDF signature/content checks. Full API regression passed 264/264 tests across 39 suites. API build, Web TypeScript, Desktop production build, Mobile TypeScript and the focused Day Book browser suite (2/2) passed.
+- Limitation: the shared PDF encoder rejects reports over 3,000 lines with an explicit error; CSV/XLSX exports are not page-limited. Search remains explicitly page-local and is not included in the exported dataset.
+- Remaining: verify ledger-to-control-account reconciliation across clients; implement server-side search/filter totals and complete remaining report exports and Mobile report coverage. This verified slice is checkpointed locally; it is not pushed while the broader reporting task remains in progress.
+
 ## 2026-12-16 — Mainline reporting integration and verification
 
 - Consolidated the ledger-book, day-book, cash-book, bank-book and Trading Account reporting paths with the existing mainline changes in the primary `C:\Lekhaly` workspace. Added focused Trading Account service coverage and browser coverage for Trading Account comparison filters and general-ledger running balances.
@@ -502,3 +510,18 @@ Append entries chronologically. Do not rewrite earlier results.
 - The operational integration resolved the landed-cost draft and historical split-allocation errors. The full API run passed 243/245 and still reported two settlement-related test timeouts and a PostgreSQL write conflict.
 - Settlement allocation and reversal retain the company lock, serializable isolation and atomic idempotency record. A database serialization conflict is now retried in a fresh transaction up to three attempts. The transaction allowance is 15 seconds for valid multi-document allocations.
 - Both targeted settlement cases passed on the disposable database. The six-document case verified authenticated draft, posting and settlement routes. A fresh complete run is pending.
+
+## 2026-12-16 · F32 outstanding balances and ledger-book clients
+
+- Customer and Supplier Outstanding now use the explicit receivable/payable aging sides rather than the unsupported `type` query or the legacy net balance. The API adds gross outstanding, overdue totals and separate customer/supplier advance balances while preserving legacy fields. Web and Desktop show credits, advances, unaged opening amounts and control balances separately, support an as-of date, and keep whole-company summary totals independent of table search.
+- Web/Desktop Day Book and ledger-book views gained page-local text search. Search filters only the already-loaded page and does not change server totals or running balances. Day Book search and both outstanding pages now have focused mocked E2E coverage in each client.
+- Fixed the Trial Balance group-row fallback when a response omits `subtotal`; the focused browser regression passes.
+- Mobile now previews Day Book, General Ledger, Cash Book and Bank Book through the existing paginated endpoints, including server totals and running balances. Preview pagination is wired; PDF export remains unavailable because there is no corresponding export endpoint.
+- Stabilized the guarded PostgreSQL posting fixtures: landed cost uses allocation creation date; the taxable sale/return case uses its own customer and isolated June 2027 dates and scopes VAT aggregation to that period; Trading Account uses June 30, 2027 to avoid overlap with other fixtures. These are test-only changes.
+- Verification: focused PartiesService/ReportsService tests passed 38/38 and Nest build passed; Web TypeScript, Desktop production build, and Mobile TypeScript passed. Focused mocked E2E passed 1/1 for outstanding summaries and 1/1 for Day Book search on each Web and Desktop, plus the Trial Balance missing-subtotal test 1/1. The earlier fresh disposable-database full API regression passed 262/262 across 39 suites; it was not rerun after these latest application changes. `FRONTEND_STATE.json` parses and `git diff --check` passes.
+- Remaining: authenticated disposable-PostgreSQL acceptance for the newest outstanding-balance change, historical AR/AP reconciliation, authorized exports for ledger books, Mobile native acceptance and report reconciliation. Work remains uncommitted.
+
+## 2026-12-16 · Posting PostgreSQL regression rerun
+
+- Re-ran the tagged `posting.postgres.spec.ts` against the disposable `lekhaly_tx_verify4` database after confirming its 74 migrations were applied. All 26/26 tests passed, including landed-cost allocation-date reporting, the isolated taxable sales/returns fixture, and Trading Account date isolation.
+- API Nest build passed; the earlier TS5033 output-write failure did not recur. No additional application-code change was needed.

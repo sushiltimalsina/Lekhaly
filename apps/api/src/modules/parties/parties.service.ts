@@ -1132,7 +1132,7 @@ export class PartiesService {
       this.prisma.chartOfAccount.findMany({
         where: {
           companyId: user.companyId,
-          controlPurpose: { in: ["trade_receivable", "trade_payable"] }
+          controlPurpose: { in: ["trade_receivable", "trade_payable", "customer_advance", "supplier_advance"] }
         },
         select: { id: true, controlPurpose: true }
       }),
@@ -1302,6 +1302,12 @@ export class PartiesService {
     const payableControlBalance = controlLines.reduce((total, line) => purposeByAccount.get(line.accountId) === "trade_payable"
       ? total.add(line._sum.credit ?? 0).sub(line._sum.debit ?? 0)
       : total, new Prisma.Decimal(0));
+    const customerAdvanceBalance = controlLines.reduce((total, line) => purposeByAccount.get(line.accountId) === "customer_advance"
+      ? total.add(line._sum.credit ?? 0).sub(line._sum.debit ?? 0)
+      : total, new Prisma.Decimal(0));
+    const supplierAdvanceBalance = controlLines.reduce((total, line) => purposeByAccount.get(line.accountId) === "supplier_advance"
+      ? total.add(line._sum.debit ?? 0).sub(line._sum.credit ?? 0)
+      : total, new Prisma.Decimal(0));
     const sumBuckets = (documents: Array<{ outstanding: Prisma.Decimal; bucket: string }>) => {
       const totals = emptyBuckets();
       for (const document of documents) {
@@ -1312,6 +1318,8 @@ export class PartiesService {
     return {
       partyId: id,
       asOf,
+      customerAdvanceBalance,
+      supplierAdvanceBalance,
       receivable: {
         documents: receivableDocuments,
         totals: sumBuckets(receivableDocuments),

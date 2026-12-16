@@ -3,8 +3,11 @@ import { Prisma } from "@prisma/client";
 import type { VoucherType } from "@prisma/client";
 import { PrismaService } from "../../common/prisma/prisma.service";
 import type {
-  AccountSummaryQuery, ForecastQuery, LedgerBook, LedgerBookQuery, ReportPageQuery, VoucherRegister, VoucherRegisterQuery
+  AccountSummaryQuery, ForecastQuery, LedgerBook, LedgerBookExportQuery, LedgerBookQuery, ReportPageQuery,
+  VoucherRegister, VoucherRegisterExportQuery, VoucherRegisterQuery
 } from "./dto/operations-report.schemas";
+import { encodeReportPdf } from "./report-pdf-export";
+import { encodeReportTable } from "./report-table-export";
 import { forecastWindow, trailingMean } from "./reporting-forecast";
 import {
   accountingDateLabel, accountingDateWhere, postedVoucherWhere, reportingMetadata, resolveReportingPeriod
@@ -222,6 +225,97 @@ export class OperationsReportsService {
     }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
   }
 
+  async exportLedgerBook(
+    companyId: string,
+    book: LedgerBook,
+    query: Omit<LedgerBookExportQuery, "format">,
+    format: "csv" | "xlsx" | "pdf"
+  ) {
+    if (book === "account" && !query.accountId) throw new BadRequestException("accountId is required");
+    const report = await this.prisma.$transaction(async (db) => {
+      const period = await resolveReportingPeriod(db, companyId, query);
+      const accountScope: Prisma.ChartOfAccountWhereInput = {
+        companyId, isGroup: false, isPostable: true,
+        ...(book === "cash" || book === "bank" ? { controlPurpose: book } : {}),
+        ...(book === "expense" ? { type: "expense" } : {})
+      };
+      if (query.accountId && !await db.chartOfAccount.findFirst({
+        where: { ...accountScope, id: query.accountId }, select: { id: true }
+      })) throw new NotFoundException("Report account not found");
+      if (query.partyId && !await db.party.findFirst({
+        where: { id: query.partyId, companyId }, select: { id: true }
+      })) throw new NotFoundException("Party not found");
+
+      const scope = { companyId, accountId: query.accountId, partyId: query.partyId, account: accountScope };
+      const history = postedVoucherWhere(companyId);
+      const where = { ...scope, voucher: { AND: [history, accountingDateWhere(period)] } };
+      const [lines, opening, movement] = await Promise.all([
+        db.voucherLine.findMany({
+          where, orderBy: ledgerSort,
+          include: { account: { select: ledgerAccountSelect }, voucher: { select: sourceSelect },
+            party: { select: { companyId: true, id: true, name: true } } }
+        }),
+        period.start && db.voucherLine.aggregate({
+          where: { ...scope, voucher: { AND: [history, accountingDateWhere(period, true)] } }, _sum: amounts
+        }),
+        db.voucherLine.aggregate({ where, _sum: amounts })
+      ]);
+      const openingBalance = net(opening ? opening._sum : undefined);
+      let running = openingBalance;
+      const rows = lines.map(({ voucher, party, ...line }) => {
+        running = running.add(line.debit).sub(line.credit);
+        return {
+          date: sourceReference(voucher, period).accountingDate,
+          voucherNumber: voucher.voucherNumber ?? "",
+          voucherType: voucher.voucherType,
+          status: voucher.status,
+          accountCode: line.account.code,
+          accountName: line.account.name,
+          partyName: party?.companyId === companyId ? party.name : "",
+          description: line.description ?? "",
+          debit: line.debit,
+          credit: line.credit,
+          runningBalance: running
+        };
+      });
+      return {
+        metadata: reportingMetadata(period), openingBalance,
+        debit: movement._sum.debit ?? zero, credit: movement._sum.credit ?? zero,
+        closingBalance: openingBalance.add(net(movement._sum)), rows
+      };
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead, timeout: 120_000 });
+
+    const table: Array<Array<string | Prisma.Decimal | null>> = [
+      ["Report", `${book === "general" ? "General Ledger" : `${book[0].toUpperCase()}${book.slice(1)} Book`}`],
+      ["Company", report.metadata.companyName],
+      ["From", report.metadata.from ?? "Open"],
+      ["To", report.metadata.to ?? "Current"],
+      ["Opening balance", report.openingBalance],
+      ["Debit", report.debit],
+      ["Credit", report.credit],
+      ["Closing balance", report.closingBalance],
+      ["Accounting date", "Voucher", "Type", "Status", "Account code", "Account", "Party", "Description", "Debit", "Credit", "Running balance"],
+      ...report.rows.map((row) => [
+        row.date, row.voucherNumber, row.voucherType, row.status, row.accountCode, row.accountName, row.partyName,
+        row.description, row.debit, row.credit, row.runningBalance
+      ])
+    ];
+    const fileName = `${book}-ledger-${report.metadata.to ?? "current"}.${format}`;
+    if (format === "pdf") {
+      const lines = table.map((row) => row.map((cell) =>
+        cell instanceof Prisma.Decimal ? cell.toFixed(2) : String(cell ?? "")
+      ).join(" | "));
+      return {
+        report: "ledger-book", format, fileName, metadata: report.metadata,
+        ...(await encodeReportPdf(table[0][1] as string, lines, "landscape"))
+      };
+    }
+    return {
+      report: "ledger-book", format, fileName, metadata: report.metadata,
+      ...encodeReportTable(format, table, "Ledger Book")
+    };
+  }
+
   async accountSummary(companyId: string, query: AccountSummaryQuery, mode: "groups" | "opening" | "cash-bank") {
     return this.prisma.$transaction(async (db) => {
       const period = await resolveReportingPeriod(db, companyId, query);
@@ -340,5 +434,65 @@ export class OperationsReportsService {
         totals: { debit: totals._sum.debit ?? zero, credit: totals._sum.credit ?? zero }
       };
     }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
+  }
+
+  async exportDayBook(
+    companyId: string,
+    query: Omit<VoucherRegisterExportQuery, "format">,
+    format: "csv" | "xlsx" | "pdf"
+  ) {
+    const report = await this.prisma.$transaction(async (db) => {
+      const period = await resolveReportingPeriod(db, companyId, query);
+      if (query.partyId && !await db.party.findFirst({
+        where: { companyId, id: query.partyId }, select: { id: true }
+      })) throw new NotFoundException("Party not found");
+      const where: Prisma.VoucherWhereInput = {
+        companyId, partyId: query.partyId,
+        AND: [postedVoucherWhere(companyId), accountingDateWhere(period)]
+      };
+      const [vouchers, totals] = await Promise.all([
+        db.voucher.findMany({ where, orderBy: [{ voucherDate: "asc" }, { id: "asc" }], select: sourceSelect }),
+        db.voucherLine.aggregate({ where: { companyId, account: { companyId }, voucher: where }, _sum: amounts })
+      ]);
+      const sums = vouchers.length ? await db.voucherLine.groupBy({
+        by: ["voucherId"],
+        where: { companyId, account: { companyId }, voucherId: { in: vouchers.map((voucher) => voucher.id) } },
+        _sum: amounts
+      }) : [];
+      const sumsByVoucher = new Map(sums.map((summary) => [summary.voucherId, summary._sum]));
+      return {
+        metadata: reportingMetadata(period),
+        debit: totals._sum.debit ?? zero, credit: totals._sum.credit ?? zero,
+        rows: vouchers.map((voucher) => ({
+          source: sourceReference(voucher, period),
+          debit: sumsByVoucher.get(voucher.id)?.debit ?? zero,
+          credit: sumsByVoucher.get(voucher.id)?.credit ?? zero
+        }))
+      };
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead, timeout: 120_000 });
+    const table: Array<Array<string | Prisma.Decimal | null>> = [
+      ["Report", "Day Book"], ["Company", report.metadata.companyName],
+      ["From", report.metadata.from ?? "Open"], ["To", report.metadata.to ?? "Current"],
+      ["Debit", report.debit], ["Credit", report.credit],
+      ["Accounting date", "Voucher", "Type", "Status", "Party", "Debit", "Credit"],
+      ...report.rows.map(({ source, debit, credit }) => [
+        source.accountingDate, source.voucherNumber ?? "", source.voucherType, source.status,
+        source.partyName ?? "", debit, credit
+      ])
+    ];
+    const fileName = `day-book-${report.metadata.to ?? "current"}.${format}`;
+    if (format === "pdf") {
+      const lines = table.map((row) => row.map((cell) =>
+        cell instanceof Prisma.Decimal ? cell.toFixed(2) : String(cell ?? "")
+      ).join(" | "));
+      return {
+        report: "day-book", format, fileName, metadata: report.metadata,
+        ...(await encodeReportPdf("Day Book", lines, "landscape"))
+      };
+    }
+    return {
+      report: "day-book", format, fileName, metadata: report.metadata,
+      ...encodeReportTable(format, table, "Day Book")
+    };
   }
 }

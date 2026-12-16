@@ -103,6 +103,7 @@ type Props<Row extends {
 }> = {
   title: string;
   description: string;
+  actions?: React.ReactNode;
   metadata: ReportMetadata | null;
   rows: Row[];
   columns: RegisterReportColumn<Row>[];
@@ -111,6 +112,9 @@ type Props<Row extends {
   pagination: { page: number; pageSize: number; total: number } | null;
   from: string;
   to: string;
+  search?: string;
+  searchLabel?: string;
+  onSearchChange?: (value: string) => void;
   loading: boolean;
   error: string | null;
   onFromChange: (value: string) => void;
@@ -138,6 +142,7 @@ export function DocumentRegisterReport<Row extends {
 }>({
   title,
   description,
+  actions,
   metadata,
   rows,
   columns,
@@ -146,6 +151,9 @@ export function DocumentRegisterReport<Row extends {
   pagination,
   from,
   to,
+  search,
+  searchLabel,
+  onSearchChange,
   loading,
   error,
   onFromChange,
@@ -156,9 +164,12 @@ export function DocumentRegisterReport<Row extends {
 }: Props<Row>) {
   return (
     <main className="space-y-6">
-      <header>
-        <h1 className="text-2xl font-semibold text-foreground">{title}</h1>
-        <p className="mt-1 text-sm text-muted-foreground">{description}</p>
+      <header className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-semibold text-foreground">{title}</h1>
+          <p className="mt-1 text-sm text-muted-foreground">{description}</p>
+        </div>
+        {actions}
       </header>
 
       <form
@@ -176,6 +187,12 @@ export function DocumentRegisterReport<Row extends {
           To
           <input type="date" aria-label="Period to" value={to} onChange={(event) => onToChange(event.target.value)} className="mt-1 block rounded-lg border border-border bg-background px-3 py-2 text-foreground" />
         </label>
+        {onSearchChange ? (
+          <label className="text-sm text-muted-foreground">
+            {searchLabel ?? "Search"}
+            <input type="search" aria-label={searchLabel ?? "Search report"} maxLength={120} value={search ?? ""} onChange={(event) => onSearchChange(event.target.value)} className="mt-1 block rounded-lg border border-border bg-background px-3 py-2 text-foreground" />
+          </label>
+        ) : null}
         <button type="submit" disabled={loading} className="rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground disabled:opacity-60">
           {loading ? "Loading…" : "Apply filters"}
         </button>
@@ -216,7 +233,9 @@ export function DocumentRegisterReport<Row extends {
               {metadata.companyName} · {metadata.from ?? "Open"} – {metadata.to ?? "Current"}
             </div>
             {rows.length === 0 ? (
-              <p className="p-6 text-sm text-muted-foreground">No records were returned for this period.</p>
+              <p className="p-6 text-sm text-muted-foreground">
+                {search?.trim() ? "No records match this search on the current page." : "No records were returned for this period."}
+              </p>
             ) : (
               <div className="overflow-x-auto">
                 <table className="w-full min-w-[780px] text-left text-sm">

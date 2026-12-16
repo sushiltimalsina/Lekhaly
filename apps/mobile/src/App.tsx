@@ -104,7 +104,7 @@ type MobileAdvanceHistoryRow = {
   applicationVoucher: { id: string; voucherNumber: string | null; voucherDate: string; status: string };
   targetVoucher: { id: string; voucherNumber: string | null; voucherType: string };
 };
-type ReportKind = "trading-account" | "trial-balance" | "profit-loss" | "balance-sheet" | "cash-flow" | "party-aging" | "ledger" | "stock-summary" | "stock-valuation" | "vat" | "vat-summary";
+type ReportKind = "trading-account" | "trial-balance" | "profit-loss" | "balance-sheet" | "cash-flow" | "party-aging" | "ledger" | "day-book" | "general-ledger" | "cash-book" | "bank-book" | "stock-summary" | "stock-valuation" | "vat" | "vat-summary";
 type ReportFilters = { partyId?: string; accountId?: string; page?: number };
 type OrderKind = "quotation" | "sales-order" | "purchase-order";
 type TransactionCategory = "sales" | "purchases" | "quotations" | "sales-orders" | "purchase-orders" | "vouchers";
@@ -835,11 +835,15 @@ export default function App() {
     if (report === "party-aging" || report === "balance-sheet") {
       params.set("asOf", to || localIsoDate());
     } else if (report !== "stock-valuation") {
-      const dateOnly = report === "profit-loss" || report === "cash-flow" || report === "trading-account";
+      const dateOnly = report === "profit-loss" || report === "cash-flow" || report === "trading-account" ||
+        report === "day-book" || report === "general-ledger" || report === "cash-book" || report === "bank-book";
       if (from) params.set("from", dateOnly ? from : `${from}T00:00:00.000Z`);
       if (to) params.set("to", dateOnly ? to : `${to}T23:59:59.999Z`);
     }
-    if (report === "cash-flow" && filters?.page) params.set("page", String(filters.page));
+    if (report === "cash-flow" || report === "day-book" || report === "general-ledger" || report === "cash-book" || report === "bank-book") {
+      params.set("page", String(filters?.page ?? 1));
+      params.set("pageSize", "50");
+    }
     if (report === "trading-account") params.set("compare", "true");
     if (report === "ledger") {
       if (filters?.partyId) params.set("partyId", filters.partyId);
@@ -856,6 +860,9 @@ export default function App() {
     }
     const path = report === "vat" ? "/taxes/reports/vat"
       : report === "vat-summary" ? "/taxes/reports/vat/summary"
+        : report === "day-book" ? "/reports/voucher-registers/day-book"
+          : report === "general-ledger" || report === "cash-book" || report === "bank-book"
+            ? `/reports/ledger-books/${report === "general-ledger" ? "general" : report === "cash-book" ? "cash" : "bank"}`
         : `/reports/${report}`;
     return api<RecordRow>(`${path}${params.size ? `?${params.toString()}` : ""}`, {}, token);
   };
@@ -886,7 +893,8 @@ export default function App() {
       if (report === "party-aging" || report === "balance-sheet") {
         request.asOf = to || localIsoDate();
       } else {
-        const dateOnly = report === "profit-loss" || report === "cash-flow" || report === "trading-account";
+        const dateOnly = report === "profit-loss" || report === "cash-flow" || report === "trading-account" ||
+          report === "day-book" || report === "general-ledger" || report === "cash-book" || report === "bank-book";
         if (from) request.from = dateOnly ? from : `${from}T00:00:00.000Z`;
         if (to) request.to = dateOnly ? to : `${to}T23:59:59.999Z`;
       }
@@ -903,15 +911,18 @@ export default function App() {
       if (report === "stock-summary" && from) stockParams.set("from", `${from}T00:00:00.000Z`);
       if (report === "stock-summary" && to) stockParams.set("to", `${to}T23:59:59.999Z`);
       const stockQuery = stockParams.size ? `?${stockParams.toString()}` : "";
+      const ledgerBook = report === "general-ledger" || report === "cash-book" || report === "bank-book";
       const exportPath = report === "stock-summary" ? `/inventory/report/export${stockQuery}`
-        : report === "cash-flow" || report === "trading-account" ? `/reports/${report}/export` : "/reports/export";
+        : report === "day-book" ? "/reports/voucher-registers/day-book/export"
+          : ledgerBook ? `/reports/ledger-books/${report === "general-ledger" ? "general" : report === "cash-book" ? "cash" : "bank"}/export`
+            : report === "cash-flow" || report === "trading-account" ? `/reports/${report}/export` : "/reports/export";
       const result = await api<RecordRow>(exportPath, {
         method: "POST",
         body: report === "stock-summary" ? undefined : JSON.stringify(request)
       }, reportToken);
       let fileUri: string;
       if (report === "profit-loss" || report === "balance-sheet" || report === "trial-balance" ||
-          report === "cash-flow" || report === "trading-account") {
+          report === "cash-flow" || report === "trading-account" || report === "day-book" || ledgerBook) {
         if (typeof result.contentBase64 !== "string" || !result.contentBase64.startsWith("JVBERi0") || !FileSystem.cacheDirectory) {
           throw new Error("The statement PDF could not be saved on this device.");
         }
@@ -2826,6 +2837,29 @@ function ReportsSheet({ calendar, language, devanagariDigits, palette, online, c
         ])
       ];
     });
+    if (report === "day-book") return [
+      { section: "Day Book totals", name: "Debit", value: money(previewData.totals?.debit) },
+      { section: "Day Book totals", name: "Credit", value: money(previewData.totals?.credit) },
+      ...(previewData.rows || []).map((row: RecordRow) => ({
+        section: `${row.accountingDate || ""} · ${row.voucherType || "Voucher"} · ${row.status || ""}`.trim(),
+        name: `${row.voucherNumber || "Voucher"}${row.partyName ? ` · ${row.partyName}` : ""}`,
+        value: `${money(row.debit)} / ${money(row.credit)}`
+      }))
+    ];
+    if (report === "general-ledger" || report === "cash-book" || report === "bank-book") {
+      const reportTitle = report === "general-ledger" ? "General Ledger" : report === "cash-book" ? "Cash Book" : "Bank Book";
+      return [
+        { section: reportTitle, name: "Opening balance", value: money(previewData.totals?.openingBalance) },
+        { section: reportTitle, name: "Debit", value: money(previewData.totals?.debit) },
+        { section: reportTitle, name: "Credit", value: money(previewData.totals?.credit) },
+        ...(previewData.rows || []).map((row: RecordRow) => ({
+          section: `${row.source?.accountingDate || ""} · ${row.source?.voucherType || "Voucher"} · ${row.source?.status || ""}`.trim(),
+          name: `${row.source?.voucherNumber || "Voucher"}${row.party?.name ? ` · ${row.party.name}` : ""}${row.account?.name ? ` · ${row.account.code || ""} ${row.account.name}` : ""}`.trim(),
+          value: `${money(row.debit)} / ${money(row.credit)} · ${money(row.runningBalance)}`
+        })),
+        { section: reportTitle, name: "Closing balance", value: money(previewData.totals?.closingBalance) }
+      ];
+    }
     if (report === "ledger") return [
       { section: "Opening balance", name: "Opening balance", value: money(previewData.openingBalance) },
       ...(previewData.rows || []).map((row: RecordRow) => ({ section: row.ref || "Ledger entry", name: `${row.date ? new Date(row.date).toLocaleDateString() : ""} ${row.partyName || ""} ${row.memo || ""}`.trim(), value: `${money(row.debit)} / ${money(row.credit)} · ${money(row.balance)}` })),
@@ -2847,6 +2881,10 @@ function ReportsSheet({ calendar, language, devanagariDigits, palette, online, c
     { key: "cash-flow", title: "Cash flow statement", detail: "Direct cash movements and reconciliation" },
     { key: "party-aging", title: "Party aging", detail: "Server invoice-due aging for receivables and payables" },
     { key: "ledger", title: "Ledger", detail: "Account or party transactions" },
+    { key: "day-book", title: "Day Book", detail: "Paginated posted vouchers by accounting date" },
+    { key: "general-ledger", title: "General Ledger", detail: "Paginated postings with running balances" },
+    { key: "cash-book", title: "Cash Book", detail: "Cash-account postings and running balances" },
+    { key: "bank-book", title: "Bank Book", detail: "Bank-account postings and running balances" },
     { key: "stock-summary", title: "Stock summary", detail: "Server quantities, movements and availability" },
     { key: "stock-valuation", title: "Inventory valuation", detail: "Server-valued on-hand quantities and costs" },
     { key: "vat", title: "VAT register", detail: "Posted sales/purchases and recorded taxable/VAT amounts" },
@@ -2946,7 +2984,7 @@ function ReportsSheet({ calendar, language, devanagariDigits, palette, online, c
           <Text style={s.formSection}>REPORT PREVIEW · {filteredPreviewRows.length} ROWS</Text><TextInput value={previewSearch} onChangeText={(value) => { setPreviewSearch(value); setPreviewLimit(20); }} placeholder="Search this report" placeholderTextColor={C.muted} style={s.searchInput} />
           <View style={s.reportOptionList}>{filteredPreviewRows.slice(0, previewLimit).map((row, index) => <View key={`${row.section}-${row.name}-${index}`} style={s.documentLine}><View style={s.documentLineCopy}><Text style={s.itemChoiceName}>{row.name || "—"}</Text>{!!row.section && <Text style={s.activitySubtitle}>{row.section}</Text>}</View><Text style={s.activityValue}>{row.value}</Text></View>)}</View>
           {filteredPreviewRows.length > previewLimit && <Pressable style={s.refreshLink} onPress={() => setPreviewLimit((limit) => limit + 20)}><Text style={s.refreshLinkText}>Load more rows</Text></Pressable>}
-          {report === "cash-flow" && previewData.pagination && <View style={s.choiceRail}>
+          {(report === "cash-flow" || report === "day-book" || report === "general-ledger" || report === "cash-book" || report === "bank-book") && previewData.pagination && <View style={s.choiceRail}>
             {previewData.pagination.page > 1 && <Pressable accessibilityRole="button" style={s.choiceChip} onPress={() => void showPreview(previewData.pagination.page - 1)}><Text style={s.choiceText}>Previous page</Text></Pressable>}
             {previewData.pagination.page * previewData.pagination.pageSize < previewData.pagination.total && <Pressable accessibilityRole="button" style={s.choiceChip} onPress={() => void showPreview(previewData.pagination.page + 1)}><Text style={s.choiceText}>Next page</Text></Pressable>}
           </View>}
@@ -4808,6 +4846,10 @@ function reportTitle(report: ReportKind) {
   if (report === "cash-flow") return "Cash flow statement";
   if (report === "party-aging") return "Party aging";
   if (report === "ledger") return "Ledger";
+  if (report === "day-book") return "Day Book";
+  if (report === "general-ledger") return "General Ledger";
+  if (report === "cash-book") return "Cash Book";
+  if (report === "bank-book") return "Bank Book";
   if (report === "stock-summary") return "Stock summary";
   if (report === "stock-valuation") return "Inventory valuation";
   if (report === "vat") return "VAT register";

@@ -311,6 +311,33 @@ describe("PartiesService", () => {
     expect(result.payable.totals["31_60"].toString()).toBe("200");
   });
 
+  it("reports customer and supplier advances separately from trade aging balances", async () => {
+    prisma.party.findFirst.mockResolvedValue({ id: "party-1", openingVoucherId: null });
+    prisma.invoice.findMany.mockResolvedValue([]);
+    prisma.voucher.findMany.mockResolvedValue([]);
+    prisma.chartOfAccount.findMany.mockResolvedValue([
+      { id: "ar-1", controlPurpose: "trade_receivable" },
+      { id: "ap-1", controlPurpose: "trade_payable" },
+      { id: "customer-advance", controlPurpose: "customer_advance" },
+      { id: "supplier-advance", controlPurpose: "supplier_advance" }
+    ]);
+    prisma.voucherSettlementAllocation.findMany.mockResolvedValue([]);
+    prisma.partyAdvanceApplication.findMany.mockResolvedValue([]);
+    prisma.voucherLine.groupBy.mockResolvedValue([
+      { accountId: "customer-advance", _sum: { debit: new Prisma.Decimal(10), credit: new Prisma.Decimal(75) } },
+      { accountId: "supplier-advance", _sum: { debit: new Prisma.Decimal(40), credit: new Prisma.Decimal(5) } }
+    ]);
+
+    const result = await service.aging({ companyId: "company-1" } as any, "party-1", {
+      asOf: new Date("2026-12-07T00:00:00Z")
+    });
+
+    expect(result.customerAdvanceBalance.toString()).toBe("65");
+    expect(result.supplierAdvanceBalance.toString()).toBe("35");
+    expect(result.receivable.controlBalance.toString()).toBe("0");
+    expect(result.payable.controlBalance.toString()).toBe("0");
+  });
+
   it("keeps dated allocations and opening balances separate in historical aging", async () => {
     prisma.party.findFirst.mockResolvedValue({
       id: "party-1",

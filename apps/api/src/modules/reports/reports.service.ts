@@ -1450,6 +1450,18 @@ export class ReportsService {
         over_90: results.reduce((total, row) => total.add(row.aging[side].totals.over_90), zero()),
         undated: results.reduce((total, row) => total.add(row.aging[side].totals.undated), zero())
       },
+      grossOutstanding: results.reduce((total, row) => {
+        const agingSide = row.aging[side];
+        const bucketTotal = Object.values(agingSide.totals).reduce(
+          (sum, amount) => sum.add(amount),
+          zero()
+        );
+        return total.add(bucketTotal).add(agingSide.unagedOpeningBalance);
+      }, zero()),
+      overdue: results.reduce((total, row) => {
+        const totals = row.aging[side].totals;
+        return total.add(totals["1_30"]).add(totals["31_60"]).add(totals["61_90"]).add(totals.over_90);
+      }, zero()),
       unagedOpeningBalance: results.reduce((total, row) => total.add(row.aging[side].unagedOpeningBalance), zero()),
       controlBalance: results.reduce((total, row) => total.add(row.aging[side].controlBalance), zero()),
       unappliedCredits: results.flatMap(({ party, aging }) => (aging[side].unappliedCredits ?? []).map((credit) => ({
@@ -1465,6 +1477,16 @@ export class ReportsService {
       }, zero())
     });
     const rows = results.map(({ party, aging }) => {
+      const withGrossSide = (side: "receivable" | "payable") => {
+        const sideAging = aging[side];
+        return {
+          ...sideAging,
+          grossOutstanding: Object.values(sideAging.totals).reduce((total, amount) => total.add(amount), zero())
+            .add(sideAging.unagedOpeningBalance),
+          overdue: sideAging.totals["1_30"].add(sideAging.totals["31_60"])
+            .add(sideAging.totals["61_90"]).add(sideAging.totals.over_90)
+        };
+      };
       const legacyBuckets = {
         "0-30": aging.receivable.totals.current.add(aging.receivable.totals["1_30"])
           .sub(aging.payable.totals.current).sub(aging.payable.totals["1_30"]),
@@ -1477,11 +1499,22 @@ export class ReportsService {
         partyName: party.name,
         buckets: legacyBuckets,
         total: aging.receivable.controlBalance.sub(aging.payable.controlBalance),
-        receivable: aging.receivable,
-        payable: aging.payable
+        customerAdvanceBalance: aging.customerAdvanceBalance ?? zero(),
+        supplierAdvanceBalance: aging.supplierAdvanceBalance ?? zero(),
+        receivable: withGrossSide("receivable"),
+        payable: withGrossSide("payable")
       };
     });
-    return { asOf: results[0]?.aging.asOf ?? asOf, rows, receivable: sumSide("receivable"), payable: sumSide("payable") };
+    return {
+      asOf: results[0]?.aging.asOf ?? asOf,
+      rows,
+      receivable: sumSide("receivable"),
+      payable: sumSide("payable"),
+      advances: {
+        customer: results.reduce((total, row) => total.add(row.aging.customerAdvanceBalance ?? zero()), zero()),
+        supplier: results.reduce((total, row) => total.add(row.aging.supplierAdvanceBalance ?? zero()), zero())
+      }
+    };
   }
 
   async partyLedger(companyId: string, filters: LedgerFilters) {

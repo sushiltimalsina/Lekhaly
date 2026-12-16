@@ -1,8 +1,11 @@
 import * as React from "react";
 import { DocumentRegisterReport, formatReportAmount, type RegisterReportColumn, type ReportMetadata } from "./document-register-report";
+import { useReportDownload } from "./report-download";
 
 export type LedgerReportKind = "day-book" | "general" | "cash" | "bank";
 export type LedgerReportQuery = { from?: string; to?: string; page: number; pageSize: number };
+export type LedgerReportExportQuery = { from?: string; to?: string; format: "csv" | "xlsx" | "pdf" };
+export type LedgerReportExportFile = { contentBase64: string; contentType: string; fileName: string };
 type Source = {
   id: string;
   voucherNumber: string | null;
@@ -61,14 +64,21 @@ function reportRow(source: Source, debit: string, credit: string): ReportRow {
   };
 }
 
-export function LedgerBookReportPage({ kind, getReport }: {
+export function LedgerBookReportPage({ kind, getReport, exportReport, authorizeExport }: {
   kind: LedgerReportKind;
   getReport: (kind: LedgerReportKind, query: LedgerReportQuery) => Promise<VoucherReport | LedgerBookReport>;
+  exportReport: (kind: LedgerReportKind, query: LedgerReportExportQuery, stepUpToken?: string) => Promise<LedgerReportExportFile>;
+  authorizeExport: (body: { code: string }) => Promise<{ stepUpToken: string }>;
 }) {
   const [filters, setFilters] = React.useState(initial);
+  const [search, setSearch] = React.useState("");
   const [loaded, setLoaded] = React.useState<{ data: VoucherReport | LedgerBookReport; query: LedgerReportQuery } | null>(null);
   const [loading, setLoading] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
+  const exportAction = useReportDownload<LedgerReportExportQuery>(
+    (query, token) => exportReport(kind, query, token),
+    authorizeExport
+  );
   const load = React.useCallback(async (query: LedgerReportQuery) => {
     setLoading(true);
     setError(null);
@@ -89,6 +99,10 @@ export function LedgerBookReportPage({ kind, getReport }: {
     ...reportRow(row.source, row.debit, row.credit), lineId: row.id,
     account: `${row.account.code} ${row.account.name}`, runningBalance: row.runningBalance, party: row.party
   })) : report?.rows.map((row) => reportRow(row, row.debit, row.credit)) ?? [];
+  const normalizedSearch = search.trim().toLocaleLowerCase();
+  const visibleRows = normalizedSearch ? rows.filter((row) => [
+    row.accountingDate, row.voucherNumber, row.voucherType, row.status, row.party?.name, row.account
+  ].some((value) => value?.toLocaleLowerCase().includes(normalizedSearch))) : rows;
   const summary = report ? [
     ...(isBook ? [{ label: "Opening balance", value: report.totals.openingBalance, currency }] : []),
     { label: "Debit", value: report.totals.debit, currency },
@@ -109,14 +123,29 @@ export function LedgerBookReportPage({ kind, getReport }: {
       render: (row: ReportRow) => formatReportAmount(row.runningBalance ?? "0", currency) }] : [])
   ];
 
-  return <DocumentRegisterReport title={titles[kind]}
+  return <>
+    <DocumentRegisterReport title={titles[kind]}
     description={kind === "day-book" ? "Posted vouchers in accounting-date order." : "Posted ledger entries and account balances."}
-    metadata={report?.metadata ?? null} rows={rows} columns={columns} summary={summary} incompleteDocuments={0}
+    actions={<div className="flex flex-wrap gap-2 print:hidden">
+      {(["csv", "xlsx", "pdf"] as const).map((format) => (
+        <button key={format} type="button" disabled={!loaded || exportAction.busy}
+          onClick={() => loaded && void exportAction.download({ from: loaded.query.from, to: loaded.query.to, format })}
+          className="rounded-lg border border-border px-3 py-2 text-sm capitalize disabled:opacity-60">
+          {exportAction.busy ? "Exporting…" : `Export ${format.toUpperCase()}`}
+        </button>
+      ))}
+    </div>}
+    metadata={report?.metadata ?? null} rows={visibleRows} columns={columns} summary={summary} incompleteDocuments={0}
     pagination={report?.pagination ?? null} from={filters.from ?? ""} to={filters.to ?? ""}
     loading={loading} error={error}
+    search={search}
+    searchLabel="Search this page"
+    onSearchChange={setSearch}
     onFromChange={(from) => setFilters({ ...filters, from: from || undefined })}
     onToChange={(to) => setFilters({ ...filters, to: to || undefined })}
     onApply={() => void load({ ...filters, page: 1 })}
     onRetry={() => void load({ ...filters, page: 1 })}
-    onPageChange={(page) => { if (loaded) void load({ ...loaded.query, page }); }} />;
+    onPageChange={(page) => { if (loaded) void load({ ...loaded.query, page }); }} />
+    {exportAction.feedback}
+  </>;
 }

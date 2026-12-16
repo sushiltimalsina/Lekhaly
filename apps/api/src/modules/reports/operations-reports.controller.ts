@@ -1,20 +1,22 @@
-import { Controller, Get, Param, Query } from "@nestjs/common";
-import { CurrentUser, RequirePerm } from "../../common/auth/auth.decorator";
+import { Body, Controller, Get, Param, Post, Query } from "@nestjs/common";
+import { Audit } from "../../common/audit/audit.decorator";
+import { CurrentUser, RequirePerm, RequireStep } from "../../common/auth/auth.decorator";
 import type { AuthUser } from "../../common/auth/auth.types";
 import { ZodValidationPipe } from "../../common/zod/zod.pipe";
 import { CashFlowReportService } from "./cash-flow-report.service";
 import {
   AccountSummaryQuerySchema, AuditReportQuerySchema, ControlReportSchema,
-  LedgerBookQuerySchema, LedgerBookSchema, RegisterSchema, ReportPageSchema,
+  LedgerBookExportSchema, LedgerBookQuerySchema, LedgerBookSchema, RegisterSchema, ReportPageSchema,
   PartyReportQuerySchema, PurchaseReportSchema, ReconciliationStatementQuerySchema, ReportingPeriodSchema,
   ForecastQuerySchema, SalesReportSchema, SalesReportQuerySchema,
-  StatementIdSchema, StockExpiryQuerySchema, StockHealthReportSchema, StockHealthQuerySchema, StockReportSchema, StockReportQuerySchema, VoucherRegisterQuerySchema
+  StatementIdSchema, StockExpiryQuerySchema, StockHealthReportSchema, StockHealthQuerySchema, StockReportSchema, StockReportQuerySchema,
+  VoucherRegisterExportSchema, VoucherRegisterQuerySchema
 } from "./dto/operations-report.schemas";
 import type {
-  AccountSummaryQuery, AuditReportQuery, ControlReport, LedgerBook, LedgerBookQuery,
+  AccountSummaryQuery, AuditReportQuery, ControlReport, LedgerBook, LedgerBookExportQuery, LedgerBookQuery,
   PartyReportQuery, PurchaseReport, ReportPageQuery, ReportingPeriodQuery, ForecastQuery, SalesReport, SalesReportQuery,
   StockExpiryQuery, StockHealthReport, StockHealthQuery, StockReport, StockReportQuery,
-  VoucherRegister, VoucherRegisterQuery
+  VoucherRegister, VoucherRegisterExportQuery, VoucherRegisterQuery
 } from "./dto/operations-report.schemas";
 import { OperationsReportsService } from "./operations-reports.service";
 import { SalesReportsService } from "./sales-reports.service";
@@ -174,6 +176,18 @@ export class OperationsReportsController {
     return this.operations.ledgerBook(user.companyId, book, query);
   }
 
+  @Post("ledger-books/:book/export")
+  @Audit({ entityType: "report_export" })
+  @RequirePerm("reports.view", "export.pdf")
+  @RequireStep("sensitive")
+  exportLedgerBook(
+    @CurrentUser() user: AuthUser,
+    @Param("book", new ZodValidationPipe(LedgerBookSchema)) book: LedgerBook,
+    @Body(new ZodValidationPipe(LedgerBookExportSchema)) { format, ...query }: LedgerBookExportQuery
+  ) {
+    return this.operations.exportLedgerBook(user.companyId, book, query, format);
+  }
+
   @Get("account-groups")
   accountGroups(
     @CurrentUser() user: AuthUser,
@@ -205,6 +219,17 @@ export class OperationsReportsController {
     @Query(new ZodValidationPipe(VoucherRegisterQuerySchema)) query: VoucherRegisterQuery
   ) {
     return this.operations.voucherRegister(user.companyId, register, query);
+  }
+
+  @Post("voucher-registers/day-book/export")
+  @Audit({ entityType: "report_export" })
+  @RequirePerm("reports.view", "export.pdf")
+  @RequireStep("sensitive")
+  exportDayBook(
+    @CurrentUser() user: AuthUser,
+    @Body(new ZodValidationPipe(VoucherRegisterExportSchema)) { format, ...query }: VoucherRegisterExportQuery
+  ) {
+    return this.operations.exportDayBook(user.companyId, query, format);
   }
 
 }

@@ -547,18 +547,22 @@ describe("ReportsService export", () => {
     partyAging.aging.mockImplementation(async (_user, id) => {
       const receivable = emptySide();
       const payable = emptySide();
+      let customerAdvanceBalance = new Prisma.Decimal(0);
+      let supplierAdvanceBalance = new Prisma.Decimal(0);
       if (id === "party-1") {
         receivable.totals["1_30"] = new Prisma.Decimal(100);
         payable.totals["31_60"] = new Prisma.Decimal(50);
         receivable.controlBalance = new Prisma.Decimal(100);
         payable.controlBalance = new Prisma.Decimal(50);
+        customerAdvanceBalance = new Prisma.Decimal(25);
+        supplierAdvanceBalance = new Prisma.Decimal(10);
         receivable.unappliedCredits = [{ id: "credit-1", reference: "SR-1", outstanding: new Prisma.Decimal(25) }];
         receivable.unappliedCreditTotal = new Prisma.Decimal(25);
       } else {
         receivable.totals.over_90 = new Prisma.Decimal(200);
         receivable.controlBalance = new Prisma.Decimal(200);
       }
-      return { asOf, receivable, payable };
+      return { asOf, receivable, payable, customerAdvanceBalance, supplierAdvanceBalance };
     });
 
     const result = await service.partyAging("company-1", { asOf });
@@ -568,7 +572,15 @@ describe("ReportsService export", () => {
     const beta = result.rows.find((row) => row.partyId === "party-2");
     expect(alpha?.buckets["0-30"].toString()).toBe("100");
     expect(alpha?.buckets["31-60"].toString()).toBe("-50");
+    expect(alpha?.receivable.grossOutstanding.toString()).toBe("100");
+    expect(alpha?.payable.grossOutstanding.toString()).toBe("50");
+    expect(alpha?.customerAdvanceBalance.toString()).toBe("25");
+    expect(alpha?.supplierAdvanceBalance.toString()).toBe("10");
     expect(beta?.buckets["91+"].toString()).toBe("200");
+    expect(result.receivable.grossOutstanding.toString()).toBe("300");
+    expect(result.payable.grossOutstanding.toString()).toBe("50");
+    expect(result.advances.customer.toString()).toBe("25");
+    expect(result.advances.supplier.toString()).toBe("10");
     expect(result.receivable.totals.over_90.toString()).toBe("200");
     expect(result.receivable.unappliedCreditTotal.toString()).toBe("25");
     expect(result.receivable.unappliedCredits).toEqual([

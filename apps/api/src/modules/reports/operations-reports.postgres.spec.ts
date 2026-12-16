@@ -266,6 +266,8 @@ run("Reporting API on PostgreSQL", () => {
 
   const get = (path: string, fixture = "authorized") =>
     request(app.getHttpServer()).get("/v1/reports/" + path).set("x-report-test-fixture", fixture);
+  const postExport = (path: string, body: Record<string, string>, fixture = "export") =>
+    request(app.getHttpServer()).post("/v1/reports/" + path).set("x-report-test-fixture", fixture).send(body);
 
   it("enforces authentication, report permission, and tenant ownership", async () => {
     await request(app.getHttpServer()).get("/v1/reports/ledger-books/general").expect(401);
@@ -274,6 +276,47 @@ run("Reporting API on PostgreSQL", () => {
     await get("ledger-books/account?accountId=" + cashId, "other").expect(404);
     await get("ledger-books/general?from=2026-06-31").expect(400);
     await get("cash-flow?from=2026-07-01&to=2026-06-30").expect(400);
+  });
+
+  it("exports complete Day Book and ledger-book datasets with permission and step-up protection", async () => {
+    const body = { from: "2026-06-01", to: "2026-06-30", format: "csv" };
+    await request(app.getHttpServer()).post("/v1/reports/voucher-registers/day-book/export").send(body).expect(401);
+    await postExport("voucher-registers/day-book/export", body, "denied").expect(403);
+    await postExport("voucher-registers/day-book/export", body, "no-step").expect(403);
+
+    const dayBook = await get("voucher-registers/day-book?" + period).expect(200);
+    const dayExport = await postExport("voucher-registers/day-book/export", body).expect(201);
+    const dayRows = XLSX.utils.sheet_to_json(
+      XLSX.read(Buffer.from(dayExport.body.contentBase64, "base64"), { type: "buffer" }).Sheets["Sheet1"]!,
+      { header: 1 }
+    ) as unknown[][];
+    expect(dayExport.body).toMatchObject({
+      report: "day-book", format: "csv", fileName: "day-book-2026-06-30.csv",
+      contentType: "text/csv; charset=utf-8"
+    });
+    expect(dayRows).toHaveLength(dayBook.body.pagination.total + 7);
+    expect(dayRows[6]).toEqual(["Accounting date", "Voucher", "Type", "Status", "Party", "Debit", "Credit"]);
+
+    const cashBook = await get("ledger-books/cash?" + period).expect(200);
+    const cashExport = await postExport("ledger-books/cash/export", { ...body, format: "xlsx" }).expect(201);
+    const cashRows = XLSX.utils.sheet_to_json(
+      XLSX.read(Buffer.from(cashExport.body.contentBase64, "base64"), { type: "buffer" }).Sheets["Ledger Book"]!,
+      { header: 1 }
+    ) as unknown[][];
+    expect(cashExport.body).toMatchObject({
+      report: "ledger-book", format: "xlsx", contentType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    });
+    expect(cashRows).toHaveLength(cashBook.body.pagination.total + 9);
+    expect(cashRows[8]).toEqual([
+      "Accounting date", "Voucher", "Type", "Status", "Account code", "Account", "Party", "Description",
+      "Debit", "Credit", "Running balance"
+    ]);
+
+    const pdfExport = await postExport("ledger-books/cash/export", { ...body, format: "pdf" }).expect(201);
+    expect(pdfExport.body).toMatchObject({
+      report: "ledger-book", format: "pdf", contentType: "application/pdf"
+    });
+    expect(Buffer.from(pdfExport.body.contentBase64, "base64").subarray(0, 5).toString()).toBe("%PDF-");
   });
 
   it("retains the posted original before reversal and reconciles running balances across pages", async () => {

@@ -175,6 +175,29 @@ test("trial balance switches balance panels without refetching and drills into t
   expect(ledgerUrl.searchParams.get("to")).toBe(report.period.to);
 });
 
+test("trial balance renders a group row when its subtotal is omitted", async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem("lekhaly_token", "playwright-placeholder");
+    localStorage.removeItem("lekhaly:trial-balance:preferences");
+    sessionStorage.removeItem("lekhaly:trial-balance:state");
+  });
+  await page.route("**/v1/auth/company", (route) => route.fulfill({
+    json: { id: "company-1", name: "Trial Balance E2E", baseCurrency: "NPR", onboardingCompleted: true }
+  }));
+  await page.route("**/v1/reports/trial-balance**", (route) => route.fulfill({ json: {
+    ...report,
+    rows: [
+      { ...report.rows[0], subtotal: null, closingDebit: "110" },
+      report.rows[1]
+    ]
+  } }));
+
+  await page.goto("/reports/trial-balance");
+  const assetsRow = page.getByRole("row").filter({ has: page.getByText("Assets", { exact: true }) });
+  await expect(page.getByRole("heading", { name: "Trial Balance" })).toBeVisible();
+  await expect(assetsRow).toContainText("110.00");
+});
+
 test("shows gross revenue movements and makes historical returns searchable in Sales", async ({ page }) => {
   const amounts = (debit: string, credit: string, closeDebit: string, closeCredit: string) => ({
     openingDebit: "0", openingCredit: "0", movementDebit: debit, movementCredit: credit,

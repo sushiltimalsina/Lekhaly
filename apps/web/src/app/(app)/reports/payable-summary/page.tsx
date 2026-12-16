@@ -9,7 +9,7 @@ import { getPartyAging } from "@/lib/api/reports";
 import { Card, CardContent } from "@lekhaly/ui";
 import { Button } from "@lekhaly/ui";
 import { Progress } from "@lekhaly/ui";
-import { ArrowUpRight, Phone, Mail, ChevronRight, RefreshCw } from "lucide-react";
+import { ArrowUpRight, Phone, ChevronRight, RefreshCw } from "lucide-react";
 import Link from "next/link";
 import { cn } from "@/lib/utils";
 
@@ -18,36 +18,51 @@ type PartySummary = {
     partyName: string;
     email?: string;
     phone?: string;
-    total?: number;
-    current?: number;
+    supplierAdvanceBalance: number | string;
+    payable: {
+        totals: Record<string, number | string>;
+        grossOutstanding: number | string;
+        overdue: number | string;
+        unagedOpeningBalance: number | string;
+        controlBalance: number | string;
+        unappliedCreditTotal: number | string;
+    };
+};
+type PartyAgingReport = {
+    rows: PartySummary[];
+    payable: Omit<PartySummary["payable"], "totals"> & { totals: Record<string, number | string> };
+    advances: { customer: number | string; supplier: number | string };
 };
 
 export default function PayableSummaryPage() {
     const [loading, setLoading] = React.useState(false);
     const [rows, setRows] = React.useState<PartySummary[]>([]);
+    const [report, setReport] = React.useState<PartyAgingReport | null>(null);
     const [error, setError] = React.useState<string | null>(null);
     const [searchQuery, setSearchQuery] = React.useState("");
+    const [asOf, setAsOf] = React.useState("");
 
-    async function run() {
+    const run = React.useCallback(async () => {
         setLoading(true);
         setError(null);
         try {
-            const res = await getPartyAging({ type: "supplier" });
-            const data = Array.isArray(res) ? res : res?.rows ?? res?.data ?? [];
-            setRows(data as PartySummary[]);
+            const res = await getPartyAging({ asOf: asOf ? `${asOf}T00:00:00.000Z` : undefined }) as PartyAgingReport;
+            setReport(res);
+            setRows(res.rows ?? []);
         } catch (e: any) {
             setError(e?.message ?? "Failed to load payables");
             setRows([]);
+            setReport(null);
         } finally {
             setLoading(false);
         }
-    }
+    }, [asOf]);
 
-    React.useEffect(() => { run(); }, []);
+    React.useEffect(() => { void run(); }, [run]);
 
     const filteredRows = rows.filter(r => r.partyName.toLowerCase().includes(searchQuery.toLowerCase()));
-    const totalPayables = filteredRows.reduce((acc, r) => acc + (r.total ?? 0), 0);
-    const totalOverdue = filteredRows.reduce((acc, r) => acc + (r.total ?? 0) - (r.current ?? 0), 0);
+    const totalPayables = Number(report?.payable.grossOutstanding ?? 0);
+    const totalOverdue = Number(report?.payable.overdue ?? 0);
 
     const columns: Column<PartySummary>[] = [
         {
@@ -69,8 +84,9 @@ export default function PayableSummaryPage() {
         },
         {
             key: "aging", header: "Liability Age", width: 200, cell: (r) => {
-                const overdue = (r.total ?? 0) - (r.current ?? 0);
-                const percent = r.total ? (overdue / r.total) * 100 : 0;
+                const overdue = Number(r.payable.overdue ?? 0);
+                const total = Number(r.payable.grossOutstanding ?? 0);
+                const percent = total ? (overdue / total) * 100 : 0;
                 return (
                     <div className="space-y-1.5 pt-1">
                         <div className="flex justify-between text-[10px] uppercase font-bold text-muted-foreground">
@@ -88,7 +104,12 @@ export default function PayableSummaryPage() {
             align: "right", width: 180,
             cell: (r) => (
                 <div className="flex flex-col items-end">
-                    <MoneyText value={r.total ?? 0} className="font-black text-lg text-red-600 dark:text-red-400" />
+                    <MoneyText value={Number(r.payable.grossOutstanding ?? 0)} className="font-black text-lg text-red-600 dark:text-red-400" />
+                    <span className="text-[10px] text-red-500 font-bold uppercase">Overdue: <MoneyText value={Number(r.payable.overdue ?? 0)} /></span>
+                    <span className="text-[10px] text-muted-foreground">Unapplied credits: <MoneyText value={Number(r.payable.unappliedCreditTotal ?? 0)} /></span>
+                    <span className="text-[10px] text-muted-foreground">Supplier advances: <MoneyText value={Number(r.supplierAdvanceBalance ?? 0)} /></span>
+                    <span className="text-[10px] text-muted-foreground">Unaged opening: <MoneyText value={Number(r.payable.unagedOpeningBalance ?? 0)} /></span>
+                    <span className="text-[10px] text-muted-foreground">Control balance: <MoneyText value={Number(r.payable.controlBalance ?? 0)} /></span>
                 </div>
             )
         },
@@ -104,7 +125,10 @@ export default function PayableSummaryPage() {
         <div className="space-y-6 pb-20 text-foreground">
             <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
                 <PageHeader title="Payable Summary" description="Tracking total amounts you owe to suppliers." />
-                <Button variant="outline" className="rounded-xl h-10 border-border/50" onClick={run}><RefreshCw className={cn("mr-2 h-4 w-4", loading && "animate-spin")} /> Refresh</Button>
+                <div className="flex items-center gap-2">
+                    <label className="text-sm text-muted-foreground">As of <input aria-label="As of date" type="date" value={asOf} onChange={(event) => setAsOf(event.target.value)} className="ml-2 rounded-lg border border-border bg-background px-2 py-2 text-foreground" /></label>
+                    <Button variant="outline" className="rounded-xl h-10 border-border/50" onClick={() => void run()} disabled={loading}><RefreshCw className={cn("mr-2 h-4 w-4", loading && "animate-spin")} /> Refresh</Button>
+                </div>
             </div>
 
             <AdvancedFilterBar onSearch={setSearchQuery} />
@@ -118,7 +142,39 @@ export default function PayableSummaryPage() {
                         <div className="mt-2 text-2xl font-black"><MoneyText value={totalPayables} /></div>
                     </CardContent>
                 </Card>
+                <Card className="border-border/50 bg-red-600/5 shadow-none overflow-hidden text-foreground">
+                    <CardContent className="pt-6">
+                        <div className="text-[10px] uppercase font-bold tracking-widest text-red-600">Total Overdue</div>
+                        <div className="mt-2 text-2xl font-black"><MoneyText value={totalOverdue} /></div>
+                    </CardContent>
+                </Card>
+                <Card className="border-border/50 shadow-none overflow-hidden text-foreground">
+                    <CardContent className="pt-6">
+                        <div className="text-[10px] uppercase font-bold tracking-widest text-muted-foreground">Unapplied Credits</div>
+                        <div className="mt-2 text-2xl font-black"><MoneyText value={Number(report?.payable.unappliedCreditTotal ?? 0)} /></div>
+                    </CardContent>
+                </Card>
+                <Card className="border-border/50 shadow-none overflow-hidden text-foreground">
+                    <CardContent className="pt-6">
+                        <div className="text-[10px] uppercase font-bold tracking-widest text-muted-foreground">Supplier Advances</div>
+                        <div className="mt-2 text-2xl font-black"><MoneyText value={Number(report?.advances.supplier ?? 0)} /></div>
+                    </CardContent>
+                </Card>
+                <Card className="border-border/50 shadow-none overflow-hidden text-foreground">
+                    <CardContent className="pt-6">
+                        <div className="text-[10px] uppercase font-bold tracking-widest text-muted-foreground">Trade Payable Control</div>
+                        <div className="mt-2 text-2xl font-black"><MoneyText value={Number(report?.payable.controlBalance ?? 0)} /></div>
+                    </CardContent>
+                </Card>
+                <Card className="border-border/50 shadow-none overflow-hidden text-foreground">
+                    <CardContent className="pt-6">
+                        <div className="text-[10px] uppercase font-bold tracking-widest text-muted-foreground">Unaged Opening</div>
+                        <div className="mt-2 text-2xl font-black"><MoneyText value={Number(report?.payable.unagedOpeningBalance ?? 0)} /></div>
+                    </CardContent>
+                </Card>
             </div>
+            {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+            <p className="text-xs text-muted-foreground">Summary totals cover all suppliers; search filters the displayed rows only. Gross payables, credits, and advances are shown separately.</p>
 
             <Card className="border-border/50 glass-card overflow-hidden shadow-xl min-h-[400px]">
                 <DataTable rows={filteredRows} columns={columns} loading={loading} emptyText="No outstanding payables found" className="border-none" rowClassName="hover:bg-red-50/50 dark:hover:bg-red-900/10 cursor-pointer" />

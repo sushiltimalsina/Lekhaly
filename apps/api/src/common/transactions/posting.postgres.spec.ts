@@ -363,7 +363,10 @@ run("Transaction posting on PostgreSQL", () => {
     });
     expect(adjustment.allocatedAmount).toBe(10);
     await assertBalanced(adjustment.adjustmentVoucherId);
-    const reportDate = localDateLabel(date, "Asia/Kathmandu");
+    const allocation = await db.landedCostAllocation.findFirstOrThrow({
+      where: { expenseVoucherId: expense.id }, select: { createdAt: true }
+    });
+    const reportDate = localDateLabel(allocation.createdAt, "Asia/Kathmandu");
     const landedCostReport = await new PurchaseReportsService(db).run(user.companyId, "landed-cost", {
       from: reportDate, to: reportDate, partyId: landedSupplier.id, page: 1, pageSize: 1
     });
@@ -478,29 +481,37 @@ run("Transaction posting on PostgreSQL", () => {
   });
 
   it("posts a taxable service invoice once and serializes two competing sales returns", async () => {
+    const scenarioDate = new Date("2027-06-29T00:00:00.000Z");
+    const scenarioEndDate = new Date("2027-06-30T00:00:00.000Z");
+    const scenarioCustomer = await db.party.create({
+      data: {
+        companyId: user.companyId, type: "customer", name: "Customer <print>",
+        address: "Customer address", receivableAccountId: receivableId
+      }
+    });
     const created = await invoices.createDraft(user, {
-      type: "sales", date, partyId: customerId, receivableAccountId: receivableId, paymentMethodId,
+      type: "sales", date: scenarioDate, partyId: scenarioCustomer.id, receivableAccountId: receivableId, paymentMethodId,
       items: [{ itemId, qty: 3, rate: 10, taxCodeId: vatId }]
     });
     expect(created.status).toBe("draft");
     expect(created.voucherId).toBeNull();
     await invoices.updateDraft(user, created.id, {
-      type: "sales", date, partyId: customerId, receivableAccountId: receivableId, paymentMethodId,
+      type: "sales", date: scenarioDate, partyId: scenarioCustomer.id, receivableAccountId: receivableId, paymentMethodId,
       memo: "Edited before posting", items: [{ itemId, qty: 3, rate: 10, taxCodeId: vatId }]
     });
     const editedSale = await invoices.getById(user, created.id);
     expect(editedSale.memo).toBe("Edited before posting");
     expect(editedSale.items[0].qty.toNumber()).toBe(3);
-    await db.party.update({ where: { id: customerId }, data: { address: null } });
+    await db.party.update({ where: { id: scenarioCustomer.id }, data: { address: null } });
     await expect(invoices.post(user, created.id)).rejects.toThrow("company and customer billing addresses");
-    await db.party.update({ where: { id: customerId }, data: { address: "Customer address" } });
+    await db.party.update({ where: { id: scenarioCustomer.id }, data: { address: "Customer address" } });
     const [first, replay] = await Promise.all([invoices.post(user, created.id), invoices.post(user, created.id)]);
     expect(first.voucherId).toBe(replay.voucherId);
     expect(first.total.toFixed(2)).toBe("33.90");
     await assertBalanced(first.voucherId!);
     const original = await invoices.getById(user, created.id);
     const input = {
-      type: "sales_return" as const, date, partyId: customerId, receivableAccountId: receivableId,
+      type: "sales_return" as const, date: scenarioDate, partyId: scenarioCustomer.id, receivableAccountId: receivableId,
       originalInvoiceId: first.id, returnReason: "Customer service credit", returnStockMode: "financial_only" as const,
       items: [{ originalLineId: original.items[0].id, itemId, qty: 2, rate: 900 }]
     };
@@ -521,28 +532,31 @@ run("Transaction posting on PostgreSQL", () => {
     expect((await invoices.getById(user, credit.id)).items[0].description).toBe("Service");
     await assertBalanced(credit.voucherId!);
     expect(await db.stockLedger.count({ where: { voucherId: credit.voucherId! } })).toBe(0);
-    await db.party.update({ where: { id: customerId }, data: { name: "Changed customer" } });
+    await db.party.update({ where: { id: scenarioCustomer.id }, data: { name: "Changed customer" } });
     const { html } = await new PdfService(db).printInvoice(user, credit.id);
     expect(html).toContain("Credit Note");
     expect(html).toContain("Customer &lt;print&gt;");
     expect(html).toMatch(/Customer service credit|Edited customer service credit/);
     expect(html).not.toContain("Changed customer");
     const partyStatement = await new ReportsService(db, {} as any, {} as any).partyLedger(user.companyId, {
-      partyId: customerId, accountId: receivableId, from: date, to: new Date("2026-12-07T00:00:00.000Z")
+      partyId: scenarioCustomer.id, accountId: receivableId, from: scenarioDate, to: scenarioEndDate
     });
     expect(partyStatement.balance.toFixed(2)).toBe("11.30");
     const taxCode = await db.taxCode.findUniqueOrThrow({ where: { id: vatId } });
     if (!taxCode.outputTaxAccountId) throw new Error("Fixture VAT code is missing its output account");
-    const vatSummary = await new TaxesService(db).vatSummary(user, date, new Date("2026-12-07T00:00:00.000Z"));
+    const vatSummary = await new TaxesService(db).vatSummary(user, scenarioDate, scenarioEndDate);
     const outputVat = await db.voucherLine.aggregate({
-      where: { companyId: user.companyId, accountId: taxCode.outputTaxAccountId, voucher: { status: "posted" } },
+      where: {
+        companyId: user.companyId, accountId: taxCode.outputTaxAccountId,
+        voucher: { status: "posted", voucherDate: { gte: scenarioDate, lt: scenarioEndDate } }
+      },
       _sum: { debit: true, credit: true }
     });
     const outputSums = outputVat._sum ?? {};
     expect(vatSummary.totalSalesVat.toFixed(2)).toBe("1.30");
     expect((outputSums.credit ?? new Prisma.Decimal(0)).sub(outputSums.debit ?? new Prisma.Decimal(0)).toFixed(2)).toBe("1.30");
     const taxableAdjustmentDraft = await invoices.createDraft(user, {
-      type: "sales_return", date, partyId: customerId, receivableAccountId: receivableId,
+      type: "sales_return", date: scenarioDate, partyId: scenarioCustomer.id, receivableAccountId: receivableId,
       originalInvoiceId: first.id, returnReason: "Taxable monetary adjustment", returnStockMode: "financial_only",
       items: [{ originalLineId: original.items[0].id, itemId, qty: 0, rate: 0, adjustmentAmount: 5 }]
     });
@@ -558,21 +572,21 @@ run("Transaction posting on PostgreSQL", () => {
     await expect(invoices.void(user, first.id)).rejects.toThrow("linked sales returns");
 
     const identityCheckDraft = await invoices.createDraft(user, {
-      type: "sales", date, partyId: customerId, receivableAccountId: receivableId, paymentMethodId,
+      type: "sales", date: scenarioDate, partyId: scenarioCustomer.id, receivableAccountId: receivableId, paymentMethodId,
       items: [{ itemId, qty: 1, rate: 10, taxCodeId: vatId }]
     });
     await db.company.update({ where: { id: user.companyId }, data: { taxRegistrationStatus: "vat_registered", vatNumber: null } });
     await expect(invoices.post(user, identityCheckDraft.id)).rejects.toThrow("Issuing company is classified VAT registered but has no VAT number");
     await db.company.update({ where: { id: user.companyId }, data: { taxRegistrationStatus: "unknown", vatNumber: "123456789" } });
-    await db.party.update({ where: { id: customerId }, data: { taxRegistrationStatus: "vat_registered", vatNumber: null } });
+    await db.party.update({ where: { id: scenarioCustomer.id }, data: { taxRegistrationStatus: "vat_registered", vatNumber: null } });
     await expect(invoices.post(user, identityCheckDraft.id)).rejects.toThrow("Customer is classified VAT registered but has no VAT number");
-    await db.party.update({ where: { id: customerId }, data: { taxRegistrationStatus: "unknown", vatNumber: "998877665" } });
+    await db.party.update({ where: { id: scenarioCustomer.id }, data: { taxRegistrationStatus: "unknown", vatNumber: "998877665" } });
     await db.company.update({ where: { id: user.companyId }, data: { address: null } });
     await expect(invoices.post(user, identityCheckDraft.id)).rejects.toThrow("company and customer billing addresses");
     await db.company.update({ where: { id: user.companyId }, data: { address: "Test billing address" } });
-    await db.party.update({ where: { id: customerId }, data: { taxRegistrationStatus: "pan_registered", panNumber: null } });
+    await db.party.update({ where: { id: scenarioCustomer.id }, data: { taxRegistrationStatus: "pan_registered", panNumber: null } });
     await expect(invoices.post(user, identityCheckDraft.id)).rejects.toThrow("Customer is classified PAN registered but has no PAN number");
-    await db.party.update({ where: { id: customerId }, data: { taxRegistrationStatus: "unknown", panNumber: null } });
+    await db.party.update({ where: { id: scenarioCustomer.id }, data: { taxRegistrationStatus: "unknown", panNumber: null } });
   });
 
   it("rolls back posting and sequence assignment when the fiscal session is locked", async () => {
@@ -1884,9 +1898,10 @@ run("Transaction posting on PostgreSQL", () => {
   });
 
   it("serves a trading account and requires export authorization", async () => {
+    const tradingDate = new Date("2027-06-30T00:00:00.000Z");
     const invoice = await invoices.post(user, (await invoices.createDraft(user, {
       type: "sales",
-      date,
+      date: tradingDate,
       partyId: customerId,
       receivableAccountId: receivableId,
       paymentMethodId,
@@ -1906,14 +1921,14 @@ run("Transaction posting on PostgreSQL", () => {
       const response = await request(app.getHttpServer())
         .get("/v1/reports/trading-account")
         .set("Authorization", `Bearer ${reportToken}`)
-        .query({ from: "2026-12-06", to: "2026-12-06" })
+        .query({ from: "2027-06-30", to: "2027-06-30" })
         .expect(200);
       expect(response.body.totals).toMatchObject({ grossSales: "100", netSales: "100" });
 
       await request(app.getHttpServer())
         .post("/v1/reports/trading-account/export")
         .set("Authorization", `Bearer ${reportToken}`)
-        .send({ from: "2026-12-06", to: "2026-12-06", format: "csv" })
+        .send({ from: "2027-06-30", to: "2027-06-30", format: "csv" })
         .expect(403);
       const exportToken = jwt.sign({
         sub: user.sub, companyId: user.companyId, perms: ["reports.view", "export.pdf"], step: "sensitive", ver: 0
@@ -1921,7 +1936,7 @@ run("Transaction posting on PostgreSQL", () => {
       const exported = await request(app.getHttpServer())
         .post("/v1/reports/trading-account/export")
         .set("Authorization", `Bearer ${exportToken}`)
-        .send({ from: "2026-12-06", to: "2026-12-06", format: "csv" })
+        .send({ from: "2027-06-30", to: "2027-06-30", format: "csv" })
         .expect(201);
       expect(Buffer.from(exported.body.contentBase64, "base64").toString("utf8")).toContain('"Gross sales",100.00');
     } finally {

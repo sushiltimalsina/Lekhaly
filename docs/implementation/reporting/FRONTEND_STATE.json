@@ -142,17 +142,38 @@
       "behavior": "Uses server-provided opening balances per postable account and server pagination; does not present invented period movements.",
       "verification": "Web production build PASS; desktop production build PASS; focused mocked browser test PASS 1/1; complete report-center spec PASS 13/13 mocked; live API acceptance NOT RUN."
     },
+    "U14_U15_outstanding_summaries": {
+      "status": "IMPLEMENTED_UNVERIFIED",
+      "routes": {
+        "web": "/reports/receivable-summary and /reports/payable-summary",
+        "desktop": "/reports/receivable-summary and /reports/payable-summary"
+      },
+      "api": "GET /reports/party-aging",
+      "behavior": "Uses explicit receivable/payable sides and server-calculated gross due and overdue totals; shows unapplied credits, customer/supplier advances and control balances separately; supports as-of dates. Search filters table rows only, while summary cards remain whole-company totals.",
+      "verification": "Web TypeScript passed; desktop production build passed; targeted PartiesService/ReportsService tests passed 38/38 and API build passed; focused mocked browser tests passed on Web and Desktop (1/1 each). Live PostgreSQL acceptance and export parity remain open."
+    },
+    "U03.04_day_book_and_ledger_books": {
+      "status": "IN_PROGRESS",
+      "routes": {
+        "web": "/reports/day-book, /reports/general-ledger, /reports/cash-book, /reports/bank-book",
+        "desktop": "/reports/day-book, /reports/general-ledger, /reports/cash-book, /reports/bank-book",
+        "mobile": "Reports preview: Day Book, General Ledger, Cash Book and Bank Book"
+      },
+      "api": "GET /reports/voucher-registers/day-book, GET /reports/ledger-books/:book, POST /reports/voucher-registers/day-book/export and POST /reports/ledger-books/:book/export",
+      "behavior": "Web/Desktop use paginated API responses, date filters, server totals, running balances where applicable, voucher drill-down, print and page-local search. Audited exports return the full date/account/party-filtered dataset from a repeatable-read snapshot in CSV/XLSX/PDF with reports.view, export.pdf and sensitive step-up protection. Mobile adds server-paged previews and server PDF save/share.",
+      "verification": "Full API regression passed 264/264 across 39 suites; isolated reporting PostgreSQL integration passed 22/22 and validates authorization, step-up and generated CSV/XLSX/PDF contents. Focused Web E2E passed 2/2; Web TypeScript, Desktop production build and Mobile typecheck passed. PDF over 3,000 lines is explicitly rejected; server-side search and ledger reconciliation remain open."
+    },
     "U03-U18": {
       "status": "IN_PROGRESS"
     }
   },
   "verification": {
-    "web_typecheck": "PASS via successful Next production build",
+    "web_typecheck": "PASS via pnpm --filter lekhaly-web exec tsc --noEmit",
     "desktop_typecheck": "PASS via successful desktop production build",
-    "browser_tests": "PASS: 13/13 mocked Reports Center, cash-flow, opening balances, cash/bank movements, sales/purchase invoice/return registers, VAT register, VAT reconciliation and tax-summary scenarios",
-    "web_build": "PASS",
-    "desktop_build": "PASS",
-    "live_api": "NOT_RUN"
+    "browser_tests": "PASS: 15/15 combined mocked report-center scenarios; focused E2E passes for outstanding summaries and Day Book search on Web/Desktop, Trial Balance missing-subtotal, and Day Book export step-up/download (2/2 export/search tests on Web).",
+    "web_build": "PASS in prior integrated checkpoint",
+    "desktop_build": "PASS; latest build emitted existing chunk-size and Tauri dynamic/static import warnings",
+    "live_api": "Isolated reporting PostgreSQL integration PASS 22/22; full API regression PASS 264/264 across 39 suites, including guarded PostgreSQL suites."
   },
   "reserved_reports_untouched": [
     "Profit & Loss",
