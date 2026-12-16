@@ -496,3 +496,9 @@ Append entries chronologically. Do not rewrite earlier results.
 - Mobile Balance Sheet now sends the selected as-of date for preview and export and displays server section rows, subtotals and balance checks. Trial Balance shows opening, movement and closing debit and credit values. Mobile opens the authoritative generated PDFs for these statements. Party Aging uses the same as-of date for preview and export.
 - Mobile TypeScript passed. Native preview, download and share acceptance remain open.
 - All 73 Prisma migrations applied to the disposable `lekhaly_tx_core_reporting_20261216` database on loopback port 55432. The pre-integration API regression ran 34 suites. 215/220 tests passed. The five failures were a landed-cost conversion yielding an empty voucher, two interactive transaction timeouts under concurrent verification load, a receivable aging expectation discrepancy, and a duplicate chart-of-accounts fixture code in the sales return test. The regular company database was outside the verification connection scope.
+
+## 2026-12-16 · F32 settlement reliability regression
+
+- The operational integration resolved the landed-cost draft and historical split-allocation errors. The full API run passed 243/245 and still reported two settlement-related test timeouts and a PostgreSQL write conflict.
+- Settlement allocation and reversal retain the company lock, serializable isolation and atomic idempotency record. A database serialization conflict is now retried in a fresh transaction up to three attempts. The transaction allowance is 15 seconds for valid multi-document allocations.
+- Both targeted settlement cases passed on the disposable database. The six-document case verified authenticated draft, posting and settlement routes. A fresh complete run is pending.
