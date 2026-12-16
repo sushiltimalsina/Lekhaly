@@ -1,0 +1,33 @@
+import * as React from "react";
+import { ReportsCenter } from "@lekhaly/ui";
+import { useNavigate } from "react-router-dom";
+import { getInventorySettings } from "@/lib/api/inventory";
+
+export default function ReportsCenterPage() {
+  const navigate = useNavigate();
+  const [inventoryEnabled, setInventoryEnabled] = React.useState<boolean | null>(null);
+  const [inventoryError, setInventoryError] = React.useState<string>();
+
+  React.useEffect(() => {
+    let active = true;
+    getInventorySettings()
+      .then((settings) => {
+        if (active) setInventoryEnabled(Boolean(settings.inventoryTrackingEnabled));
+      })
+      .catch((error: unknown) => {
+        if (!active) return;
+        setInventoryError(error instanceof Error ? error.message : "The settings request failed.");
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  return (
+    <ReportsCenter
+      navigate={(path) => navigate(path)}
+      inventoryEnabled={inventoryEnabled}
+      inventoryError={inventoryError}
+    />
+  );
+}

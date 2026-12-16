@@ -1,17 +1,163 @@
 {
-  "current_task_id": "U10-cash-flow",
-  "current_task_status": "IMPLEMENTED_UNVERIFIED",
-  "report": "Cash Flow Statement",
-  "web": "Integrated",
-  "desktop": "Integrated",
-  "mobile": "Not changed",
-  "api_dependency": "GET /v1/reports/cash-flow; POST /v1/reports/cash-flow/export",
-  "backend_ownership": "Not independent frontend accounting calculation",
-  "exports": ["print", "csv", "xlsx", "pdf"],
-  "remaining": [
-    "Authenticated API and PostgreSQL acceptance",
-    "Cash Flow Mobile preview and export",
-    "BS and fiscal-session filters, account mapping and linked voucher navigation",
-    "Indirect method policy decision"
-  ]
+  "workstream": "Reporting frontend",
+  "branch": "codex/unified-finalization-live",
+  "base_head": "cf4ae238",
+  "latest_commit": "63777979",
+  "status": "IN_PROGRESS",
+  "current_task": "U03.04 Day Book and U03.01/U03.05/U03.06 ledger books",
+  "integration": {
+    "source": "2f35307c",
+    "status": "IMPLEMENTED_UNVERIFIED",
+    "verification": "Web and Desktop TypeScript passed. 13 of 14 mocked browser scenarios passed on the first integrated run. Sales Return Register requires a targeted rerun after a timeout awaiting the rendered row."
+  },
+  "tasks": {
+    "U00": {
+      "status": "VERIFIED",
+      "evidence": "Inspected web/desktop discovery pages, report routes and API clients, filter components, and mobile reporting files."
+    },
+    "U01": {
+      "status": "NOT_STARTED"
+    },
+    "U02.01": {
+      "status": "IMPLEMENTED_UNVERIFIED"
+    },
+    "U02.02-U02.08": {
+      "status": "IMPLEMENTED_UNVERIFIED"
+    },
+    "U02.09": {
+      "status": "BLOCKED_DEPENDENCY",
+      "blocker": "Current-user permission codes are not exposed to the frontend."
+    },
+    "U02.10-U02.15": {
+      "status": "IMPLEMENTED_UNVERIFIED"
+    },
+    "U10": {
+      "status": "IMPLEMENTED_UNVERIFIED",
+      "report": "Direct Cash Flow Statement",
+      "routes": {
+        "web": "/reports/cash-flow",
+        "desktop": "/reports/cash-flow",
+        "mobile": "not implemented"
+      },
+      "api": "GET /reports/cash-flow; authoritative response totals and classifications",
+      "support": [
+        "AD date range",
+        "comparison AD date range",
+        "server pagination",
+        "loading, empty, retryable error and exception states",
+        "server-provided opening cash, movement, activity totals, closing cash and reconciliation difference",
+        "print / browser Save as PDF"
+      ],
+      "remaining": [
+        "BS date and fiscal-year selectors",
+        "explicit counterpart-account classification controls",
+        "voucher drill-down",
+        "CSV/XLSX/PDF export through step-up-protected endpoint",
+        "authenticated live API acceptance"
+      ],
+      "verification": "Web production build PASS; desktop production build PASS; mocked Playwright 3/3 PASS. No live API verification."
+    },
+    "U04-U05": {
+      "status": "IN_PROGRESS",
+      "U04.01_sales_register": {
+        "status": "IMPLEMENTED_UNVERIFIED",
+        "routes": { "web": "/reports/sales-register", "desktop": "/reports/sales-register" },
+        "api": "GET /reports/sales/register",
+        "behavior": "Uses server totalsByCurrency and pagination; no client-side financial aggregation; date filters and print",
+        "verification": "Mocked Playwright PASS; no live API acceptance; export contract unavailable"
+      },
+      "U05.01_purchase_register": {
+        "status": "IMPLEMENTED_UNVERIFIED",
+        "routes": { "web": "/reports/purchase-register", "desktop": "/reports/purchase-register" },
+        "api": "GET /reports/purchases/register",
+        "behavior": "Uses server totals and pagination; displays purchase/VAT amounts in base currency; no client-side financial aggregation; date filters and print",
+        "verification": "Mocked Playwright PASS; no live API acceptance; export contract unavailable"
+      },
+      "U04.02_sales_return_register": {
+        "status": "IMPLEMENTED_UNVERIFIED",
+        "api": "GET /reports/sales/returns",
+        "verification": "Mocked Playwright PASS; no live API acceptance; export contract unavailable"
+      },
+      "U05.02_purchase_return_register": {
+        "status": "IMPLEMENTED_UNVERIFIED",
+        "api": "GET /reports/purchases/returns",
+        "verification": "Mocked Playwright PASS; no live API acceptance; export contract unavailable"
+      }
+    },
+    "U08": {
+      "status": "IMPLEMENTED_UNVERIFIED",
+      "commit": "24f14c8f",
+      "reports": {
+        "VAT Register": {
+          "status": "IMPLEMENTED_UNVERIFIED",
+          "routes": {
+            "web": "/reports/vat",
+            "desktop": "/reports/vat"
+          },
+          "api": "GET /taxes/reports/vat and GET /taxes/reports/vat/summary",
+          "behavior": "Displays backend VAT register rows and aggregate values; labels the view internal and non-statutory; avoids guessed currency symbols.",
+          "verification": "Web and desktop production builds PASS; focused mocked browser test PASS. Live API acceptance NOT RUN."
+        },
+        "VAT Reconciliation": {
+          "status": "IMPLEMENTED_UNVERIFIED",
+          "routes": {
+            "web": "/reports/vat-reconciliation",
+            "desktop": "/reports/vat-reconciliation"
+          },
+          "api": "GET /reports/vat-reconciliation",
+          "behavior": "Displays backend reconciliation state, differences, ambiguous tax accounts, and mapped account rows; clearly labels the report internal and non-statutory.",
+          "verification": "Web and desktop production builds PASS; focused mocked browser test PASS. Live API acceptance NOT RUN."
+        },
+        "Tax Summary": {
+          "status": "IMPLEMENTED_UNVERIFIED",
+          "routes": {
+            "web": "/reports/tax-summary",
+            "desktop": "/reports/tax-summary"
+          },
+          "api": "GET /taxes/reports/vat/summary",
+          "behavior": "Displays server-returned sales VAT, purchase VAT, and net VAT. Removed unsupported tax-classification rows and hardcoded compliance verification.",
+          "verification": "Web and desktop production builds PASS; focused mocked browser test PASS. Live API acceptance NOT RUN."
+        }
+      }
+    },
+    "U03.18_cash_bank_movement_summary": {
+      "status": "IMPLEMENTED_UNVERIFIED",
+      "commit": "fc1cfb9a",
+      "routes": {
+        "web": "/reports/cash-bank-movements",
+        "desktop": "/reports/cash-bank-movements"
+      },
+      "api": "GET /reports/cash-bank-movements",
+      "behavior": "Uses server-provided opening, period debit/credit, closing balances, full-filtered totals, and pagination; date filters and print are supported.",
+      "verification": "Web production build PASS; desktop production build PASS; focused mocked browser test PASS 1/1; live API acceptance NOT RUN."
+    },
+    "U03.12_opening_balances": {
+      "status": "IMPLEMENTED_UNVERIFIED",
+      "commit": "63777979",
+      "routes": {
+        "web": "/reports/opening-balances",
+        "desktop": "/reports/opening-balances"
+      },
+      "api": "GET /reports/opening-balances",
+      "behavior": "Uses server-provided opening balances per postable account and server pagination; does not present invented period movements.",
+      "verification": "Web production build PASS; desktop production build PASS; focused mocked browser test PASS 1/1; complete report-center spec PASS 13/13 mocked; live API acceptance NOT RUN."
+    },
+    "U03-U18": {
+      "status": "IN_PROGRESS"
+    }
+  },
+  "verification": {
+    "web_typecheck": "PASS via successful Next production build",
+    "desktop_typecheck": "PASS via successful desktop production build",
+    "browser_tests": "PASS: 13/13 mocked Reports Center, cash-flow, opening balances, cash/bank movements, sales/purchase invoice/return registers, VAT register, VAT reconciliation and tax-summary scenarios",
+    "web_build": "PASS",
+    "desktop_build": "PASS",
+    "live_api": "NOT_RUN"
+  },
+  "reserved_reports_untouched": [
+    "Profit & Loss",
+    "Balance Sheet",
+    "Trial Balance"
+  ],
+  "backend_api_contract": "Read from the backend reporting worktree; cash-flow, sales/purchase register, return, VAT register/summary, and VAT reconciliation contracts used by implemented report slices."
 }

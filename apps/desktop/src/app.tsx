@@ -118,6 +118,8 @@ import PrintStudioPage from "@/pages/print-studio";
 import ReportsDashboardPage from "@/pages/reports/index";
 import BalanceSheetPage from "@/pages/reports/balance-sheet";
 import CashFlowPage from "@/pages/reports/cash-flow";
+import CashBankMovementsPage from "@/pages/reports/cash-bank-movements";
+import OpeningBalancesPage from "@/pages/reports/opening-balances";
 import DayBookPage from "@/pages/reports/day-book";
 import ExpensesDetailsPage from "@/pages/reports/expenses-details";
 import LedgerReportPage from "@/pages/reports/ledger";
@@ -137,6 +139,7 @@ import StockValuationReportPage from "@/pages/reports/stock-valuation";
 import TaxSummaryPage from "@/pages/reports/tax-summary";
 import TrialBalanceReportPage from "@/pages/reports/trial-balance";
 import VatPage from "@/pages/reports/vat";
+import VatReconciliationPage from "@/pages/reports/vat-reconciliation";
 import IntegrityPage from "@/pages/integrity";
 import AnomaliesPage from "@/pages/anomalies";
 
@@ -392,6 +395,8 @@ export default function App() {
                 <Route path="/reports" element={<ReportsDashboardPage />} />
                 <Route path="/reports/balance-sheet" element={<BalanceSheetPage />} />
                 <Route path="/reports/cash-flow" element={<CashFlowPage />} />
+                <Route path="/reports/cash-bank-movements" element={<CashBankMovementsPage />} />
+                <Route path="/reports/opening-balances" element={<OpeningBalancesPage />} />
                 <Route path="/reports/day-book" element={<DayBookPage />} />
                 <Route path="/reports/expenses-details" element={<ExpensesDetailsPage />} />
                 <Route path="/reports/ledger" element={<LedgerReportPage />} />
@@ -411,6 +416,7 @@ export default function App() {
                 <Route path="/reports/tax-summary" element={<TaxSummaryPage />} />
                 <Route path="/reports/trial-balance" element={<TrialBalanceReportPage />} />
                 <Route path="/reports/vat" element={<VatPage />} />
+                <Route path="/reports/vat-reconciliation" element={<VatReconciliationPage />} />
 
                 {/* Fallback */}
                 <Route path="*" element={

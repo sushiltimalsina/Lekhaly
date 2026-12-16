@@ -1,5 +1,6 @@
 // apps/web/src/lib/api/taxes.ts
 import { apiRequest } from "./client";
+import type { VatRegisterRow, VatRegisterSummary } from "@lekhaly/ui";
 
 export type TaxCodeInput = {
   name: string;
@@ -48,7 +49,7 @@ export async function deleteTax(id: string) {
 }
 
 export async function getVatReport(params?: Record<string, any>) {
-  return apiRequest<any>({
+  return apiRequest<{ rows: VatRegisterRow[] }>({
     method: "GET",
     path: "/taxes/reports/vat",
     query: params,
@@ -56,7 +57,7 @@ export async function getVatReport(params?: Record<string, any>) {
 }
 
 export async function getVatSummary(params?: Record<string, any>) {
-  return apiRequest<any>({
+  return apiRequest<VatRegisterSummary>({
     method: "GET",
     path: "/taxes/reports/vat/summary",
     query: params,

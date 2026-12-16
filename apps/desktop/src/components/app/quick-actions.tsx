@@ -84,7 +84,7 @@ const groups: ActionGroup[] = [
           { label: "Trial Balance", href: "/reports/trial-balance", icon: FileText },
           { label: "P&L", href: "/reports/pl", icon: FileText },
           { label: "Balance Sheets", href: "/reports/balance-sheet", icon: FileText },
-          { label: "Other Reports", href: "/reports/other", icon: FileText },
+          { label: "Reports Center", href: "/reports", icon: FileText },
         ]
       },
       { label: "Customers", icon: UserPlus, href: "/customers/new" },

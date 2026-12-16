@@ -27,6 +27,72 @@ export type BalanceSheetReportParams = {
   search?: string;
 };
 
+import type {
+  AccountSummaryQuery,
+  AccountSummaryResponse,
+  PurchaseRegisterResponse,
+  SalesRegisterResponse,
+  VatReconciliationResponse,
+} from "@lekhaly/ui";
+
+type RegisterQuery = { from?: string; to?: string; page: number; pageSize: number };
+
+export async function getSalesRegister(params: RegisterQuery) {
+  return apiRequest<SalesRegisterResponse>({
+    method: "GET",
+    path: "/reports/sales/register",
+    query: params,
+  });
+}
+
+export async function getSalesReturnRegister(params: RegisterQuery) {
+  return apiRequest<SalesRegisterResponse>({
+    method: "GET",
+    path: "/reports/sales/returns",
+    query: params,
+  });
+}
+
+export async function getPurchaseRegister(params: RegisterQuery) {
+  return apiRequest<PurchaseRegisterResponse>({
+    method: "GET",
+    path: "/reports/purchases/register",
+    query: params,
+  });
+}
+
+export async function getPurchaseReturnRegister(params: RegisterQuery) {
+  return apiRequest<PurchaseRegisterResponse>({
+    method: "GET",
+    path: "/reports/purchases/returns",
+    query: params,
+  });
+}
+
+export async function getCashBankMovements(params: AccountSummaryQuery) {
+  return apiRequest<AccountSummaryResponse>({
+    method: "GET",
+    path: "/reports/cash-bank-movements",
+    query: params,
+  });
+}
+
+export async function getOpeningBalances(params: AccountSummaryQuery) {
+  return apiRequest<AccountSummaryResponse>({
+    method: "GET",
+    path: "/reports/opening-balances",
+    query: params,
+  });
+}
+
+export async function getVatReconciliation(params: { from?: string; to?: string }) {
+  return apiRequest<VatReconciliationResponse>({
+    method: "GET",
+    path: "/reports/vat-reconciliation",
+    query: params,
+  });
+}
+
 export async function getTrialBalance(params?: TrialBalanceReportParams) {
   return apiRequest<TrialBalanceReportResponse>({
     method: "GET",
