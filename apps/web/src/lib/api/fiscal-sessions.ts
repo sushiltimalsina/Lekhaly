@@ -35,6 +35,10 @@ export interface ActiveFiscalSession {
   journalSuffix: string | null;
   nextJournalNumber: number;
 
+  reversalPrefix: string;
+  reversalSuffix: string | null;
+  nextReversalNumber: number;
+
   quotationPrefix: string;
   quotationSuffix: string | null;
   nextQuotationNumber: number;

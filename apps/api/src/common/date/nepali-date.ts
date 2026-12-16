@@ -35,6 +35,18 @@ export function getCurrentFiscalYearSuffix(fiscalYearStartMonth: number = 4): st
   return `${shortStart}/${shortNext}`;
 }
 
+/** Return the voucher suffix for a concrete fiscal session (for example 83/84). */
+export function fiscalYearSuffixFromDates(startDate: Date, endDate: Date): string {
+  const startBs = adToBsDate(startDate);
+  const endBs = adToBsDate(endDate);
+  return `${startBs.slice(2, 4)}/${endBs.slice(2, 4)}`;
+}
+
+/** Old installations used 80/81 as a database default; replace only that legacy default. */
+export function normalizeFiscalYearSuffix(suffix: string | null | undefined, startDate: Date, endDate: Date): string {
+  return !suffix || suffix === "80/81" ? fiscalYearSuffixFromDates(startDate, endDate) : suffix;
+}
+
 function pad2(value: number) {
   return value.toString().padStart(2, "0");
 }

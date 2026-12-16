@@ -1,0 +1,9 @@
+ALTER TABLE "Company"
+  ADD COLUMN "reversalPrefix" TEXT NOT NULL DEFAULT 'REV',
+  ADD COLUMN "reversalSuffix" TEXT NOT NULL DEFAULT '80/81',
+  ADD COLUMN "nextReversalNumber" INTEGER NOT NULL DEFAULT 1;
+
+ALTER TABLE "FiscalSession"
+  ADD COLUMN "reversalPrefix" TEXT NOT NULL DEFAULT 'REV',
+  ADD COLUMN "reversalSuffix" TEXT NOT NULL DEFAULT '80/81',
+  ADD COLUMN "nextReversalNumber" INTEGER NOT NULL DEFAULT 1;

@@ -3,7 +3,7 @@ import { Audit } from "../../common/audit/audit.decorator";
 import { CurrentUser, RequirePerm, RequireStep } from "../../common/auth/auth.decorator";
 import { ZodValidationPipe } from "../../common/zod/zod.pipe";
 import type { AuthUser } from "../../common/auth/auth.types";
-import { CreateInvoiceDraftSchema, InvoiceListQuerySchema } from "./dto/invoice.schemas";
+import { CreateInvoiceDraftSchema, InvoiceListQuerySchema, SaveInvoiceDraftSchema, UpdateInvoiceDraftSchema } from "./dto/invoice.schemas";
 import { InvoicesService } from "./invoices.service";
 
 @Controller("invoices")
@@ -15,7 +15,7 @@ export class InvoicesController {
   @RequirePerm("voucher.draft.create")
   createDraft(
     @CurrentUser() user: AuthUser,
-    @Body(new ZodValidationPipe(CreateInvoiceDraftSchema)) body: any,
+    @Body(new ZodValidationPipe(SaveInvoiceDraftSchema)) body: any,
     @Headers("Idempotency-Key") idempotencyKey?: string
   ) {
     return this.invoices.createDraft(user, body, undefined, idempotencyKey);
@@ -26,7 +26,7 @@ export class InvoicesController {
   updateDraft(
     @CurrentUser() user: AuthUser,
     @Param("id") id: string,
-    @Body(new ZodValidationPipe(CreateInvoiceDraftSchema)) body: any
+    @Body(new ZodValidationPipe(UpdateInvoiceDraftSchema)) body: any
   ) {
     return this.invoices.updateDraft(user, id, body);
   }

@@ -1,0 +1,12 @@
+{
+  "current_task_id": "U10-cash-flow",
+  "current_task_status": "IMPLEMENTED_UNVERIFIED",
+  "report": "Cash Flow Statement",
+  "web": "Integrated",
+  "desktop": "Integrated",
+  "mobile": "Not changed",
+  "api_dependency": "GET /v1/reports/cash-flow; POST /v1/reports/cash-flow/export",
+  "backend_ownership": "Not independent frontend accounting calculation",
+  "exports": ["print", "csv", "xlsx", "pdf"],
+  "remaining": ["Live API and PostgreSQL acceptance", "Indirect method policy decision"]
+}

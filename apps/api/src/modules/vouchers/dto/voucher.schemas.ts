@@ -3,13 +3,17 @@ import { ReturnStockModeSchema } from "../../../common/transactions/return-alloc
 
 export const VoucherLineSchema = z.object({
   originalLineId: z.string().uuid().optional(),
-  accountId: z.string().uuid(),
+  accountId: z.string().uuid().optional(),
   partyId: z.string().uuid().optional(),
   itemId: z.string().uuid().optional(),
   description: z.string().trim().max(255).optional(),
   debit: z.number().nonnegative().default(0),
   credit: z.number().nonnegative().default(0),
   qty: z.coerce.number().default(0),
+  adjustmentAmount: z.number().finite().positive().max(999999999999.99)
+    .refine((amount) => /^\d+(?:\.\d{1,2})?$/.test(String(amount)), {
+      message: "Use no more than two decimal places."
+    }).optional(),
   taxCodeId: z.string().uuid().optional(),
   taxAmount: z.number().nonnegative().default(0),
   inputVatRecoveryPercent: z.number().min(0).max(100).optional(),
@@ -76,11 +80,45 @@ export const CreateVoucherDraftSchema = VoucherDraftBaseSchema.superRefine((data
   if (forbidsParty.includes(data.voucherType) && data.partyId) {
     ctx.addIssue({ code: "custom", message: "Party is not allowed for this voucher type", path: ["partyId"] });
   }
+  data.lines.forEach((line, index) => {
+    const partyAccountCanBeResolved = ["payment", "receipt"].includes(data.voucherType) && Boolean(line.partyId) && !line.itemId;
+    if (!line.accountId && !partyAccountCanBeResolved) {
+      ctx.addIssue({
+        code: "custom",
+        message: "Account is required unless a payment or receipt line is linked to a party",
+        path: ["lines", index, "accountId"]
+      });
+    }
+    if (line.adjustmentAmount !== undefined && data.voucherType !== "purchase_return") {
+      ctx.addIssue({ code: "custom", message: "Amount-based adjustments only apply to purchase returns", path: ["lines", index, "adjustmentAmount"] });
+    }
+    if (line.adjustmentAmount !== undefined && (data.returnStockMode !== "financial_only" || line.qty !== 0)) {
+      ctx.addIssue({ code: "custom", message: "Amount-based adjustments require financial-only treatment and zero quantity", path: ["lines", index, "qty"] });
+    }
+  });
 });
 
-export const UpdateVoucherDraftSchema = VoucherDraftBaseSchema.partial().extend({
-  lines: z.array(VoucherLineSchema).min(1).optional()
+export const SaveVoucherDraftSchema = z.object({
+  voucherType: z.enum([
+    "sales_invoice", "sales_return", "purchase", "purchase_return",
+    "receipt", "payment", "journal", "opening", "reversal", "contra"
+  ]),
+  voucherDate: z.coerce.date().optional(),
+  voucherDateBs: z.string().max(20).optional()
+}).passthrough().superRefine((data, ctx) => {
+  if (!data.voucherDate && !data.voucherDateBs) {
+    ctx.addIssue({ code: "custom", message: "voucherDate or voucherDateBs is required", path: ["voucherDate"] });
+  }
 });
+
+export const UpdateVoucherDraftSchema = z.object({
+  voucherType: z.enum([
+    "sales_invoice", "sales_return", "purchase", "purchase_return",
+    "receipt", "payment", "journal", "opening", "reversal", "contra"
+  ]).optional(),
+  voucherDate: z.coerce.date().optional(),
+  voucherDateBs: z.string().max(20).optional()
+}).passthrough();
 
 const SettlementAmountSchema = z.number().finite().positive().max(999999999999.99)
   .refine((amount) => /^\d+(?:\.\d{1,2})?$/.test(String(amount)), {
@@ -149,7 +187,7 @@ export const ListPartyAdvanceApplicationsSchema = z.object({
 export const ListOpenVoucherBalancesSchema = z.object({ partyId: z.string().uuid() });
 
 export const ListVoucherQuerySchema = z.object({
-  status: z.enum(["draft", "posted", "void"]).optional(),
+  status: z.enum(["draft", "pending_post", "posted", "void", "unposted"]).optional(),
   voucherType: z.enum([
     "sales_invoice",
     "sales_return",

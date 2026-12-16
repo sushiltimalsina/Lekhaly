@@ -34,6 +34,20 @@ export const CreatePurchaseOrderSchema = z.object({
     }
 });
 
+const PurchaseOrderDraftFields = z.object({
+    status: z.enum(["draft", "open"]).optional(),
+    orderDate: z.coerce.date().optional(),
+    orderDateBs: z.string().max(20).optional()
+}).passthrough();
+
+export const SavePurchaseOrderSchema = PurchaseOrderDraftFields.superRefine((data, ctx) => {
+    if (!data.orderDate && !data.orderDateBs) {
+        ctx.addIssue({ code: "custom", message: "orderDate or orderDateBs is required", path: ["orderDate"] });
+    }
+});
+
+export const UpdatePurchaseOrderDraftSchema = PurchaseOrderDraftFields.partial();
+
 export type PurchaseOrderInput = z.infer<typeof CreatePurchaseOrderSchema>;
 
 export const PurchaseOrderListQuerySchema = z.object({

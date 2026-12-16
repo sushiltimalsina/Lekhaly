@@ -41,6 +41,19 @@ enum CoaType {
   expense
 }
 
+enum BalanceSheetClass {
+  current
+  current_quick
+  non_current
+}
+
+enum ReportingFramework {
+  nfrs
+  nfrs_sme
+  nas_me
+  nas_npo
+}
+
 enum CoaControlPurpose {
   general
   general_asset
@@ -150,6 +163,8 @@ model Company {
   onboardingCompleted Boolean @default(true)
   baseCurrency        String  @default("NPR")
   timezone            String  @default("Asia/Kathmandu")
+  reportingFramework  ReportingFramework?
+  industry            String?
 
   fiscalYearStartMonth Int @default(4) // Nepal common FY start is mid-April; UI can configure.
 
@@ -225,6 +240,9 @@ model Company {
   nextPaymentNumber        Int @default(1)
   nextJournalNumber        Int @default(1)
   nextContraNumber         Int @default(1)
+  reversalPrefix           String @default("REV")
+  reversalSuffix           String @default("80/81")
+  nextReversalNumber       Int @default(1)
 
   lockDate            DateTime?
   creditLimitAmount   Decimal   @default(0) @db.Decimal(14, 2)
@@ -482,6 +500,7 @@ model ChartOfAccount {
   code            String
   name            String
   type            CoaType
+  balanceSheetClass BalanceSheetClass?
   controlPurpose  CoaControlPurpose @default(general)
   purposeOverride Boolean           @default(false)
   level           Int               @default(0)
@@ -871,6 +890,7 @@ model Voucher {
 
   voucherType VoucherType
   status      VoucherStatus @default(draft)
+  draftData   Json?
 
   voucherNumber String?
   referenceNo   String?
@@ -1078,20 +1098,21 @@ model Invoice {
   referenceNo String?
   type        String // sales | sales_return
 
-  partyId String
-  party   Party  @relation(fields: [partyId], references: [id])
+  partyId String?
+  party   Party?  @relation(fields: [partyId], references: [id])
 
-  receivableAccountId String
-  receivableAccount   ChartOfAccount @relation("InvoiceReceivableAccount", fields: [receivableAccountId], references: [id])
+  receivableAccountId String?
+  receivableAccount   ChartOfAccount? @relation("InvoiceReceivableAccount", fields: [receivableAccountId], references: [id])
 
   date      DateTime
   dateBs    String?
   dueDate   DateTime?
   dueDateBs String?
 
-  subtotal       Decimal @db.Decimal(14, 2)
-  vatAmount      Decimal @db.Decimal(14, 2)
-  total          Decimal @db.Decimal(14, 2)
+  subtotal       Decimal? @db.Decimal(14, 2)
+  vatAmount      Decimal? @db.Decimal(14, 2)
+  total          Decimal? @db.Decimal(14, 2)
+  draftData      Json?
   status         String
   memo           String?
   additionalNote String? @db.Text
@@ -1911,17 +1932,18 @@ model Quotation {
   referenceNo String?
   status      QuotationStatus @default(draft)
 
-  partyId String
-  party   Party  @relation(fields: [partyId], references: [id])
+  partyId String?
+  party   Party?  @relation(fields: [partyId], references: [id])
 
   date         DateTime
   dateBs       String?
   expiryDate   DateTime?
   expiryDateBs String?
 
-  subtotal  Decimal @db.Decimal(14, 2)
-  vatAmount Decimal @db.Decimal(14, 2)
-  total     Decimal @db.Decimal(14, 2)
+  subtotal  Decimal? @db.Decimal(14, 2)
+  vatAmount Decimal? @db.Decimal(14, 2)
+  total     Decimal? @db.Decimal(14, 2)
+  draftData Json?
 
   memo           String?
   additionalNote String? @db.Text
@@ -1987,8 +2009,8 @@ model SalesOrder {
   customerPoRef String?
   status        SalesOrderStatus @default(draft)
 
-  partyId String
-  party   Party  @relation(fields: [partyId], references: [id])
+  partyId String?
+  party   Party?  @relation(fields: [partyId], references: [id])
 
   paymentMethodId String?
   saleTypeId      String?
@@ -2000,9 +2022,10 @@ model SalesOrder {
   expectedDelivery   DateTime?
   expectedDeliveryBs String?
 
-  subtotal  Decimal @db.Decimal(14, 2)
-  vatAmount Decimal @db.Decimal(14, 2)
-  total     Decimal @db.Decimal(14, 2)
+  subtotal  Decimal? @db.Decimal(14, 2)
+  vatAmount Decimal? @db.Decimal(14, 2)
+  total     Decimal? @db.Decimal(14, 2)
+  draftData Json?
 
   memo           String?
   additionalNote String? @db.Text
@@ -2080,8 +2103,8 @@ model PurchaseOrder {
   vendorRef String?
   status    PurchaseOrderStatus @default(draft)
 
-  partyId String
-  party   Party  @relation(fields: [partyId], references: [id])
+  partyId String?
+  party   Party?  @relation(fields: [partyId], references: [id])
 
   purchaseTypeId  String?
   purchaseType    PurchaseType? @relation(fields: [purchaseTypeId], references: [id])
@@ -2094,9 +2117,10 @@ model PurchaseOrder {
   expectedDelivery   DateTime?
   expectedDeliveryBs String?
 
-  subtotal  Decimal @db.Decimal(14, 2)
-  vatAmount Decimal @db.Decimal(14, 2)
-  total     Decimal @db.Decimal(14, 2)
+  subtotal  Decimal? @db.Decimal(14, 2)
+  vatAmount Decimal? @db.Decimal(14, 2)
+  total     Decimal? @db.Decimal(14, 2)
+  draftData Json?
 
   memo           String?
   additionalNote String? @db.Text
@@ -2211,6 +2235,9 @@ model FiscalSession {
   nextPaymentNumber        Int @default(1)
   nextJournalNumber        Int @default(1)
   nextContraNumber         Int @default(1)
+  reversalPrefix           String @default("REV")
+  reversalSuffix           String @default("80/81")
+  nextReversalNumber       Int @default(1)
 
   vouchers Voucher[]
 

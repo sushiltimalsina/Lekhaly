@@ -181,3 +181,108 @@ test("purchase invoice saves a draft without posting-only payment and alternativ
   await expect(page.getByText("Please select a payment method before posting.")).toBeVisible();
   expect(draftRequests).toBe(1);
 });
+
+async function expandSalesSidebar(page: import("@playwright/test").Page) {
+  const nav = page.getByRole("navigation");
+  const transactionsButton = nav.getByRole("button", { name: "Transactions" });
+  const salesButton = nav.getByRole("button", { name: "Sales", exact: true });
+  const listLink = nav.locator('a[href="/sales"]');
+  if (!(await salesButton.isVisible())) await transactionsButton.click();
+  if (!(await listLink.isVisible())) await salesButton.click();
+  await expect(listLink).toBeVisible();
+}
+
+test("sales create page highlights only the create sidebar entry", async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("lekhaly.sidebar.collapsed", "false"));
+  await page.goto("/sales/create", { waitUntil: "domcontentloaded" });
+  await expandSalesSidebar(page);
+  const nav = page.getByRole("navigation");
+  const createLink = nav.locator('a[href="/sales/create"]');
+  const listLink = nav.locator('a[href="/sales"]');
+  await expect(createLink).toHaveClass(/bg-primary\/10/);
+  await expect(listLink).not.toHaveClass(/bg-primary\/10/);
+});
+
+test("sales list page highlights only the list sidebar entry", async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("lekhaly.sidebar.collapsed", "false"));
+  await page.route("**/v1/invoices?**", (route) => route.fulfill({ json: [] }));
+  await page.goto("/sales", { waitUntil: "domcontentloaded" });
+  await expandSalesSidebar(page);
+  const nav = page.getByRole("navigation");
+  const createLink = nav.locator('a[href="/sales/create"]');
+  const listLink = nav.locator('a[href="/sales"]');
+  await expect(createLink).not.toHaveClass(/bg-primary\/10/);
+  await expect(listLink).toHaveClass(/bg-primary\/10/);
+});
+
+test("quotation register loads both draft and sent quotations by default", async ({ page }) => {
+  const quotations = [
+    { id: "quotation-draft", status: "draft", date: "2026-12-10T00:00:00.000Z", party: { id: "draft-party", name: "Draft Customer" }, items: [] },
+    { id: "quotation-sent", quotationNo: "QT-POSTED-1", status: "sent", date: "2026-12-09T00:00:00.000Z", total: 125, party: { id: "sent-party", name: "Sent Customer" }, items: [] }
+  ];
+  let requestUrl = "";
+  await page.route("**/v1/quotations**", async (route) => {
+    requestUrl = route.request().url();
+    await route.fulfill({ json: { data: quotations, meta: { total: quotations.length, page: 1, lastPage: 1 } } });
+  });
+
+  await page.goto("/quotations", { waitUntil: "domcontentloaded" });
+  await expect(page.getByText("Draft Customer")).toBeVisible();
+  await expect(page.getByText("Sent Customer")).toBeVisible();
+  expect(new URL(requestUrl).searchParams.has("status")).toBe(false);
+});
+
+test("quotation save draft stays independent from posting", async ({ page }) => {
+  let status = "draft";
+  let createRequests = 0;
+  let draftUpdateRequests = 0;
+  let statusUpdateRequests = 0;
+  const savedQuotation = () => ({
+    id: "quotation-created",
+    quotationNo: "QT-1",
+    status,
+    partyId: sourceParty.id,
+    party: sourceParty,
+    quotationDate: "2026-12-10T00:00:00.000Z",
+    items: [{ itemId: "imported-item", qty: 1, rate: 100, description: "Portable Computer" }],
+    sundries: [],
+  });
+  await page.route("**/v1/quotations**", async (route) => {
+    const request = route.request();
+    const url = new URL(request.url());
+    if (request.method() === "GET") {
+      await route.fulfill({ json: savedQuotation() });
+    } else if (request.method() === "POST" && url.pathname === "/v1/quotations") {
+      createRequests += 1;
+      await route.fulfill({ status: 201, json: savedQuotation() });
+    } else if (request.method() === "POST" && url.pathname.endsWith("/draft")) {
+      draftUpdateRequests += 1;
+      await route.fulfill({ json: savedQuotation() });
+    } else if (request.method() === "PATCH" && url.pathname.endsWith("/status")) {
+      statusUpdateRequests += 1;
+      expect(request.postDataJSON()).toEqual({ status: "sent" });
+      status = "sent";
+      await route.fulfill({ json: savedQuotation() });
+    } else {
+      await route.fulfill({ status: 404, json: { message: "Unexpected quotation request" } });
+    }
+  });
+
+  await page.goto("/quotations/create");
+  await selectParty(page);
+  await page.getByRole("button").filter({ hasText: "Search item" }).first().click();
+  await page.getByPlaceholder(/Type to search/).fill("Portable Computer");
+  await page.getByRole("button", { name: /Portable Computer \[PC-1\]/ }).last().click();
+  await page.getByRole("spinbutton").first().fill("1");
+  await page.getByRole("button", { name: "Save Draft" }).click();
+
+  await expect(page.getByText(/Saved draft/i)).toBeVisible();
+  await expect(page).toHaveURL(/\/quotations\/create\?id=quotation-created/);
+  expect(createRequests).toBe(1);
+  expect(statusUpdateRequests).toBe(0);
+
+  await page.getByRole("button", { name: "Post & Finalize" }).click();
+  await expect(page.getByText(/Quotation posted successfully: QT-1/)).toBeVisible();
+  expect(draftUpdateRequests).toBe(1);
+  expect(statusUpdateRequests).toBe(1);
+});

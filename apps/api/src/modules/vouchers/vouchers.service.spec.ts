@@ -129,18 +129,21 @@ describe("VouchersService", () => {
     service = new VouchersService(prisma, inventory);
   });
 
-  it("requires a party for sales invoice drafts", async () => {
-    await expect(
-      service.createDraft(
-        user,
-        {
-          voucherType: VoucherType.sales_invoice,
-          voucherDate: new Date(),
-          lines: [{ accountId: "acc-1", debit: 100 }]
-        },
-        undefined
-      )
-    ).rejects.toThrow(BadRequestException);
+  it("persists an incomplete sales invoice without inventing a party or line", async () => {
+    await service.createDraft(user, {
+      voucherType: VoucherType.sales_invoice,
+      voucherDate: new Date()
+    });
+
+    expect(prisma.voucher.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        voucherType: VoucherType.sales_invoice,
+        status: VoucherStatus.draft,
+        draftData: { voucherType: VoucherType.sales_invoice, voucherDate: expect.any(String) }
+      })
+    });
+    expect(prisma.voucher.create.mock.calls[0][0].data).not.toHaveProperty("partyId");
+    expect(prisma.voucher.create.mock.calls[0][0].data.lines).toBeUndefined();
   });
 
   it("requires an explicit exchange rate when creating a foreign-currency voucher", async () => {
@@ -171,9 +174,28 @@ describe("VouchersService", () => {
       voucherType: VoucherType.journal,
       status: VoucherStatus.draft,
       partyId: null,
+      voucherDate: new Date("2026-09-29T00:00:00.000Z"),
       documentCurrency: "NPR",
       documentExchangeRate: new Prisma.Decimal(1),
-      lines: []
+      lines: [{
+        accountId: "11111111-1111-4111-8111-111111111111",
+        partyId: null,
+        itemId: null,
+        description: null,
+        debit: new Prisma.Decimal(100),
+        credit: new Prisma.Decimal(0),
+        qty: new Prisma.Decimal(0),
+        taxCodeId: null,
+        taxAmount: new Prisma.Decimal(0),
+        inputVatRecoveryPercent: null,
+        warehouseId: null,
+        binId: null,
+        batchNo: null,
+        lotNo: null,
+        expiryDate: null,
+        expiryDateBs: null,
+        serialNumbers: []
+      }]
     });
     prisma.company.findUnique.mockResolvedValue({ id: user.companyId, baseCurrency: "NPR", lockDate: null });
 
@@ -715,6 +737,99 @@ describe("VouchersService", () => {
     expect(prisma.voucherAttachment.findMany).toHaveBeenCalled();
     expect(result).toHaveLength(1);
     expect(result[0].fileName).toBe("invoice.pdf");
+  });
+
+  it("loads party details for voucher lines", async () => {
+    prisma.voucher.findFirst.mockResolvedValue({
+      id: "voucher-1",
+      voucherType: VoucherType.payment,
+      lines: []
+    });
+
+    await service.getById(user, "voucher-1");
+
+    expect(prisma.voucher.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({
+        include: expect.objectContaining({
+          lines: expect.objectContaining({
+            include: expect.objectContaining({
+              party: { select: { id: true, name: true } }
+            })
+          })
+        })
+      })
+    );
+  });
+
+  it("recovers voucher-line party names from saved draft data", async () => {
+    prisma.voucher.findFirst.mockResolvedValue({
+      id: "voucher-1",
+      voucherType: VoucherType.payment,
+      draftData: { lines: [{ partyId: "party-1" }] },
+      lines: [{ lineNo: 1, accountId: "ar-1", partyId: null }]
+    });
+    prisma.party.findMany.mockResolvedValue([{ id: "party-1", name: "Customer One" }]);
+
+    const result = await service.getById(user, "voucher-1");
+
+    expect(result.lines[0]).toEqual(expect.objectContaining({
+      partyId: "party-1",
+      party: { id: "party-1", name: "Customer One" }
+    }));
+  });
+
+  it.each([VoucherType.purchase, VoucherType.purchase_return])(
+    "uses current bill sundry names and includes unlinked described sundries for %s",
+    async (voucherType) => {
+    prisma.voucher.findFirst.mockResolvedValue({
+      id: "voucher-1",
+      voucherType,
+      partyId: "party-1",
+      memo: "Purchase memo",
+      lines: [
+        {
+          id: "line-linked",
+          accountId: "account-linked",
+          account: { name: "Expense account" },
+          partyId: null,
+          itemId: null,
+          description: "Old saved name",
+          debit: new Prisma.Decimal(10),
+          credit: new Prisma.Decimal(0),
+          qty: new Prisma.Decimal(1),
+          serialNumbers: [],
+          taxCodeId: null,
+          returnLines: []
+        },
+        {
+          id: "line-custom",
+          accountId: "account-custom",
+          account: { name: "Other expense" },
+          partyId: null,
+          itemId: null,
+          description: "New custom charge",
+          debit: new Prisma.Decimal(5),
+          credit: new Prisma.Decimal(0),
+          qty: new Prisma.Decimal(1),
+          serialNumbers: [],
+          taxCodeId: null,
+          returnLines: []
+        }
+      ]
+    });
+    prisma.billSundry = {
+      findMany: jest.fn().mockResolvedValue([
+        { accountId: "account-linked", name: "Current bill summary", type: "add" }
+      ])
+    };
+
+    const result = await service.getById(user, "voucher-1");
+
+    if (!("sundries" in result)) throw new Error("Purchase voucher sundries are missing");
+    expect(result.sundries.map((sundry: any) => sundry.name)).toEqual([
+      "Current bill summary",
+      "New custom charge"
+    ]);
   });
 
   it("prevents adding attachments to void vouchers", async () => {

@@ -1,19 +1,19 @@
 ALTER TYPE "TaxRegistrationStatus" ADD VALUE IF NOT EXISTS 'pending';
 
 ALTER TABLE "Company"
-  ADD COLUMN "legalStructure" TEXT,
-  ADD COLUMN "businessActivity" TEXT,
-  ADD COLUMN "businessRegistrationDate" TIMESTAMP(3),
-  ADD COLUMN "registrationAuthority" TEXT,
-  ADD COLUMN "foreignCountryOfIncorp" TEXT,
-  ADD COLUMN "foreignRegistrationNumber" TEXT,
-  ADD COLUMN "foreignTaxIdentifier" TEXT,
-  ADD COLUMN "panRegistrationDate" TIMESTAMP(3),
-  ADD COLUMN "vatEffectiveDate" TIMESTAMP(3),
-  ADD COLUMN "taxApplicationReference" TEXT,
-  ADD COLUMN "taxOfficeCode" TEXT,
-  ADD COLUMN "taxOfficeCategory" TEXT,
-  ADD COLUMN "taxOfficeName" TEXT;
+  ADD COLUMN IF NOT EXISTS "legalStructure" TEXT,
+  ADD COLUMN IF NOT EXISTS "businessActivity" TEXT,
+  ADD COLUMN IF NOT EXISTS "businessRegistrationDate" TIMESTAMP(3),
+  ADD COLUMN IF NOT EXISTS "registrationAuthority" TEXT,
+  ADD COLUMN IF NOT EXISTS "foreignCountryOfIncorp" TEXT,
+  ADD COLUMN IF NOT EXISTS "foreignRegistrationNumber" TEXT,
+  ADD COLUMN IF NOT EXISTS "foreignTaxIdentifier" TEXT,
+  ADD COLUMN IF NOT EXISTS "panRegistrationDate" TIMESTAMP(3),
+  ADD COLUMN IF NOT EXISTS "vatEffectiveDate" TIMESTAMP(3),
+  ADD COLUMN IF NOT EXISTS "taxApplicationReference" TEXT,
+  ADD COLUMN IF NOT EXISTS "taxOfficeCode" TEXT,
+  ADD COLUMN IF NOT EXISTS "taxOfficeCategory" TEXT,
+  ADD COLUMN IF NOT EXISTS "taxOfficeName" TEXT;
 
 CREATE TABLE "CompanyRegistration" (
   "id" TEXT NOT NULL,

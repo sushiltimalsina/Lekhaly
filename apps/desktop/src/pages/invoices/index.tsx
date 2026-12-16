@@ -246,7 +246,7 @@ export default function InvoiceDetailPage() {
       <ConfirmDialog
         open={confirmVoid}
         title="Void invoice?"
-        description="Voiding will mark this invoice as void and it will not affect totals."
+        description="Voiding creates a numbered reversal for the invoice accounting and inventory impact, then marks the invoice void."
         confirmText="Void"
         variant="danger"
         onConfirm={onVoid}

@@ -249,15 +249,17 @@ export async function reversePartyAdvanceApplication(
   });
 }
 
-export async function listVouchers(params?: {
+export type VoucherListParams = {
   type?: VoucherType;
   q?: string;
-  status?: "draft" | "posted" | "void";
+  status?: "draft" | "pending_post" | "posted" | "void" | "unposted";
   from?: Date | string;
   to?: Date | string;
   skip?: number;
   take?: number
-}) {
+};
+
+export async function listVouchers(params?: VoucherListParams) {
   const query: any = { ...params };
   if (query.type) {
     query.voucherType = query.type;
@@ -268,6 +270,26 @@ export async function listVouchers(params?: {
     path: "/vouchers",
     query,
   });
+}
+
+export async function listAllVouchers(params?: Omit<VoucherListParams, "skip" | "take">) {
+  const take = 100;
+  const vouchers: any[] = [];
+  let skip = 0;
+
+  while (true) {
+    const result = await listVouchers({ ...params, skip, take });
+    const pageRows = Array.isArray(result) ? result : result?.data ?? result?.items;
+    if (!Array.isArray(pageRows)) throw new Error("Voucher list response was invalid.");
+
+    vouchers.push(...pageRows);
+    const total = Number(result?.meta?.total);
+    if (pageRows.length === 0 || (Number.isFinite(total) && vouchers.length >= total) || pageRows.length < take) {
+      return vouchers;
+    }
+
+    skip += pageRows.length;
+  }
 }
 
 export async function previewVoucher(id: string) {

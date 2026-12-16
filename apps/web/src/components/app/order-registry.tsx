@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { ChevronLeft, ChevronRight, Download, FileText, Plus } from "lucide-react";
+import { ChevronLeft, ChevronRight, ClipboardCheck, FileText, Plus, Truck } from "lucide-react";
 import { Button } from "@lekhaly/ui";
 import AdvancedFilterBar, { type FilterValueState } from "@/components/app/advanced-filter-bar";
 import { MoneyText } from "@/components/app/money";
@@ -9,10 +9,14 @@ import PageHeader from "@/components/app/page-header";
 import StatusBadge from "@/components/app/status-badge";
 import { useDateFormat } from "@/lib/date-format";
 import { getDateDisplay } from "@/lib/dates/display";
-import { convertToInvoice, listSalesOrders, type SalesOrderStatus } from "@/lib/api/sales-orders";
-import { convertToPurchase, listPurchaseOrders, type PurchaseOrderStatus } from "@/lib/api/purchase-orders";
+import { convertToInvoice, deleteSalesOrderDraft, listSalesOrders, type SalesOrderStatus } from "@/lib/api/sales-orders";
+import { convertToPurchase, deletePurchaseOrderDraft, listPurchaseOrders, type PurchaseOrderStatus } from "@/lib/api/purchase-orders";
 import { useSettings } from "@/lib/store/settings";
 import { cn } from "@/lib/utils";
+import VoucherListActions from "@/components/app/voucher-list-actions";
+import RegisterSummaryCards from "@/components/app/register-summary-cards";
+import { useVoucherDraftPrefixes } from "@/lib/voucher-draft-numbering";
+import DraftBulkActions from "@/components/app/draft-bulk-actions";
 
 type LinkedInvoice = {
     id: string;
@@ -75,9 +79,11 @@ export default function OrderRegistry({
     const basePath = sales ? "/sales-orders" : "/purchase-orders";
     const { dateFormat } = useDateFormat();
     const { defaultDateRange } = useSettings();
+    const draftPrefixes = useVoucherDraftPrefixes();
     const [page, setPage] = React.useState(0);
     const [filters, setFilters] = React.useState<OrderFilters>({});
     const [rows, setRows] = React.useState<OrderRow[]>([]);
+    const [refreshKey, setRefreshKey] = React.useState(0);
     const [hasNext, setHasNext] = React.useState(false);
     const [loading, setLoading] = React.useState(true);
     const [error, setError] = React.useState<string | null>(null);
@@ -132,7 +138,7 @@ export default function OrderRegistry({
 
         const timer = window.setTimeout(load, 180);
         return () => { active = false; window.clearTimeout(timer); };
-    }, [filters, page, sales]);
+    }, [filters, page, refreshKey, sales]);
 
     function changeFilters(state: FilterValueState) {
         if (state.visibleColumns) setVisible(state.visibleColumns);
@@ -173,52 +179,91 @@ export default function OrderRegistry({
         }
     }
 
-    async function exportPage() {
-        setActionError(null);
-        try {
-            const { utils, writeFile } = await import("xlsx");
-            const workbook = utils.book_new();
-            const worksheet = utils.json_to_sheet(rows.map(order => ({
-                "Order No.": order.orderNo,
-                "Order Date": getDateDisplay({ ad: order.date, bs: order.dateBs ?? undefined, format: dateFormat }).primary,
-                [partyLabel]: order.party?.name,
-                "Reference No.": order.customerPoRef ?? order.vendorRef,
-                "Items": order.items.map(line => line.item?.name || line.description).filter(Boolean).join(", "),
-                "Quantity": order.items.reduce((sum, line) => sum + Number(line.qty), 0),
-                "Amount": Number(order.total),
-                "Status": order.status,
-                "Invoice": order.invoice?.invoiceNo || order.invoice?.vendorInvoiceNo || order.invoice?.voucherNumber || order.invoice?.status,
-            })));
-            utils.book_append_sheet(workbook, worksheet, title);
-            writeFile(workbook, `${basePath.slice(1)}-page-${page + 1}.xlsx`);
-        } catch (err) {
-            setActionError(err instanceof Error ? err.message : "Unable to export this page.");
-        }
-    }
-
     const accent = sales
         ? "text-blue-700 hover:bg-blue-50 dark:text-blue-300 dark:hover:bg-blue-950"
         : "text-amber-700 hover:bg-amber-50 dark:text-amber-300 dark:hover:bg-amber-950";
     const numeric = ["quantity", "rate", "amount", "progress"];
+    const completedOrderStatus = sales ? "fulfilled" : "received";
+    const totalAmount = rows.reduce((sum, order) => {
+        const status = String(order.status).toLowerCase();
+        return status === "open" || status === completedOrderStatus ? sum + Number(order.total || 0) : sum;
+    }, 0);
+    const draftCount = rows.filter(order => order.status === "draft").length;
+    const headerIcon = sales ? ClipboardCheck : Truck;
+    const accentColor = sales ? "blue" : "amber";
 
     return (
         <div className="space-y-6">
             <PageHeader
                 title={title}
+                icon={headerIcon}
+                iconContainerClassName={sales ? "bg-blue-600 shadow-lg shadow-blue-500/20" : "bg-amber-600 shadow-lg shadow-amber-500/20"}
+                description={sales
+                    ? "Manage customer orders and track fulfillment."
+                    : "Manage supplier orders and track received quantities."}
                 actions={
-                    <div className="flex flex-wrap items-center gap-2">
-                        <Button variant="outline" className="h-10 rounded-full" disabled={loading || !rows.length} onClick={exportPage}>
-                            <Download className="mr-2 h-4 w-4" />
-                            Export Page
-                        </Button>
-                        <Button className={cn("h-10 rounded-full text-white", sales ? "bg-blue-600 hover:bg-blue-700" : "bg-amber-600 hover:bg-amber-700")} onClick={() => navigate(`${basePath}/create`)}>
+                    <div className="flex flex-col items-end gap-2">
+                        <VoucherListActions
+                            title={title}
+                            draftPrefixes={draftPrefixes}
+                            columns={visibleColumns.map(({ key, label }) => ({ key, label }))}
+                            loadRows={async () => {
+                                const resultRows: OrderRow[] = [];
+                                let skip = 0;
+                                const take = 100;
+                                while (true) {
+                                    const query = { ...filters, skip, take };
+                                    const result = sales
+                                        ? await listSalesOrders({ ...query, status: filters.status as SalesOrderStatus | undefined })
+                                        : await listPurchaseOrders({ ...query, status: filters.status as PurchaseOrderStatus | undefined });
+                                    const batch: OrderRow[] = Array.isArray(result) ? result : result.data;
+                                    if (!Array.isArray(batch)) throw new Error("Order list response was invalid.");
+                                    resultRows.push(...batch);
+                                    if (batch.length < take) return resultRows;
+                                    skip += batch.length;
+                                }
+                            }}
+                            formatRows={(orders) => orders.map((order: OrderRow, index: number) => {
+                                const firstItem = order.items[0];
+                                const quantity = order.items.reduce((sum: number, line: OrderRow["items"][number]) => sum + Number(line.qty), 0);
+                                const progress = order.items.reduce((sum: number, line: OrderRow["items"][number]) => sum + Number(line.fulfilledQty ?? line.receivedQty ?? 0), 0);
+                                const date = getDateDisplay({ ad: order.date, bs: order.dateBs ?? undefined, format: dateFormat });
+                                const delivery = getDateDisplay({ ad: order.expectedDelivery ?? undefined, bs: order.expectedDeliveryBs ?? undefined, format: dateFormat });
+                                const values: Record<string, string | number> = {
+                                    date: date.primary,
+                                    order: order.orderNo || "Draft",
+                                    reference: order.customerPoRef || order.vendorRef || "",
+                                    party: order.party?.name || "",
+                                    panVat: order.party?.panNumber || order.party?.vatNumber || "",
+                                    items: order.items.map((line: OrderRow["items"][number]) => line.item?.name || line.description || "").join(", "),
+                                    quantity,
+                                    rate: order.items.length === 1 ? Number(firstItem.rate) : "",
+                                    amount: order.status === "draft" ? "—" : Number(order.total || 0),
+                                    delivery: delivery.primary,
+                                    progress: `${progress} / ${quantity}`,
+                                    memo: order.memo || "",
+                                    notes: order.additionalNote || "",
+                                    status: order.status,
+                                };
+                                return Object.fromEntries(visibleColumns.map(({ key, label }) => [label, values[key] ?? ""]));
+                            })}
+                        />
+                        <Button className={cn("h-11 rounded-2xl px-8 text-white", sales ? "bg-blue-600 hover:bg-blue-700 shadow-lg shadow-blue-500/20" : "bg-amber-600 hover:bg-amber-700 shadow-lg shadow-amber-500/20")} onClick={() => navigate(`${basePath}/create`)}>
                             <Plus className="mr-2 h-4 w-4" />
                             New {sales ? "Sales" : "Purchase"} Order
                         </Button>
+                        <span className={cn("flex items-center gap-2 text-xs font-bold", sales ? "text-blue-600 dark:text-blue-300" : "text-amber-600 dark:text-amber-300")}><span className="h-2 w-2 rounded-full bg-emerald-400" />Orders Synced</span>
                     </div>
                 }
             />
 
+            <RegisterSummaryCards
+                totalLabel="Active Order Value (This Page)" total={totalAmount} recordCount={rows.length} draftCount={draftCount}
+                activeStatus={String(filters.status || "all")}
+                onSelectAll={() => { setFilters(current => ({ ...current, status: undefined })); setPage(0); }}
+                onSelectDrafts={() => { setFilters(current => ({ ...current, status: current.status === "draft" ? undefined : "draft" })); setPage(0); }}
+                accent={accentColor} totalIcon={headerIcon}
+            />
             <AdvancedFilterBar
                 config={{
                     search: { enabled: true, placeholder: `Search by order number, reference or ${partyLabel.toLowerCase()}` },
@@ -239,6 +284,14 @@ export default function OrderRegistry({
                 }}
                 onChange={changeFilters}
             />
+
+            {filters.status === "draft" && <DraftBulkActions
+                rows={rows}
+                onDelete={async ids => {
+                    await Promise.all(ids.map(id => sales ? deleteSalesOrderDraft(id) : deletePurchaseOrderDraft(id)));
+                    setRefreshKey(current => current + 1);
+                }}
+            />}
 
             {actionError && <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700 dark:border-rose-900 dark:bg-rose-950 dark:text-rose-300">{actionError}</p>}
 

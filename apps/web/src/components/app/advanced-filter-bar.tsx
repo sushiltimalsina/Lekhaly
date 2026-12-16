@@ -79,6 +79,7 @@ export default function AdvancedFilterBar(props: AdvancedFilterBarProps) {
 
     const theme = getThemeClasses(config.theme?.accentColor || "indigo");
     const defaultRangeKey = config.dateRange?.defaultRange || "this_year";
+    const dateRangeLabel = (key: DateRangeKey) => config.dateRange?.rangeLabels?.[key] || DATE_RANGE_LABELS[key];
 
     // 2. State Management
     const [internalSearch, setInternalSearch] = React.useState(props.initialSearch || "");
@@ -320,7 +321,7 @@ export default function AdvancedFilterBar(props: AdvancedFilterBarProps) {
             <div className="flex flex-wrap items-center gap-2.5">
                 {/* 1. Search Input */}
                 {isSearchEnabled && (
-                    <div className="relative flex-1 min-w-[240px] max-w-md group">
+                    <div className={cn("group relative flex-1", props.filterPanelContent ? "min-w-[min(100%,240px)] md:max-w-lg" : "min-w-[240px] max-w-md")}>
                         <Search className="absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400 group-focus-within:text-indigo-500 transition-colors" />
                         <Input
                             placeholder={config.search?.placeholder || "Search..."}
@@ -333,6 +334,8 @@ export default function AdvancedFilterBar(props: AdvancedFilterBarProps) {
                         />
                         {searchValue ? (
                             <button
+                                type="button"
+                                aria-label="Clear search"
                                 onClick={() => handleSearchChange("")}
                                 className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
                             >
@@ -371,7 +374,7 @@ export default function AdvancedFilterBar(props: AdvancedFilterBarProps) {
                             >
                                 <CalendarIcon className={cn("h-3.5 w-3.5", isCustomDateOpen ? "text-white" : "text-slate-400")} />
                                 <span className={cn("text-[10px] font-bold uppercase tracking-wider mr-0.5", isCustomDateOpen ? "text-blue-100" : "text-slate-400")}>Date:</span>
-                                {activeDateRange === "custom" ? "Custom Range" : DATE_RANGE_LABELS[activeDateRange]}
+                                {activeDateRange === "custom" ? "Custom Range" : dateRangeLabel(activeDateRange)}
                                 <ChevronDown className={cn("h-3 w-3 transition-transform", isCustomDateOpen ? "rotate-180 text-white" : "text-slate-400")} />
                             </button>
 
@@ -420,7 +423,7 @@ export default function AdvancedFilterBar(props: AdvancedFilterBarProps) {
                                                             >
                                                                 <span className={cn("text-base leading-none w-4 text-center shrink-0", isActive ? "text-blue-200" : "text-slate-300 dark:text-slate-600 group-hover:text-blue-400")}>{icon}</span>
                                                                 <div className="flex flex-col items-start min-w-0">
-                                                                    <span className="text-[12px] font-bold leading-tight">{DATE_RANGE_LABELS[key]}</span>
+                                                                    <span className="text-[12px] font-bold leading-tight">{dateRangeLabel(key)}</span>
                                                                     <span className={cn("text-[9px] leading-tight mt-0.5", isActive ? "text-blue-200" : "text-slate-400 dark:text-slate-500")}>{desc}</span>
                                                                 </div>
                                                                 {isActive && <Check className="h-3 w-3 ml-auto shrink-0 text-white" />}
@@ -615,25 +618,33 @@ export default function AdvancedFilterBar(props: AdvancedFilterBarProps) {
                 ))}
 
                 {/* 5. Secondary / "More Filters" Popover */}
-                {secondaryFilters.length > 0 && (
+                {(secondaryFilters.length > 0 || props.filterPanelContent) && (
                     <DropdownMenu onOpenChange={(open) => {
-                        setIsFilterBackdropOpen(open);
+                        setIsFilterBackdropOpen(open && !props.filterPanelContent);
                         if (!open) setIsCustomDateOpen(false);
                     }}>
                         <DropdownMenuTrigger asChild>
                             <Button
                                 variant="outline"
                                 size="sm"
-                                className="h-9 px-3 rounded-xl gap-1.5 font-bold text-xs border-slate-200/80 dark:border-slate-700/80 bg-white dark:bg-slate-900 hover:border-indigo-300"
+                                aria-haspopup={props.filterPanelContent ? "dialog" : undefined}
+                                className="h-9 px-3 rounded-xl gap-1.5 font-bold text-xs border-slate-200/80 dark:border-slate-700/80 bg-white dark:bg-slate-900 hover:border-indigo-300 aria-expanded:border-primary/60 aria-expanded:bg-primary/10"
                             >
                                 <SlidersHorizontal className="h-3.5 w-3.5 text-indigo-500" />
-                                More Filters
+                                {props.filterPanelContent ? props.filterPanelLabel ?? "Filters" : "More Filters"}
                             </Button>
                         </DropdownMenuTrigger>
-                        <DropdownMenuContent className="w-64 p-3 space-y-3 z-[60]">
-                            <div className="text-[11px] font-bold text-slate-400 uppercase tracking-wider pb-1 border-b">
-                                Additional Criteria
-                            </div>
+                        <DropdownMenuContent
+                            width={props.filterPanelContent ? 420 : undefined}
+                            dialogLabel={props.filterPanelContent ? "Report display" : undefined}
+                            sideOffset={props.filterPanelContent ? 8 : undefined}
+                            className={cn("space-y-4", props.filterPanelContent ? "overflow-y-auto bg-popover p-4 text-popover-foreground dark:bg-popover" : "w-64 p-3")}
+                        >
+                            {secondaryFilters.length > 0 && (
+                                <div className="text-[11px] font-bold text-slate-400 uppercase tracking-wider pb-1 border-b">
+                                    Additional Criteria
+                                </div>
+                            )}
                             {secondaryFilters.map((sf) => (
                                 <div key={sf.key} className="space-y-1">
                                     <label className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">
@@ -682,6 +693,17 @@ export default function AdvancedFilterBar(props: AdvancedFilterBarProps) {
                                     )}
                                 </div>
                             ))}
+                            {props.filterPanelContent && (
+                                <div className={cn(secondaryFilters.length > 0 && "border-t border-border pt-4")}>
+                                    <div className="mb-4 flex items-center justify-between gap-3">
+                                        <h2 className="text-sm font-semibold text-foreground">Report display</h2>
+                                        <DropdownMenuItem asChild className="h-8 w-8 justify-center rounded-lg p-0 text-muted-foreground hover:text-foreground">
+                                            <button type="button" aria-label="Close report display"><X className="h-4 w-4" /></button>
+                                        </DropdownMenuItem>
+                                    </div>
+                                    {props.filterPanelContent}
+                                </div>
+                            )}
                         </DropdownMenuContent>
                     </DropdownMenu>
                 )}

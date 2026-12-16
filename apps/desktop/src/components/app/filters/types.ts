@@ -45,6 +45,7 @@ export interface DateRangeConfig {
     allowCustom?: boolean;
     allowComparison?: boolean;
     label?: string;
+    rangeLabels?: Partial<Record<DateRangeKey, string>>;
 }
 
 export interface SearchConfig {
@@ -108,6 +109,8 @@ export interface AdvancedFilterBarProps {
     value?: Partial<FilterValueState>;
     onChange?: (state: FilterValueState) => void;
     actions?: React.ReactNode;
+    filterPanelContent?: React.ReactNode;
+    filterPanelLabel?: string;
 
     onSearch?: (value: string) => void;
     onFilterChange?: (filters: any) => void;

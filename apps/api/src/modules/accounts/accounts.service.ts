@@ -2,6 +2,7 @@ import { BadRequestException, Injectable, NotFoundException } from "@nestjs/comm
 import { CoaControlPurpose, CoaType, Prisma } from "@prisma/client";
 import { PrismaService } from "../../common/prisma/prisma.service";
 import type { AuthUser } from "../../common/auth/auth.types";
+import { lockCompanyPosting } from "../../common/transactions/posting-lock";
 import { assertCompatiblePurpose, inheritedPurpose } from "./account-purpose";
 
 @Injectable()
@@ -116,8 +117,18 @@ export class AccountsService {
     throw new BadRequestException(`No account codes remain in the ${type} code range. Enter a code manually.`);
   }
 
+  private validateBalanceSheetClass(type: CoaType, classification: string | null | undefined) {
+    if (classification && type !== CoaType.asset && type !== CoaType.liability) {
+      throw new BadRequestException("Only assets and liabilities have a balance sheet classification");
+    }
+    if (classification === "current_quick" && type !== CoaType.asset) {
+      throw new BadRequestException("Only current assets can be quick assets");
+    }
+  }
+
   async create(user: AuthUser, input: Prisma.ChartOfAccountCreateInput) {
     const type = input.type as CoaType;
+    this.validateBalanceSheetClass(type, input.balanceSheetClass);
     const isGroup = input.isGroup ?? false;
     const isContra = (input as any).isContra ?? false;
     const requestedPurpose = (input as any).controlPurpose as CoaControlPurpose | undefined;
@@ -130,6 +141,7 @@ export class AccountsService {
 
     try {
       return await this.prisma.$transaction(async (tx) => {
+        await lockCompanyPosting(tx, user.companyId);
         await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${user.companyId}), hashtext(${type}))`;
         if (requestedCode) {
           const existing = await tx.chartOfAccount.findUnique({
@@ -148,6 +160,7 @@ export class AccountsService {
             code,
             name: input.name,
             type,
+            balanceSheetClass: input.balanceSheetClass,
             parentId: parent.parentId,
             level: parent.level,
             isGroup,
@@ -170,11 +183,16 @@ export class AccountsService {
   }
 
   async update(user: AuthUser, id: string, input: Prisma.ChartOfAccountUpdateInput) {
-    const account = await this.prisma.chartOfAccount.findFirst({ where: { id, companyId: user.companyId } });
+    return this.prisma.$transaction(async tx => {
+    await lockCompanyPosting(tx, user.companyId);
+    const account = await tx.chartOfAccount.findFirst({ where: { id, companyId: user.companyId } });
     if (!account) throw new NotFoundException("Account not found");
     const parentId = Object.prototype.hasOwnProperty.call(input, "parentId") ? (input as any).parentId : account.parentId;
     const type = (input as any).type ?? account.type;
-    const parent = await this.validateParent(user.companyId, parentId, type, id);
+    const balanceSheetClass = input.balanceSheetClass as typeof account.balanceSheetClass | undefined;
+    const nextBalanceSheetClass = balanceSheetClass === undefined ? account.balanceSheetClass : balanceSheetClass;
+    this.validateBalanceSheetClass(type, nextBalanceSheetClass);
+    const parent = await this.validateParent(user.companyId, parentId, type, id, tx);
     const isGroup = (input as any).isGroup ?? account.isGroup;
     const isContra = (input as any).isContra ?? account.isContra;
     const requestedPurpose = (input as any).controlPurpose as CoaControlPurpose | undefined;
@@ -186,43 +204,43 @@ export class AccountsService {
       throw new BadRequestException("Contra accounts must be income or expense ledgers");
     }
     if (account.isGroup && type !== account.type) {
-      const childCount = await this.prisma.chartOfAccount.count({ where: { companyId: user.companyId, parentId: id } });
+      const childCount = await tx.chartOfAccount.count({ where: { companyId: user.companyId, parentId: id } });
       if (childCount > 0) throw new BadRequestException("A group with child accounts cannot change financial type");
     }
     if (type !== account.type || isContra !== account.isContra || controlPurpose !== account.controlPurpose || parentId !== account.parentId) {
-      const references = await this.getReferenceCounts(user.companyId, id);
+      const references = await this.getReferenceCounts(user.companyId, id, tx);
       const referenceCount = Object.values(references ?? {}).reduce((total, count) => total + count, 0);
       if (referenceCount > 0) {
         throw new BadRequestException("Financial type, control purpose, parent or contra status cannot change while the account is referenced");
       }
     }
     if (!isGroup && account.isGroup) {
-      const childCount = await this.prisma.chartOfAccount.count({ where: { companyId: user.companyId, parentId: id } });
+      const childCount = await tx.chartOfAccount.count({ where: { companyId: user.companyId, parentId: id } });
       if (childCount > 0) throw new BadRequestException("A group with child accounts cannot be changed to a ledger account");
     }
 
     let descendantsToReclassify: { id: string; parentId: string | null; controlPurpose: CoaControlPurpose; purposeOverride: boolean }[] = [];
     if (account.isGroup && (controlPurpose !== account.controlPurpose || parentId !== account.parentId || type !== account.type)) {
-      const descendants = await this.prisma.chartOfAccount.findMany({ where: { companyId: user.companyId }, select: { id: true, parentId: true, controlPurpose: true, purposeOverride: true } });
+      const descendants = await tx.chartOfAccount.findMany({ where: { companyId: user.companyId }, select: { id: true, parentId: true, controlPurpose: true, purposeOverride: true } });
       const affected = new Set([id]);
       for (let changed = true; changed;) {
         changed = false;
         for (const child of descendants) if (child.parentId && affected.has(child.parentId) && !affected.has(child.id)) { affected.add(child.id); changed = true; }
       }
       for (const descendantId of affected) {
-        const refs = await this.getReferenceCounts(user.companyId, descendantId);
+        const refs = await this.getReferenceCounts(user.companyId, descendantId, tx);
         if (Object.values(refs ?? {}).some(count => count > 0)) throw new BadRequestException("Group purpose or parent cannot change with referenced descendants; use an authorized reclassification workflow");
       }
       descendantsToReclassify = descendants.filter(child => child.id !== id && child.parentId && affected.has(child.parentId));
     }
 
-    return this.prisma.$transaction(async tx => {
     const updated = await tx.chartOfAccount.update({
       where: { id },
       data: {
         code: (input as any).code,
         name: (input as any).name,
         type,
+        balanceSheetClass,
         parentId: parent.parentId,
         level: parent.level,
         isGroup,
@@ -247,6 +265,9 @@ export class AccountsService {
     }
     if (controlPurpose !== account.controlPurpose || parentId !== account.parentId) {
       await tx.auditLog.create({ data: { companyId: user.companyId, actorType: "user", actorUserId: user.sub, action: "account_purpose_or_parent_changed", entityType: "ChartOfAccount", entityId: id } });
+    }
+    if (nextBalanceSheetClass !== account.balanceSheetClass) {
+      await tx.auditLog.create({ data: { companyId: user.companyId, actorType: "user", actorUserId: user.sub, action: "balance_sheet_class_changed", entityType: "ChartOfAccount", entityId: id } });
     }
     return updated;
     });
@@ -346,8 +367,8 @@ export class AccountsService {
     return this.prisma.chartOfAccount.delete({ where: { id } });
   }
 
-  private async getReferenceCounts(companyId: string, id: string) {
-    const account = await this.prisma.chartOfAccount.findFirst({
+  private async getReferenceCounts(companyId: string, id: string, db: PrismaService | Prisma.TransactionClient = this.prisma) {
+    const account = await db.chartOfAccount.findFirst({
       where: { id, companyId },
       select: {
         _count: {

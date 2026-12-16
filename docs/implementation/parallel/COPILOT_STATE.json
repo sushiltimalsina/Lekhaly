@@ -118,5 +118,14 @@
     "F34 production Prisma migrator environment",
     "Mobile runtime/emulator journey could not be run because ADB/emulator tooling is unavailable in this environment."
   ],
-  "next_executable_task": "Continue F10-F12 six-document acceptance and F24-F28 mobile transaction workflows."
+  "next_executable_task": "Continue F10-F12 six-document acceptance and F24-F28 mobile transaction workflows.",
+  "balance_sheet_follow_up": {
+    "status": "DEFERRED_PENDING_USER_DISCUSSION",
+    "completed": "Updated Balance Sheet assets, liabilities, and equity cards and hierarchy panels to match the supplied blue, orange, and purple theme; retained the existing balance-verification warning.",
+    "deferred": [
+      "Discuss whether any backend changes to balance assessment or reconciliation warnings are needed before changing report calculations.",
+      "Agree on company-controlled statutory reporting framework requirements, jurisdiction, and presentation policy before implementing framework-specific behavior."
+    ],
+    "instruction": "Do not change Balance Sheet backend calculations or statutory presentation until these requirements are confirmed with the user."
+  }
 }

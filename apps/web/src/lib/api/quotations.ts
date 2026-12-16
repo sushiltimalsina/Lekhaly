@@ -59,9 +59,17 @@ export async function createQuotation(input: QuotationInput, idempotencyKey?: st
 
 export async function updateQuotation(id: string, input: QuotationInput) {
     return apiRequest<any>({
-        method: "PUT",
-        path: `/quotations/${id}`,
+        method: "POST",
+        path: `/quotations/${id}/draft`,
         body: input,
+    });
+}
+
+export async function updateQuotationStatus(id: string, status: QuotationStatus) {
+    return apiRequest<any>({
+        method: "PATCH",
+        path: `/quotations/${id}/status`,
+        body: { status },
     });
 }
 
@@ -85,6 +93,23 @@ export async function listQuotations(params?: {
         path: "/quotations",
         query: params as any,
     });
+}
+
+export async function listAllQuotations(params?: Omit<NonNullable<Parameters<typeof listQuotations>[0]>, "skip" | "take">) {
+    const take = 100;
+    const quotations: any[] = [];
+    let skip = 0;
+
+    while (true) {
+        const result = await listQuotations({ ...params, skip, take });
+        const pageRows = Array.isArray(result) ? result : result?.data ?? result?.items;
+        if (!Array.isArray(pageRows)) throw new Error("Quotation list response was invalid.");
+
+        quotations.push(...pageRows);
+        const total = Number(result?.meta?.total);
+        if (pageRows.length === 0 || (Number.isFinite(total) && quotations.length >= total) || pageRows.length < take) return quotations;
+        skip += pageRows.length;
+    }
 }
 
 export async function deleteQuotationDraft(id: string) {

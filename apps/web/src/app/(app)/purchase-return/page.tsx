@@ -14,12 +14,16 @@ import {
 import PageHeader from "@/components/app/page-header";
 import StatusBadge, { DocStatus } from "@/components/app/status-badge";
 import { MoneyText } from "@/components/app/money";
-import { listVouchers } from "@/lib/api/vouchers";
+import { listAllVouchers, listVouchers, deleteVoucherDraft } from "@/lib/api/vouchers";
 import { getSettings, subscribeSettings } from "@/lib/store/settings";
 import { getDateDisplay } from "@/lib/dates/display";
 import { cn } from "@/lib/utils";
 import { Button } from "@lekhaly/ui";
 import AdvancedFilterBar from "@/components/app/advanced-filter-bar";
+import DraftBulkActions from "@/components/app/draft-bulk-actions";
+import { getDraftVoucherNumbers, useVoucherDraftPrefixes } from "@/lib/voucher-draft-numbering";
+import VoucherListActions from "@/components/app/voucher-list-actions";
+import RegisterSummaryCards from "@/components/app/register-summary-cards";
 
 export default function PurchaseReturnListPage() {
     const router = useRouter();
@@ -34,6 +38,11 @@ export default function PurchaseReturnListPage() {
 
     const [loading, setLoading] = React.useState(true);
     const [data, setData] = React.useState<any[]>([]);
+    const draftPrefixes = useVoucherDraftPrefixes();
+    const draftNumbers = React.useMemo(
+        () => getDraftVoucherNumbers(data.map((item) => ({ ...item, voucherType: "purchase_return" })), draftPrefixes),
+        [data, draftPrefixes]
+    );
     const [filters, setFilters] = React.useState({
         q: "",
         status: "all",
@@ -50,7 +59,7 @@ export default function PurchaseReturnListPage() {
     const [totalRecords, setTotalRecords] = React.useState(0);
 
     /* Density State */
-    const [compactMode, setCompactMode] = React.useState(false);
+    const compactMode = false;
 
     /* Column Visibility State */
     const [visibleColumns, setVisibleColumns] = React.useState<string[]>([
@@ -74,7 +83,7 @@ export default function PurchaseReturnListPage() {
         data.forEach(item => {
             const lines = item.lines || [];
             const amt = lines.reduce((max: number, l: any) => Math.max(max, Number(l.debit || 0)), 0);
-            totalReturn += amt;
+            if (String(item.status).toLowerCase() === "posted") totalReturn += amt;
         });
         const draftsCount = data.filter(q => q.status === "draft").length;
         return { totalReturn, draftsCount };
@@ -146,63 +155,56 @@ export default function PurchaseReturnListPage() {
         <div className="space-y-6 pb-20">
             <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
                 <PageHeader
+                    className="relative w-full !mb-0"
                     title="Purchase Returns"
+                    icon={PackageMinus}
+                    iconContainerClassName="bg-sky-600 shadow-lg shadow-sky-500/20"
                     description="Monitor vendor returns and debit notes accurately."
                     actions={
-                        <Button
-                            onClick={() => router.push("/purchase-return/create")}
-                            className="rounded-2xl h-12 px-6 bg-sky-600 text-white font-bold hover:bg-sky-700 hover:scale-[1.02] active:scale-[0.98] transition-all duration-200 shadow-md shadow-sky-600/20"
-                        >
-                            <PackageMinus className="mr-2 h-5 w-5" />
-                            New Return
-                        </Button>
+                        <div className="flex flex-col items-end gap-2">
+                            <VoucherListActions
+                                title="Purchase Returns"
+                                draftPrefixes={draftPrefixes}
+                                columns={columnOptions.filter(({ key }) => visibleColumns.includes(key)).map(({ key, label }) => ({ key, label }))}
+                                loadRows={async () => (await listAllVouchers({
+                                    type: "purchase_return",
+                                    q: filters.q || undefined,
+                                    status: filters.status === "all" ? undefined : filters.status as any,
+                                    from: filters.from || undefined,
+                                    to: filters.to || undefined,
+                                })).map((row) => ({ ...row, voucherType: "purchase_return" }))}
+                                formatRows={(rows, draftNumberMap) => rows.map((item, index) => {
+                                    const lines = item.lines || [];
+                                    const values: Record<string, string | number> = {
+                                        sno: index + 1,
+                                        date: getDateDisplay({ ad: item.voucherDate, bs: item.voucherDateBs, format: calendarFmt }).primary,
+                                        returnNo: item.status === "draft" ? draftNumberMap.get(item.id) || "" : item.voucherNumber || "",
+                                        vendor: item.party?.name || "",
+                                        amount: item.status === "draft" ? "—" : lines.reduce((max: number, line: any) => Math.max(max, Number(line.debit || 0)), 0),
+                                        memo: item.memo || "",
+                                        status: item.status || "",
+                                        postedAt: item.postedAt ? getDateDisplay({ ad: item.postedAt, format: calendarFmt }).primary : "",
+                                    };
+                                    return Object.fromEntries(columnOptions.filter(({ key }) => visibleColumns.includes(key)).map(({ key, label }) => [label, values[key] ?? ""]));
+                                })}
+                            />
+                            <Button onClick={() => router.push("/purchase-return/create")} className="rounded-2xl bg-sky-600 px-8 h-11 text-white shadow-lg shadow-sky-500/20 transition-all hover:bg-sky-700 active:scale-95 border-none">
+                                <PackageMinus className="mr-2 h-4 w-4" />New Return
+                            </Button>
+                            <span className="flex items-center gap-2 text-sky-600 dark:text-sky-300 text-xs font-bold"><span className="h-2 w-2 rounded-full bg-emerald-400" />Returns Synced</span>
+                        </div>
                     }
                 />
-                <div className="flex items-center gap-2">
-                    <Button
-                        variant={compactMode ? "secondary" : "ghost"}
-                        size="sm"
-                        onClick={() => setCompactMode(!compactMode)}
-                        className="rounded-xl h-9 px-3 text-xs font-bold uppercase tracking-wider hidden md:flex"
-                    >
-                        {compactMode ? "Comfortable" : "Compact"}
-                    </Button>
-                    <div className="h-4 w-px bg-slate-200 dark:bg-slate-800 mx-2 hidden md:block" />
-                    <div className="flex items-center gap-2 bg-slate-100 dark:bg-slate-800 p-1 rounded-xl">
-                        <span className="text-[10px] font-black uppercase tracking-widest text-slate-500 px-2">Total Registry:</span>
-                        <span className="text-xs font-bold text-slate-900 dark:text-white bg-white dark:bg-slate-700 px-2 py-0.5 rounded-lg shadow-sm">{totalRecords}</span>
-                    </div>
-                </div>
             </div>
 
             {/* Summary Cards */}
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                <div className="bg-white dark:bg-slate-900/50 p-5 rounded-2xl border border-slate-100 dark:border-slate-800 shadow-sm flex items-center justify-between">
-                    <div className="flex flex-col">
-                        <span className="text-[10px] uppercase font-black tracking-widest text-slate-400">Total Return Value</span>
-                        <span className="text-xl font-black text-slate-900 dark:text-white mt-1"><MoneyText value={metrics.totalReturn} /></span>
-                    </div>
-                    <div className="h-10 w-10 rounded-xl bg-sky-50 dark:bg-sky-900/20 flex items-center justify-center text-sky-600">
-                        <RotateCcw className="h-5 w-5" />
-                    </div>
-                </div>
-                <div className="bg-white dark:bg-slate-900/50 p-5 rounded-2xl border border-slate-100 dark:border-slate-800 shadow-sm flex items-center justify-between">
-                    <div className="flex flex-col">
-                        <span className="text-[10px] uppercase font-black tracking-widest text-slate-400">Pending Drafts</span>
-                        <span className="text-xl font-black text-slate-900 dark:text-white mt-1">{metrics.draftsCount}</span>
-                    </div>
-                    <div className="h-10 w-10 rounded-xl bg-amber-50 dark:bg-amber-900/20 flex items-center justify-center text-amber-600">
-                        <FileText className="h-5 w-5" />
-                    </div>
-                </div>
-                <div className="bg-gradient-to-br from-sky-600 to-sky-700 text-white p-5 rounded-2xl shadow-lg shadow-sky-500/20 flex flex-col justify-center">
-                    <span className="text-[10px] uppercase font-black tracking-widest text-sky-200">Return Ledger</span>
-                    <div className="flex items-center gap-2 mt-2">
-                        <div className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse" />
-                        <span className="font-bold text-sm">Vendor Sync Active</span>
-                    </div>
-                </div>
-            </div>
+            <RegisterSummaryCards
+                totalLabel="Total Posted Returns" total={metrics.totalReturn} recordCount={totalRecords} draftCount={metrics.draftsCount}
+                activeStatus={filters.status}
+                onSelectAll={() => setFilters((prev) => ({ ...prev, status: "all" }))}
+                onSelectDrafts={() => setFilters((prev) => ({ ...prev, status: prev.status === "draft" ? "all" : "draft" }))}
+                accent="sky" totalIcon={PackageMinus}
+            />
 
             <AdvancedFilterBar
                 onSearch={(q) => setFilters(prev => ({ ...prev, q }))}
@@ -212,6 +214,7 @@ export default function PurchaseReturnListPage() {
                 onVisibleColumnsChange={setVisibleColumns}
                 className="border-sky-100 dark:border-sky-900/50"
             />
+            {filters.status === "draft" && <DraftBulkActions rows={data} onDelete={async (ids) => { await Promise.all(ids.map((id) => deleteVoucherDraft(id))); await load(); }} />}
 
             <div className="overflow-hidden rounded-[28px] border border-slate-200 bg-white shadow-xl shadow-slate-200/40 dark:border-slate-800 dark:bg-slate-950 dark:shadow-none">
                 {loading && data.length === 0 ? (
@@ -241,6 +244,7 @@ export default function PurchaseReturnListPage() {
                             <tbody className="divide-y divide-slate-50 dark:divide-slate-800/50">
                                 {data.map((item, index) => {
                                     const dateInfo = getDateDisplay({ ad: item.voucherDate, bs: item.voucherDateBs, format: calendarFmt });
+                                    const isDraft = String(item.status).toLowerCase() === "draft";
                                     const sNo = (page - 1) * pageSize + index + 1;
                                     const lines = item.lines || [];
                                     const itemLines = lines.filter((l: any) => l.itemId);
@@ -277,7 +281,9 @@ export default function PurchaseReturnListPage() {
                                                             onClick={() => router.push(`/purchase-return/${item.id}`)}
                                                             className="font-black text-slate-900 dark:text-white hover:text-sky-600 transition-colors cursor-pointer"
                                                         >
-                                                            {item.voucherNumber || `DRAFT-${item.id.slice(0, 4)}`}
+                                                            {String(item.status).toLowerCase() === "draft"
+                                                                ? draftNumbers.get(item.id) || "Draft-PR#1"
+                                                                : item.voucherNumber || "—"}
                                                         </span>
                                                     </td>
                                                 )}
@@ -301,7 +307,7 @@ export default function PurchaseReturnListPage() {
                                                 {visibleColumns.includes("amount") && (
                                                     <td className={`px-6 ${py} whitespace-nowrap text-right`}>
                                                         <span className="font-bold text-slate-900 dark:text-white tabular-nums text-sm">
-                                                            <MoneyText value={totalAmount} />
+                                                            {isDraft ? "—" : <MoneyText value={totalAmount} />}
                                                         </span>
                                                     </td>
                                                 )}

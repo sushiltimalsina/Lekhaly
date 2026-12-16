@@ -33,11 +33,13 @@ export function MoneyText({
   className,
   currency,
   decimals,
+  symbol,
 }: {
   value: number;
   className?: string;
   currency?: string;
   decimals?: number;
+  symbol?: string;
 }) {
   const [mounted, setMounted] = React.useState(false);
   const [settings, setSettings] = React.useState(getCurrencySettings());
@@ -68,7 +70,7 @@ export function MoneyText({
       {formatMoney(value, {
         currency,
         decimals,
-        symbol: currentSettings.currencySymbol,
+        symbol: symbol ?? currentSettings.currencySymbol,
         format: currentSettings.numberFormat,
       })}
     </span>

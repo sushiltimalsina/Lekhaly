@@ -74,6 +74,20 @@ export const CreateInvoiceDraftSchema = z.object({
   }
 });
 
+const InvoiceDraftFields = z.object({
+  type: z.enum(["sales", "sales_return"]),
+  date: z.coerce.date().optional(),
+  dateBs: z.string().max(20).optional()
+}).passthrough();
+
+export const SaveInvoiceDraftSchema = InvoiceDraftFields.superRefine((data, ctx) => {
+  if (!data.date && !data.dateBs) {
+    ctx.addIssue({ code: "custom", message: "date or dateBs is required", path: ["date"] });
+  }
+});
+
+export const UpdateInvoiceDraftSchema = InvoiceDraftFields.partial();
+
 export const InvoiceListQuerySchema = z.object({
   type: z.enum(["sales", "sales_return"]).optional(),
   partyId: z.string().uuid().optional(),

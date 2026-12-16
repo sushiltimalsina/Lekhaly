@@ -402,8 +402,9 @@ export class InvoicesService {
       };
     });
 
-    const useAmount = source.subtotal.gt(0);
-    const sourceWeight = useAmount ? source.subtotal : sumDecimals(source.items, (item) => item.qty);
+    const sourceSubtotal = source.subtotal ?? new Prisma.Decimal(0);
+    const useAmount = sourceSubtotal.gt(0);
+    const sourceWeight = useAmount ? sourceSubtotal : sumDecimals(source.items, (item) => item.qty);
     const priorWeight = sumDecimals(previousItems, (item) => useAmount ? item.amount : item.qty);
     const returnWeight = sumDecimals(items, (item) => useAmount ? item.amount : new Prisma.Decimal(item.qty));
     const sundries = source.sundries.map((sundry) => ({
@@ -575,8 +576,19 @@ export class InvoicesService {
     }
     totals.total = totals.total.add(sundryNet);
     if (totals.total.lt(0)) throw new BadRequestException("Document total cannot be negative");
-    if (original && totals.total.add(sumDecimals(original.source.salesReturns, (entry) => entry.total)).gt(original.source.total)) {
-      throw new BadRequestException("Return exceeds the remaining value of the original invoice");
+    if (original) {
+      if (original.source.total === null) {
+        throw new BadRequestException("The original invoice is missing its total");
+      }
+      const returnedTotal = original.source.salesReturns.reduce((sum, entry) => {
+        if (entry.total === null) {
+          throw new BadRequestException("A previously posted sales return is missing its total");
+        }
+        return sum.add(entry.total);
+      }, new Prisma.Decimal(0));
+      if (totals.total.add(returnedTotal).gt(original.source.total)) {
+        throw new BadRequestException("Return exceeds the remaining value of the original invoice");
+      }
     }
 
     const voucherLines: Array<{
@@ -942,13 +954,15 @@ export class InvoicesService {
       if (!invoice) throw new NotFoundException("Invoice not found");
       if (invoice.status === "posted") return invoice;
       if (invoice.status !== "draft") throw new ForbiddenException("Only draft invoices can be posted");
+      const partyId = invoice.partyId;
+      if (!partyId) throw new BadRequestException("Select a customer before posting the invoice");
       if (invoice.type === "sales" && !invoice.paymentMethodId) {
         throw new BadRequestException("Select a payment method before posting the sales invoice");
       }
 
       const preview = await this.preview(user, {
         type: invoice.type as "sales" | "sales_return",
-        partyId: invoice.partyId,
+        partyId,
         date: invoice.date,
         dateBs: invoice.dateBs || undefined,
         dueDate: invoice.dueDate || undefined,
@@ -958,7 +972,7 @@ export class InvoicesService {
         returnReason: invoice.returnReason ?? undefined,
         returnStockMode: (invoice.returnStockMode ?? undefined) as ReturnStockMode | undefined,
         referenceNo: invoice.referenceNo || undefined,
-        receivableAccountId: invoice.receivableAccountId,
+        receivableAccountId: invoice.receivableAccountId ?? undefined,
         paymentMethodId: invoice.paymentMethodId,
         saleTypeId: invoice.saleTypeId,
         items: invoice.items.map((item) => ({
@@ -1040,7 +1054,7 @@ export class InvoicesService {
         }) : [];
       const dispatchLines = dispatches.flatMap((dispatch) => dispatch.lines);
       if (invoice.stockDispatchId && !dispatches.length) throw new BadRequestException("Linked dispatch is unavailable");
-      if (dispatches.some((dispatch) => dispatch.customerId !== invoice.partyId || dispatch.date > invoice.date ||
+      if (dispatches.some((dispatch) => dispatch.customerId !== partyId || dispatch.date > invoice.date ||
           (dispatch.invoice && dispatch.invoice.id !== invoice.id && dispatch.invoice.status === "posted"))) {
         throw new BadRequestException("Linked dispatch has already been invoiced or does not match the invoice customer and date");
       }
@@ -1063,14 +1077,14 @@ export class InvoicesService {
       const documentCurrency = preview.originalCurrency ?? numberingCompany.baseCurrency;
       if (!isSalesReturn) {
         const customerTerms = await tx.party.findFirst({
-          where: { id: invoice.partyId, companyId: user.companyId },
+          where: { id: partyId, companyId: user.companyId },
           select: { creditLimit: true }
         });
         if (customerTerms?.creditLimit) {
           const receivableLines = await tx.voucherLine.findMany({
             where: {
               companyId: user.companyId,
-              partyId: invoice.partyId,
+              partyId,
               voucher: { status: "posted" },
               account: { controlPurpose: "trade_receivable" }
             },
@@ -1092,7 +1106,7 @@ export class InvoicesService {
       let dueDateBs = isSalesReturn ? undefined : invoice.dueDateBs ?? undefined;
       if (!isSalesReturn && !dueDate) {
         const customerTerms = await tx.party.findFirst({
-          where: { id: invoice.partyId, companyId: user.companyId }, select: { creditDays: true }
+          where: { id: partyId, companyId: user.companyId }, select: { creditDays: true }
         });
         dueDate = deriveDueDate(invoice.date, customerTerms?.creditDays);
         if (dueDate) dueDateBs = adToBsDate(dueDate);
@@ -1109,7 +1123,7 @@ export class InvoicesService {
           vatNumber: numberingCompany.vatNumber, label: "Issuing company"
         });
         const buyer = await tx.party.findFirst({
-          where: { id: invoice.partyId, companyId: user.companyId },
+          where: { id: partyId, companyId: user.companyId },
           select: { taxRegistrationStatus: true, panNumber: true, vatNumber: true }
         });
         if (!buyer) throw new BadRequestException("Invoice customer is unavailable");
@@ -1142,7 +1156,7 @@ export class InvoicesService {
           status: VoucherStatus.posted,
           voucherDate: invoice.date,
           voucherDateBs: invoice.dateBs,
-          partyId: invoice.partyId,
+          partyId,
           referenceNo: invoice.referenceNo,
           partySnapshot: preview.partySnapshot,
           issuerSnapshot,
@@ -1170,7 +1184,7 @@ export class InvoicesService {
       });
 
       const vatRows = preview.items.flatMap((item) => item.taxBreakdown.map((tax) => ({
-        companyId: user.companyId, voucherId: voucher.id, partyId: invoice.partyId, date: invoice.date,
+        companyId: user.companyId, voucherId: voucher.id, partyId, date: invoice.date,
         type: "sales", taxCodeId: tax.taxCodeId,
         taxableAmount: isSalesReturn ? item.amount.neg() : item.amount,
         vatAmount: isSalesReturn ? tax.taxAmount.neg() : tax.taxAmount
@@ -1678,7 +1692,7 @@ export class InvoicesService {
             taxes: { include: { taxCode: true } }
           }
         },
-        sundries: true
+        sundries: { include: { billSundry: { select: { name: true } } } }
       }
     });
     if (!invoice) throw new NotFoundException("Invoice not found");
@@ -1687,6 +1701,10 @@ export class InvoicesService {
       invoiceNumber: invoice.invoiceNo || invoice.voucher?.voucherNumber || null,
       referenceNo: invoice.referenceNo || invoice.voucher?.referenceNo || null,
       partyName: invoice.party?.name || invoice.voucher?.party?.name || null,
+      sundries: invoice.sundries.map((sundry) => ({
+        ...sundry,
+        name: sundry.billSundry?.name ?? sundry.name
+      })),
       items: invoice.items.map(({ returnLines, ...it }) => ({
         ...it,
         returnedQty: sumDecimals(returnLines, (line) => line.qty),

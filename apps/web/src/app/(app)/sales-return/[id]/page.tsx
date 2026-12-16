@@ -12,6 +12,7 @@ import { openTransactionPrint } from "@/lib/api/pdf";
 import { useDateFormat } from "@/lib/date-format";
 import { getDateDisplay } from "@/lib/dates/display";
 import RegisterBackButton from "@/components/app/register-back-button";
+import TransactionDetailTabs, { type TransactionDetailTab } from "@/components/app/transaction-detail-tabs";
 import { ArrowLeft, Printer, MoreVertical, Trash2, CheckCircle2, Receipt, UserRound, Calendar, FileText } from "lucide-react";
 import { Button } from "@lekhaly/ui";
 import { cn } from "@/lib/utils";
@@ -31,6 +32,7 @@ export default function SalesReturnDetailPage() {
 
     const [confirmPost, setConfirmPost] = React.useState(false);
     const [confirmVoid, setConfirmVoid] = React.useState(false);
+    const [activeTab, setActiveTab] = React.useState<TransactionDetailTab>("details");
     const [confirmDelete, setConfirmDelete] = React.useState(false);
     async function onDeleteDraft() { if (!id) return; setActionLoading(true); try { await deleteInvoiceDraft(id); router.push("/sales-return"); } catch (e: any) { setError(e?.message ?? "Failed to delete draft"); } finally { setActionLoading(false); setConfirmDelete(false); } }
 
@@ -173,6 +175,7 @@ export default function SalesReturnDetailPage() {
                     </div>
                 </div>
 
+                <TransactionDetailTabs active={activeTab} onChange={setActiveTab} detailsLabel="Return Details" ledgerLines={invoice?.voucher?.lines ?? []} createdAt={invoice?.createdAt} status={status} />
                 {error ? <div className="mb-6 rounded-xl border border-red-600/30 bg-red-600/10 px-4 py-3 text-sm text-red-700">{error}</div> : null}
                 <ConfirmDialog open={confirmDelete} title="Delete draft?" description="This permanently deletes the draft return." confirmText="Delete Draft" variant="danger" onConfirm={onDeleteDraft} onCancel={() => setConfirmDelete(false)} loading={actionLoading} />
 

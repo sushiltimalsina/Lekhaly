@@ -3,7 +3,11 @@ import { Audit } from "../../common/audit/audit.decorator";
 import { CurrentUser, RequirePerm } from "../../common/auth/auth.decorator";
 import { ZodValidationPipe } from "../../common/zod/zod.pipe";
 import type { AuthUser } from "../../common/auth/auth.types";
-import { CreateSalesOrderSchema, SalesOrderListQuerySchema } from "./dto/sales-order.schemas";
+import {
+    SalesOrderListQuerySchema,
+    SaveSalesOrderSchema,
+    UpdateSalesOrderDraftSchema
+} from "./dto/sales-order.schemas";
 import { SalesOrdersService } from "./sales-orders.service";
 
 @Controller("/sales-orders")
@@ -15,7 +19,7 @@ export class SalesOrdersController {
     @RequirePerm("voucher.draft.create")
     create(
         @CurrentUser() user: AuthUser,
-        @Body(new ZodValidationPipe(CreateSalesOrderSchema)) body: any,
+        @Body(new ZodValidationPipe(SaveSalesOrderSchema)) body: any,
         @Headers("Idempotency-Key") idempotencyKey?: string
     ) {
         return this.salesOrders.create(user, body, idempotencyKey);
@@ -35,7 +39,7 @@ export class SalesOrdersController {
     update(
         @CurrentUser() user: AuthUser,
         @Param("id") id: string,
-        @Body(new ZodValidationPipe(CreateSalesOrderSchema)) body: any
+        @Body(new ZodValidationPipe(UpdateSalesOrderDraftSchema)) body: any
     ) {
         return this.salesOrders.update(user, id, body);
     }
@@ -44,6 +48,12 @@ export class SalesOrdersController {
     @RequirePerm("voucher.preview")
     getById(@CurrentUser() user: AuthUser, @Param("id") id: string) {
         return this.salesOrders.getById(user, id);
+    }
+
+    @Delete(":id/draft")
+    @RequirePerm("voucher.draft.create")
+    deleteDraft(@CurrentUser() user: AuthUser, @Param("id") id: string) {
+        return this.salesOrders.deleteDraft(user, id);
     }
 
     @Post(":id/cancel")

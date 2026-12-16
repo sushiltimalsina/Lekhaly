@@ -1,6 +1,5 @@
 "use client";
 
-import { validateBalancedVoucherDraft } from "@lekhaly/core";
 import * as React from "react";
 import { getCurrencySettings } from "@/lib/store/ui";
 import PageHeader from "@/components/app/page-header";
@@ -9,7 +8,7 @@ import { Input } from "@lekhaly/ui";
 import { Button } from "@lekhaly/ui";
 import { MoneyText } from "@/components/app/money";
 import { cn } from "@/lib/utils";
-import { createVoucherDraft, listVouchers, type VoucherRecord } from "@/lib/api/vouchers";
+import { createVoucherDraft, getVoucher, listVouchers, updateVoucherDraft, type VoucherRecord } from "@/lib/api/vouchers";
 import { isOfflineQueuedResponse } from "@/lib/api/client";
 import { listAccounts, type AccountRecord } from "@/lib/api/accounts";
 import { listParties, type PartyRecord } from "@/lib/api/parties";
@@ -34,6 +33,7 @@ import {
 import SearchableSelect from "@/components/app/searchable-select";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useNextVoucherNumber } from "@/hooks/use-next-voucher-number";
+import { requestUnsavedNavigation, useRegisterUnsavedChangesDraft } from "@/lib/unsaved-changes";
 
 type PaymentLine = {
     id: string;
@@ -64,24 +64,24 @@ function PaymentsBackButton({ router }: { router: ReturnType<typeof useRouter> }
   }, []);
 
   const handleBack = () => {
-    if (typeof window !== "undefined" && window.history.length > 1) {
-      router.back();
-    } else {
-      router.push("/payments");
-    }
+    requestUnsavedNavigation(() => {
+      if (typeof window !== "undefined" && window.history.length > 1) router.back();
+      else router.push("/payments");
+    });
   };
 
   return (
     <div
       ref={ref}
-      className="relative -mt-3.5 mb-14 inline-flex"
+      className={cn("relative inline-flex self-start transition-[margin] duration-200 ease-out", open ? "mb-14" : "mb-0")}
       onMouseEnter={() => setOpen(true)}
       onMouseLeave={() => setOpen(false)}
     >
       <button
         type="button"
+        data-unsaved-ignore
         onClick={handleBack}
-        className="inline-flex h-9 items-center gap-2 rounded-full border border-slate-200 bg-white pl-3.5 pr-4 text-xs font-bold text-slate-800 shadow-sm transition-all hover:border-rose-500 hover:bg-rose-50 hover:text-rose-700 dark:border-zinc-700 dark:bg-zinc-900 dark:text-slate-200 dark:hover:border-rose-500 dark:hover:bg-rose-950/40 dark:hover:text-rose-400"
+        className="inline-flex h-9 items-center gap-2 rounded-full border border-orange-200 bg-white pl-3.5 pr-4 text-xs font-bold text-slate-800 shadow-sm transition-all hover:border-orange-500 hover:bg-orange-50 hover:text-orange-700 dark:border-orange-900/60 dark:bg-zinc-900 dark:text-slate-200 dark:hover:border-orange-500 dark:hover:bg-orange-950/40 dark:hover:text-orange-400"
       >
         <ArrowLeft className="h-3.5 w-3.5" />
         Back
@@ -96,10 +96,11 @@ function PaymentsBackButton({ router }: { router: ReturnType<typeof useRouter> }
         <div className="overflow-hidden rounded-2xl border border-slate-200/90 bg-white p-1 shadow-2xl shadow-slate-900/10 dark:border-zinc-800 dark:bg-zinc-900">
           <button
             type="button"
-            onClick={() => { setOpen(false); router.push("/payments"); }}
-            className="flex w-full items-center gap-2.5 rounded-xl px-3.5 py-2 text-left text-xs font-bold text-slate-700 transition-colors hover:bg-rose-50 hover:text-rose-700 dark:text-slate-200 dark:hover:bg-rose-950/40 dark:hover:text-rose-400"
+            data-unsaved-ignore
+            onClick={() => { setOpen(false); requestUnsavedNavigation(() => router.push("/payments")); }}
+            className="flex w-full items-center gap-2.5 rounded-xl px-3.5 py-2 text-left text-xs font-bold text-slate-700 transition-colors hover:bg-orange-50 hover:text-orange-700 dark:text-slate-200 dark:hover:bg-orange-950/40 dark:hover:text-orange-400"
           >
-            <FileText className="h-4 w-4 shrink-0 text-rose-600 dark:text-rose-400" />
+            <FileText className="h-4 w-4 shrink-0 text-orange-600 dark:text-orange-400" />
             <span>Back to Payments</span>
           </button>
         </div>
@@ -112,6 +113,7 @@ export default function PaymentCreatePage() {
     const { preview: nextPaymentPreview } = useNextVoucherNumber("payment");
     const router = useRouter();
     const searchParams = useSearchParams();
+    const id = searchParams.get("id");
     const prefillPartyId = searchParams.get("partyId");
     const prefillAmount = searchParams.get("amount") || "";
     const prefillApplied = React.useRef(false);
@@ -176,6 +178,28 @@ export default function PaymentCreatePage() {
     }, []);
 
     React.useEffect(() => {
+        if (!id) return;
+        setLoading(true);
+        getVoucher(id).then((voucher) => {
+            if (voucher.status !== "draft" || voucher.voucherType !== "payment") throw new Error("Only payment drafts can be edited here.");
+            setForm({
+                date: { ad: voucher.voucherDate || "", bs: voucher.voucherDateBs || "" },
+                memo: voucher.memo || "",
+                referenceNo: voucher.referenceNo || "",
+                voucherNo: voucher.voucherNumber || voucher.voucherNo || "DRAFT",
+            });
+            if (voucher.lines?.length) setLines(voucher.lines.map((line: any) => ({
+                id: Math.random().toString(),
+                type: Number(line.debit) > 0 ? "dr" : "cr",
+                accountId: line.accountId || "",
+                partyId: line.partyId || "",
+                description: line.description || "",
+                amount: String(Number(line.debit) > 0 ? line.debit : line.credit || 0),
+            })));
+        }).catch((error: any) => setError(error?.message ?? "Failed to load payment draft")).finally(() => setLoading(false));
+    }, [id]);
+
+    React.useEffect(() => {
         if (prefillApplied.current || !prefillPartyId || !parties.length || searchParams.get("id")) return;
         const party = parties.find((candidate) => candidate.id === prefillPartyId);
         if (!party) return;
@@ -231,47 +255,47 @@ export default function PaymentCreatePage() {
         setLines(lines.map(l => l.id === id ? { ...l, ...updates } : l));
     };
 
-    const onSave = async () => {
-        const validationError = validateBalancedVoucherDraft(form.date, lines, "Payment");
-        if (validationError) {
-            setError(validationError);
-            return;
-        }
-        if (!totals.balanced) {
-            setError("Payment must be balanced.");
-            return;
-        }
-
+    const saveDraft = async (navigateAfterSave: boolean): Promise<boolean> => {
+        if (loading) return false;
         setLoading(true);
         setError(null);
         try {
-            const res = await createVoucherDraft({
+            if (!form.date.ad.trim() && !form.date.bs.trim()) throw new Error("Enter a voucher date.");
+            const incompleteLine = lines.findIndex((line) => (line.description || line.amount.trim()) && !line.accountId && !line.partyId);
+            if (incompleteLine >= 0) throw new Error(`Line ${incompleteLine + 1}: Select an account or party.`);
+            const draftLines = lines.filter((line) => Boolean(line.accountId || line.partyId)).map((line) => ({
+                ...(line.accountId ? { accountId: line.accountId } : {}),
+                partyId: line.partyId || undefined,
+                description: line.description,
+                debit: line.type === "dr" ? (parseFloat(line.amount) || 0) : 0,
+                credit: line.type === "cr" ? (parseFloat(line.amount) || 0) : 0,
+            }));
+            const payload = {
                 voucherType: "payment",
                 voucherDate: form.date.ad,
                 voucherDateBs: form.date.bs,
                 memo: form.memo,
                 referenceNo: form.referenceNo,
-                lines: lines
-                    .filter(l => (l.accountId || l.partyId) && parseFloat(l.amount))
-                    .map(l => ({
-                        accountId: l.accountId || undefined,
-                        partyId: l.partyId || undefined,
-                        description: l.description,
-                        debit: l.type === "dr" ? parseFloat(l.amount) : 0,
-                        credit: l.type === "cr" ? parseFloat(l.amount) : 0,
-                    }))
-            });
+                ...(id && !draftLines.length ? {} : { lines: draftLines })
+            };
+            const res = id ? await updateVoucherDraft(id, payload as any) : await createVoucherDraft({ ...payload, lines: draftLines } as any);
             if (isOfflineQueuedResponse(res)) {
-                setError(res.message);
-                return;
+                throw new Error(res.message);
             }
-            router.push(`/vouchers/${res.id}`);
+            const savedId = id || res?.id;
+            if (!savedId) throw new Error("The payment draft could not be saved.");
+            if (navigateAfterSave) router.push(`/vouchers/${savedId}`);
+            return true;
         } catch (e: any) {
             setError(e?.message ?? "Failed to save payment");
+            return false;
         } finally {
             setLoading(false);
         }
     };
+
+    const onSave = () => saveDraft(true);
+    useRegisterUnsavedChangesDraft(() => saveDraft(false));
 
     const onPrint = () => {
         window.print();
@@ -292,7 +316,9 @@ export default function PaymentCreatePage() {
                         </div>
                     </div>
                     <div className="flex items-center gap-3">
+                        <Button data-unsaved-ignore variant="outline" size="sm" onClick={onPrint} className="rounded-xl border-orange-300 text-orange-600 hover:bg-orange-50 dark:border-orange-800 dark:text-orange-400 h-9 px-4 gap-2"><Printer className="h-4 w-4" /> Print</Button>
                         <Button
+                            data-unsaved-ignore
                             variant="outline"
                             size="sm"
                             onClick={() => setShowHistory(!showHistory)}
@@ -318,7 +344,7 @@ export default function PaymentCreatePage() {
                     <div className="space-y-6">
                         <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm dark:border-slate-800 dark:bg-slate-900/50 backdrop-blur-sm">
                             <div className="flex flex-wrap gap-12">
-                                <div className="w-[280px]">
+                                <div className="order-3 ml-auto w-[280px]">
                                     <DualDateInput
                                         ref={dateRef}
                                         label="Voucher Date"
@@ -331,15 +357,15 @@ export default function PaymentCreatePage() {
                                         Press <kbd className="px-1 py-0.5 rounded bg-slate-100 dark:bg-slate-800 border text-[8px] not-italic font-sans">Enter</kbd> for today
                                     </div>
                                 </div>
-                                <div className="w-[180px] space-y-2">
+                                <div className="order-1 w-[180px] space-y-2">
                                     <label className="text-[10px] font-black uppercase tracking-[0.15em] text-slate-400 dark:text-slate-500">Vch No.</label>
                                     <Input
                                         value={form.voucherNo === "NEW" ? nextPaymentPreview : form.voucherNo}
                                         readOnly
-                                        className="h-10 rounded-xl bg-slate-50 border-slate-200 font-mono font-bold text-rose-600 dark:bg-slate-950 dark:border-slate-800 text-center"
+                                        className="h-10 rounded-xl bg-slate-50 border-slate-200 font-mono font-bold text-orange-600 dark:bg-slate-950 dark:border-slate-800 text-center"
                                     />
                                 </div>
-                                <div className="w-[220px] space-y-2">
+                                <div className="order-2 w-[220px] space-y-2">
                                     <label className="text-[10px] font-black uppercase tracking-[0.15em] text-slate-400 dark:text-slate-500">Reference No.</label>
                                     <Input
                                         ref={referenceNoRef}
@@ -406,7 +432,7 @@ export default function PaymentCreatePage() {
                                                         className={cn(
                                                             "w-full h-9 rounded-lg text-[10px] font-black transition-all transform active:scale-90 flex items-center justify-center border-2 outline-none focus:ring-2 focus:ring-offset-1",
                                                             line.type === "dr"
-                                                                ? "bg-blue-600 border-blue-500 text-white shadow-sm focus:ring-blue-500"
+                                                                ? "bg-emerald-600 border-emerald-500 text-white shadow-sm focus:ring-emerald-500"
                                                                 : "bg-rose-600 border-rose-500 text-white shadow-sm focus:ring-rose-500"
                                                         )}
                                                     >
@@ -459,7 +485,7 @@ export default function PaymentCreatePage() {
                                                         className={cn(
                                                             "h-9 rounded-xl text-right font-black transition-all border-2",
                                                             line.type === "dr"
-                                                                ? "bg-white border-blue-100 focus:border-blue-500 dark:bg-slate-950 dark:border-blue-900/30"
+                                                                ? "bg-white border-emerald-100 focus:border-emerald-500 dark:bg-slate-950 dark:border-emerald-900/30"
                                                                 : "bg-slate-50/50 border-transparent text-transparent dark:bg-slate-900/50"
                                                         )}
                                                     />
@@ -542,7 +568,7 @@ export default function PaymentCreatePage() {
                                                             safeFocus(memoRef.current);
                                                         }
                                                     }}
-                                                    className="h-10 rounded-xl border-dashed border-rose-200 text-rose-500 hover:text-white hover:bg-rose-600 hover:border-rose-600 dark:border-rose-900/50 transition-all font-bold px-6"
+                                                    className="h-10 rounded-xl border-dashed border-amber-300 text-amber-600 hover:text-white hover:bg-amber-500 hover:border-amber-500 dark:border-amber-900/50 transition-all font-bold px-6"
                                                 >
                                                     <Plus className="mr-2 h-4 w-4" />
                                                     Add New Row
@@ -590,7 +616,7 @@ export default function PaymentCreatePage() {
                     <div className="flex flex-wrap items-center gap-8">
                         <div className="flex flex-col">
                             <span className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-1">To (Dr)</span>
-                            <div className="text-xl font-black text-blue-600 dark:text-blue-400">
+                            <div className="text-xl font-black text-emerald-600 dark:text-emerald-400">
                                 <MoneyText value={totals.dr} />
                             </div>
                         </div>
@@ -626,7 +652,7 @@ export default function PaymentCreatePage() {
                         <Button
                             ref={saveButtonRef}
                             onClick={onSave}
-                            disabled={loading || !totals.balanced}
+                            disabled={loading}
                             className={cn(
                                 "flex-1 md:flex-none rounded-2xl h-12 px-10 font-black text-xs uppercase tracking-widest shadow-xl transition-all",
                                 totals.balanced
@@ -635,14 +661,6 @@ export default function PaymentCreatePage() {
                             )}
                         >
                             {loading ? "Saving..." : "Save Payment"}
-                        </Button>
-                        <Button
-                            variant="outline"
-                            onClick={onPrint}
-                            className="flex-1 md:flex-none rounded-2xl h-12 px-6 font-bold text-xs uppercase tracking-widest border-2 hover:bg-slate-50 dark:hover:bg-slate-800 transition-all active:scale-95"
-                        >
-                            <Printer className="mr-2 h-4 w-4" />
-                            Print
                         </Button>
                     </div>
                 </div>
@@ -665,7 +683,7 @@ export default function PaymentCreatePage() {
                                 History
                             </h3>
                         </div>
-                        <Button variant="ghost" size="icon" onClick={() => setShowHistory(false)} className="h-9 w-9 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800">
+                        <Button data-unsaved-ignore variant="ghost" size="icon" onClick={() => setShowHistory(false)} className="h-9 w-9 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800">
                             <X className="h-5 w-5 text-slate-400" />
                         </Button>
                     </div>
@@ -677,18 +695,19 @@ export default function PaymentCreatePage() {
                                 <p className="text-[10px] font-black uppercase tracking-widest">No entries yet</p>
                             </div>
                         ) : (
-                            recentVouchers.map((v) => (
-                                <div key={v.id} onClick={() => router.push(`/vouchers/${v.id}`)} className="p-5 rounded-3xl border border-white bg-white shadow-sm hover:border-rose-200 hover:shadow-xl hover:-translate-y-1 cursor-pointer transition-all duration-300 dark:bg-slate-800/50 dark:border-slate-700/50 dark:hover:border-rose-500/50 dark:hover:bg-slate-800 group">
+                            recentVouchers.map((v: any) => (
+                                <div key={v.id} onClick={() => requestUnsavedNavigation(() => router.push(`/vouchers/${v.id}`))} className="p-5 rounded-3xl border border-white bg-white shadow-sm hover:border-orange-200 hover:shadow-xl hover:-translate-y-1 cursor-pointer transition-all duration-300 dark:bg-slate-800/50 dark:border-slate-700/50 dark:hover:border-orange-500/50 dark:hover:bg-slate-800 group">
                                     <div className="flex justify-between items-start mb-3">
                                         <div className="flex flex-col">
-                                            <span className="text-[10px] font-black text-rose-600 bg-rose-50 dark:bg-rose-900/40 px-2.5 py-1 rounded-lg w-max mb-2 uppercase tracking-tight">#{v.voucherNo}</span>
-                                            <span className="text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-tighter">{v.voucherDateBs}</span>
+                                            <span className="text-[10px] font-black text-orange-600 bg-orange-50 dark:bg-orange-900/40 px-2.5 py-1 rounded-lg w-max mb-2 uppercase tracking-tight">#{v.voucherNumber || v.voucherNo || "DRAFT"}</span>
+                                            <span className="text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-tighter">{v.voucherDateBs || v.voucherDate}</span>
+                                            <span className="text-[10px] font-semibold text-slate-500 dark:text-slate-400 mt-1">{v.lines?.find((line: any) => line.party?.name)?.party?.name || v.lines?.find((line: any) => line.partyName)?.partyName || v.party?.name || v.partyName || v.lines?.[0]?.account?.name || "No account selected"}</span>
                                         </div>
                                         <div className="text-sm font-black text-slate-900 dark:text-slate-100">
-                                            <MoneyText value={v.amount} />
+                                            <MoneyText value={v.amount || v.lines?.reduce((sum: number, line: any) => sum + Number(line.debit || 0), 0) || 0} />
                                         </div>
                                     </div>
-                                    <div className="text-[11px] text-slate-500 dark:text-slate-400 line-clamp-2 italic border-t border-slate-50/50 dark:border-slate-700 pt-3">{v.memo || "No description provided"}</div>
+                                    <div className="text-[11px] text-slate-500 dark:text-slate-400 line-clamp-2 italic border-t border-slate-50/50 dark:border-slate-700 pt-3">{v.memo || v.additionalNote || "No description provided"}</div>
                                 </div>
                             ))
                         )}

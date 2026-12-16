@@ -4,16 +4,19 @@ import * as React from "react";
 import PageHeader from "@/components/app/page-header";
 import { Button } from "@lekhaly/ui";
 import { MoneyText } from "@/components/app/money";
-import { listQuotations } from "@/lib/api/quotations";
+import { deleteQuotationDraft, listAllQuotations } from "@/lib/api/quotations";
 import StatusBadge, { DocStatus } from "@/components/app/status-badge";
 import { useDateFormat } from "@/lib/date-format";
 import { getDateDisplay } from "@/lib/dates/display";
-import { Plus, ChevronRight, FileText, Download } from "lucide-react";
-import Link from "next/link";
+import { Plus, ChevronRight, FileText, ShoppingCart } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { cn } from "@/lib/utils";
 import AdvancedFilterBar from "@/components/app/advanced-filter-bar";
 import { useSettings } from "@/lib/store/settings";
+import { getDraftVoucherNumbers, useVoucherDraftPrefixes } from "@/lib/voucher-draft-numbering";
+import DraftBulkActions from "@/components/app/draft-bulk-actions";
+import VoucherListActions from "@/components/app/voucher-list-actions";
+import RegisterSummaryCards from "@/components/app/register-summary-cards";
 
 export default function QuotationsListPage() {
     const router = useRouter();
@@ -21,6 +24,11 @@ export default function QuotationsListPage() {
     const settings = useSettings();
     const [loading, setLoading] = React.useState(true);
     const [data, setData] = React.useState<any[]>([]);
+    const draftPrefixes = useVoucherDraftPrefixes();
+    const draftNumbers = React.useMemo(
+        () => getDraftVoucherNumbers(data.map((item) => ({ ...item, voucherType: "quotation" })), draftPrefixes),
+        [data, draftPrefixes]
+    );
     const [error, setError] = React.useState<string | null>(null);
 
     const [filters, setFilters] = React.useState({
@@ -29,6 +37,11 @@ export default function QuotationsListPage() {
         from: null as Date | null,
         to: null as Date | null,
     });
+    // The filter bar emits its configured default range on mount.  Quotations
+    // must not disappear simply because that default was calculated before the
+    // page loaded (or uses a different calendar); only an explicit user change
+    // should constrain the quotation list.
+    const filterBarInitialized = React.useRef(false);
 
     const calendarFmt = settings.calendarPreference.toLowerCase() as "ad" | "bs";
 
@@ -36,15 +49,12 @@ export default function QuotationsListPage() {
         setLoading(true);
         setError(null);
         try {
-            const res = await listQuotations({
-
+            const list = await listAllQuotations({
                 q: filters.q || undefined,
                 status: filters.status === "all" ? undefined : filters.status as any,
                 from: filters.from || undefined,
                 to: filters.to || undefined,
-                take: 100
             });
-            const list = Array.isArray(res) ? res : res?.items ?? res?.data ?? [];
             setData(list);
         } catch (e: any) {
             setError(e?.message ?? "Failed to load sales quotations");
@@ -66,8 +76,10 @@ export default function QuotationsListPage() {
             label: "Quotation Status",
             options: [
                 { value: "draft", label: "Draft" },
-                { value: "posted", label: "Sent" },
-                { value: "void", label: "Declined" },
+                { value: "sent", label: "Sent" },
+                { value: "accepted", label: "Accepted" },
+                { value: "declined", label: "Declined" },
+                { value: "expired", label: "Expired" },
             ]
         }
     ];
@@ -97,6 +109,10 @@ export default function QuotationsListPage() {
     const [expandedItems, setExpandedItems] = React.useState<Record<string, boolean>>({});
 
     const handleFilterChange = (newFilters: any) => {
+        if (!filterBarInitialized.current) {
+            filterBarInitialized.current = true;
+            return;
+        }
         setFilters(prev => ({
             ...prev,
             status: newFilters.status?.[0] || prev.status,
@@ -106,29 +122,73 @@ export default function QuotationsListPage() {
     };
 
     const isVisible = (key: string) => visibleColumns.includes(key);
+    const metrics = React.useMemo(() => ({
+        totalAmount: data.reduce((sum, item) => sum + (String(item.status).toLowerCase() === "draft" ? 0 : Number(item.total || 0)), 0),
+        draftCount: data.filter((item) => item.status === "draft").length,
+    }), [data]);
 
     return (
         <div className="space-y-6">
             <PageHeader
+                className="relative w-full !mb-0"
                 title="Sales Quotations"
-                description="Manage your sales, collections and customer billing."
+                icon={FileText}
+                iconContainerClassName="bg-green-700 shadow-lg shadow-green-700/20"
+                description="Prepare and track customer quotations."
                 actions={
-                    <div className="flex items-center gap-3">
-                        <Button variant="outline" className="rounded-2xl border-2 h-11 px-6 font-black text-[10px] uppercase tracking-widest hidden sm:flex">
-                            <Download className="mr-2 h-4 w-4" />
-                            Export Data
-                        </Button>
+                    <div className="flex flex-col items-end gap-2">
+                        <VoucherListActions
+                            title="Sales Quotations"
+                            draftPrefixes={draftPrefixes}
+                            columns={columnOptions.filter(({ key }) => visibleColumns.includes(key)).map(({ key, label }) => ({ key, label }))}
+                            loadRows={async () => (await listAllQuotations({
+                                q: filters.q || undefined,
+                                status: filters.status === "all" ? undefined : filters.status as any,
+                                from: filters.from || undefined,
+                                to: filters.to || undefined,
+                            })).map((row) => ({ ...row, voucherType: "quotation" }))}
+                            formatRows={(rows, draftNumberMap) => rows.map((item, index) => {
+                                const items = item.items || [];
+                                const values: Record<string, string | number> = {
+                                    date: getDateDisplay({ ad: item.quotationDate || item.date, bs: item.quotationDateBs || item.dateBs, format: calendarFmt }).primary,
+                                    quotationNo: item.status === "draft" ? draftNumberMap.get(item.id) || "" : item.quotationNo || "",
+                                    refNo: item.referenceNo || "",
+                                    party: item.partyName || item.party?.name || "",
+                                    panVat: item.party?.panNumber || item.party?.vatNumber || "",
+                                    items: items.map((line: any) => line.item?.name || line.description || "").join(", "),
+                                    qty: items.reduce((sum: number, line: any) => sum + Number(line.qty || 0), 0),
+                                    rate: items.length === 1 ? Number(items[0].rate || 0) : "",
+                                    taxable: item.status === "draft" ? "—" : "",
+                                    nonTaxable: item.status === "draft" ? "—" : "",
+                                    amount: item.status === "draft" ? "—" : Number(item.total || 0),
+                                    notes: item.memo || "",
+                                    additionalNote: item.additionalNote || item.notes || "",
+                                    status: item.status || "",
+                                    postedAt: item.sentAt || item.postedAt || "",
+                                    sno: index + 1,
+                                };
+                                return Object.fromEntries(columnOptions.filter(({ key }) => visibleColumns.includes(key)).map(({ key, label }) => [label, values[key] ?? ""]));
+                            })}
+                        />
                         <Button
                             onClick={() => router.push("/quotations/create")}
-                            className="rounded-full h-10 px-6 text-xs bg-white text-slate-900 border border-slate-200 hover:!bg-green-700 hover:!text-white hover:!border-green-700 dark:bg-slate-900 dark:text-slate-100 dark:border-slate-800 transition-colors shadow-sm active:scale-95"
+                            className="rounded-2xl bg-green-700 px-8 h-11 text-white shadow-lg shadow-green-700/20 transition-all hover:bg-green-800 active:scale-95 border-none"
                         >
                             <Plus className="mr-2 h-4 w-4" />
                             New Quotation
                         </Button>
+                        <span className="flex items-center gap-2 text-green-700 dark:text-green-300 text-xs font-bold"><span className="h-2 w-2 rounded-full bg-emerald-400" />Quotations Synced</span>
                     </div>
                 }
             />
 
+            <RegisterSummaryCards
+                totalLabel="Total Issued Quotations" total={metrics.totalAmount} recordCount={data.length} draftCount={metrics.draftCount}
+                activeStatus={filters.status}
+                onSelectAll={() => setFilters((prev) => ({ ...prev, status: "all" }))}
+                onSelectDrafts={() => setFilters((prev) => ({ ...prev, status: prev.status === "draft" ? "all" : "draft" }))}
+                accent="green" totalIcon={FileText}
+            />
             <AdvancedFilterBar
                 onSearch={(q) => setFilters(prev => ({ ...prev, q }))}
                 onFilterChange={handleFilterChange}
@@ -138,6 +198,13 @@ export default function QuotationsListPage() {
                 onVisibleColumnsChange={setVisibleColumns}
                 className="border-green-100 dark:border-green-900/50"
             />
+            {filters.status === "draft" && <DraftBulkActions rows={data} onDelete={async (ids) => { await Promise.all(ids.map((id) => deleteQuotationDraft(id))); await load(); }} />}
+
+            {error ? (
+                <div role="alert" className="rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-900/50 dark:bg-red-950/30 dark:text-red-300">
+                    {error}
+                </div>
+            ) : null}
 
             <div className="overflow-hidden rounded-[28px] border border-slate-200 bg-white shadow-xl shadow-slate-200/40 dark:border-zinc-800 dark:bg-zinc-950 dark:shadow-none">
                 {loading && data.length === 0 ? (
@@ -173,7 +240,7 @@ export default function QuotationsListPage() {
                             </thead>
                             <tbody className="divide-y divide-slate-50 dark:divide-slate-800/50">
                                 {data.map((item) => {
-                                    const dateInfo = getDateDisplay({ ad: item.quotationDate, bs: item.quotationDateBs, format: calendarFmt });
+                                    const dateInfo = getDateDisplay({ ad: item.date, bs: item.dateBs, format: calendarFmt });
                                     const items = item.items || [];
                                     const firstItem = items[0];
                                     const itemSummary = items.length > 1
@@ -209,7 +276,9 @@ export default function QuotationsListPage() {
                                             )}
                                             {isVisible("quotationNo") && (
                                                 <td className="px-6 py-5 whitespace-nowrap font-black text-slate-900 dark:text-white uppercase tracking-widest text-[11px]">
-                                                    {item.quotationNo || "DRAFT"}
+                                                    {String(item.status).toLowerCase() === "draft"
+                                                        ? draftNumbers.get(item.id) || "Draft-QT#1"
+                                                        : item.quotationNo || "—"}
                                                 </td>
                                             )}
                                             {isVisible("refNo") && <td className="px-6 py-5 whitespace-nowrap text-slate-400 text-xs">{item.referenceNo || "—"}</td>}

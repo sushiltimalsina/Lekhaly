@@ -1,6 +1,11 @@
 // apps/web/src/lib/api/accounts.ts
 
 import { apiRequest } from "./client";
+import type { BalanceSheetClass } from "@lekhaly/ui";
+
+export async function setBalanceSheetClass(accountId: string, balanceSheetClass: BalanceSheetClass | null) {
+  return apiRequest({ method: "PUT", path: `/accounts/${encodeURIComponent(accountId)}`, body: { balanceSheetClass } });
+}
 
 export type AccountType = "asset" | "liability" | "equity" | "income" | "expense";
 export type AccountTypeOption = { value: AccountType; label: string };

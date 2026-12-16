@@ -116,3 +116,23 @@ Keys are scoped by company and endpoint action using the existing `ApiIdempotenc
 - Still open: F01 intended-database preflight, connected browser/live acceptance for several P0 flows, full PM18 historical control-account audit, F10-F13 remaining matrix, F22/F23 disposition/custody, F32 reconciliation coverage, F33 broader security matrix, F35 cross-platform regression, and remaining party master/mobile groups. Policy-dependent supplier variance, non-saleable write-down, and FX posting work is not implemented pending approvals.
 - The legacy `panVat` update alias now persists to `panVatNumber`; targeted PostgreSQL registration/company-profile regression passed after this fix. Final implementation commit: `f51de269`.
 - Contract review found `taxRegistrationStatus` was accepted and persisted but omitted from both company-profile response selectors. Added it to `GET /auth/company` and `PATCH /auth/company` responses with a PostgreSQL regression assertion. Focused guarded scenario: 24/24 passed; full API suite: 182/182 across 30 suites, zero guarded skips; API TypeScript passed; production build passed on retry after an initial Windows `EPERM` removing generated `dist`. The first build attempt did not complete. `lekhaly_accounting` was not accessed.
+
+## Sales invoice reversal acceptance — 2026-12-09
+
+- Preserved the corrected posted Sales Invoice void workflow: it creates a numbered, posted reversal in the fiscal session containing the reversal date, inverses every original ledger line, restores stock ledger/layers and sold serial ownership, and marks the original voucher/invoice void without deleting history.
+- Added an explicit existing-reversal guard and a database unique constraint on `Voucher.reversalOfVoucherId`, preventing duplicate reversals under concurrent requests. Invoice detail responses now expose both original/reversal links for permanent navigation. System-generated reversals remain non-voidable through the voucher service.
+- Added a real disposable PostgreSQL acceptance case covering concurrent void requests, exact debit/credit inversion, posted reversal numbering, original void visibility, and one-to-one reversal linkage. `pnpm --filter lekhaly-api exec jest src/common/transactions/posting.postgres.spec.ts --runInBand`: 25/25 passed against `127.0.0.1:55432/lekhaly_tx_verify`; Prisma migrations applied successfully. API TypeScript, desktop TypeScript, and web TypeScript passed.
+- Only the repository's disposable `lekhaly_tx_test_postgres` database was accessed. `lekhaly_accounting` was not accessed or modified. Broader inventory batch/serial, linked settlement, fiscal-lock, report-as-of, and nine-document-type matrix acceptance remains open and is not claimed as verified here.
+
+## Fiscal-year voucher suffix correction — 2026-12-09
+
+- Corrected legacy `80/81` suffix defaults for all voucher series. Active and newly created fiscal sessions now derive suffixes from their BS start/end dates (the current session displays `83/84`), while explicitly customized suffixes remain unchanged.
+- Posting and reversal numbering normalize the legacy default at the backend boundary, and company/session configuration responses expose the derived suffix so purchase, return, receipt, payment, journal, contra, quotation, order, and reversal previews match sales invoices.
+- Disposable PostgreSQL transaction suite rerun: 25/25 passed; API, web, and desktop TypeScript checks passed.
+
+## Voucher numbering series lock — 2026-12-09
+
+- Numbering changes are now rejected by the API after the first document is issued in that series. The guard covers prefixes, suffixes, and next-sequence values across invoices, purchases, returns, receipts, payments, journals, contra, reversals, and the related numbering series.
+- Web and desktop numbering controls disable issued series and label them “locked”; backend enforcement remains authoritative for direct API callers.
+- API, web, and desktop TypeScript checks passed.
+- Follow-up correction: configuration now uses the active fiscal session's effective sequence (`max(company counter, session counter)`), so a payment or other voucher posted through the session locks its series even when the legacy company counter remains at 1.

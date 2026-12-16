@@ -3,7 +3,11 @@ import { Audit } from "../../common/audit/audit.decorator";
 import { CurrentUser, RequirePerm } from "../../common/auth/auth.decorator";
 import { ZodValidationPipe } from "../../common/zod/zod.pipe";
 import type { AuthUser } from "../../common/auth/auth.types";
-import { CreateQuotationSchema, QuotationListQuerySchema } from "./dto/quotation.schemas";
+import {
+    QuotationListQuerySchema,
+    SaveQuotationDraftSchema,
+    UpdateQuotationDraftSchema
+} from "./dto/quotation.schemas";
 import { QuotationsService } from "./quotations.service";
 import { QuotationStatus } from "@prisma/client";
 
@@ -16,7 +20,7 @@ export class QuotationsController {
     @RequirePerm("voucher.draft.create")
     create(
         @CurrentUser() user: AuthUser,
-        @Body(new ZodValidationPipe(CreateQuotationSchema)) body: any,
+        @Body(new ZodValidationPipe(SaveQuotationDraftSchema)) body: any,
         @Headers("Idempotency-Key") idempotencyKey?: string
     ) {
         return this.quotations.create(user, body, idempotencyKey);
@@ -37,6 +41,16 @@ export class QuotationsController {
         return this.quotations.getById(user, id);
     }
 
+    @Post(":id/draft")
+    @RequirePerm("voucher.draft.update")
+    updateDraft(
+        @CurrentUser() user: AuthUser,
+        @Param("id") id: string,
+        @Body(new ZodValidationPipe(UpdateQuotationDraftSchema)) body: any
+    ) {
+        return this.quotations.updateDraft(user, id, body);
+    }
+
     @Patch(":id/status")
     @RequirePerm("voucher.draft.update")
     updateStatus(
@@ -45,6 +59,12 @@ export class QuotationsController {
         @Body("status") status: QuotationStatus
     ) {
         return this.quotations.updateStatus(user, id, status);
+    }
+
+    @Delete(":id/draft")
+    @RequirePerm("voucher.draft.create")
+    deleteDraft(@CurrentUser() user: AuthUser, @Param("id") id: string) {
+        return this.quotations.deleteDraft(user, id);
     }
 
     @Post(":id/convert-to-sales-order")

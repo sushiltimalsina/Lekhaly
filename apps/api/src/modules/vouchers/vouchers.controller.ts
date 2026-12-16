@@ -4,7 +4,7 @@ import { CurrentUser, RequirePerm, RequireStep } from "../../common/auth/auth.de
 import { ZodValidationPipe } from "../../common/zod/zod.pipe";
 import type { AuthUser } from "../../common/auth/auth.types";
 import { CreateVoucherAttachmentSchema } from "./dto/attachment.schemas";
-import { CreatePartyAdvanceApplicationSchema, CreateVoucherDraftSchema, CreateVoucherSettlementAllocationSchema, ListOpenVoucherBalancesSchema, ListPartyAdvanceApplicationsSchema, ListVoucherQuerySchema, ReversePartyAdvanceApplicationSchema, ReverseVoucherSettlementAllocationSchema, UpdateVoucherDraftSchema } from "./dto/voucher.schemas";
+import { CreatePartyAdvanceApplicationSchema, CreateVoucherSettlementAllocationSchema, ListOpenVoucherBalancesSchema, ListPartyAdvanceApplicationsSchema, ListVoucherQuerySchema, ReversePartyAdvanceApplicationSchema, ReverseVoucherSettlementAllocationSchema, SaveVoucherDraftSchema, UpdateVoucherDraftSchema } from "./dto/voucher.schemas";
 import { VouchersService } from "./vouchers.service";
 
 @Controller("vouchers")
@@ -22,7 +22,7 @@ export class VouchersController {
   @RequirePerm("voucher.draft.create")
   createDraft(
     @CurrentUser() user: AuthUser,
-    @Body(new ZodValidationPipe(CreateVoucherDraftSchema)) body: any,
+    @Body(new ZodValidationPipe(SaveVoucherDraftSchema)) body: any,
     @Headers("Idempotency-Key") idempotencyKey?: string
   ) {
     return this.vouchers.createDraft(user, body, idempotencyKey);

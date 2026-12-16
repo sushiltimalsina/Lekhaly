@@ -11,16 +11,21 @@ import {
     ArrowRight,
     Wallet,
     FileText,
+    BookOpen,
 } from "lucide-react";
 import PageHeader from "@/components/app/page-header";
+import VoucherListActions from "@/components/app/voucher-list-actions";
 import StatusBadge, { DocStatus } from "@/components/app/status-badge";
 import { MoneyText } from "@/components/app/money";
-import { listVouchers } from "@/lib/api/vouchers";
+import { listAllVouchers, listVouchers } from "@/lib/api/vouchers";
 import { getSettings, subscribeSettings } from "@/lib/store/settings";
 import { getDateDisplay } from "@/lib/dates/display";
+import { getDraftVoucherNumbers, useVoucherDraftPrefixes } from "@/lib/voucher-draft-numbering";
 import { cn } from "@/lib/utils";
 import { Button } from "@lekhaly/ui";
 import AdvancedFilterBar from "@/components/app/advanced-filter-bar";
+import DraftBulkActions from "@/components/app/draft-bulk-actions";
+import { deleteVoucherDraft } from "@/lib/api/vouchers";
 
 export default function JournalsListPage() {
     const router = useRouter();
@@ -35,6 +40,8 @@ export default function JournalsListPage() {
 
     const [loading, setLoading] = React.useState(true);
     const [vouchers, setVouchers] = React.useState<any[]>([]);
+    const draftPrefixes = useVoucherDraftPrefixes();
+    const draftNumbers = React.useMemo(() => getDraftVoucherNumbers(vouchers, draftPrefixes), [vouchers, draftPrefixes]);
     const [filters, setFilters] = React.useState({
         q: "",
         status: "all",
@@ -78,7 +85,9 @@ export default function JournalsListPage() {
 
     /* Summary Metrics */
     const metrics = React.useMemo(() => {
-        const totalAmount = filteredVouchers.reduce((acc, v) => acc + (v.lines?.reduce((s: number, l: any) => s + Number(l.debit || 0), 0) || 0), 0);
+        const totalAmount = filteredVouchers.reduce((acc, v) => String(v.status).toLowerCase() === "posted"
+            ? acc + (v.lines?.reduce((s: number, l: any) => s + Number(l.debit || 0), 0) || 0)
+            : acc, 0);
         const draftCount = filteredVouchers.filter(v => v.status === "draft").length;
         return { totalAmount, draftCount };
     }, [filteredVouchers]);
@@ -149,60 +158,59 @@ export default function JournalsListPage() {
         <div className="space-y-6 pb-20">
             <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
                 <PageHeader
+                    className="relative w-full !mb-0"
                     title="Journal Vouchers"
                     description="General ledger adjustments, depreciation, and internal transfers."
+                    icon={BookOpen}
+                    iconContainerClassName="bg-indigo-600 shadow-lg shadow-indigo-500/20"
+                    showBack
+                    backHref="/vouchers"
+                    backClassName="border-indigo-500/70 bg-indigo-950/20 text-indigo-300 hover:border-indigo-400 hover:bg-indigo-950/40 hover:text-indigo-200"
                     actions={
-                        <Button
-                            onClick={() => router.push("/journals/create")}
-                            className="rounded-2xl bg-indigo-600 hover:bg-indigo-700 text-white shadow-lg shadow-indigo-500/20 px-8 h-11 transition-all active:scale-95 border-none"
-                        >
-                            <Plus className="mr-2 h-4 w-4" />
-                            New Journal
-                        </Button>
+                        <div className="flex flex-col items-end gap-2">
+                            <VoucherListActions
+                                title="Journal Vouchers"
+                                draftPrefixes={draftPrefixes}
+                                columns={columnOptions.filter(({ key }) => visibleColumns.includes(key)).map(({ key, label }) => ({ key, label }))}
+                                loadRows={() => listAllVouchers({
+                                    type: "journal",
+                                    q: filters.q || undefined,
+                                    status: filters.status === "all" ? undefined : filters.status as "draft" | "posted" | "void",
+                                    from: filters.from || undefined,
+                                    to: filters.to || undefined,
+                                })}
+                            />
+                            <Button onClick={() => router.push("/journals/create")} className="rounded-2xl bg-indigo-600 hover:bg-indigo-700 text-white shadow-lg shadow-indigo-500/20 px-8 h-11 transition-all active:scale-95 border-none"><Plus className="mr-2 h-4 w-4" />New Journal</Button>
+                            <span className="flex items-center gap-2 text-indigo-300 text-xs font-bold"><span className="h-2 w-2 rounded-full bg-emerald-400" />Ledger Synced</span>
+                        </div>
                     }
                 />
-                <div className="flex items-center gap-2">
-                    <Button
-                        variant={compactMode ? "secondary" : "ghost"}
-                        size="sm"
-                        onClick={() => setCompactMode(!compactMode)}
-                        className="rounded-xl h-9 px-3 text-xs font-bold uppercase tracking-wider hidden md:flex"
-                    >
-                        {compactMode ? "Comfortable" : "Compact"}
-                    </Button>
-                    <div className="h-4 w-px bg-slate-200 dark:bg-slate-800 mx-2 hidden md:block" />
-                    <div className="flex items-center gap-2 bg-slate-100 dark:bg-slate-800 p-1 rounded-xl">
-                        <span className="text-[10px] font-black uppercase tracking-widest text-slate-500 px-2">Total Records:</span>
-                        <span className="text-xs font-bold text-slate-900 dark:text-white bg-white dark:bg-slate-700 px-2 py-0.5 rounded-lg shadow-sm">{totalRecords}</span>
-                    </div>
-                </div>
             </div>
 
             {/* Summary Cards */}
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                <div className="bg-white dark:bg-slate-900/50 p-5 rounded-2xl border border-slate-100 dark:border-slate-800 shadow-sm flex items-center justify-between">
+                <button type="button" onClick={() => setFilters(prev => ({ ...prev, status: "all" }))} aria-pressed={filters.status === "all"} className={cn("text-left bg-white dark:bg-slate-900/50 p-5 rounded-2xl border shadow-sm flex items-center justify-between transition-colors", filters.status === "all" ? "border-indigo-500 ring-1 ring-indigo-500/30" : "border-slate-100 dark:border-slate-800 hover:border-indigo-400")}>
                     <div className="flex flex-col">
-                        <span className="text-[10px] uppercase font-black tracking-widest text-slate-400">Total Volume (View)</span>
+                        <span className="text-[10px] uppercase font-black tracking-widest text-slate-400">Total Posted Debit Amount</span>
                         <span className="text-xl font-black text-slate-900 dark:text-white mt-1"><MoneyText value={metrics.totalAmount} /></span>
                     </div>
                     <div className="h-10 w-10 rounded-xl bg-indigo-50 dark:bg-indigo-900/20 flex items-center justify-center text-indigo-600">
                         <Wallet className="h-5 w-5" />
                     </div>
-                </div>
-                <div className="bg-white dark:bg-slate-900/50 p-5 rounded-2xl border border-slate-100 dark:border-slate-800 shadow-sm flex items-center justify-between">
+                </button>
+                <button type="button" onClick={() => setFilters(prev => ({ ...prev, status: prev.status === "draft" ? "all" : "draft" }))} aria-pressed={filters.status === "draft"} className={cn("text-left bg-white dark:bg-slate-900/50 p-5 rounded-2xl border shadow-sm flex items-center justify-between transition-colors", filters.status === "draft" ? "border-indigo-500 ring-1 ring-indigo-500/30" : "border-slate-100 dark:border-slate-800 hover:border-indigo-400")}>
                     <div className="flex flex-col">
                         <span className="text-[10px] uppercase font-black tracking-widest text-slate-400">Pending Drafts</span>
                         <span className="text-xl font-black text-slate-900 dark:text-white mt-1">{metrics.draftCount}</span>
                     </div>
-                    <div className="h-10 w-10 rounded-xl bg-orange-50 dark:bg-orange-900/20 flex items-center justify-center text-orange-600">
+                    <div className="h-10 w-10 rounded-xl bg-indigo-50 dark:bg-indigo-900/20 flex items-center justify-center text-indigo-600">
                         <FileText className="h-5 w-5" />
                     </div>
-                </div>
-                <div className="bg-gradient-to-br from-indigo-600 to-indigo-700 text-white p-5 rounded-2xl shadow-lg shadow-indigo-500/20 flex flex-col justify-center">
-                    <span className="text-[10px] uppercase font-black tracking-widest text-indigo-200">System Status</span>
-                    <div className="flex items-center gap-2 mt-2">
+                </button>
+                <div className="hidden bg-indigo-600/10 border border-indigo-300/40 text-indigo-700 dark:text-indigo-300 px-4 py-3 rounded-xl flex items-center justify-between gap-3 self-center">
+                    <div className="flex items-center gap-2">
                         <div className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse" />
-                        <span className="font-bold text-sm">Ledger Synced</span>
+                        <span className="font-bold text-xs">Ledger Synced</span>
                     </div>
                 </div>
             </div>
@@ -215,6 +223,7 @@ export default function JournalsListPage() {
                 onVisibleColumnsChange={setVisibleColumns}
                 className="border-indigo-100 dark:border-indigo-800/50"
             />
+            {filters.status === "draft" && <DraftBulkActions rows={filteredVouchers} onDelete={async (ids) => { await Promise.all(ids.map((id) => deleteVoucherDraft(id))); await load(); }} />}
 
             <div className="overflow-hidden rounded-[28px] border border-slate-200 bg-white shadow-xl shadow-slate-200/40 dark:border-slate-800 dark:bg-slate-950 dark:shadow-none">
                 {loading && filteredVouchers.length === 0 ? (
@@ -233,7 +242,7 @@ export default function JournalsListPage() {
                                     {visibleColumns.includes("sno") && <th className={cn("px-6 font-black text-slate-400 uppercase tracking-widest text-[10px]", compactMode ? "py-3" : "py-4")}>S.No</th>}
                                     {visibleColumns.includes("date") && <th className={cn("px-6 font-black text-slate-400 uppercase tracking-widest text-[10px]", compactMode ? "py-3" : "py-4")}>Date ({calendarFmt.toUpperCase()})</th>}
                                     {visibleColumns.includes("voucherNo") && <th className={cn("px-6 font-black text-slate-400 uppercase tracking-widest text-[10px]", compactMode ? "py-3" : "py-4")}>Voucher No</th>}
-                                    {visibleColumns.includes("particulars") && <th className={cn("px-6 font-black text-slate-400 uppercase tracking-widest text-[10px]", compactMode ? "py-3" : "py-4")}>Particulars</th>}
+                                    {visibleColumns.includes("particulars") && <th className={cn("px-6 font-black text-slate-400 uppercase tracking-widest text-[10px]", compactMode ? "py-3" : "py-4")}>Account Detail</th>}
                                     {visibleColumns.includes("debit") && <th className={cn("px-6 font-black text-slate-400 uppercase tracking-widest text-[10px] text-right", compactMode ? "py-3" : "py-4")}>Debit</th>}
                                     {visibleColumns.includes("credit") && <th className={cn("px-6 font-black text-slate-400 uppercase tracking-widest text-[10px] text-right", compactMode ? "py-3" : "py-4")}>Credit</th>}
                                     {visibleColumns.includes("memo") && <th className={cn("px-6 font-black text-slate-400 uppercase tracking-widest text-[10px]", compactMode ? "py-3" : "py-4")}>Short Notes</th>}
@@ -246,6 +255,7 @@ export default function JournalsListPage() {
                             <tbody className="divide-y divide-slate-50 dark:divide-slate-800/50">
                                 {filteredVouchers.map((v, index) => {
                                     const dateInfo = getDateDisplay({ ad: v.voucherDate, bs: v.voucherDateBs, format: calendarFmt });
+                                    const isDraft = String(v.status).toLowerCase() === "draft";
                                     const sNo = (page - 1) * pageSize + index + 1;
                                     const totalDebit = v.lines?.reduce((sum: number, line: any) => sum + Number(line.debit || 0), 0) || 0;
                                     const totalCredit = v.lines?.reduce((sum: number, line: any) => sum + Number(line.credit || 0), 0) || 0;
@@ -258,7 +268,10 @@ export default function JournalsListPage() {
                                         }).filter(Boolean)
                                     ));
 
-                                    const firstAccount = ledgerAccounts[0] || v.voucherNumber || v.voucherNo || `JV-${v.id.slice(0, 6)}`;
+                                    // Journal vouchers are posted against ledger accounts. Party names
+                                    // are not valid journal-line particulars, so keep the list aligned
+                                    // with the posted journal entries and show the resolved account.
+                                    const firstAccount = ledgerAccounts[0] || draftNumbers.get(v.id) || v.voucherNumber || v.voucherNo || `JV-${v.id.slice(0, 6)}`;
                                     const totalEntries = v.lines?.length || 0;
 
                                     const py = compactMode ? "py-2.5" : "py-5";
@@ -266,7 +279,7 @@ export default function JournalsListPage() {
 
                                     return (
                                         <React.Fragment key={v.id}>
-                                            <tr className="group hover:bg-indigo-50/20 dark:hover:bg-indigo-900/10 transition-colors">
+                                            <tr onClick={() => router.push(`/vouchers/${v.id}?from=${encodeURIComponent("/journals")}`)} className="group cursor-pointer hover:bg-indigo-50/20 dark:hover:bg-indigo-900/10 transition-colors">
                                                 {visibleColumns.includes("sno") && (
                                                     <td className={`px-6 ${py} whitespace-nowrap font-bold text-slate-500`}>
                                                         {sNo}
@@ -286,11 +299,8 @@ export default function JournalsListPage() {
                                                 )}
                                                 {visibleColumns.includes("voucherNo") && (
                                                     <td className={`px-6 ${py} whitespace-nowrap`}>
-                                                        <span
-                                                            onClick={() => router.push(`/journals/create?id=${v.id}`)}
-                                                            className="font-black text-slate-900 dark:text-white hover:text-indigo-600 transition-colors cursor-pointer"
-                                                        >
-                                                            {v.voucherNumber || v.voucherNo || `DRAFT-${v.id.slice(0, 4)}`}
+                                                        <span className="font-black text-slate-900 dark:text-white group-hover:text-indigo-600 transition-colors">
+                                                            {draftNumbers.get(v.id) || v.voucherNumber || v.voucherNo || `JV-${v.id.slice(0, 4)}`}
                                                         </span>
                                                     </td>
                                                 )}
@@ -317,14 +327,14 @@ export default function JournalsListPage() {
                                                 {visibleColumns.includes("debit") && (
                                                     <td className={`px-6 ${py} whitespace-nowrap text-right`}>
                                                         <span className="font-bold text-slate-900 dark:text-white tabular-nums text-sm">
-                                                            <MoneyText value={totalDebit} />
+                                                            {isDraft ? "—" : <MoneyText value={totalDebit} />}
                                                         </span>
                                                     </td>
                                                 )}
                                                 {visibleColumns.includes("credit") && (
                                                     <td className={`px-6 ${py} whitespace-nowrap text-right`}>
                                                         <span className="font-bold text-slate-900 dark:text-white tabular-nums text-sm">
-                                                            <MoneyText value={totalCredit} />
+                                                            {isDraft ? "—" : <MoneyText value={totalCredit} />}
                                                         </span>
                                                     </td>
                                                 )}

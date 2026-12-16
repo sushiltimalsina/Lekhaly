@@ -46,3 +46,8 @@ export function validateReturnSerials(original: string[], selected: string[], pr
     throw new BadRequestException("Return serial numbers must belong to the original line and must not have been returned");
   }
 }
+
+export function returnableSerialNumbers(original: string[], previouslyReturned: string[]) {
+  const returned = new Set(previouslyReturned.map((serial) => serial.toLowerCase()));
+  return original.filter((serial) => !returned.has(serial.toLowerCase()));
+}

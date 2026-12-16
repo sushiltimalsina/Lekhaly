@@ -24,6 +24,7 @@ type RequestedLine = {
   originalLineId?: string | null;
   itemId?: string | null;
   qty?: number | Prisma.Decimal;
+  adjustmentAmount?: number;
   warehouseId?: string | null;
   binId?: string | null;
   serialNumbers?: string[];
@@ -47,7 +48,7 @@ export async function calculatePurchaseReturn(
   const source = await tx.voucher.findFirst({
     where: { id: details.originalPurchaseId, companyId, voucherType: "purchase", status: "posted" },
     include: {
-      lines: true,
+      lines: { include: { item: { select: { id: true, type: true, trackInventory: true } } } },
       purchaseReturns: { where: { companyId, status: "posted" }, include: { lines: true } }
     }
   });
@@ -70,6 +71,41 @@ export async function calculatePurchaseReturn(
     seen.add(original.id);
     const prior = previousItems.filter((line) => line.originalLineId === original.id);
     const previousQty = sumDecimals(prior, (line) => line.qty);
+    if (request.adjustmentAmount !== undefined) {
+      if (details.returnStockMode !== "financial_only" || Number(request.qty ?? 0) !== 0) {
+        throw new BadRequestException("Amount-based adjustments require financial-only treatment and zero quantity");
+      }
+      if (original.item?.type !== "services") {
+        throw new BadRequestException("Purchase value adjustments are supported only for service lines until inventory valuation treatment is approved");
+      }
+      const amount = new Prisma.Decimal(request.adjustmentAmount);
+      if (!amount.isFinite() || amount.lte(0) || amount.decimalPlaces() > 2) {
+        throw new BadRequestException("Adjustment amount must be positive with at most two decimal places");
+      }
+      const previousAmount = sumDecimals(prior, (line) => line.credit);
+      if (previousAmount.add(amount).gt(original.debit)) {
+        throw new BadRequestException(`Adjustment exceeds the remaining line value ${Prisma.Decimal.max(original.debit.sub(previousAmount), 0).toFixed(2)}`);
+      }
+      const taxAmount = allocateReturnAmount(original.taxAmount, original.debit, previousAmount, amount,
+        sumDecimals(prior, (line) => line.taxAmount));
+      if (taxAmount.gt(0) && (!details.supplierCreditNoteNo || !details.supplierCreditNoteDate)) {
+        throw new BadRequestException("Supplier credit note details are required for the input VAT adjustment");
+      }
+      if (taxAmount.gt(0) && !original.taxCodeId) throw new BadRequestException("Original input VAT code is missing");
+      return {
+        originalLineId: original.id,
+        accountId: original.accountId,
+        itemId: original.itemId,
+        description: original.description ?? undefined,
+        qty: 0,
+        credit: amount.toDecimalPlaces(2).toNumber(),
+        taxAmount: taxAmount.toNumber(),
+        taxCodeId: original.taxCodeId ?? undefined,
+        warehouseId: undefined,
+        binId: undefined,
+        serialNumbers: []
+      };
+    }
     const qty = returnQuantity(request.qty ?? 0, original.qty, previousQty);
     const credit = allocateReturnAmount(original.debit, original.qty, previousQty, qty, sumDecimals(prior, (line) => line.credit));
     const taxAmount = allocateReturnAmount(original.taxAmount, original.qty, previousQty, qty, sumDecimals(prior, (line) => line.taxAmount));

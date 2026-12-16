@@ -27,6 +27,7 @@ import { useUiState } from "@/lib/store/ui";
 import { useExcelPaste } from "@/hooks/use-excel-paste";
 import { useNextVoucherNumber } from "@/hooks/use-next-voucher-number";
 import { getCompany } from "@/lib/api/auth";
+import { useRegisterUnsavedChangesDraft } from "@/lib/unsaved-changes";
 import { createPurchaseOrder, updatePurchaseOrder, getPurchaseOrder, convertToPurchase, type PurchaseOrderInput } from "@/lib/api/purchase-orders";
 
 import {
@@ -42,6 +43,7 @@ import {
     ChevronRight,
     ArrowLeft,
     ShoppingBag,
+    Truck,
     History,
     Search,
     CreditCard
@@ -270,6 +272,7 @@ function SearchableSelect<T extends { id: string; name?: string }>(props: {
 
             <button
                 type="button"
+                data-unsaved-ignore
                 onClick={() => !disabled && setOpen((v) => !v)}
                 onKeyDown={(e) => {
                     if (props.onKeyDownCustom) {
@@ -1038,16 +1041,28 @@ function PurchaseDocumentContent({ mode }: { mode: PurchaseDocumentMode }) {
         return () => { active = false; };
     }, [form.partyId, fromOrder, orderMode]);
 
-    const buildPayload = (): VoucherDraftInput => {
+    const buildPayload = (allowIncomplete = false): VoucherDraftInput => {
         const alternative = form.purchaseDocumentKind === "alternative";
-        if (!form.partyId) {
+        if (!allowIncomplete && !form.partyId) {
             throw new Error("Vendor is required.");
         }
-        if (!form.payableAccountId) {
+        if (!allowIncomplete && !form.payableAccountId) {
             throw new Error("Payable account is required. Please ensure liability accounts are set up.");
         }
+        if (allowIncomplete && lines.some((line) => (line.itemId || line.description || line.qty.trim() || line.rate.trim()) &&
+            (!line.itemId || !Number.isFinite(Number(line.qty)) || Number(line.qty) <= 0 ||
+                !line.rate.trim() || !Number.isFinite(Number(line.rate)) || Number(line.rate) < 0))) {
+            throw new Error("Complete or remove the partially entered purchase line before saving; the current API cannot store incomplete lines.");
+        }
+        const documentLines = allowIncomplete
+            ? lines.filter((line) => {
+                const qty = Number(line.qty);
+                const rate = Number(line.rate);
+                return Boolean(line.itemId && Number.isFinite(qty) && qty > 0 && line.rate.trim() && Number.isFinite(rate) && rate >= 0);
+            })
+            : lines;
         // Validate Items lines
-        lines.forEach((l, idx) => {
+        documentLines.forEach((l, idx) => {
             if (!l.itemId) {
                 throw new Error(`Line ${idx + 1}: Item is required.`);
             }
@@ -1065,24 +1080,24 @@ function PurchaseDocumentContent({ mode }: { mode: PurchaseDocumentMode }) {
                 .split(/[\n,]+/)
                 .map((serial) => serial.trim())
                 .filter(Boolean);
-            if (tracked && inventorySettings?.requireWarehouseOnMovements && !l.warehouseId && !inventorySettings.defaultWarehouseId) {
+            if (!allowIncomplete && tracked && inventorySettings?.requireWarehouseOnMovements && !l.warehouseId && !inventorySettings.defaultWarehouseId) {
                 throw new Error(`Line ${idx + 1}: Warehouse is required.`);
             }
-            if (tracked && item?.tracksBatch && !l.batchNo?.trim()) {
+            if (!allowIncomplete && tracked && item?.tracksBatch && !l.batchNo?.trim()) {
                 throw new Error(`Line ${idx + 1}: Batch number is required.`);
             }
-            if (tracked && item?.tracksLot && !l.lotNo?.trim()) {
+            if (!allowIncomplete && tracked && item?.tracksLot && !l.lotNo?.trim()) {
                 throw new Error(`Line ${idx + 1}: Lot number is required.`);
             }
-            if (tracked && item?.tracksExpiry && !l.expiryDate && !l.expiryDateBs) {
+            if (!allowIncomplete && tracked && item?.tracksExpiry && !l.expiryDate && !l.expiryDateBs) {
                 throw new Error(`Line ${idx + 1}: Expiry date is required.`);
             }
-            if (tracked && item?.isSerialized && serialNumbers.length !== qty) {
+            if (!allowIncomplete && tracked && item?.isSerialized && serialNumbers.length !== qty) {
                 throw new Error(`Line ${idx + 1}: Enter ${qty} serial number(s).`);
             }
         });
 
-        const payloadLines = lines.map((l) => {
+        const payloadLines = documentLines.map((l) => {
             const qty = Number(l.qty);
             const rate = Number(l.rate);
             const item = items.find(it => it.id === l.itemId);
@@ -1111,14 +1126,17 @@ function PurchaseDocumentContent({ mode }: { mode: PurchaseDocumentMode }) {
             };
         });
 
-        if (!payloadLines.length) throw new Error("Add at least one item line.");
+        if (!allowIncomplete && !payloadLines.length) throw new Error("Add at least one item line.");
+        if (allowIncomplete && payloadLines.some((line: any) => !line.accountId)) {
+            throw new Error("Each purchase line needs an expense account before it can be saved.");
+        }
 
         // Validate and Add Sundry lines
         billSundryComputed.rows.forEach(r => {
             if (Math.abs(r.amount) < 0.01 && !r.isManual) return; // Skip zero amount rows unless manual
 
             // Validate Sundry Name/Selection
-            if (!r.sundryId && !r.accountId) {
+            if (!allowIncomplete && !r.sundryId && !r.accountId) {
                 throw new Error(`Bill Sundry '${r.name || "Unknown"}' is not linked to a generic ledger account. Please select a valid sundry from the dropdown.`);
             }
 
@@ -1129,34 +1147,42 @@ function PurchaseDocumentContent({ mode }: { mode: PurchaseDocumentMode }) {
             const sundryOpt = sundryOptions.find(o => o.id === r.sundryId);
             const accountId = r.accountId ?? sundryOpt?.accountId;
 
-            if (!accountId) {
+            if (allowIncomplete && !accountId) {
+                throw new Error(`Bill sundry '${r.name || "Unknown"}' needs a linked account before it can be saved.`);
+            }
+            if (!accountId && !allowIncomplete) {
                 throw new Error(`Bill Sundry '${r.name}': No linked account found.`);
             }
 
-            payloadLines.push({
-                accountId: accountId,
-                debit: r.type === "add" ? r.amount : 0,
-                credit: r.type === "less" ? r.amount : 0,
-                description: r.name,
-            } as any);
+            if (accountId) {
+                payloadLines.push({
+                    accountId: accountId,
+                    debit: r.type === "add" ? r.amount : 0,
+                    credit: r.type === "less" ? r.amount : 0,
+                    description: r.name,
+                } as any);
+            }
         });
 
         // Add Credit line for Payable
-        payloadLines.push({
-            accountId: form.payableAccountId,
-            partyId: form.partyId,
-            credit: roundMoney(total),
-            debit: 0,
-            description: form.memo || "Purchase from vendor",
-        } as any);
+        if (form.payableAccountId && form.partyId) {
+            payloadLines.push({
+                accountId: form.payableAccountId,
+                partyId: form.partyId,
+                credit: roundMoney(total),
+                debit: 0,
+                description: form.memo || "Purchase from vendor",
+            } as any);
+        }
 
+        const editId = searchParams.get("id");
         return {
             voucherType: "purchase",
             voucherDate: form.purchaseDate.ad || undefined,
             voucherDateBs: form.purchaseDate.bs || undefined,
             dueDate: form.dueDate.ad || undefined,
             dueDateBs: form.dueDate.bs || undefined,
-            partyId: form.partyId,
+            ...(form.partyId ? { partyId: form.partyId } : {}),
             memo: form.memo || "Purchase from vendor",
             additionalNote: form.notes || undefined,
             termsText: form.termsText,
@@ -1171,25 +1197,27 @@ function PurchaseDocumentContent({ mode }: { mode: PurchaseDocumentMode }) {
             purchaseTypeId: form.purchaseTypeId || undefined,
             paymentMethodId: form.paymentMethodId || undefined,
             paymentMethod: form.paymentMethod || undefined,
-            lines: payloadLines as any,
-        };
+            ...(allowIncomplete && editId && payloadLines.length === 0 ? {} : { lines: payloadLines as any }),
+        } as VoucherDraftInput;
     };
 
     const saveOrder = async (confirm: boolean) => {
-        if (!isEditMode || orderRequest.current) return;
+        if (!isEditMode || orderRequest.current) return false;
         orderRequest.current = true;
         const setBusy = confirm ? setSending : setLoading;
         setBusy(true);
         setError(null);
         setSuccess(null);
         try {
-            if (!form.partyId) throw new Error("Select a vendor.");
+            if (confirm && !form.partyId) throw new Error("Select a vendor.");
             if (!form.purchaseDate.ad && !form.purchaseDate.bs) throw new Error("Enter the order date.");
-            if (lines.some(line => !line.itemId && !line.description && (line.qty.trim() || line.rate.trim()))) {
+            if (confirm && lines.some(line => !line.itemId && !line.description && (line.qty.trim() || line.rate.trim()))) {
                 throw new Error("Select an item for each line with a quantity or rate.");
             }
-            const orderItems = lines.filter(line => line.itemId || line.description);
-            if (!orderItems.length) throw new Error("Add at least one item.");
+            const orderItems = lines.filter(line => confirm
+                ? line.itemId || line.description
+                : line.itemId && Number(line.qty) > 0 && Number.isFinite(Number(line.rate)) && Number(line.rate) >= 0);
+            if (confirm && !orderItems.length) throw new Error("Add at least one item.");
             const items: PurchaseOrderInput["items"] = orderItems.map((line, index) => {
                 const qty = Number(line.qty);
                 const rate = Number(line.rate);
@@ -1220,9 +1248,9 @@ function PurchaseDocumentContent({ mode }: { mode: PurchaseDocumentMode }) {
                 amount: row.amount,
             }));
             if (sundries.some(row => !row.name)) throw new Error("Select a bill sundry for each adjustment.");
-            const payload: PurchaseOrderInput = {
+            const payload = {
                 status: confirm || voucherStatus === "open" ? "open" : "draft",
-                partyId: form.partyId,
+                ...(form.partyId ? { partyId: form.partyId } : {}),
                 orderDate: form.purchaseDate.ad || undefined,
                 orderDateBs: form.purchaseDate.bs || undefined,
                 expectedDelivery: form.vendorInvoiceDate.ad || undefined,
@@ -1237,7 +1265,7 @@ function PurchaseDocumentContent({ mode }: { mode: PurchaseDocumentMode }) {
                 terms: form.termsText || undefined,
                 items,
                 sundries,
-            };
+            } as PurchaseOrderInput;
             let saved: any;
             if (orderId) {
                 saved = await updatePurchaseOrder(orderId, payload);
@@ -1264,8 +1292,10 @@ function PurchaseDocumentContent({ mode }: { mode: PurchaseDocumentMode }) {
             setSuccess(confirm ? `Confirmed ${saved.orderNo || "purchase order"}.` : `Saved ${saved.orderNo || "purchase order"}.`);
             window.lekhalyUnsavedChanges?.clear();
             if (!orderId) router.replace(`/purchase-orders/create?id=${saved.id}`);
+            return true;
         } catch (err) {
             setError(err instanceof Error ? err.message : "Unable to save the purchase order.");
+            return false;
         } finally {
             orderRequest.current = false;
             setBusy(false);
@@ -1292,6 +1322,7 @@ function PurchaseDocumentContent({ mode }: { mode: PurchaseDocumentMode }) {
     };
 
     const onSave = async () => {
+        if (loading) return false;
         if (orderMode) return saveOrder(false);
         setError(null);
         setSuccess(null);
@@ -1300,31 +1331,28 @@ function PurchaseDocumentContent({ mode }: { mode: PurchaseDocumentMode }) {
             const editId = searchParams.get("id");
             let res: any;
             if (editId) {
-                res = await updateVoucherDraft(editId, buildPayload());
+                res = await updateVoucherDraft(editId, buildPayload(true));
             } else {
-                res = await createVoucherDraft(buildPayload());
+                res = await createVoucherDraft(buildPayload(true));
             }
             if (isOfflineQueuedResponse(res)) {
-                setSuccess(res.message);
-                window.lekhalyUnsavedChanges?.clear();
-                return;
+                throw new Error(res.message);
             }
             const id = editId ?? res?.id ?? res?.voucherId ?? res?.data?.id;
+            if (!id) throw new Error("The draft could not be saved.");
             setSuccess(id ? `Saved draft successfully.` : "Saved draft.");
             window.lekhalyUnsavedChanges?.clear();
+            if (!editId) router.replace(`/purchase/create?id=${id}`);
+            return true;
         } catch (e: any) {
             setError(e?.message ?? "Something went wrong.");
+            return false;
         } finally {
             setLoading(false);
         }
     };
 
-    React.useEffect(() => {
-        window.lekhalySaveDraftBeforeLeave = onSave;
-        return () => {
-            if (window.lekhalySaveDraftBeforeLeave === onSave) delete window.lekhalySaveDraftBeforeLeave;
-        };
-    }, [onSave]);
+    useRegisterUnsavedChangesDraft(onSave);
 
     const onPost = async () => {
         if (orderMode) return saveOrder(true);
@@ -1380,7 +1408,8 @@ function PurchaseDocumentContent({ mode }: { mode: PurchaseDocumentMode }) {
         <div className="space-y-6" style={purchaseAccent[mode]} onPaste={isEditMode ? handlePaste : undefined}>
             <div className="rounded-[28px] border bg-white p-6 shadow-sm dark:border-zinc-800 dark:bg-zinc-950">
                 <PageHeader
-                    icon={ShoppingBag}
+                    headerClassName="mt-14"
+                    icon={orderMode ? Truck : ShoppingBag}
                     title={searchParams.get("id") ? `${isEditMode ? "Edit" : "View"} ${documentName}` : `Create New ${documentName}`}
                     description={
                         searchParams.get("id")
@@ -1568,20 +1597,20 @@ function PurchaseDocumentContent({ mode }: { mode: PurchaseDocumentMode }) {
                                         className="mt-2"
                                         buttonClassName={cn(
                                             "h-11 rounded-2xl bg-white dark:bg-zinc-900 border-slate-200 dark:border-zinc-700",
-                                            (!form.paymentMethodId && isEditMode) ? "pr-[80px]" : "pr-4"
+                                            isEditMode ? "pr-[160px]" : "pr-4"
                                         )}
                                         disabled={!isEditMode}
                                         onEnterNext={() => safeFocus(memoRef.current)}
                                         onAdd={() => setAddPaymentMethodOpen(true)}
                                     />
-                                    {!form.paymentMethodId && isEditMode && (
+                                    {isEditMode && (
                                         <Button
                                             type="button"
                                             onClick={() => setAddPaymentMethodOpen(true)}
                                             className="absolute right-2 top-[calc(50%+4px)] -translate-y-1/2 h-7 rounded-full px-3 text-[10px] bg-[rgb(var(--purchase-accent-600))] text-white border-none hover:bg-[rgb(var(--purchase-accent-700))] shadow-sm transition-all active:scale-95"
                                         >
                                             <Plus className="mr-1.5 h-3 w-3" />
-                                            New
+                                            Add Payment Method
                                         </Button>
                                     )}
                                 </div>
@@ -1660,7 +1689,7 @@ function PurchaseDocumentContent({ mode }: { mode: PurchaseDocumentMode }) {
                             buttonClassName="h-12 rounded-2xl bg-white dark:bg-slate-900 pr-[140px]"
                         />
 
-                        {!form.partyId && isEditMode && (
+                        {isEditMode && (
                             <Button
                                 type="button"
                                 onClick={() => setAddVendorOpen(true)}
@@ -1668,7 +1697,7 @@ function PurchaseDocumentContent({ mode }: { mode: PurchaseDocumentMode }) {
                                 disabled={!isEditMode}
                             >
                                 <Plus className="mr-2 h-3.5 w-3.5" />
-                                New Vendor
+                                Add Vendor
                             </Button>
                         )}
                         {parties.find((party) => party.id === form.partyId) && (() => {
@@ -1767,7 +1796,7 @@ function PurchaseDocumentContent({ mode }: { mode: PurchaseDocumentMode }) {
                                                             buttonClassName="h-11 rounded-2xl bg-white dark:bg-slate-900 pr-[100px]"
                                                             disabled={!isEditMode}
                                                         />
-                                                        {!line.itemId && isEditMode && (
+                                                        {isEditMode && (
                                                             <Button
                                                                 type="button"
                                                                 onClick={() => {
@@ -1778,7 +1807,7 @@ function PurchaseDocumentContent({ mode }: { mode: PurchaseDocumentMode }) {
                                                                 disabled={!isEditMode}
                                                             >
                                                                 <Plus className="mr-1 h-3 w-3" />
-                                                                Add item
+                                                                Add Item
                                                             </Button>
                                                         )}
                                                         {line.description && (
@@ -2364,6 +2393,7 @@ function PurchaseDocumentContent({ mode }: { mode: PurchaseDocumentMode }) {
 
                             <Button
                                 type="button"
+                                data-unsaved-ignore
                                 onClick={onPreview}
                                 className="flex-1 md:flex-none rounded-2xl h-12 px-6 font-bold text-xs uppercase tracking-widest transition-all active:scale-95 bg-[rgb(var(--purchase-accent-600))] text-white hover:bg-[rgb(var(--purchase-accent-700))] border-none shadow-md shadow-[rgb(var(--purchase-accent-500)/0.1)]"
                             >
@@ -2373,6 +2403,7 @@ function PurchaseDocumentContent({ mode }: { mode: PurchaseDocumentMode }) {
 
                             <Button
                                 type="button"
+                                data-unsaved-ignore
                                 onClick={onPrint}
                                 className="flex-1 md:flex-none rounded-2xl h-12 px-6 font-bold text-xs uppercase tracking-widest transition-all active:scale-95 bg-[rgb(var(--purchase-accent-600))] text-white hover:bg-[rgb(var(--purchase-accent-700))] border-none shadow-md shadow-[rgb(var(--purchase-accent-500)/0.1)]"
                             >

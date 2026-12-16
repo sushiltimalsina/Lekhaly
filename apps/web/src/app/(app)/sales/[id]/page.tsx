@@ -7,11 +7,13 @@ import PageHeader from "@/components/app/page-header";
 import StatusBadge, { DocStatus } from "@/components/app/status-badge";
 import { MoneyText } from "@/components/app/money";
 import ConfirmDialog from "@/components/app/confirm-dialog";
-import { deleteInvoiceDraft, getInvoice, postInvoice, voidInvoice } from "@/lib/api/invoices";
+import { deleteInvoiceDraft, getInvoice, listAllInvoices, postInvoice, voidInvoice } from "@/lib/api/invoices";
+import { getDraftVoucherNumbers, useVoucherDraftPrefixes } from "@/lib/voucher-draft-numbering";
 import { openTransactionPrint } from "@/lib/api/pdf";
 import { useDateFormat } from "@/lib/date-format";
 import { getDateDisplay, getDateLabel } from "@/lib/dates/display";
 import RegisterBackButton from "@/components/app/register-back-button";
+import TransactionDetailTabs, { type TransactionDetailTab } from "@/components/app/transaction-detail-tabs";
 import { ArrowLeft, Printer, MoreVertical, Trash2, CheckCircle2, Receipt, UserRound, Calendar, FileText, Download } from "lucide-react";
 import { Button } from "@lekhaly/ui";
 import { cn } from "@/lib/utils";
@@ -27,19 +29,34 @@ export default function SalesDetailPage() {
     const [actionLoading, setActionLoading] = React.useState(false);
     const [backHovered, setBackHovered] = React.useState(false);
     const [invoice, setInvoice] = React.useState<any>(null);
+    const [draftInvoices, setDraftInvoices] = React.useState<any[]>([]);
     const [error, setError] = React.useState<string | null>(null);
+    const draftPrefixes = useVoucherDraftPrefixes();
+    const draftNumbers = React.useMemo(
+        () => getDraftVoucherNumbers(draftInvoices.map((draft) => ({ ...draft, voucherType: "sales_invoice" })), draftPrefixes),
+        [draftInvoices, draftPrefixes]
+    );
 
     const [confirmPost, setConfirmPost] = React.useState(false);
     const [confirmVoid, setConfirmVoid] = React.useState(false);
+    const [activeTab, setActiveTab] = React.useState<TransactionDetailTab>("details");
     const [confirmDelete, setConfirmDelete] = React.useState(false);
 
     async function load() {
         if (!id) return;
         setLoading(true);
         setError(null);
+        setDraftInvoices([]);
         try {
             const res = await getInvoice(id);
             setInvoice(res);
+            if (String(res.status).trim().toLowerCase() === "draft") {
+                try {
+                    setDraftInvoices(await listAllInvoices({ type: "sales", status: "draft" }));
+                } catch (draftError) {
+                    setError(draftError instanceof Error ? `Unable to load draft numbering: ${draftError.message}` : "Unable to load draft numbering.");
+                }
+            }
         } catch (e: any) {
             setError(e?.message ?? "Failed to load invoice");
             setInvoice(null);
@@ -53,7 +70,9 @@ export default function SalesDetailPage() {
     }, [id]);
 
     const status: DocStatus = (invoice?.status ?? "draft") as DocStatus;
-    const invoiceNumber = invoice?.invoiceNumber || invoice?.invoiceNo || invoice?.voucher?.voucherNumber || "Invoice Draft";
+    const invoiceNumber = String(invoice?.status).trim().toLowerCase() === "draft"
+        ? draftNumbers.get(invoice?.id) || "Draft number unavailable"
+        : invoice?.invoiceNumber || invoice?.invoiceNo || invoice?.voucher?.voucherNumber || "—";
     const customerName = invoice?.partyName || invoice?.party?.name || invoice?.customer?.name || invoice?.customerName || invoice?.voucher?.party?.name || "—";
     const invoiceDate = getDateDisplay({ ad: invoice?.date, bs: invoice?.dateBs, format: dateFormat });
     const dueDate = getDateDisplay({ ad: invoice?.dueDate, bs: invoice?.dueDateBs, format: dateFormat });
@@ -81,7 +100,7 @@ export default function SalesDetailPage() {
     }
 
     async function onVoid() {
-        if (!id || status !== "draft") return;
+        if (!id || status !== "posted") return;
         setActionLoading(true);
         try {
             await voidInvoice(id);
@@ -178,12 +197,14 @@ export default function SalesDetailPage() {
                                 Post Invoice
                             </Button>
                         )}
+                        {status === "posted" && <Button variant="outline" onClick={() => setConfirmVoid(true)} disabled={actionLoading} className="rounded-full border-red-300 bg-red-50 text-red-700 hover:bg-red-100 dark:border-red-900/50 dark:bg-red-950/20 dark:text-red-300"><Trash2 className="mr-2 h-4 w-4" /> Void Invoice</Button>}
                         <Button variant="ghost" size="icon" className="h-10 w-10 rounded-full border border-transparent hover:border-slate-200 dark:hover:border-slate-800">
                             <MoreVertical className="h-5 w-5" />
                         </Button>
                     </div>
                 </div>
 
+                <TransactionDetailTabs active={activeTab} onChange={setActiveTab} detailsLabel="Invoice Details" ledgerLines={invoice?.voucher?.lines ?? []} createdAt={invoice?.createdAt} status={status} />
                 {error ? (
                     <div className="mb-6 rounded-xl border border-red-600/30 bg-red-600/10 px-4 py-3 text-sm text-red-700 animate-in fade-in slide-in-from-top-2">
                         {error}
@@ -431,6 +452,18 @@ export default function SalesDetailPage() {
                     variant="danger"
                     onConfirm={onDeleteDraft}
                     onCancel={() => setConfirmDelete(false)}
+                    loading={actionLoading}
+                />
+            )}
+            {status === "posted" && (
+                <ConfirmDialog
+                    open={confirmVoid}
+                    title="Void Invoice?"
+                    description="Voiding creates a numbered reversal for the invoice accounting and inventory impact, then marks the invoice void."
+                    confirmText="Void Invoice"
+                    variant="danger"
+                    onConfirm={onVoid}
+                    onCancel={() => setConfirmVoid(false)}
                     loading={actionLoading}
                 />
             )}

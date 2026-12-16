@@ -9,6 +9,7 @@ import { Input } from "@lekhaly/ui";
 import { Button } from "@lekhaly/ui";
 import { MoneyText } from "@/components/app/money";
 import { cn } from "@/lib/utils";
+import { navigateWithUnsavedChangesGuard, useRegisterSaveDraftBeforeLeave } from "@/components/app/unsaved-changes";
 import { createVoucherDraft, updateVoucherDraft, postVoucher, listVouchers, getVoucher, type VoucherRecord } from "@/lib/api/vouchers";
 import { isOfflineQueuedResponse } from "@/lib/api/client";
 import { listAccounts, type AccountRecord } from "@/lib/api/accounts";
@@ -20,6 +21,7 @@ import {
     Check,
     AlertCircle,
     History,
+    BookOpen,
     FileText,
     ArrowLeft,
     ArrowRightCircle,
@@ -65,17 +67,16 @@ function JournalsBackButton({ navigate }: { navigate: ReturnType<typeof useNavig
   }, []);
 
   const handleBack = () => {
-    if (typeof window !== "undefined" && window.history.length > 1) {
-      navigate(-1);
-    } else {
-      navigate("/journals");
-    }
+    navigateWithUnsavedChangesGuard(() => {
+      if (typeof window !== "undefined" && window.history.length > 1) navigate(-1);
+      else navigate("/journals");
+    });
   };
 
   return (
     <div
       ref={ref}
-      className="relative -mt-3.5 mb-14 inline-flex"
+      className={cn("relative inline-flex self-start transition-[margin] duration-200 ease-out", open ? "mb-14" : "mb-0")}
       onMouseEnter={() => setOpen(true)}
       onMouseLeave={() => setOpen(false)}
     >
@@ -97,7 +98,7 @@ function JournalsBackButton({ navigate }: { navigate: ReturnType<typeof useNavig
         <div className="overflow-hidden rounded-2xl border border-slate-200/90 bg-white p-1 shadow-2xl shadow-slate-900/10 dark:border-zinc-800 dark:bg-zinc-900">
           <button
             type="button"
-            onClick={() => { setOpen(false); navigate("/journals"); }}
+            onClick={() => { setOpen(false); navigateWithUnsavedChangesGuard(() => navigate("/journals")); }}
             className="flex w-full items-center gap-2.5 rounded-xl px-3.5 py-2 text-left text-xs font-bold text-slate-700 transition-colors hover:bg-indigo-50 hover:text-indigo-700 dark:text-slate-200 dark:hover:bg-indigo-950/40 dark:hover:text-indigo-400"
           >
             <FileText className="h-4 w-4 shrink-0 text-indigo-600 dark:text-indigo-400" />
@@ -216,14 +217,8 @@ export default function JournalCreatePage() {
             category: a.type,
                 balance: (a as any).closingBalance ?? (a as any).balance ?? 0
             }));
-        const pts = parties.map(p => ({
-            id: p.id,
-            name: p.name,
-            type: "party" as const,
-            category: p.type
-        }));
-        return [...accs, ...pts];
-    }, [accounts, parties]);
+        return accs;
+    }, [accounts]);
 
     const totals = React.useMemo(() => {
         const dr = lines.filter(l => l.type === "dr").reduce((sum, l) => sum + (parseFloat(l.amount) || 0), 0);
@@ -237,6 +232,7 @@ export default function JournalCreatePage() {
     }, [lines]);
 
     const addLine = () => {
+        window.lekhalyUnsavedChanges?.markDirty();
         const lastType = lines[lines.length - 1]?.type === "dr" ? "cr" : "dr";
         const newIdx = lines.length;
         setLines([...lines, { id: Math.random().toString(), type: lastType, accountId: "", partyId: "", description: "", amount: "" }]);
@@ -245,14 +241,16 @@ export default function JournalCreatePage() {
 
     const removeLine = (id: string) => {
         if (lines.length <= 2) return;
+        window.lekhalyUnsavedChanges?.markDirty();
         setLines(lines.filter(l => l.id !== id));
     };
 
     const updateLine = (id: string, updates: Partial<JournalLine>) => {
+        window.lekhalyUnsavedChanges?.markDirty();
         setLines(lines.map(l => l.id === id ? { ...l, ...updates } : l));
     };
 
-    const buildPayload = () => ({
+    const buildPayload = (allowIncompleteDraft = false) => ({
         voucherType: "journal" as const,
         voucherDate: form.date.ad,
         voucherDateBs: form.date.bs,
@@ -260,46 +258,50 @@ export default function JournalCreatePage() {
         additionalNote: form.additionalNote,
         referenceNo: form.referenceNo,
         lines: lines
-            .filter(l => (l.accountId || l.partyId) && parseFloat(l.amount))
-            .map(l => ({
-                accountId: l.accountId || resolveAccountIdForParty(l.partyId || ""),
-                partyId: l.partyId || undefined,
-                description: l.description,
-                debit: l.type === "dr" ? parseFloat(l.amount) : 0,
-                credit: l.type === "cr" ? parseFloat(l.amount) : 0,
-            }))
+            .filter(l => allowIncompleteDraft
+                ? Boolean(l.accountId || l.partyId || l.description || l.amount.trim())
+                : Boolean((l.accountId || l.partyId) && parseFloat(l.amount)))
+            .map(l => {
+                const accountId = l.accountId || resolveAccountIdForParty(l.partyId || "");
+                const amount = l.amount.trim() && Number.isFinite(Number(l.amount)) ? Number(l.amount) : undefined;
+                return {
+                    ...(accountId ? { accountId } : {}),
+                    ...(l.partyId ? { partyId: l.partyId } : {}),
+                    ...(l.description ? { description: l.description } : {}),
+                    ...(amount != null ? { debit: l.type === "dr" ? amount : 0, credit: l.type === "cr" ? amount : 0 } : {}),
+                };
+            })
     });
 
-    const onSave = async () => {
-        if (!totals.balanced) {
-            setError("Journal must be balanced and total must be greater than zero.");
-            return;
-        }
-
+    const onSave = async (): Promise<boolean> => {
         setLoading(true);
         setError(null);
         setSuccess(null);
         try {
             let res: any;
             if (id) {
-                res = await updateVoucherDraft(id, buildPayload());
+                res = await updateVoucherDraft(id, buildPayload(true) as any);
             } else {
-                res = await createVoucherDraft(buildPayload());
+                res = await createVoucherDraft(buildPayload(true) as any);
             }
 
             if (isOfflineQueuedResponse(res)) {
                 setError(res.message);
-                return;
+                return false;
             }
             const savedId = id ?? res?.id ?? res?.voucherId ?? res?.data?.id;
             setSuccess("Draft saved.");
             if (!id && savedId) navigate(`/journals/create?id=${savedId}`, { replace: true });
+            window.lekhalyUnsavedChanges?.clear();
+            return true;
         } catch (e: any) {
             setError(e?.message ?? "Failed to save journal");
+            return false;
         } finally {
             setLoading(false);
         }
     };
+    useRegisterSaveDraftBeforeLeave(onSave);
 
     const onPost = async () => {
         if (!totals.balanced) { setError("Journal must be balanced before posting."); return; }
@@ -361,7 +363,7 @@ export default function JournalCreatePage() {
                 <div className="flex items-center justify-between">
                     <div className="flex items-center gap-4">
                         <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-indigo-600 text-white shadow-xl shadow-indigo-500/20">
-                            <FileText className="h-6 w-6" />
+                            <BookOpen className="h-6 w-6" />
                         </div>
                         <div>
                             <h1 className="text-2xl font-bold italic tracking-tight text-slate-900 dark:text-slate-100 italic">Journal Voucher</h1>
@@ -369,6 +371,7 @@ export default function JournalCreatePage() {
                         </div>
                     </div>
                     <div className="flex items-center gap-3">
+                        <Button variant="outline" size="sm" onClick={onPrint} className="rounded-xl border-indigo-300 text-indigo-600 hover:bg-indigo-50 dark:border-indigo-800 dark:text-indigo-400 h-9 px-4 gap-2"><Printer className="h-4 w-4" /> Print</Button>
                         <Button
                             variant="outline"
                             size="sm"
@@ -382,7 +385,7 @@ export default function JournalCreatePage() {
                             Recent
                         </Button>
                         <div className="w-px h-6 bg-slate-200 mx-1" />
-                        <Button variant="outline" size="sm" onClick={() => navigate(-1)} className="rounded-xl border-slate-200 h-9">
+                        <Button variant="outline" size="sm" onClick={() => navigateWithUnsavedChangesGuard(() => navigate(-1))} className="rounded-xl border-slate-200 h-9">
                             Cancel
                         </Button>
                     </div>
@@ -406,7 +409,7 @@ export default function JournalCreatePage() {
                         {/* Header Info Panel */}
                         <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm dark:border-slate-800 dark:bg-slate-900/50 backdrop-blur-sm">
                             <div className="flex flex-wrap gap-12">
-                                <div className="w-[280px]">
+                                <div className="order-3 ml-auto w-[280px]">
                                     <DualDateInput
                                         ref={dateRef}
                                         label="Voucher Date"
@@ -419,7 +422,7 @@ export default function JournalCreatePage() {
                                         Press <kbd className="px-1 py-0.5 rounded bg-slate-100 dark:bg-slate-800 border text-[8px] not-italic font-sans">Enter</kbd> for today
                                     </div>
                                 </div>
-                                <div className="w-[180px] space-y-2">
+                                <div className="order-1 w-[180px] space-y-2">
                                     <label className="text-[10px] font-black uppercase tracking-[0.15em] text-slate-400 dark:text-slate-500">Vch No.</label>
                                     <Input
                                         value={form.voucherNo === "NEW" ? nextJournalPreview : form.voucherNo}
@@ -427,7 +430,7 @@ export default function JournalCreatePage() {
                                         className="h-10 rounded-xl bg-slate-50 border-slate-200 font-mono font-bold text-indigo-600 dark:bg-slate-950 dark:border-slate-800 dark:text-indigo-400 text-center"
                                     />
                                 </div>
-                                <div className="w-[220px] space-y-2">
+                                <div className="order-2 w-[220px] space-y-2">
                                     <label className="text-[10px] font-black uppercase tracking-[0.15em] text-slate-400 dark:text-slate-500">Reference No.</label>
                                     <Input
                                         ref={referenceNoRef}
@@ -457,7 +460,7 @@ export default function JournalCreatePage() {
                                         <tr className="border-b border-slate-100 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-900/40">
                                             <th className="px-6 py-4 text-[10px] font-black uppercase tracking-wider text-slate-400 w-[60px]">#</th>
                                             <th className="px-2 py-4 text-[10px] font-black uppercase tracking-wider text-slate-400 w-[80px]">D/C</th>
-                                            <th className="px-2 py-4 text-[10px] font-black uppercase tracking-wider text-slate-400 w-[400px]">Account/Party Detail</th>
+                                            <th className="px-2 py-4 text-[10px] font-black uppercase tracking-wider text-slate-400 w-[400px]">Account Detail</th>
                                             <th className="px-2 py-4 text-[10px] font-black uppercase tracking-wider text-slate-400 w-[180px]">Debit (To)</th>
                                             <th className="px-2 py-4 text-[10px] font-black uppercase tracking-wider text-slate-400 w-[180px]">Credit (From)</th>
                                             <th className="px-2 py-4 text-[10px] font-black uppercase tracking-wider text-slate-400">Short Note</th>
@@ -495,7 +498,7 @@ export default function JournalCreatePage() {
                                                         className={cn(
                                                             "w-full h-9 rounded-lg text-[10px] font-black transition-all transform active:scale-90 flex items-center justify-center border-2 outline-none focus:ring-2 focus:ring-offset-1",
                                                             line.type === "dr"
-                                                                ? "bg-blue-600 border-blue-500 text-white shadow-sm focus:ring-blue-500"
+                                                                ? "bg-emerald-600 border-emerald-500 text-white shadow-sm focus:ring-emerald-500"
                                                                 : "bg-rose-600 border-rose-500 text-white shadow-sm focus:ring-rose-500"
                                                         )}
                                                     >
@@ -555,7 +558,7 @@ export default function JournalCreatePage() {
                                                         className={cn(
                                                             "h-9 rounded-xl text-right font-black transition-all border-2",
                                                             line.type === "dr"
-                                                                ? "bg-white border-blue-100 focus:border-blue-500 dark:bg-slate-950 dark:border-blue-900/30"
+                                                                ? "bg-white border-emerald-100 focus:border-emerald-500 dark:bg-slate-950 dark:border-emerald-900/30"
                                                                 : "bg-slate-50/50 border-transparent text-transparent dark:bg-slate-900/50"
                                                         )}
                                                     />
@@ -638,7 +641,7 @@ export default function JournalCreatePage() {
                                                             safeFocus(memoRef.current);
                                                         }
                                                     }}
-                                                    className="h-10 rounded-xl border-dashed border-indigo-200 text-indigo-500 hover:text-white hover:bg-indigo-600 hover:border-indigo-600 dark:border-indigo-900/50 transition-all font-bold px-6"
+                                                    className="h-10 rounded-xl border-dashed border-amber-300 text-amber-600 hover:text-white hover:bg-amber-500 hover:border-amber-500 dark:border-amber-900/50 transition-all font-bold px-6"
                                                 >
                                                     <Plus className="mr-2 h-4 w-4" />
                                                     Add New Row
@@ -684,7 +687,7 @@ export default function JournalCreatePage() {
                     <div className="flex flex-wrap items-center gap-8">
                         <div className="flex flex-col">
                             <span className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-1">Total Debit</span>
-                            <div className="text-xl font-black text-blue-600 dark:text-blue-400">
+                            <div className="text-xl font-black text-emerald-600 dark:text-emerald-400">
                                 <MoneyText value={totals.dr} />
                             </div>
                         </div>
@@ -744,14 +747,6 @@ export default function JournalCreatePage() {
                             <Send className="mr-2 h-4 w-4" />
                             {sending ? "Posting..." : "Post Journal"}
                         </Button>
-                        <Button
-                            variant="outline"
-                            onClick={onPrint}
-                            className="flex-1 md:flex-none rounded-2xl h-12 px-6 font-bold text-xs uppercase tracking-widest border-2 hover:bg-slate-50 dark:hover:bg-slate-800 transition-all active:scale-95"
-                        >
-                            <Printer className="mr-2 h-4 w-4" />
-                            Print
-                        </Button>
                     </div>
                 </div>
             </div>
@@ -785,18 +780,19 @@ export default function JournalCreatePage() {
                                 <p className="text-[10px] font-black uppercase tracking-widest">No entries yet</p>
                             </div>
                         ) : (
-                            recentVouchers.map((v) => (
-                                <div key={v.id} onClick={() => navigate(`/vouchers/${v.id}`)} className="p-5 rounded-3xl border border-white bg-white shadow-sm hover:border-indigo-200 hover:shadow-xl hover:-translate-y-1 cursor-pointer transition-all duration-300 dark:bg-slate-800/50 dark:border-slate-700/50 dark:hover:border-indigo-500/50 dark:hover:bg-slate-800 group">
+                            recentVouchers.map((v: any) => (
+                                <div key={v.id} onClick={() => navigateWithUnsavedChangesGuard(() => navigate(`/vouchers/view/${v.id}`))} className="p-5 rounded-3xl border border-white bg-white shadow-sm hover:border-indigo-200 hover:shadow-xl hover:-translate-y-1 cursor-pointer transition-all duration-300 dark:bg-slate-800/50 dark:border-slate-700/50 dark:hover:border-indigo-500/50 dark:hover:bg-slate-800 group">
                                     <div className="flex justify-between items-start mb-3">
                                         <div className="flex flex-col">
-                                            <span className="text-[10px] font-black text-indigo-600 bg-indigo-50 dark:bg-indigo-900/40 px-2.5 py-1 rounded-lg w-max mb-2 uppercase tracking-tight">#{v.voucherNo}</span>
-                                            <span className="text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-tighter">{v.voucherDateBs}</span>
+                                            <span className="text-[10px] font-black text-indigo-600 bg-indigo-50 dark:bg-indigo-900/40 px-2.5 py-1 rounded-lg w-max mb-2 uppercase tracking-tight">#{v.voucherNumber || v.voucherNo || "DRAFT"}</span>
+                                            <span className="text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-tighter">{v.voucherDateBs || v.voucherDate}</span>
+                                            <span className="text-[10px] font-semibold text-slate-500 dark:text-slate-400 mt-1">{v.lines?.find((line: any) => line.party?.name)?.party?.name || v.lines?.find((line: any) => line.partyName)?.partyName || v.party?.name || v.partyName || v.lines?.[0]?.account?.name || "No account selected"}</span>
                                         </div>
                                         <div className="text-sm font-black text-slate-900 dark:text-slate-100">
-                                            <MoneyText value={v.amount} />
+                                            <MoneyText value={v.amount || v.lines?.reduce((sum: number, line: any) => sum + Number(line.debit || 0), 0) || 0} />
                                         </div>
                                     </div>
-                                    <div className="text-[11px] text-slate-500 dark:text-slate-400 line-clamp-2 italic border-t border-slate-50/50 dark:border-slate-700 pt-3">{v.memo || "No description provided"}</div>
+                                    <div className="text-[11px] text-slate-500 dark:text-slate-400 line-clamp-2 italic border-t border-slate-50/50 dark:border-slate-700 pt-3">{v.memo || v.additionalNote || "No description provided"}</div>
                                 </div>
                             ))
                         )}

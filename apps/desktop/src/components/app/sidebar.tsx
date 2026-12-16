@@ -7,7 +7,6 @@ import { cn } from "@/lib/utils";
 import {
   LayoutDashboard,
   FileText,
-  Gavel,
   BookOpen,
   Users,
   Building2,
@@ -22,21 +21,24 @@ import {
   List,
   Eye,
   CreditCard,
-  RefreshCcw,
   ScrollText,
   Landmark,
   Percent,
   BarChart,
-  ArrowUpRight,
   ArrowDownRight,
   Scale,
-  ShoppingCart,
+  TrendingUp,
   ClipboardList,
   KeyRoundIcon,
   ArrowRightLeft,
   ArrowDownToLine,
   Hammer
   ,
+  ShoppingBag,
+  ClipboardCheck,
+  Truck,
+  RotateCcw,
+  PackageMinus,
   ShieldCheck,
   AlertTriangle
 } from "lucide-react";
@@ -64,33 +66,33 @@ const navData: NavItem[] = [
     children: [
       {
         label: "Sales",
-        icon: FileText,
+        icon: TrendingUp,
         children: [
-          { label: "Add (Create)", href: "/sales/create", icon: Plus },
+          { label: "Add (Create)", href: "/sales/create", icon: TrendingUp },
           { label: "List", href: "/sales", icon: List },
         ]
       },
       {
         label: "Purchase",
-        icon: Building2,
+        icon: ShoppingBag,
         children: [
-          { label: "Add (Create)", href: "/purchase/create", icon: Plus },
+          { label: "Add (Create)", href: "/purchase/create", icon: ShoppingBag },
           { label: "List", href: "/purchase", icon: List },
         ]
       },
       {
         label: "Sales Return",
-        icon: RefreshCcw,
+        icon: RotateCcw,
         children: [
-          { label: "Add (Create)", href: "/sales-return/create", icon: Plus },
+          { label: "Add (Create)", href: "/sales-return/create", icon: RotateCcw },
           { label: "List", href: "/sales-return", icon: List },
         ]
       },
       {
         label: "Purchase Return",
-        icon: RefreshCcw,
+        icon: PackageMinus,
         children: [
-          { label: "Add (Create)", href: "/purchase-return/create", icon: Plus },
+          { label: "Add (Create)", href: "/purchase-return/create", icon: PackageMinus },
           { label: "List", href: "/purchase-return", icon: List },
         ]
       },
@@ -123,28 +125,33 @@ const navData: NavItem[] = [
         icon: ArrowRightLeft,
         children: [
           { label: "Add (Create)", href: "/contras/create", icon: Plus },
-          { label: "List", href: "/vouchers?type=contra", icon: List },
+          { label: "List", href: "/contras", icon: List },
         ]
+      },
+      {
+        label: "See All Vouchers",
+        href: "/vouchers",
+        icon: List
       }
     ]
   },
   {
     label: "Orders",
-    icon: Gavel,
+    icon: Hammer,
     children: [
       {
         label: "Sales Order",
-        icon: FileText,
+        icon: ClipboardCheck,
         children: [
-          { label: "Add (Create)", href: "/sales-orders/create", icon: Plus },
+          { label: "Add (Create)", href: "/sales-orders/create", icon: ClipboardCheck },
           { label: "List", href: "/sales-orders", icon: List },
         ]
       },
       {
         label: "Purchase Order",
-        icon: Building2,
+        icon: Truck,
         children: [
-          { label: "Add (Create)", href: "/purchase-orders/create", icon: Plus },
+          { label: "Add (Create)", href: "/purchase-orders/create", icon: Truck },
           { label: "List", href: "/purchase-orders", icon: List },
         ]
       }
@@ -152,9 +159,9 @@ const navData: NavItem[] = [
   },
   {
     label: "Quotations",
-    icon: ClipboardList,
+    icon: FileText,
     children: [
-      { label: "Add (Create)", href: "/quotations/create", icon: Plus },
+      { label: "Add (Create)", href: "/quotations/create", icon: FileText },
       { label: "List", href: "/quotations", icon: List },
     ]
   },
@@ -258,6 +265,21 @@ function filterInventoryNav(items: NavItem[], features: InventoryFeatureSet): Na
 interface SidebarProps extends React.HTMLAttributes<HTMLDivElement> {
   onNavigate?: () => void;
 }
+
+const navHrefs: string[] = [];
+const collectNavHrefs = (items: NavItem[]) => {
+  for (const item of items) {
+    if (item.href) navHrefs.push(item.href);
+    if (item.children) collectNavHrefs(item.children);
+  }
+};
+collectNavHrefs(navData);
+
+const getActiveNavHref = (pathname: string) =>
+  navHrefs.reduce<string | undefined>((activeHref, href) => {
+    const matches = pathname === href || pathname.startsWith(`${href}/`);
+    return matches && (!activeHref || href.length > activeHref.length) ? href : activeHref;
+  }, undefined);
 
 export default function Sidebar({ className, onNavigate }: SidebarProps) {
   const t = useTranslation();
@@ -376,21 +398,22 @@ function NavItemNode({
   const [isOpen, setIsOpen] = React.useState(false);
 
   // Check if any child is active to auto-expand
+  const activeHref = React.useMemo(() => getActiveNavHref(pathname), [pathname]);
   const hasActiveChild = React.useMemo(() => {
     const check = (node: NavItem): boolean => {
-      if (node.href && (pathname === node.href || pathname?.startsWith(node.href + "/"))) return true;
+      if (node.href && activeHref === node.href) return true;
       if (node.children) return node.children.some(check);
       return false;
     };
     return check(item);
-  }, [pathname, item]);
+  }, [activeHref, item]);
 
   React.useEffect(() => {
     if (!resetSignal) return;
     setIsOpen(false);
   }, [resetSignal]);
 
-  const isActive = item.href ? (pathname === item.href || pathname?.startsWith(item.href + "/")) : false;
+  const isActive = item.href ? activeHref === item.href : false;
   const isChildActive = hasActiveChild && !isActive;
   const Icon = item.icon;
   const hasChildren = item.children && item.children.length > 0;

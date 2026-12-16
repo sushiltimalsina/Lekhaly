@@ -118,8 +118,8 @@ type InvoiceDraftInput = {
   receivableAccountId: string;
   originalInvoiceId?: string;
   returnReason?: string;
-  returnStockMode?: "financial_only";
-  items: Array<{ itemId: string; description: string; qty: number; rate: number; taxCodeIds?: string[]; originalLineId?: string }>;
+  returnStockMode?: "financial_only" | "physical";
+  items: Array<{ itemId: string; description: string; qty: number; rate: number; taxCodeIds?: string[]; originalLineId?: string; warehouseId?: string; serialNumbers?: string[] }>;
   sundries?: Array<{ billSundryId: string; name: string; type: "less"; amount: number }>;
   memo?: string;
   additionalNote?: string;
@@ -156,6 +156,20 @@ async function listMobileAccounts(type: "asset" | "liability", token: string) {
     const page = await api<MobileAdvanceAccount[]>(`/accounts?type=${type}&isActive=true&skip=${skip}&take=100`, {}, token);
     accounts.push(...page);
     if (page.length < 100) return accounts;
+  }
+}
+async function listAllQuotations(token: string): Promise<RecordRow[]> {
+  const quotations: RecordRow[] = [];
+  const take = 200;
+  let skip = 0;
+  while (true) {
+    const result = await api<any>(`/quotations?take=${take}&skip=${skip}`, {}, token);
+    const pageRows = Array.isArray(result) ? result : result?.data ?? result?.items;
+    if (!Array.isArray(pageRows)) throw new Error("Quotation list response was invalid.");
+    quotations.push(...pageRows);
+    const total = Number(result?.meta?.total);
+    if (pageRows.length === 0 || (Number.isFinite(total) && quotations.length >= total) || pageRows.length < take) return quotations;
+    skip += pageRows.length;
   }
 }
 function bsDateForAd(value: string) {
@@ -248,6 +262,7 @@ export default function App() {
   const [selectedRecord, setSelectedRecord] = useState<RecordRow | null>(null);
   const [selectedCustomer, setSelectedCustomer] = useState<RecordRow | null>(null);
   const [advanceParty, setAdvanceParty] = useState<RecordRow | null>(null);
+  const [settlementSource, setSettlementSource] = useState<RecordRow | null>(null);
   const [openingBalanceParty, setOpeningBalanceParty] = useState<RecordRow | null>(null);
   const [partyDirectoryOpen, setPartyDirectoryOpen] = useState(false);
   const [reportInitialPartyId, setReportInitialPartyId] = useState("");
@@ -680,7 +695,7 @@ export default function App() {
         api<any>("/invoices?type=sales&take=200&skip=0", {}, token),
         api<any>("/vouchers?voucherType=purchase&take=100", {}, token),
         api<any>("/vouchers?take=100", {}, token),
-        api<any>("/quotations?take=100", {}, token),
+        listAllQuotations(token),
         api<any>("/sales-orders?take=100", {}, token),
         api<any>("/purchase-orders?take=100", {}, token)
       ]);
@@ -819,8 +834,8 @@ export default function App() {
     if (report === "party-aging") {
       params.set("asOf", to || localIsoDate());
     } else if (report !== "stock-valuation") {
-      if (from) params.set("from", `${from}T00:00:00.000Z`);
-      if (to) params.set("to", `${to}T23:59:59.999Z`);
+      if (from) params.set("from", report === "profit-loss" ? from : `${from}T00:00:00.000Z`);
+      if (to) params.set("to", report === "profit-loss" ? to : `${to}T23:59:59.999Z`);
     }
     if (report === "ledger") {
       if (filters?.partyId) params.set("partyId", filters.partyId);
@@ -862,8 +877,8 @@ export default function App() {
           }, token)).stepUpToken
         : token;
       const request: Record<string, string> = { report, format: "pdf" };
-      if (from) request.from = `${from}T00:00:00.000Z`;
-      if (to) request.to = `${to}T23:59:59.999Z`;
+      if (from) request.from = report === "profit-loss" ? from : `${from}T00:00:00.000Z`;
+      if (to) request.to = report === "profit-loss" ? to : `${to}T23:59:59.999Z`;
       if (filters?.partyId) request.partyId = filters.partyId;
       if (filters?.accountId) request.accountId = filters.accountId;
       const stockParams = new URLSearchParams();
@@ -875,11 +890,17 @@ export default function App() {
         method: "POST",
         body: report === "stock-summary" ? undefined : JSON.stringify(request)
       }, reportToken);
-      const html = report === "stock-summary"
-        ? buildStockReportHtml(company?.name || "Lekhaly", Array.isArray(result) ? result : result?.items || [], selectedWarehouseId ? warehouses.find((row) => row.id === selectedWarehouseId)?.name : undefined)
-        : buildReportHtml(report, result.data, company?.name || "Lekhaly", result.generatedAt, result.period);
-      const file = await Print.printToFileAsync({ html });
-      const fileUri = file.uri;
+      let fileUri: string;
+      if (report === "profit-loss" && typeof result.contentBase64 === "string" &&
+          result.contentBase64.startsWith("JVBERi0") && FileSystem.cacheDirectory) {
+        fileUri = `${FileSystem.cacheDirectory}profit-loss-${Date.now()}.pdf`;
+        await FileSystem.writeAsStringAsync(fileUri, result.contentBase64, { encoding: FileSystem.EncodingType.Base64 });
+      } else {
+        const html = report === "stock-summary"
+          ? buildStockReportHtml(company?.name || "Lekhaly", Array.isArray(result) ? result : result?.items || [], selectedWarehouseId ? warehouses.find((row) => row.id === selectedWarehouseId)?.name : undefined)
+          : buildReportHtml(report, result.data, company?.name || "Lekhaly", result.generatedAt, result.period);
+        fileUri = (await Print.printToFileAsync({ html })).uri;
+      }
       if (action === "share") {
         if (!await Sharing.isAvailableAsync()) throw new Error("Sharing is not available on this device.");
         await Sharing.shareAsync(fileUri, { mimeType: "application/pdf", dialogTitle: `Share ${reportTitle(report)} PDF`, UTI: "com.adobe.pdf" });
@@ -1507,6 +1528,19 @@ export default function App() {
     setAdvanceParty(party);
   };
 
+  const openSettlementAllocation = (source: RecordRow) => {
+    if (!hasPermission("voucher.preview") || !hasPermission("voucher.post")) {
+      Alert.alert("Permission required", "Your role needs voucher preview and posting permissions to allocate settlements.");
+      return;
+    }
+    if (!isOnline || !token) {
+      Alert.alert("Connection required", "Settlement allocation requires a live connection to verify outstanding balances.");
+      return;
+    }
+    setSelectedCustomer(null);
+    setSettlementSource(source);
+  };
+
   const openPartyOpeningBalance = (party: RecordRow) => {
     if (!hasPermission("masters.write")) {
       Alert.alert("Permission required", "Your role does not allow creating or managing party opening balances.");
@@ -1837,11 +1871,12 @@ export default function App() {
         onStockTransfer={() => { setActionOpen(false); setInventoryAction("transfer"); }} />
       {saleDocumentType === "sales_return" && saleOpen && token
         ? <SalesReturnSheet token={token} saving={savingSale} calendar={preferences.calendar} language={preferences.language}
-          devanagariDigits={preferences.devanagariDigits} onClose={() => setSaleOpen(false)} onSave={createSaleDraft} />
+          devanagariDigits={preferences.devanagariDigits} warehouses={warehouses} onClose={() => setSaleOpen(false)} onSave={createSaleDraft} />
         : <SaleSheet visible={saleOpen} documentType="sales" calendar={preferences.calendar} language={preferences.language} devanagariDigits={preferences.devanagariDigits} palette={{ ...C }}
           onClose={() => setSaleOpen(false)} catalog={saleCatalog} parties={partyList} items={itemList} online={isOnline} saving={savingSale} onSave={createSaleDraft} />}
       {purchaseReturnOpen && token && <PurchaseReturnSheet token={token} saving={savingTransaction}
         calendar={preferences.calendar} language={preferences.language} devanagariDigits={preferences.devanagariDigits}
+        warehouses={warehouses}
         onClose={() => setPurchaseReturnOpen(false)} onSave={savePurchaseReturn} />}
       <TransactionSheet visible={transactionOpen} onClose={() => setTransactionOpen(false)} kind={transactionKind}
         calendar={preferences.calendar} language={preferences.language} devanagariDigits={preferences.devanagariDigits} palette={{ ...C }} catalog={saleCatalog} parties={partyList} online={isOnline} saving={savingTransaction}
@@ -1867,8 +1902,12 @@ export default function App() {
         onClose={() => setSelectedCustomer(null)} onOpenInvoice={openInvoice}
         onLedger={() => { const party = selectedCustomer; setSelectedCustomer(null); void openPartyLedger(party); }}
         onAdvanceApplications={() => openPartyAdvanceApplications(selectedCustomer)}
+        onAllocateSettlement={openSettlementAllocation}
         onOpeningBalance={() => openPartyOpeningBalance(selectedCustomer)}
-        canManageOpeningBalance={hasPermission("masters.write")} />}
+        canManageOpeningBalance={hasPermission("masters.write")} canAllocateSettlements={hasPermission("voucher.preview") && hasPermission("voucher.post")} />}
+      {settlementSource && token && <SettlementAllocationSheet source={settlementSource} token={token}
+        baseCurrency={String(company?.baseCurrency || company?.currency || "").toUpperCase()}
+        onClose={() => setSettlementSource(null)} />}
       {advanceParty && token && <AdvanceApplicationsSheet party={advanceParty} token={token}
         online={isOnline} canPost={hasPermission("voucher.post")} canPreview={hasPermission("voucher.preview")}
         baseCurrency={String(company?.baseCurrency || company?.currency || "").toUpperCase()}
@@ -2704,10 +2743,7 @@ function ReportsSheet({ calendar, language, devanagariDigits, palette, online, c
       value: `Taxable ${money(row.taxableAmount)} · VAT ${money(row.vatAmount)}`
     }));
     if (report === "trial-balance") return (previewData.rows || []).map((row: RecordRow) => ({ section: "", name: `${row.accountCode || ""} ${row.accountName || ""}`.trim(), value: `${money(row.debit)} / ${money(row.credit)}` }));
-    if (report === "profit-loss") return [
-      ...(previewData.income || []).map((row: RecordRow) => ({ section: "Income", name: row.label, value: money(row.amount) })),
-      ...(previewData.expense || []).map((row: RecordRow) => ({ section: "Expense", name: row.label, value: money(row.amount) })),
-    ];
+    if (report === "profit-loss") return profitLossPreviewRows(previewData);
     if (report === "party-aging") return (previewData.rows || []).flatMap((row: RecordRow) => {
       const buckets = [
         ["Current", "current"],
@@ -3105,12 +3141,13 @@ function InventoryMovementSheet({ visible, kind, calendar, language, devanagariD
   </ScrollView></View></KeyboardAvoidingView></View></Modal>;
 }
 
-function SalesReturnSheet({ token, saving, calendar, language, devanagariDigits, onClose, onSave }: {
+function SalesReturnSheet({ token, saving, calendar, language, devanagariDigits, warehouses, onClose, onSave }: {
   token: string;
   saving: boolean;
   calendar: AppPreferences["calendar"];
   language: AppPreferences["language"];
   devanagariDigits: boolean;
+  warehouses: RecordRow[];
   onClose: () => void;
   onSave: (draft: InvoiceDraftInput) => void;
 }) {
@@ -3118,6 +3155,9 @@ function SalesReturnSheet({ token, saving, calendar, language, devanagariDigits,
   const [options, setOptions] = useState<RecordRow[]>([]);
   const [invoice, setInvoice] = useState<RecordRow | null>(null);
   const [quantities, setQuantities] = useState<Record<string, string>>({});
+  const [warehouseIds, setWarehouseIds] = useState<Record<string, string>>({});
+  const [selectedSerials, setSelectedSerials] = useState<Record<string, string[]>>({});
+  const [mode, setMode] = useState<"financial_only" | "physical">("financial_only");
   const [reason, setReason] = useState("");
   const [date, setDate] = useState(localIsoDate());
   const [error, setError] = useState("");
@@ -3139,7 +3179,7 @@ function SalesReturnSheet({ token, saving, calendar, language, devanagariDigits,
     setLoading(true);
     setError("");
     setInvoice(null);
-    setQuantities({});
+    setQuantities({}); setWarehouseIds({}); setSelectedSerials({});
     try {
       setInvoice(await api<RecordRow>(`/invoices/${originalId}`, {}, token));
     } catch (err) {
@@ -3165,7 +3205,17 @@ function SalesReturnSheet({ token, saving, calendar, language, devanagariDigits,
         setError(`Check the available quantity for ${line.description || line.itemName || "the selected item"}.`);
         return;
       }
-      items.push({ originalLineId: line.id, itemId: line.itemId, description: line.description ?? "", qty, rate: Number(line.rate) });
+      const tracked = mode === "physical" && line.item?.type !== "services" && line.item?.trackInventory !== false;
+      const warehouseId = warehouseIds[line.id] || line.warehouseId || "";
+      if (tracked && warehouses.length > 0 && !warehouseId) {
+        setError(`Choose the warehouse for ${line.description || line.itemName || "the selected item"}.`); return;
+      }
+      const serialNumbers = selectedSerials[line.id] || [];
+      if (tracked && line.item?.isSerialized && (!Number.isInteger(qty) || serialNumbers.length !== qty)) {
+        setError(`Select exactly ${qty} available serial numbers for ${line.description || line.itemName || "the selected item"}.`); return;
+      }
+      items.push({ originalLineId: line.id, itemId: line.itemId, description: line.description ?? "", qty, rate: Number(line.rate),
+        ...(tracked ? { warehouseId: warehouseId || undefined, serialNumbers } : {}) });
     }
     if (!items.length) {
       setError("Enter a quantity on at least one original invoice line.");
@@ -3173,7 +3223,7 @@ function SalesReturnSheet({ token, saving, calendar, language, devanagariDigits,
     }
     void onSave({
       type: "sales_return", partyId: invoice.partyId, receivableAccountId: invoice.receivableAccountId,
-      originalInvoiceId: invoice.id, returnReason: reason, returnStockMode: "financial_only", date, items
+      originalInvoiceId: invoice.id, returnReason: reason, returnStockMode: mode, date, items
     });
   }
 
@@ -3182,10 +3232,12 @@ function SalesReturnSheet({ token, saving, calendar, language, devanagariDigits,
       <View style={s.formSheet}>
         <View style={s.sheetHandle} />
         <View style={s.sheetHeading}><View><Text style={s.sheetTitle}>Sales return</Text>
-          <Text style={s.sheetSubtitle}>Create a financial credit against a posted invoice.</Text></View>
+          <Text style={s.sheetSubtitle}>{mode === "physical" ? "Return eligible goods to saleable inventory." : "Create a financial credit against a posted invoice."}</Text></View>
           <Pressable accessibilityLabel="Close sales return" onPress={onClose} style={s.closeButton}><Ionicons name="close" size={19} color={C.muted} /></Pressable>
         </View>
         <ScrollView contentContainerStyle={s.formScroll} keyboardShouldPersistTaps="handled">
+          <Text style={s.formSection}>RETURN TREATMENT</Text>
+          <View style={s.choiceRail}>{([["financial_only", "Value Adjustment"], ["physical", "Stock Return"]] as const).map(([value, label]) => <Pressable key={value} accessibilityRole="radio" accessibilityState={{ selected: mode === value }} onPress={() => setMode(value)} style={[s.choiceChip, mode === value && s.choiceChipActive]}><Text style={[s.choiceText, mode === value && s.choiceTextActive]}>{label}</Text></Pressable>)}</View>
           <CalendarDatePicker value={date} calendar={calendar} language={language} devanagariDigits={devanagariDigits}
             palette={{ ...C }} onChange={setDate} label="Return date" />
           <Field label="Original invoice" value={query} onChangeText={setQuery} placeholder="Search by invoice number" />
@@ -3204,12 +3256,29 @@ function SalesReturnSheet({ token, saving, calendar, language, devanagariDigits,
               <Text style={s.itemChoicePrice}>{line.returnableQty ?? line.qty} available · {money(line.rate)} per unit</Text>
               <Field label="Return quantity" value={quantities[line.id] ?? ""} keyboardType="decimal-pad" placeholder="0"
                 onChangeText={(qty) => setQuantities((previous) => ({ ...previous, [line.id]: qty }))} />
+              {mode === "physical" && line.item?.type !== "services" && line.item?.trackInventory !== false && <>
+                {warehouses.length > 0 && <>
+                <Text style={s.formSection}>RETURN WAREHOUSE</Text>
+                <View style={s.choiceRail}>{warehouses.map((warehouse) => <Pressable key={warehouse.id} accessibilityRole="radio" accessibilityState={{ selected: (warehouseIds[line.id] || line.warehouseId) === warehouse.id }} onPress={() => setWarehouseIds((previous) => ({ ...previous, [line.id]: warehouse.id }))} style={[s.choiceChip, (warehouseIds[line.id] || line.warehouseId) === warehouse.id && s.choiceChipActive]}><Text style={[s.choiceText, (warehouseIds[line.id] || line.warehouseId) === warehouse.id && s.choiceTextActive]}>{warehouse.name}</Text></Pressable>)}</View>
+                </>}
+                {(line.batchNo || line.lotNo || line.expiryDateBs || line.expiryDate) && <Text style={s.itemChoicePrice}>{[line.batchNo && `Batch ${line.batchNo}`, line.lotNo && `Lot ${line.lotNo}`, (line.expiryDateBs || line.expiryDate) && `Expiry ${line.expiryDateBs || String(line.expiryDate).slice(0, 10)}`].filter(Boolean).join(" · ")}</Text>}
+                {line.item?.isSerialized && <>
+                  <Text style={s.formSection}>SELECT SERIAL NUMBERS TO RETURN</Text>
+                  <View style={s.choiceRail}>{(line.returnableSerialNumbers || []).map((serial: string) => {
+                    const selected = (selectedSerials[line.id] || []).includes(serial);
+                    return <Pressable key={serial} accessibilityRole="checkbox" accessibilityState={{ checked: selected }} onPress={() => setSelectedSerials((previous) => {
+                      const current = previous[line.id] || [];
+                      return { ...previous, [line.id]: selected ? current.filter((value) => value !== serial) : [...current, serial] };
+                    })} style={[s.choiceChip, selected && s.choiceChipActive]}><Text style={[s.choiceText, selected && s.choiceTextActive]}>{serial}</Text></Pressable>;
+                  })}</View>
+                </>}
+              </>}
             </View>)}
             <Field label="Return reason" value={reason} onChangeText={setReason} placeholder="Reason for the adjustment" />
           </>}
           {!!error && <Text accessibilityRole="alert" style={{ color: C.red }}>{error}</Text>}
           <Pressable accessibilityRole="button" style={s.primaryButton} disabled={!invoice || loading || saving} onPress={save}>
-            <Text style={{ color: "#fff", fontWeight: "700" }}>{saving ? "Saving…" : "Save return draft"}</Text>
+            <Text style={{ color: "#fff", fontWeight: "700" }}>{saving ? "Saving…" : mode === "physical" ? "Save Stock Return" : "Save Value Adjustment"}</Text>
           </Pressable>
         </ScrollView>
       </View>
@@ -3217,12 +3286,13 @@ function SalesReturnSheet({ token, saving, calendar, language, devanagariDigits,
   </Modal>;
 }
 
-function PurchaseReturnSheet({ token, saving, calendar, language, devanagariDigits, onClose, onSave }: {
+function PurchaseReturnSheet({ token, saving, calendar, language, devanagariDigits, warehouses, onClose, onSave }: {
   token: string;
   saving: boolean;
   calendar: AppPreferences["calendar"];
   language: AppPreferences["language"];
   devanagariDigits: boolean;
+  warehouses: RecordRow[];
   onClose: () => void;
   onSave: (payload: RecordRow) => void;
 }) {
@@ -3230,6 +3300,9 @@ function PurchaseReturnSheet({ token, saving, calendar, language, devanagariDigi
   const [options, setOptions] = useState<RecordRow[]>([]);
   const [purchase, setPurchase] = useState<RecordRow | null>(null);
   const [quantities, setQuantities] = useState<Record<string, string>>({});
+  const [warehouseIds, setWarehouseIds] = useState<Record<string, string>>({});
+  const [selectedSerials, setSelectedSerials] = useState<Record<string, string[]>>({});
+  const [mode, setMode] = useState<"financial_only" | "physical">("financial_only");
   const [reason, setReason] = useState("");
   const [creditNo, setCreditNo] = useState("");
   const [creditDate, setCreditDate] = useState(localIsoDate());
@@ -3253,7 +3326,7 @@ function PurchaseReturnSheet({ token, saving, calendar, language, devanagariDigi
   ));
 
   async function select(id: string) {
-    setLoading(true); setError(""); setPurchase(null); setQuantities({});
+    setLoading(true); setError(""); setPurchase(null); setQuantities({}); setWarehouseIds({}); setSelectedSerials({});
     try { setPurchase(await api<RecordRow>(`/vouchers/${id}`, {}, token)); }
     catch (err) { setError(apiMessage(err)); }
     finally { setLoading(false); }
@@ -3273,7 +3346,17 @@ function PurchaseReturnSheet({ token, saving, calendar, language, devanagariDigi
       if (!Number.isFinite(qty) || qty <= 0 || qty > Number(line.returnableQty ?? line.qty)) {
         setError(`Check the available quantity for ${line.description || line.item?.name || "the selected item"}.`); return;
       }
-      lines.push({ originalLineId: line.id, itemId: line.itemId, qty });
+      const tracked = mode === "physical" && line.item?.type !== "services" && line.item?.trackInventory !== false;
+      const warehouseId = warehouseIds[line.id] || line.warehouseId || "";
+      if (tracked && warehouses.length > 0 && !warehouseId) {
+        setError(`Choose the warehouse for ${line.description || line.item?.name || "the selected item"}.`); return;
+      }
+      const serialNumbers = selectedSerials[line.id] || [];
+      if (tracked && line.item?.isSerialized && (!Number.isInteger(qty) || serialNumbers.length !== qty)) {
+        setError(`Select exactly ${qty} available serial numbers for ${line.description || line.item?.name || "the selected item"}.`); return;
+      }
+      lines.push({ originalLineId: line.id, itemId: line.itemId, qty,
+        ...(tracked ? { warehouseId: warehouseId || undefined, serialNumbers } : {}) });
     }
     if (!lines.length) { setError("Enter a quantity on at least one original purchase line."); return; }
     if (requiresCreditNote && !creditNo.trim()) {
@@ -3281,7 +3364,7 @@ function PurchaseReturnSheet({ token, saving, calendar, language, devanagariDigi
     }
     onSave({
       voucherType: "purchase_return", partyId: purchase.partyId, originalPurchaseId: purchase.id,
-      returnReason: reason.trim(), returnStockMode: "financial_only", voucherDate: new Date(`${date}T12:00:00.000Z`).toISOString(),
+      returnReason: reason.trim(), returnStockMode: mode, voucherDate: new Date(`${date}T12:00:00.000Z`).toISOString(),
       voucherDateBs: bsDateForAd(date), lines,
       ...(requiresCreditNote ? { supplierCreditNoteNo: creditNo.trim(), supplierCreditNoteDate: new Date(`${creditDate}T12:00:00.000Z`).toISOString() } : {})
     });
@@ -3290,9 +3373,13 @@ function PurchaseReturnSheet({ token, saving, calendar, language, devanagariDigi
   return <Modal transparent visible animationType="slide" onRequestClose={onClose}>
     <View style={s.formModal}><KeyboardAvoidingView style={s.formKeyboard} behavior={Platform.OS === "ios" ? "padding" : undefined}>
       <View style={s.formSheet}><View style={s.sheetHandle} />
-        <View style={s.sheetHeading}><View><Text style={s.sheetTitle}>Purchase return</Text><Text style={s.sheetSubtitle}>Create a financial supplier credit against a posted purchase.</Text></View>
+        <View style={s.sheetHeading}><View><Text style={s.sheetTitle}>Purchase return</Text><Text style={s.sheetSubtitle}>{mode === "physical" ? "Return eligible goods to the supplier from current stock." : "Create a financial supplier credit against a posted purchase."}</Text></View>
           <Pressable accessibilityLabel="Close purchase return" onPress={onClose} style={s.closeButton}><Ionicons name="close" size={19} color={C.muted} /></Pressable></View>
         <ScrollView contentContainerStyle={s.formScroll} keyboardShouldPersistTaps="handled">
+          <Text style={s.formSection}>RETURN TREATMENT</Text>
+          <View style={s.choiceRail}>
+            {([["financial_only", "Value Adjustment"], ["physical", "Stock Return"]] as const).map(([value, label]) => <Pressable key={value} accessibilityRole="radio" accessibilityState={{ selected: mode === value }} onPress={() => setMode(value)} style={[s.choiceChip, mode === value && s.choiceChipActive]}><Text style={[s.choiceText, mode === value && s.choiceTextActive]}>{label}</Text></Pressable>)}
+          </View>
           <CalendarDatePicker value={date} calendar={calendar} language={language} devanagariDigits={devanagariDigits} palette={{ ...C }} onChange={setDate} label="Return date" />
           <Field label="Original purchase" value={query} onChangeText={setQuery} placeholder="Search by purchase number, supplier, or memo" />
           {loading && <ActivityIndicator color={C.blue} />}
@@ -3307,6 +3394,23 @@ function PurchaseReturnSheet({ token, saving, calendar, language, devanagariDigi
               <Text style={s.itemChoiceName}>{line.description || line.item?.name || "Item"}</Text>
               <Text style={s.itemChoicePrice}>{line.returnableQty ?? line.qty} available</Text>
               <Field label="Return quantity" value={quantities[line.id] ?? ""} keyboardType="decimal-pad" placeholder="0" onChangeText={(qty) => setQuantities((previous) => ({ ...previous, [line.id]: qty }))} />
+              {mode === "physical" && line.item?.type !== "services" && line.item?.trackInventory !== false && <>
+                {warehouses.length > 0 && <>
+                <Text style={s.formSection}>RETURN WAREHOUSE</Text>
+                <View style={s.choiceRail}>{warehouses.map((warehouse) => <Pressable key={warehouse.id} accessibilityRole="radio" accessibilityState={{ selected: (warehouseIds[line.id] || line.warehouseId) === warehouse.id }} onPress={() => setWarehouseIds((previous) => ({ ...previous, [line.id]: warehouse.id }))} style={[s.choiceChip, (warehouseIds[line.id] || line.warehouseId) === warehouse.id && s.choiceChipActive]}><Text style={[s.choiceText, (warehouseIds[line.id] || line.warehouseId) === warehouse.id && s.choiceTextActive]}>{warehouse.name}</Text></Pressable>)}</View>
+                </>}
+                {(line.batchNo || line.lotNo || line.expiryDateBs || line.expiryDate) && <Text style={s.itemChoicePrice}>{[line.batchNo && `Batch ${line.batchNo}`, line.lotNo && `Lot ${line.lotNo}`, (line.expiryDateBs || line.expiryDate) && `Expiry ${line.expiryDateBs || String(line.expiryDate).slice(0, 10)}`].filter(Boolean).join(" · ")}</Text>}
+                {line.item?.isSerialized && <>
+                  <Text style={s.formSection}>SELECT SERIAL NUMBERS TO RETURN</Text>
+                  <View style={s.choiceRail}>{(line.returnableSerialNumbers || []).map((serial: string) => {
+                    const selected = (selectedSerials[line.id] || []).includes(serial);
+                    return <Pressable key={serial} accessibilityRole="checkbox" accessibilityState={{ checked: selected }} onPress={() => setSelectedSerials((previous) => {
+                      const current = previous[line.id] || [];
+                      return { ...previous, [line.id]: selected ? current.filter((value) => value !== serial) : [...current, serial] };
+                    })} style={[s.choiceChip, selected && s.choiceChipActive]}><Text style={[s.choiceText, selected && s.choiceTextActive]}>{serial}</Text></Pressable>;
+                  })}</View>
+                </>}
+              </>}
             </View>)}
             <Field label="Return reason" value={reason} onChangeText={setReason} placeholder="Reason for the supplier credit" />
             {requiresCreditNote && <>
@@ -3315,7 +3419,7 @@ function PurchaseReturnSheet({ token, saving, calendar, language, devanagariDigi
             </>}
           </>}
           {!!error && <Text accessibilityRole="alert" style={{ color: C.red }}>{error}</Text>}
-          <Pressable accessibilityRole="button" style={s.primaryButton} disabled={!purchase || loading || saving} onPress={save}><Text style={{ color: "#fff", fontWeight: "700" }}>{saving ? "Saving…" : "Save purchase return"}</Text></Pressable>
+          <Pressable accessibilityRole="button" style={s.primaryButton} disabled={!purchase || loading || saving} onPress={save}><Text style={{ color: "#fff", fontWeight: "700" }}>{saving ? "Saving…" : mode === "physical" ? "Save Stock Return" : "Save Value Adjustment"}</Text></Pressable>
         </ScrollView>
       </View>
     </KeyboardAvoidingView></View>
@@ -4449,10 +4553,107 @@ function PartyOpeningBalanceSheet({ party, token, baseCurrency, online, canWrite
   </Modal>;
 }
 
-function CustomerActivitySheet({ customer, invoices, vouchers, onClose, onOpenInvoice, onLedger, onAdvanceApplications, onOpeningBalance, canManageOpeningBalance }: {
+function SettlementAllocationSheet({ source, token, baseCurrency, onClose }: {
+  source: RecordRow; token: string; baseCurrency: string; onClose: () => void;
+}) {
+  const [balances, setBalances] = useState<MobileOpenBalance[]>([]);
+  const [sourceRecord, setSourceRecord] = useState<RecordRow>(source);
+  const [targetId, setTargetId] = useState("");
+  const [amount, setAmount] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const attempt = useRef<{ fingerprint: string; key: string } | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    setLoading(true);
+    Promise.all([
+      api<RecordRow>(`/vouchers/${source.id}`, {}, token),
+      api<{ data?: MobileOpenBalance[] }>(`/vouchers/open-balances?partyId=${encodeURIComponent(source.partyId || "")}`, {}, token)
+    ]).then(([record, result]) => {
+      if (!active) return;
+      setSourceRecord(record);
+      setBalances(result.data || []);
+      setError("");
+    }).catch((err) => { if (active) setError(apiMessage(err)); })
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, [source.id, source.partyId, token]);
+
+  const sourceType = sourceRecord.voucherType || source.voucherType;
+  const allowedTargets: Record<string, string[]> = {
+    receipt: ["sales_invoice", "purchase_return"],
+    payment: ["purchase", "sales_return"],
+    sales_return: ["sales_invoice"],
+    purchase_return: ["purchase"]
+  };
+  const requiredTargetSide = sourceType === "receipt" || sourceType === "sales_return"
+    ? "debit"
+    : sourceType === "payment" || sourceType === "purchase_return" ? "credit" : "";
+  const availableSource = balances.find((row) => row.id === source.id && row.documentCurrency.toUpperCase() === baseCurrency)?.remainingAmount;
+  const targets = balances.filter((row) => row.id !== source.id && row.documentCurrency.toUpperCase() === baseCurrency &&
+    row.balanceSide === requiredTargetSide &&
+    (row.voucherType === "opening" || allowedTargets[sourceType]?.includes(row.voucherType)));
+  const target = targets.find((row) => row.id === targetId);
+
+  useEffect(() => {
+    if (!target) return;
+    const maximum = Math.min(Number(availableSource || 0), Number(target.remainingAmount));
+    setAmount(maximum > 0 ? maximum.toFixed(2) : "");
+  }, [targetId, availableSource, target?.remainingAmount]);
+
+  async function submit() {
+    if (saving || loading || !target || !availableSource) return;
+    setError("");
+    const value = Number(amount);
+    if (!Number.isFinite(value) || value <= 0 || value > Number(availableSource) || value > Number(target.remainingAmount) || !/^\d+(?:\.\d{1,2})?$/.test(amount)) {
+      setError("Enter a positive amount up to both server-reported remaining balances, with no more than two decimal places.");
+      return;
+    }
+    const body = { targetVoucherId: target.id, amount: value, ...(target.voucherType === "opening" ? { allocationMode: "automatic" } : {}) };
+    const fingerprint = JSON.stringify(body);
+    if (attempt.current?.fingerprint !== fingerprint) attempt.current = { fingerprint, key: Crypto.randomUUID() };
+    setSaving(true);
+    try {
+      await api(`/vouchers/${source.id}/allocations`, {
+        method: "POST", headers: { "Idempotency-Key": attempt.current.key }, body: JSON.stringify(body)
+      }, token);
+      attempt.current = null;
+      Alert.alert("Settlement allocated", `Applied ${money(value)} ${baseCurrency} to ${target.voucherNumber || "the selected open balance"}.`);
+      onClose();
+    } catch (err) {
+      const status = err instanceof Error && "status" in err ? (err as Error & { status?: number }).status : undefined;
+      if (status && status < 500) attempt.current = null;
+      setError(apiMessage(err));
+    } finally { setSaving(false); }
+  }
+
+  return <Modal transparent visible animationType="slide" onRequestClose={onClose}><View style={s.formModal}><View style={s.formSheet}>
+    <View style={s.sheetHandle} />
+    <View style={s.sheetHeading}><View><Text style={s.sheetTitle}>Allocate settlement</Text><Text style={s.sheetSubtitle}>{sourceRecord.voucherNumber || "Posted receipt/payment"} · {sourceType}</Text></View><Pressable accessibilityLabel="Close settlement allocation" onPress={onClose} style={s.closeButton}><Ionicons name="close" size={19} color={C.muted} /></Pressable></View>
+    <ScrollView contentContainerStyle={s.formScroll} keyboardShouldPersistTaps="handled">
+      {loading && <ActivityIndicator color={C.blue} />}
+      <Text style={s.formSection}>AVAILABLE SOURCE BALANCE</Text>
+      <Text style={s.itemChoicePrice}>{availableSource == null ? "No unallocated base-currency balance is available." : `${money(availableSource)} ${baseCurrency}`}</Text>
+      <Text style={[s.formSection, { marginTop: 14 }]}>ELIGIBLE OUTSTANDING DOCUMENT</Text>
+      {targets.map((row) => <Pressable key={`${row.id}:${row.accountId}`} accessibilityRole="radio" accessibilityState={{ selected: targetId === row.id }} onPress={() => setTargetId(row.id)} style={[s.documentLine, targetId === row.id && { borderColor: C.blue, borderWidth: 1 }]}>
+        <View style={s.documentLineCopy}><Text style={s.itemChoiceName}>{row.voucherNumber || (row.voucherType === "opening" ? "Opening balance" : row.voucherType)}</Text><Text style={s.activitySubtitle}>{row.voucherType} · {String(row.voucherDate).slice(0, 10)} · {row.balanceSide === "debit" ? "Receivable" : "Payable"}</Text></View>
+        <Text style={s.activityValue}>{money(row.remainingAmount)}</Text>
+      </Pressable>)}
+      {!loading && !targets.length && <Text style={s.emptyFieldHint}>No eligible base-currency open documents are available for this settlement.</Text>}
+      {target && <Field label={`Allocation amount (maximum ${money(Math.min(Number(availableSource || 0), Number(target.remainingAmount)))})`} value={amount} onChangeText={setAmount} keyboardType="decimal-pad" placeholder="0.00" />}
+      {target?.voucherType === "opening" && <Text style={s.draftHint}>The server applies an opening-balance allocation in due-date FIFO order. This operation only reclassifies receivable/payable balances; it creates no cash, bank, revenue, expense or VAT posting.</Text>}
+      {!!error && <Text accessibilityRole="alert" style={{ color: C.red }}>{error}</Text>}
+      <Pressable accessibilityRole="button" disabled={saving || loading || !target || !availableSource} style={[s.primaryButton, (saving || loading || !target || !availableSource) && s.primaryDisabled]} onPress={() => void submit()}><Text style={{ color: "#fff", fontWeight: "700" }}>{saving ? "Allocating…" : "Allocate settlement"}</Text></Pressable>
+    </ScrollView>
+  </View></View></Modal>;
+}
+
+function CustomerActivitySheet({ customer, invoices, vouchers, onClose, onOpenInvoice, onLedger, onAdvanceApplications, onAllocateSettlement, onOpeningBalance, canManageOpeningBalance, canAllocateSettlements }: {
   customer: RecordRow; invoices: RecordRow[]; vouchers: RecordRow[]; onClose: () => void;
   onOpenInvoice: (invoice: RecordRow) => void; onLedger: () => void; onAdvanceApplications: () => void;
-  onOpeningBalance: () => void; canManageOpeningBalance: boolean;
+  onAllocateSettlement: (voucher: RecordRow) => void; onOpeningBalance: () => void; canManageOpeningBalance: boolean; canAllocateSettlements: boolean;
 }) {
   const isSupplier = customer.type === "supplier";
   const isBoth = customer.type === "both";
@@ -4499,7 +4700,9 @@ function CustomerActivitySheet({ customer, invoices, vouchers, onClose, onOpenIn
     <Text style={[s.formSection, { marginTop: 18 }]}>RECENT RECEIPTS & PAYMENTS</Text>
     {vouchers.length ? vouchers.filter((voucher) => voucher.voucherType === "receipt" || voucher.voucherType === "payment").slice(0, 10).map((voucher, index) => <View key={voucher.id || index} style={s.documentLine}>
       <View style={s.documentLineCopy}><Text style={s.itemChoiceName}>{voucher.voucherType === "receipt" ? "Receipt" : "Payment"} · {voucher.voucherNumber || "Draft"}</Text><Text style={s.activitySubtitle}>{String(voucher.voucherDate || "").slice(0, 10)} · {voucher.status || "draft"}</Text></View>
-      <Text style={s.activityValue}>{money(voucher.totalDebit ?? voucher.amount ?? voucher.lines?.[0]?.debit ?? voucher.lines?.[0]?.credit)}</Text>
+      <View style={{ alignItems: "flex-end", gap: 4 }}><Text style={s.activityValue}>{money(voucher.totalDebit ?? voucher.amount ?? voucher.lines?.[0]?.debit ?? voucher.lines?.[0]?.credit)}</Text>
+        {canAllocateSettlements && voucher.status === "posted" && <Pressable accessibilityRole="button" onPress={() => onAllocateSettlement(voucher)}><Text style={[s.activitySubtitle, { color: C.blue, fontWeight: "700" }]}>Allocate</Text></Pressable>}
+      </View>
     </View>) : <Text style={s.emptyFieldHint}>No recent receipts or payments are available.</Text>}
   </View></View></Modal>;
 }
@@ -4527,6 +4730,38 @@ function reportTitle(report: ReportKind) {
   if (report === "stock-valuation") return "Inventory valuation";
   if (report === "vat") return "VAT register";
   return "Profit and loss";
+}
+
+function profitLossPreviewRows(data: RecordRow) {
+  const amount = (value: unknown) => `${data.currency || "NPR"} ${new Intl.NumberFormat("en-IN", {
+    minimumFractionDigits: 2, maximumFractionDigits: 2
+  }).format(Number(value))}`;
+  const details: RecordRow[] = Array.isArray(data.rows) ? data.rows : [];
+  const lines = [
+    ["Net revenue", "totalRevenue", "income"],
+    ["Cost of sales", "costOfSales", "cogs"],
+    ["Gross profit", "grossProfit"],
+    ["Operating expenses", "operatingExpenses", "expense"],
+    ["Operating profit", "operatingProfit"],
+    ["Other income", "otherIncome", "other-income"],
+    ["Finance costs", "financeCosts", "finance-costs"],
+    ["Profit before tax", "profitBeforeTax"],
+    ["Income tax expense", "incomeTax", "tax"],
+    ["Net profit after tax", "netProfit"]
+  ];
+  if (!Array.isArray(data.rows)) {
+    return [
+      ...(data.income || []).map((row: RecordRow) => ({ section: "Income", name: row.label, value: amount(row.amount) })),
+      ...(data.expense || []).map((row: RecordRow) => ({ section: "Expenses", name: row.label, value: amount(row.amount) })),
+      { section: "Total", name: "Net profit after tax", value: amount(data.netProfit) }
+    ];
+  }
+  return lines.flatMap(([name, field, section]) => [
+    ...details.filter((row) => row.section === section).map((row) => ({
+      section: name, name: String(row.label), value: amount(row.amount)
+    })),
+    { section: "", name, value: amount(data[field]) }
+  ]);
 }
 
 function buildStockReportHtml(companyName: string, rows: RecordRow[], warehouseName?: string) {
@@ -4564,9 +4799,7 @@ function buildReportHtml(
       amount(row.credit)
     ]))}<div class="summary"><span>Total debits <strong>${amount(data.totalDebit)}</strong></span><span>Total credits <strong>${amount(data.totalCredit)}</strong></span><span>Status <strong>${data.balanced ? "Balanced" : "Out of balance"}</strong></span></div>`;
   } else if (report === "profit-loss") {
-    content = `${section("Income", Array.isArray(data.income) ? data.income : [], "Total income", data.totalIncome)}
-      ${section("Expenses", Array.isArray(data.expense) ? data.expense : [], "Total expenses", data.totalExpense)}
-      <p class="net">Net profit <strong>${amount(data.netProfit)}</strong></p>`;
+    content = table(["Account", "Amount"], profitLossPreviewRows(data).map((row) => [row.name, row.value]));
   } else if (report === "party-aging") {
     const rows = Array.isArray(data.rows) ? data.rows : [];
     content = `${table(["Party", "Side", "Current", "1–30", "31–60", "61–90", "Over 90", "Undated", "Unaged opening", "Gross control", "Unapplied credits"], rows.flatMap((row: RecordRow) => (["receivable", "payable"] as const).map((side) => [
