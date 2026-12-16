@@ -462,10 +462,10 @@ export class PurchaseOrdersService {
                     taxAmount: line.taxAmount.toNumber(),
                     warehouseId: line.warehouseId ?? settings?.defaultWarehouseId ?? undefined,
                     binId: line.binId,
-                    batchNo: line.batchNo,
-                    lotNo: line.lotNo,
-                    expiryDate: line.expiryDate,
-                    expiryDateBs: line.expiryDateBs,
+                    batchNo: line.batchNo ?? undefined,
+                    lotNo: line.lotNo ?? undefined,
+                    expiryDate: line.expiryDate ?? undefined,
+                    expiryDateBs: line.expiryDateBs ?? undefined,
                     serialNumbers: line.serialNumbers
                 };
             });

@@ -1,9 +1,11 @@
 import { join } from "node:path";
+import { UnprocessableEntityException } from "@nestjs/common";
 import PDFDocument from "pdfkit";
 
 const bundledFont = join(__dirname, "fonts", "NotoSansDevanagari.ttf");
 
 export async function encodeReportPdf(title: string, lines: string[], orientation: "portrait" | "landscape" = "portrait") {
+  if (lines.length > 3_000) throw new UnprocessableEntityException("PDF export exceeds 3,000 lines. Select a shorter period.");
   return new Promise<{ contentType: string; contentBase64: string }>((resolve, reject) => {
     const document = new PDFDocument({ size: "A4", layout: orientation, margin: 44, font: bundledFont, info: { Title: title } });
     const chunks: Buffer[] = [];

@@ -759,6 +759,9 @@ export class VouchersService {
     }
 
     const completeInput = CreateVoucherDraftSchema.safeParse(input);
+    if (orderSource && !completeInput.success) {
+      throw new BadRequestException("Complete the purchase order accounting lines before converting it");
+    }
     if (!completeInput.success && this.hasIncompleteDraft(input)) {
       const resolved = resolveAdDate(input.voucherDate, input.voucherDateBs);
       const save = async (db: Prisma.TransactionClient) => {
@@ -1917,7 +1920,7 @@ export class VouchersService {
       }
 
       const allocations = [];
-      for (const [index, plan] of plans.entries()) {
+      for (const plan of plans) {
         allocations.push(await tx.voucherSettlementAllocation.create({
           data: {
             companyId: user.companyId,
@@ -1926,7 +1929,7 @@ export class VouchersService {
             partyId: targetParty.id,
             accountId,
             openingDetailId: plan.openingDetailId,
-            reassignmentOfAllocationId: index === 0 ? input.reassignmentOfAllocationId : undefined,
+            reassignmentOfAllocationId: input.reassignmentOfAllocationId,
             amount: plan.amount
           }
         }));

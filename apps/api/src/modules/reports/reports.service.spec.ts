@@ -571,7 +571,7 @@ describe("ReportsService export", () => {
   });
 
   it("exports separate receivable and payable due-date aging columns while preserving legacy columns", async () => {
-    const asOf = new Date("2026-12-07T00:00:00Z");
+    const asOf = new Date("2025-04-14T00:00:00Z");
     const side = (controlBalance: number) => ({
       documents: [],
       totals: { current: new Prisma.Decimal(10), "1_30": new Prisma.Decimal(20), "31_60": new Prisma.Decimal(0), "61_90": new Prisma.Decimal(0), over_90: new Prisma.Decimal(0), undated: new Prisma.Decimal(0) },
@@ -580,10 +580,12 @@ describe("ReportsService export", () => {
       unappliedCredits: [],
       unappliedCreditTotal: new Prisma.Decimal(0)
     });
-    prisma.party.findMany.mockResolvedValue([{ id: "party-1", name: "Alpha" }]);
+    prisma.party.findMany.mockResolvedValue([{ id: "party-1", name: "Alpha" }, { id: "party-2", name: " =SUM(A1:A2)" }]);
     partyAging.aging.mockResolvedValue({ asOf, receivable: side(35), payable: side(0) });
 
-    const result = await service.exportPdf("company-1", { report: "party-aging", format: "csv", to: asOf }, "user-1");
+    const result = await service.exportPdf("company-1", {
+      report: "party-aging", format: "csv", asOfBs: "2082-01-01"
+    }, "user-1");
     const csv = Buffer.from(result.contentBase64, "base64").toString("utf8");
 
     expect(csv).toContain("\"0-30\"");
@@ -591,6 +593,8 @@ describe("ReportsService export", () => {
     expect(csv).toContain("\"AR control balance\"");
     expect(csv).toContain("\"AP unaged opening\"");
     expect(csv).toContain("\"Alpha\"");
+    expect(csv).toContain("\"' =SUM(A1:A2)\"");
+    expect(partyAging.aging).toHaveBeenCalledWith({ companyId: "company-1" }, "party-1", { asOf });
   });
 
   it("returns party ledger with running balance", async () => {

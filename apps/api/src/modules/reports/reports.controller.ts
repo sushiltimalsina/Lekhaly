@@ -15,6 +15,7 @@ import {
   ReportQuerySchema,
   ReportingFrameworkSchema
 } from "./dto/report.schemas";
+import type { CashFlowExportQuery, CashFlowQuery } from "./dto/report.schemas";
 import { ReportsService } from "./reports.service";
 import { DashboardService } from "./dashboard.service";
 import { CashFlowReportService } from "./cash-flow-report.service";
@@ -103,7 +104,7 @@ export class ReportsController {
   @RequirePerm("reports.view")
   cashFlow(
     @CurrentUser() user: AuthUser,
-    @Query(new ZodValidationPipe(CashFlowQuerySchema)) query: any
+    @Query(new ZodValidationPipe(CashFlowQuerySchema)) query: CashFlowQuery
   ) {
     return this.cashFlowReports.statement(user.companyId, query);
   }
@@ -114,7 +115,7 @@ export class ReportsController {
   @RequireStep("sensitive")
   exportCashFlow(
     @CurrentUser() user: AuthUser,
-    @Body(new ZodValidationPipe(CashFlowExportSchema)) query: any
+    @Body(new ZodValidationPipe(CashFlowExportSchema)) query: CashFlowExportQuery
   ) {
     const { format, ...filters } = query;
     return this.cashFlowReports.export(user.companyId, filters, format);

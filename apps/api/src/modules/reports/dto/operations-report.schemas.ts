@@ -1,0 +1,88 @@
+import { z } from "zod";
+
+const bsDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+export const ReportingPeriodSchema = z.object({
+  from: z.iso.date().optional(),
+  to: z.iso.date().optional(),
+  fromBs: bsDate.optional(),
+  toBs: bsDate.optional(),
+  fiscalSessionId: z.uuid().optional()
+});
+
+export const ReportPageSchema = ReportingPeriodSchema.extend({
+  page: z.coerce.number().int().min(1).max(1_000_000).default(1),
+  pageSize: z.coerce.number().int().min(1).max(200).default(50)
+});
+export const ReconciliationStatementQuerySchema = ReportPageSchema.pick({ page: true, pageSize: true });
+export const StatementIdSchema = z.uuid();
+
+export const LedgerBookSchema = z.enum(["general", "account", "cash", "bank", "expense"]);
+export const LedgerBookQuerySchema = ReportPageSchema.extend({
+  accountId: z.uuid().optional(),
+  partyId: z.uuid().optional()
+});
+
+export const RegisterSchema = z.enum([
+  "all", "day-book", "journal", "payment", "receipt", "contra", "voided", "reversal", "unposted",
+  "foreign-currency", "exchange-rate-history"
+]);
+export const VoucherRegisterQuerySchema = ReportPageSchema.extend({
+  partyId: z.uuid().optional()
+});
+export const AccountSummaryQuerySchema = ReportPageSchema.extend({ groupId: z.uuid().optional() });
+
+export type ReportingPeriodQuery = z.infer<typeof ReportingPeriodSchema>;
+export type ReportPageQuery = z.infer<typeof ReportPageSchema>;
+export type LedgerBook = z.infer<typeof LedgerBookSchema>;
+export type LedgerBookQuery = z.infer<typeof LedgerBookQuerySchema>;
+export type VoucherRegister = z.infer<typeof RegisterSchema>;
+export type VoucherRegisterQuery = z.infer<typeof VoucherRegisterQuerySchema>;
+export type AccountSummaryQuery = z.infer<typeof AccountSummaryQuerySchema>;
+
+export const SalesReportSchema = z.enum(["register", "returns", "by-customer", "by-product", "by-category", "monthly", "discounts", "profitability"]);
+export const SalesReportQuerySchema = VoucherRegisterQuerySchema;
+export type SalesReport = z.infer<typeof SalesReportSchema>;
+export type SalesReportQuery = z.infer<typeof SalesReportQuerySchema>;
+export const ForecastQuerySchema = z.object({
+  throughMonth: z.string().regex(/^[1-9]\d{3}-(?:0[1-9]|1[0-2])$/).optional(),
+  historyMonths: z.coerce.number().int().min(3).max(24).default(6),
+  forecastMonths: z.coerce.number().int().min(1).max(12).default(3)
+}).strict();
+export type ForecastQuery = z.infer<typeof ForecastQuerySchema>;
+export const PurchaseReportSchema = z.enum([
+  "register", "returns", "by-supplier", "by-product", "by-category", "price-analysis", "imports", "landed-cost"
+]);
+export type PurchaseReport = z.infer<typeof PurchaseReportSchema>;
+export const StockReportSchema = z.enum(["summary", "ledger", "warehouse", "movement", "adjustments", "transfers"]);
+export const StockReportQuerySchema = ReportPageSchema.extend({ itemId: z.uuid().optional(), warehouseId: z.uuid().optional() });
+export type StockReport = z.infer<typeof StockReportSchema>;
+export type StockReportQuery = z.infer<typeof StockReportQuerySchema>;
+export const StockHealthReportSchema = z.enum(["low-stock", "overstock", "slow-moving", "dead-stock"]);
+export const StockHealthQuerySchema = ReconciliationStatementQuerySchema.extend({
+  asOf: z.iso.date().optional(),
+  asOfBs: bsDate.optional(),
+  itemId: z.uuid().optional(),
+  warehouseId: z.uuid().optional(),
+  maximumQuantity: z.coerce.number().positive().max(999999999999.99).optional(),
+  slowDays: z.coerce.number().int().min(1).max(3_649).default(30),
+  deadDays: z.coerce.number().int().min(2).max(3_650).default(90)
+}).strict().refine((query) => query.slowDays < query.deadDays, {
+  message: "Slow-moving days must be less than dead-stock days."
+});
+export type StockHealthReport = z.infer<typeof StockHealthReportSchema>;
+export type StockHealthQuery = z.infer<typeof StockHealthQuerySchema>;
+export const StockExpiryQuerySchema = ReconciliationStatementQuerySchema.extend({
+  itemId: z.uuid().optional(),
+  warehouseId: z.uuid().optional(),
+  daysAhead: z.coerce.number().int().min(0).max(365).default(30),
+  includeExpired: z.enum(["true", "false"]).default("true").transform((value) => value === "true")
+}).strict();
+export type StockExpiryQuery = z.infer<typeof StockExpiryQuerySchema>;
+export const PartyReportQuerySchema = ReconciliationStatementQuerySchema.extend({
+  asOf: z.iso.date().optional(), asOfBs: bsDate.optional()
+});
+export type PartyReportQuery = z.infer<typeof PartyReportQuerySchema>;
+export const ControlReportSchema = z.enum(["number-gaps", "duplicate-references"]);
+export type ControlReport = z.infer<typeof ControlReportSchema>;
+export const AuditReportQuerySchema = ReportPageSchema.extend({ actorUserId: z.uuid().optional() });
+export type AuditReportQuery = z.infer<typeof AuditReportQuerySchema>;

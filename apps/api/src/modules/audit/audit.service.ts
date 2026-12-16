@@ -2,6 +2,7 @@ import { Injectable } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
 import { PrismaService } from "../../common/prisma/prisma.service";
 import type { AuthUser } from "../../common/auth/auth.types";
+import { protectSpreadsheetText } from "../../common/exports/spreadsheet-csv";
 
 @Injectable()
 export class AuditService {
@@ -12,8 +13,8 @@ export class AuditService {
     const headers = Object.keys(rows[0]);
     const escape = (value: unknown) => {
       if (value === null || value === undefined) return "";
-      const text = String(value);
-      if (text.includes(",") || text.includes("\"") || text.includes("\n")) {
+      const text = protectSpreadsheetText(String(value));
+      if (/[,"\r\n]/.test(text)) {
         return `"${text.replace(/\"/g, "\"\"")}"`;
       }
       return text;

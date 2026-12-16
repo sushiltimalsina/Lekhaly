@@ -71,10 +71,12 @@ export const CashFlowQuerySchema = z.object({
   page: z.coerce.number().int().min(1).max(1_000_000).default(1),
   pageSize: z.coerce.number().int().min(1).max(200).default(50)
 });
+export type CashFlowQuery = z.infer<typeof CashFlowQuerySchema>;
 
 export const CashFlowExportSchema = CashFlowQuerySchema.extend({
   format: z.enum(["csv", "xlsx", "pdf"])
 });
+export type CashFlowExportQuery = z.infer<typeof CashFlowExportSchema>;
 
 export const ExportReportSchema = ProfitLossQuerySchema.extend({
   report: z.enum(["trial-balance", "profit-loss", "balance-sheet", "party-aging", "ledger"]),
@@ -100,4 +102,6 @@ export const ExportReportSchema = ProfitLossQuerySchema.extend({
   compare: z.boolean().optional(),
   partyId: z.string().uuid().optional(),
   accountId: z.string().uuid().optional()
+}).refine((value) => value.report !== "ledger" || !!value.accountId || !!value.partyId, {
+  message: "Either accountId or partyId is required for a ledger export."
 });

@@ -7,6 +7,7 @@ import { SALES_RETURNS_ACCOUNT_NAMES } from "../accounts/coa-seeder.service";
 import { OutboxService } from "../outbox/outbox.service";
 import { PartiesService } from "../parties/parties.service";
 import * as XLSX from "xlsx";
+import { protectSpreadsheetText } from "../../common/exports/spreadsheet-csv";
 import { resolveProfitLossPeriod, type ProfitLossFilters } from "./profit-loss-period";
 import { encodeReportPdf } from "./report-pdf-export";
 
@@ -404,8 +405,9 @@ export class ReportsService {
     const headers = Object.keys(rows[0]);
     const escape = (value: unknown) => {
       if (value === null || value === undefined) return "";
-      const text = String(value);
-      if (text.includes(",") || text.includes("\"") || text.includes("\n")) {
+      const raw = String(value);
+      const text = /^-?\d+(?:\.\d+)?$/.test(raw) ? raw : protectSpreadsheetText(raw);
+      if (/[,"\r\n]/.test(text)) {
         return `"${text.replace(/\"/g, "\"\"")}"`;
       }
       return text;
@@ -1659,7 +1661,7 @@ export class ReportsService {
             presentation: input.presentation
           });
     } else if (input.report === "party-aging") {
-      data = await this.partyAging(companyId, filters);
+      data = await this.partyAging(companyId, { ...filters, asOf: input.asOf, asOfBs: input.asOfBs });
       const agingColumns = [
         "Party", "0-30", "31-60", "61-90", "91+", "Total",
         "AR not due", "AR 1-30", "AR 31-60", "AR 61-90", "AR over 90", "AR undated", "AR unaged opening", "AR control balance", "AR unapplied credits",
@@ -1902,7 +1904,8 @@ export class ReportsService {
       contentBase64,
       period: {
         from: range.from ? range.from.toISOString() : null,
-        to: range.to ? range.to.toISOString() : null
+        to: range.to ? range.to.toISOString() : null,
+        ...(input.report === "party-aging" ? { asOf: data.asOf.toISOString() } : {})
       },
       data
     };
@@ -1910,7 +1913,8 @@ export class ReportsService {
 
   private rowsToCsv(headers: string[], rows: unknown[][]) {
     const cell = (value: unknown) => {
-      const raw = value instanceof Prisma.Decimal ? value.toString() : value instanceof Date ? value.toISOString().slice(0, 10) : String(value ?? "");
+      const raw = value instanceof Date ? value.toISOString().slice(0, 10)
+        : typeof value === "string" ? protectSpreadsheetText(value) : String(value ?? "");
       return `"${raw.replace(/"/g, '""')}"`;
     };
     return [headers.map(cell).join(","), ...rows.map((row) => row.map(cell).join(","))].join("\n");
