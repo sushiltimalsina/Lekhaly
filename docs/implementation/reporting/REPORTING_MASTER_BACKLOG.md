@@ -11,7 +11,7 @@
 1. Verify each report response against live or mocked API contracts.
 2. Complete server pagination and server-wide search.
 3. Verify accounting and inventory totals individually.
-4. Implement or coordinate missing register and stock export endpoints.
+4. Add independent customer/supplier, stock valuation and VAT export/live parity where not already provided.
 5. Verify PDF, CSV and XLSX document contents and native sharing.
 6. Run Android and iOS runtime checks.
 7. Run all existing and new regression suites.

@@ -160,6 +160,12 @@ export function supportedReportFormats(report: ReportKind, calendar: ReportCalen
   if (["trading-account", "cash-flow", "day-book", "general-ledger", "cash-book", "bank-book"].includes(report)) {
     return ["pdf", "csv", "xlsx"];
   }
+  if ([
+    "sales-register", "purchase-register", "sales-return-register",
+    "purchase-return-register", "stock-ledger", "vat-summary"
+  ].includes(report)) {
+    return ["pdf", "csv", "xlsx"];
+  }
   if (financialExportReports.has(report)) return ["pdf", "csv", "xlsx"];
   return [];
 }
@@ -182,7 +188,10 @@ export function buildReportExportRequest(
   }
   const body: Record<string, string | boolean> = { format };
   if (report === "cash-flow" || report === "trading-account" || report === "day-book" ||
-      report === "general-ledger" || report === "cash-book" || report === "bank-book") {
+      report === "general-ledger" || report === "cash-book" || report === "bank-book" ||
+      report === "sales-register" || report === "purchase-register" ||
+      report === "sales-return-register" || report === "purchase-return-register" ||
+      report === "stock-ledger" || report === "vat-summary") {
     Object.assign(body, query);
   } else {
     body.report = report;
@@ -199,6 +208,12 @@ export function buildReportExportRequest(
       : report === "day-book" ? "/reports/voucher-registers/day-book/export"
         : report === "general-ledger" || report === "cash-book" || report === "bank-book"
           ? `/reports/ledger-books/${report === "general-ledger" ? "general" : report === "cash-book" ? "cash" : "bank"}/export`
+          : report === "sales-register" || report === "sales-return-register"
+            ? `/reports/sales/${report === "sales-register" ? "register" : "returns"}/export`
+            : report === "purchase-register" || report === "purchase-return-register"
+              ? `/reports/purchases/${report === "purchase-register" ? "register" : "returns"}/export`
+              : report === "stock-ledger" ? "/reports/stock/ledger/export"
+                : report === "vat-summary" ? "/reports/vat-reconciliation/export"
           : "/reports/export";
   return { path, body, format };
 }

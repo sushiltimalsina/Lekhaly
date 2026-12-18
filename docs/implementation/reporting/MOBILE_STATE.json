@@ -1,5 +1,5 @@
 {
-  "branch": "parallel/mobile-reporting-finalization",
+  "branch": "codex/reporting-final-integration",
   "base_commit": "d2edb39cdd6d718e1a849b7716fd6af02c255c2a",
   "current_status": "IMPLEMENTATION_IN_PROGRESS",
   "ownership": "apps/mobile and Mobile-specific reporting documentation only",
@@ -19,14 +19,14 @@
   },
   "verification": {
     "mobile_typecheck": "previously passed; recheck blocked in current sandbox",
-    "reporting_contract_check": "updated with 20-route and outstanding assertions; rerun blocked",
+    "reporting_contract_check": "passed: 20-route and AD/BS/export assertions",
     "automated_test_suite": "focused helper check only",
     "android_runtime": "blocked by sandbox runtime environment",
     "ios_runtime": "blocked by sandbox runtime environment"
   },
   "documented_commit": "cf2280ec",
-  "last_implemented_source_commit": "75aa33e5",
-  "uncommitted_finalization_changes": true,
+  "last_implemented_source_commit": "57b0a4c2",
+  "uncommitted_finalization_changes": false,
   "last_mobile_source_update": "outstanding routes and stock valuation filter corrected",
   "latest_mobile_source_update": "stock-summary BS export hidden until parity is verified; report titles, stock summaries and refresh added",
   "individual_report_acceptance": {

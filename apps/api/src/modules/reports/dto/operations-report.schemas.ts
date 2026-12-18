@@ -68,6 +68,13 @@ export const StockReportSchema = z.enum(["summary", "ledger", "warehouse", "move
 export const StockReportQuerySchema = ReportPageSchema.extend({ itemId: z.uuid().optional(), warehouseId: z.uuid().optional() });
 export type StockReport = z.infer<typeof StockReportSchema>;
 export type StockReportQuery = z.infer<typeof StockReportQuerySchema>;
+export const OperationsReportExportSchema = ReportingPeriodSchema.extend({
+  format: z.enum(["csv", "xlsx", "pdf"]),
+  partyId: z.uuid().optional(),
+  itemId: z.uuid().optional(),
+  warehouseId: z.uuid().optional()
+});
+export type OperationsReportExportQuery = z.infer<typeof OperationsReportExportSchema>;
 export const StockHealthReportSchema = z.enum(["low-stock", "overstock", "slow-moving", "dead-stock"]);
 export const StockHealthQuerySchema = ReconciliationStatementQuerySchema.extend({
   asOf: z.iso.date().optional(),

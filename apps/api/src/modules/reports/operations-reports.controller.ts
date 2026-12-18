@@ -16,7 +16,7 @@ import type {
   AccountSummaryQuery, AuditReportQuery, ControlReport, LedgerBook, LedgerBookExportQuery, LedgerBookQuery,
   PartyReportQuery, PurchaseReport, ReportPageQuery, ReportingPeriodQuery, ForecastQuery, SalesReport, SalesReportQuery,
   StockExpiryQuery, StockHealthReport, StockHealthQuery, StockReport, StockReportQuery,
-  VoucherRegister, VoucherRegisterExportQuery, VoucherRegisterQuery
+  VoucherRegister, VoucherRegisterExportQuery, VoucherRegisterQuery, OperationsReportExportQuery
 } from "./dto/operations-report.schemas";
 import { OperationsReportsService } from "./operations-reports.service";
 import { SalesReportsService } from "./sales-reports.service";
@@ -26,6 +26,50 @@ import { StockReportsService } from "./stock-reports.service";
 import { PartyReportsService } from "./party-reports.service";
 import { ControlReportsService } from "./control-reports.service";
 import { InventoryReconciliationReportService } from "./inventory-reconciliation-report.service";
+import { encodeReportPdf } from "./report-pdf-export";
+import { encodeReportTable } from "./report-table-export";
+import { OperationsReportExportSchema } from "./dto/operations-report.schemas";
+import { Prisma } from "@prisma/client";
+
+function flattenExportRow(value: unknown, prefix = ""): Record<string, unknown> {
+  if (!value || typeof value !== "object") return prefix ? { [prefix]: value } : {};
+  if (Array.isArray(value)) {
+    return prefix ? { [prefix]: value.map((item) =>
+      typeof item === "object" ? JSON.stringify(item) : String(item)
+    ).join("; ") } : {};
+  }
+  if ("toString" in value && typeof (value as { toString: unknown }).toString === "function" &&
+      Object.getPrototypeOf(value)?.constructor?.name !== "Object") {
+    return prefix ? { [prefix]: value } : {};
+  }
+  const result: Record<string, unknown> = {};
+  for (const [key, child] of Object.entries(value as Record<string, unknown>)) {
+    const name = prefix ? `${prefix}.${key}` : key;
+    if (child && typeof child === "object" && !("toString" in child)) {
+      Object.assign(result, flattenExportRow(child, name));
+    } else if (Array.isArray(child)) {
+      result[name] = child.map((item) => typeof item === "object" ? JSON.stringify(item) : String(item)).join("; ");
+    } else {
+      result[name] = child;
+    }
+  }
+  return result;
+}
+
+function encodeOperationExport(title: string, report: string, rows: unknown[], format: "csv" | "xlsx" | "pdf") {
+  const flatRows = rows.map((row) => flattenExportRow(row));
+  const columns = [...new Set(flatRows.flatMap((row) => Object.keys(row)))];
+  const tableRows = [
+    ["Report", ...columns],
+    ...flatRows.map((row) => [report, ...columns.map((column) => row[column] ?? "")])
+  ];
+  if (format === "pdf") {
+    return encodeReportPdf(title, tableRows.map((row) =>
+      row.map((value) => typeof value === "object" && value !== null ? JSON.stringify(value) : String(value)).join(" | ")
+    ), "landscape");
+  }
+  return encodeReportTable(format, tableRows as (string | number | Prisma.Decimal | null)[][], "Report");
+}
 
 @Controller("reports")
 @RequirePerm("reports.view")
@@ -100,6 +144,33 @@ export class OperationsReportsController {
     return this.stock.run(user.companyId, report, query);
   }
 
+  @Post("stock/:report/export")
+  @Audit({ entityType: "report_export" })
+  @RequirePerm("reports.view", "export.pdf")
+  @RequireStep("sensitive")
+  async exportStockReport(
+    @CurrentUser() user: AuthUser,
+    @Param("report", new ZodValidationPipe(StockReportSchema)) report: StockReport,
+    @Body(new ZodValidationPipe(OperationsReportExportSchema)) body: OperationsReportExportQuery
+  ) {
+    const { format, ...filters } = body;
+    const rows: unknown[] = [];
+    let page = 1;
+    while (true) {
+      const data = await this.stock.run(user.companyId, report, { ...filters, page, pageSize: 200 });
+      rows.push(...data.rows);
+      if (rows.length >= data.pagination.total || data.rows.length === 0) break;
+      page++;
+      if (page > 1000) throw new Error("Stock report export exceeds pagination limit");
+    }
+    return {
+      report: `stock-${report}`,
+      format,
+      fileName: `stock-${report}.${format}`,
+      ...await encodeOperationExport(`Stock ${report}`, `stock-${report}`, rows, format)
+    };
+  }
+
   @Get("stock-health/:report")
   stockHealth(
     @CurrentUser() user: AuthUser,
@@ -149,6 +220,28 @@ export class OperationsReportsController {
     return this.vat.run(user.companyId, query);
   }
 
+  @Post("vat-reconciliation/export")
+  @Audit({ entityType: "report_export" })
+  @RequirePerm("reports.view", "export.pdf")
+  @RequireStep("sensitive")
+  async exportVatReconciliation(
+    @CurrentUser() user: AuthUser,
+    @Body(new ZodValidationPipe(OperationsReportExportSchema)) body: OperationsReportExportQuery
+  ) {
+    const { format, ...filters } = body;
+    const data = await this.vat.run(user.companyId, filters);
+    return {
+      report: "vat-summary",
+      format,
+      fileName: `vat-summary.${format}`,
+      ...await encodeOperationExport("VAT Summary", "vat-summary", [
+        { side: "sales", ...data.sales },
+        { side: "purchases", ...data.purchases },
+        ...data.rows
+      ], format)
+    };
+  }
+
   @Get("sales/:report")
   salesReport(
     @CurrentUser() user: AuthUser,
@@ -158,6 +251,33 @@ export class OperationsReportsController {
     return this.sales.run(user.companyId, report, query);
   }
 
+  @Post("sales/:report/export")
+  @Audit({ entityType: "report_export" })
+  @RequirePerm("reports.view", "export.pdf")
+  @RequireStep("sensitive")
+  async exportSalesReport(
+    @CurrentUser() user: AuthUser,
+    @Param("report", new ZodValidationPipe(SalesReportSchema)) report: SalesReport,
+    @Body(new ZodValidationPipe(OperationsReportExportSchema)) body: OperationsReportExportQuery
+  ) {
+    const { format, ...filters } = body;
+    const rows: unknown[] = [];
+    let page = 1;
+    while (true) {
+      const data = await this.sales.run(user.companyId, report, { ...filters, page, pageSize: 200 });
+      rows.push(...data.rows);
+      if (rows.length >= data.pagination.total || data.rows.length === 0) break;
+      page++;
+      if (page > 1000) throw new Error("Sales report export exceeds pagination limit");
+    }
+    return {
+      report: `sales-${report}`,
+      format,
+      fileName: `sales-${report}.${format}`,
+      ...await encodeOperationExport(`Sales ${report}`, `sales-${report}`, rows, format)
+    };
+  }
+
   @Get("purchases/:report")
   purchaseReport(
     @CurrentUser() user: AuthUser,
@@ -165,6 +285,33 @@ export class OperationsReportsController {
     @Query(new ZodValidationPipe(VoucherRegisterQuerySchema)) query: VoucherRegisterQuery
   ) {
     return this.purchases.run(user.companyId, report, query);
+  }
+
+  @Post("purchases/:report/export")
+  @Audit({ entityType: "report_export" })
+  @RequirePerm("reports.view", "export.pdf")
+  @RequireStep("sensitive")
+  async exportPurchaseReport(
+    @CurrentUser() user: AuthUser,
+    @Param("report", new ZodValidationPipe(PurchaseReportSchema)) report: PurchaseReport,
+    @Body(new ZodValidationPipe(VoucherRegisterExportSchema)) body: VoucherRegisterExportQuery
+  ) {
+    const { format, ...filters } = body;
+    const rows: unknown[] = [];
+    let page = 1;
+    while (true) {
+      const data = await this.purchases.run(user.companyId, report, { ...filters, page, pageSize: 200 });
+      rows.push(...data.rows);
+      if (rows.length >= data.pagination.total || data.rows.length === 0) break;
+      page++;
+      if (page > 1000) throw new Error("Purchase report export exceeds pagination limit");
+    }
+    return {
+      report: `purchase-${report}`,
+      format,
+      fileName: `purchase-${report}.${format}`,
+      ...await encodeOperationExport(`Purchase ${report}`, `purchase-${report}`, rows, format)
+    };
   }
 
   @Get("ledger-books/:book")
