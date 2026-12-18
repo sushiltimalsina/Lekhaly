@@ -11,6 +11,7 @@
 | Live API regression | Blocked by credentials/service | Run only against an authorized isolated API/test database |
 | Dark/light verification | Pending | Capture native screens in both modes |
 | Automated UI tests | Pending | Add a React Native test runner or Expo-compatible focused UI tests |
+| Customer/Supplier Outstanding route | Implemented | Uses `/reports/party-aging` and client-side side selection |
 
 ## Report inventory
 

@@ -26,3 +26,15 @@ No changes were made to backend, Web, Desktop, Prisma, shared dependency configu
 ## Commit
 
 - `75aa33e5` - `feat(mobile): complete reporting center integration`
+- `cf2280ec` - `docs(mobile): record reporting implementation checkpoint`
+
+## Latest finalization corrections
+
+- Customer and Supplier Outstanding now use the shared `/reports/party-aging` endpoint.
+- Stock Valuation no longer shows an inactive item filter.
+- The contract check now asserts all 20 route mappings.
+- Report titles are complete for all 20 reports.
+- Stock summary/valuation display only server totals.
+- Report preview includes refresh and explicitly labels loaded-page search.
+- Stock Summary export is unavailable in BS until export parity is verified.
+- Final shell rerun, native runtime verification and commit are blocked in the current sandbox by disabled local-network access.

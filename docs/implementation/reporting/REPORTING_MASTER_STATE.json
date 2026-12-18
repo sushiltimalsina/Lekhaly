@@ -1,0 +1,31 @@
+{
+  "scope": "reporting-finalization",
+  "baseline_mobile_commit": "75aa33e5",
+  "mobile_documentation_commit": "cf2280ec",
+  "mobile_current_source": "uncommitted-finalization-in-progress",
+  "release_status": "PARTIAL",
+  "database": "NOT_VERIFIED",
+  "backend": "HISTORICAL_EVIDENCE_ONLY",
+  "api_contract": "IMPLEMENTED_UNVERIFIED",
+  "web": "NOT_VERIFIED_IN_CURRENT_CHECKOUT",
+  "desktop": "NOT_VERIFIED_IN_CURRENT_CHECKOUT",
+  "mobile": "IMPLEMENTED_UNVERIFIED",
+  "verification_environment": "BLOCKED_ENVIRONMENT",
+  "lekhaly_accounting_accessed": false,
+  "required_reports": 20,
+  "mobile": {
+    "cataloged": 20,
+    "implemented_unverified": 20,
+    "live_api_verified": 0,
+    "native_verified": 0
+  },
+  "critical_limitations": [
+    "Local shell and git access remain blocked by sandbox local-network policy.",
+    "Native Android and iOS verification have not been executed.",
+    "Live API journeys have not been executed.",
+    "Register, outstanding, stock-ledger, stock-valuation and VAT export contracts require backend verification.",
+    "Server-wide report search requires a documented backend query contract.",
+    "Stock Summary export is hidden in BS until AD/BS export parity is verified.",
+    "No database or PostgreSQL migration verification was run in this turn."
+  ]
+}

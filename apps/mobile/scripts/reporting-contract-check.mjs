@@ -34,9 +34,41 @@ assert(point.query.asOfBs);
 assert(!("from" in point.query));
 assert(!("to" in point.query));
 
+for (const report of ["customer-outstanding", "supplier-outstanding"]) {
+  const outstanding = buildReportRequest(report, "AD", { to: "2026-01-31" });
+  assert.equal(outstanding.path, "/reports/party-aging");
+  assert.equal(outstanding.query.asOf, "2026-01-31");
+}
+
+const routeExpectations = {
+  "trading-account": "/reports/trading-account",
+  "profit-loss": "/reports/profit-loss",
+  "balance-sheet": "/reports/balance-sheet",
+  "trial-balance": "/reports/trial-balance",
+  "cash-flow": "/reports/cash-flow",
+  "general-ledger": "/reports/ledger-books/general",
+  "cash-book": "/reports/ledger-books/cash",
+  "bank-book": "/reports/ledger-books/bank",
+  "day-book": "/reports/voucher-registers/day-book",
+  "sales-register": "/reports/sales/register",
+  "sales-return-register": "/reports/sales/returns",
+  "purchase-register": "/reports/purchases/register",
+  "purchase-return-register": "/reports/purchases/returns",
+  "party-aging": "/reports/party-aging",
+  "stock-summary": "/reports/stock/summary",
+  "stock-ledger": "/reports/stock/ledger",
+  "stock-valuation": "/inventory/valuation",
+  "vat-summary": "/taxes/reports/vat/summary"
+};
+for (const [report, path] of Object.entries(routeExpectations)) {
+  assert.equal(buildReportRequest(report, "AD").path, path, `Unexpected route for ${report}`);
+}
+
 assert.deepEqual(supportedReportFormats("sales-register"), []);
 assert(supportedReportFormats("trial-balance").includes("xlsx"));
 assert(buildReportExportRequest("trial-balance", "AD", { from: "2026-01-01", to: "2026-01-31" }, "xlsx"));
 assert.equal(buildReportExportRequest("sales-register", "AD", {}, "pdf"), null);
+assert.deepEqual(supportedReportFormats("stock-summary", "BS"), []);
+assert(supportedReportFormats("stock-summary", "AD").includes("pdf"));
 
 console.log("Mobile reporting contract check passed: 20 required reports and AD/BS/export assertions.");

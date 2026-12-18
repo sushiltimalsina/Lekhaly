@@ -13,16 +13,44 @@
     "preview": "partially implemented",
     "pagination": "implemented for paged backend reports",
     "export_ui": "implemented for supported backend contracts",
-    "native_runtime": "not yet verified"
+    "native_runtime": "blocked by sandbox runtime environment",
+    "customer_supplier_outstanding": "corrected to use /reports/party-aging",
+    "inactive_stock_item_filter": "removed from Stock Valuation"
   },
   "verification": {
-    "mobile_typecheck": "passed",
-    "reporting_contract_check": "passed",
+    "mobile_typecheck": "previously passed; recheck blocked in current sandbox",
+    "reporting_contract_check": "updated with 20-route and outstanding assertions; rerun blocked",
     "automated_test_suite": "focused helper check only",
-    "android_runtime": "not run",
-    "ios_runtime": "not run"
+    "android_runtime": "blocked by sandbox runtime environment",
+    "ios_runtime": "blocked by sandbox runtime environment"
   },
-  "latest_commit": "75aa33e5",
+  "documented_commit": "cf2280ec",
+  "last_implemented_source_commit": "75aa33e5",
+  "uncommitted_finalization_changes": true,
+  "last_mobile_source_update": "outstanding routes and stock valuation filter corrected",
+  "latest_mobile_source_update": "stock-summary BS export hidden until parity is verified; report titles, stock summaries and refresh added",
+  "individual_report_acceptance": {
+    "trading-account": "IMPLEMENTED_UNVERIFIED",
+    "profit-loss": "IMPLEMENTED_UNVERIFIED",
+    "balance-sheet": "IMPLEMENTED_UNVERIFIED",
+    "trial-balance": "IMPLEMENTED_UNVERIFIED",
+    "cash-flow": "IMPLEMENTED_UNVERIFIED",
+    "general-ledger": "IMPLEMENTED_UNVERIFIED",
+    "cash-book": "IMPLEMENTED_UNVERIFIED",
+    "bank-book": "IMPLEMENTED_UNVERIFIED",
+    "day-book": "IMPLEMENTED_UNVERIFIED",
+    "sales-register": "IMPLEMENTED_UNVERIFIED",
+    "purchase-register": "IMPLEMENTED_UNVERIFIED",
+    "sales-return-register": "IMPLEMENTED_UNVERIFIED",
+    "purchase-return-register": "IMPLEMENTED_UNVERIFIED",
+    "customer-outstanding": "IMPLEMENTED_UNVERIFIED",
+    "supplier-outstanding": "IMPLEMENTED_UNVERIFIED",
+    "party-aging": "IMPLEMENTED_UNVERIFIED",
+    "stock-summary": "IMPLEMENTED_UNVERIFIED",
+    "stock-ledger": "IMPLEMENTED_UNVERIFIED",
+    "stock-valuation": "IMPLEMENTED_UNVERIFIED",
+    "vat-summary": "IMPLEMENTED_UNVERIFIED"
+  },
   "latest_agent_checkpoint": "CODEX_STATE read-only: 853ba786; 182/182 API Jest, 24/24 PostgreSQL guarded tests, 66 migrations in disposable DB",
   "lekhaly_accounting_accessed": false
 }

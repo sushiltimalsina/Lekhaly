@@ -2976,6 +2976,7 @@ function ReportsSheet({ calendar, language, devanagariDigits, palette, online, c
   const canExportSelected = canExport && exportFormats.length > 0;
   const canChooseParty = ["ledger", "general-ledger", "cash-book", "bank-book", "sales-register", "sales-return-register", "purchase-register", "purchase-return-register"].includes(report);
   const canChooseAccount = ["ledger", "general-ledger", "cash-book", "bank-book"].includes(report);
+  const canChooseItem = ["stock-summary", "stock-ledger"].includes(report);
   const canChooseStockScope = ["stock-summary", "stock-ledger", "stock-valuation"].includes(report);
   const summaryCards: Array<{ label: string; value: string }> = [];
   if (previewData) {
@@ -3037,6 +3038,18 @@ function ReportsSheet({ calendar, language, devanagariDigits, palette, online, c
         { label: "Sales VAT", value: reportAmount(previewData.totalSalesVat, currencyCode) },
         { label: "Purchase VAT", value: reportAmount(previewData.totalPurchaseVat, currencyCode) },
         { label: "Net VAT", value: reportAmount(previewData.netVat, currencyCode) }
+      );
+    } else if (report === "stock-summary" && previewData.totals) {
+      summaryCards.push(
+        { label: "Closing quantity", value: String(previewData.totals.closingQty ?? 0) },
+        { label: "Quantity in", value: String(previewData.totals.qtyIn ?? 0) },
+        { label: "Quantity out", value: String(previewData.totals.qtyOut ?? 0) }
+      );
+    } else if (report === "stock-valuation" && previewData.totals) {
+      summaryCards.push(
+        { label: "Opening value", value: reportAmount(previewData.totals.openingValue, currencyCode) },
+        { label: "Closing quantity", value: String(previewData.totals.closingQty ?? 0) },
+        { label: "Closing value", value: reportAmount(previewData.totals.closingValue, currencyCode) }
       );
     } else if (report === "stock-ledger" && previewData.totals) {
       summaryCards.push(
@@ -3129,11 +3142,11 @@ function ReportsSheet({ calendar, language, devanagariDigits, palette, online, c
           </ScrollView>
         </View>}
         {canChooseStockScope && <View style={{ marginTop: 12 }}>
-          <Text style={s.fieldLabel}>ITEM FILTER</Text>
+          {canChooseItem && <><Text style={s.fieldLabel}>ITEM FILTER</Text>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.choiceRail}>
             <Pressable onPress={() => setItemId("")} style={[s.choiceChip, !itemId && s.choiceChipActive]}><Text style={[s.choiceText, !itemId && s.choiceTextActive]}>All items</Text></Pressable>
             {items.map((item) => <Pressable key={item.id} onPress={() => setItemId(item.id)} style={[s.choiceChip, itemId === item.id && s.choiceChipActive]}><Text style={[s.choiceText, itemId === item.id && s.choiceTextActive]}>{item.name}</Text></Pressable>)}
-          </ScrollView>
+          </ScrollView></>}
           <Text style={[s.fieldLabel, { marginTop: 10 }]}>WAREHOUSE FILTER</Text>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.choiceRail}>
             <Pressable onPress={() => setWarehouseId("")} style={[s.choiceChip, !warehouseId && s.choiceChipActive]}><Text style={[s.choiceText, !warehouseId && s.choiceTextActive]}>All warehouses</Text></Pressable>
@@ -3182,7 +3195,13 @@ function ReportsSheet({ calendar, language, devanagariDigits, palette, online, c
               <Text style={s.totalLabel}>{card.label.toLocaleUpperCase()}</Text><Text style={[s.totalAmount, { fontSize: 15 }]}>{card.value}</Text>
             </View>)}
           </View>}
-          <Text style={s.formSection}>REPORT PREVIEW · {filteredPreviewRows.length} ROWS</Text><TextInput value={previewSearch} onChangeText={(value) => { setPreviewSearch(value); setPreviewLimit(20); }} placeholder="Search this report" placeholderTextColor={C.muted} style={s.searchInput} />
+          <Text style={s.formSection}>REPORT PREVIEW · {filteredPreviewRows.length} LOADED ROWS</Text>
+          <View style={{ flexDirection: "row", gap: 8 }}>
+            <TextInput value={previewSearch} onChangeText={(value) => { setPreviewSearch(value); setPreviewLimit(20); }} placeholder="Search loaded rows" placeholderTextColor={C.muted} style={[s.searchInput, { flex: 1 }]} accessibilityLabel="Search loaded report rows" />
+            <Pressable accessibilityRole="button" accessibilityLabel="Refresh report" onPress={() => void showPreview(previewData?.pagination?.page || 1)} disabled={previewBusy || !online} style={[s.secondaryButtonSmall, (previewBusy || !online) && { opacity: 0.5 }]}>
+              {previewBusy ? <ActivityIndicator size="small" color={C.blue} /> : <Ionicons name="refresh-outline" size={18} color={C.blue} />}
+            </Pressable>
+          </View>
           <View style={s.reportOptionList}>{previewSections.flatMap((section) => {
             const collapsed = collapsedSections[section.title] ?? false;
             const rows = section.rows.slice(0, previewLimit);
@@ -5069,20 +5088,28 @@ function ItemDetailsSheet({ item, stock, warehouseName, onClose }: {
 
 function reportTitle(report: ReportKind) {
   if (report === "trading-account") return "Trading account";
-  if (report === "trial-balance") return "Trial balance";
+  if (report === "profit-loss") return "Profit and loss";
   if (report === "balance-sheet") return "Balance sheet";
+  if (report === "trial-balance") return "Trial balance";
   if (report === "cash-flow") return "Cash flow statement";
-  if (report === "party-aging") return "Party aging";
-  if (report === "ledger") return "Ledger";
-  if (report === "day-book") return "Day Book";
   if (report === "general-ledger") return "General Ledger";
   if (report === "cash-book") return "Cash Book";
   if (report === "bank-book") return "Bank Book";
+  if (report === "day-book") return "Day Book";
+  if (report === "sales-register") return "Sales Register";
+  if (report === "purchase-register") return "Purchase Register";
+  if (report === "sales-return-register") return "Sales Return Register";
+  if (report === "purchase-return-register") return "Purchase Return Register";
+  if (report === "customer-outstanding") return "Customer Outstanding";
+  if (report === "supplier-outstanding") return "Supplier Outstanding";
+  if (report === "party-aging") return "Party Aging";
   if (report === "stock-summary") return "Stock summary";
+  if (report === "stock-ledger") return "Stock Ledger";
   if (report === "stock-valuation") return "Inventory valuation";
   if (report === "vat") return "VAT register";
   if (report === "vat-summary") return "VAT summary";
-  return "Profit and loss";
+  if (report === "ledger") return "Ledger";
+  return "Report";
 }
 
 function profitLossPreviewRows(data: RecordRow) {

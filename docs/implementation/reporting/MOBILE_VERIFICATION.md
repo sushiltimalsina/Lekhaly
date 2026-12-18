@@ -10,6 +10,9 @@
 | Native iOS runtime | Not run | Environment/simulator verification remains pending |
 | Live authenticated API | Not run | No credentials or authorized live service were used |
 | Live database | Not run | `lekhaly_accounting` was not accessed |
+| Final TypeScript rerun | Blocked | Sandboxed shell cannot reach the local proxy/local network |
+| Final contract rerun | Blocked | Sandboxed shell cannot reach the local proxy/local network |
+| Final continuation typecheck and contract rerun | BLOCKED_ENVIRONMENT | Final shell attempt was rejected before git or package commands ran |
 
 ## Commit
 

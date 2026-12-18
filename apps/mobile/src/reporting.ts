@@ -102,6 +102,10 @@ export function buildReportRequest(report: ReportKind, calendar: ReportCalendar,
   if ((report === "trading-account" || report === "profit-loss") && filters.fiscalPeriod) query.fiscalPeriod = filters.fiscalPeriod;
   if (report === "trading-account") query.compare = "true";
 
+  if (report === "customer-outstanding" || report === "supplier-outstanding") {
+    return { path: "/reports/party-aging", query };
+  }
+
   if (report === "day-book") return { path: "/reports/voucher-registers/day-book", query };
   if (report === "general-ledger" || report === "cash-book" || report === "bank-book") {
     if (filters.accountId) query.accountId = filters.accountId;
