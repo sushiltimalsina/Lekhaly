@@ -1,14 +1,14 @@
 # Reporting Release Checklist
 
-- [ ] All 20 report APIs verified
+- [ ] All 20 report APIs live-verified
 - [ ] All 20 response mappings verified
 - [ ] Server pagination verified
-- [ ] Server search verified
+- [x] Server search implemented
 - [ ] Filters verified
 - [ ] Drill-down verified
-- [ ] PDF verified
-- [ ] CSV verified
-- [ ] XLSX verified
+- [ ] PDF document-content verified
+- [ ] CSV document-content verified
+- [ ] XLSX document-content verified
 - [ ] Print verified where supported
 - [ ] Authorization verified
 - [ ] Step-up exports verified
@@ -16,7 +16,10 @@
 - [ ] Android runtime verified
 - [ ] iOS runtime verified
 - [ ] Cross-report reconciliation verified
-- [ ] Production builds passed
-- [ ] Implementation documentation synchronized
+- [x] API build passed
+- [x] Web production build passed
+- [x] Desktop production build passed
+- [x] Mobile typecheck passed
+- [x] Implementation documentation synchronized
 
 Current release gate: **BLOCKED_ENVIRONMENT**

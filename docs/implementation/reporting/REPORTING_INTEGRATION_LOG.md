@@ -11,3 +11,12 @@
 - Added server-side CSV/XLSX/PDF exports for sales, purchase, stock-ledger and VAT reconciliation report routes.
 - API build passed; Mobile typecheck passed; Mobile reporting contract check passed.
 - Financial report and reporting-calendar unit suites passed (24 tests).
+- Added server-side `q` filtering to ledger books, voucher registers, sales, purchase and stock reporting queries.
+- Added stock valuation CSV/XLSX/PDF export route and Mobile request mapping.
+- API build passed.
+- API Jest: 216 passed, 48 skipped, 37 suites passed, 2 suites skipped.
+- Mobile typecheck passed.
+- Mobile reporting contract check passed.
+- Web production build passed.
+- Desktop production build passed.
+- No live API, PostgreSQL, emulator or iOS runtime verification was executed.

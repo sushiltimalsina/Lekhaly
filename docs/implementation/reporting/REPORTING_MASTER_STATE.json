@@ -5,11 +5,11 @@
   "integration_branch": "codex/reporting-final-integration",
   "mobile_current_source": "integrated-finalization-57b0a4c2",
   "release_status": "PARTIAL",
-  "database": "NOT_VERIFIED",
-  "backend": "HISTORICAL_EVIDENCE_ONLY",
+  "database": "HISTORICAL_EVIDENCE_ONLY",
+  "backend": "IMPLEMENTED_UNVERIFIED",
   "api_contract": "PARTIAL",
-  "web": "NOT_VERIFIED_IN_CURRENT_CHECKOUT",
-  "desktop": "NOT_VERIFIED_IN_CURRENT_CHECKOUT",
+  "web": "VERIFIED_BUILD",
+  "desktop": "VERIFIED_BUILD",
   "mobile": "IMPLEMENTED_UNVERIFIED",
   "verification_environment": "BLOCKED_ENVIRONMENT",
   "lekhaly_accounting_accessed": false,
@@ -21,10 +21,9 @@
     "native_verified": 0
   },
   "critical_limitations": [
-    "Local shell and git access remain blocked by sandbox local-network policy.",
     "Native Android and iOS verification have not been executed.",
     "Live API journeys have not been executed.",
-    "Stock valuation, customer/supplier independent export and server-wide search still require implementation or live verification.",
+    "Customer/supplier independent export presentation still requires live route parity verification.",
     "Server-wide report search requires a documented backend query contract.",
     "Stock Summary export is hidden in BS until AD/BS export parity is verified.",
     "No database or PostgreSQL migration verification was run in this turn."

@@ -51,7 +51,13 @@ export class PurchaseReportsService {
       };
       const where: Prisma.VoucherWhereInput = { AND: [
         postedVoucherWhere(companyId), accountingDateWhere(period),
-        { OR: [document, { voucherType: "reversal", reversalOfVoucher: document }] }
+        { OR: [document, { voucherType: "reversal", reversalOfVoucher: document }] },
+        ...(query.q?.trim() ? [{ OR: [
+          { voucherNumber: { contains: query.q.trim(), mode: "insensitive" as const } },
+          { referenceNo: { contains: query.q.trim(), mode: "insensitive" as const } },
+          { vendorInvoiceNo: { contains: query.q.trim(), mode: "insensitive" as const } },
+          { party: { name: { contains: query.q.trim(), mode: "insensitive" as const } } }
+        ] }] : [])
       ] };
       if (await db.voucher.count({ where }) > 10_000) {
         throw new UnprocessableEntityException("Purchase report exceeds 10,000 vouchers. Select a shorter period.");

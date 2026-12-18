@@ -34,6 +34,7 @@ export type ReportFilters = {
   warehouseId?: string;
   page?: number;
   pageSize?: number;
+  q?: string;
   fiscalPeriod?: "current" | "previous";
 };
 
@@ -88,6 +89,7 @@ export function buildReportRequest(report: ReportKind, calendar: ReportCalendar,
   const query = periodQuery(calendar, filters);
   if (filters.page) query.page = String(filters.page);
   if (filters.pageSize) query.pageSize = String(filters.pageSize);
+  if (filters.q?.trim()) query.q = filters.q.trim();
 
   if (report === "balance-sheet" || report === "party-aging" ||
       report === "customer-outstanding" || report === "supplier-outstanding") {
@@ -152,7 +154,8 @@ export type MobileReportExportRequest = {
 };
 
 const financialExportReports = new Set<ReportKind>([
-  "profit-loss", "balance-sheet", "trial-balance", "party-aging", "ledger"
+  "profit-loss", "balance-sheet", "trial-balance", "party-aging", "ledger",
+  "customer-outstanding", "supplier-outstanding"
 ]);
 
 export function supportedReportFormats(report: ReportKind, calendar: ReportCalendar = "AD"): ReportFormat[] {
@@ -162,7 +165,7 @@ export function supportedReportFormats(report: ReportKind, calendar: ReportCalen
   }
   if ([
     "sales-register", "purchase-register", "sales-return-register",
-    "purchase-return-register", "stock-ledger", "vat-summary"
+    "purchase-return-register", "stock-ledger", "stock-valuation", "vat-summary"
   ].includes(report)) {
     return ["pdf", "csv", "xlsx"];
   }
@@ -186,6 +189,12 @@ export function buildReportExportRequest(
     if (filters.warehouseId) stockQuery.warehouseId = filters.warehouseId;
     return { path: "/inventory/report/export", body: {}, query: stockQuery, format };
   }
+  if (report === "stock-valuation") {
+    const body: Record<string, string | boolean> = { format };
+    if (filters.warehouseId) body.warehouseId = filters.warehouseId;
+    if (filters.itemId) body.itemId = filters.itemId;
+    return { path: "/inventory/valuation/export", body, format };
+  }
   const body: Record<string, string | boolean> = { format };
   if (report === "cash-flow" || report === "trading-account" || report === "day-book" ||
       report === "general-ledger" || report === "cash-book" || report === "bank-book" ||
@@ -194,7 +203,9 @@ export function buildReportExportRequest(
       report === "stock-ledger" || report === "vat-summary") {
     Object.assign(body, query);
   } else {
-    body.report = report;
+    body.report = report === "customer-outstanding" || report === "supplier-outstanding"
+      ? "party-aging"
+      : report;
     Object.assign(body, query);
   }
   if (report === "trial-balance") body.allColumns = true;

@@ -178,7 +178,24 @@ export class OperationsReportsService {
 
       const scope = { companyId, accountId: query.accountId, partyId: query.partyId, account: accountScope };
       const history = postedVoucherWhere(companyId);
-      const where = { ...scope, voucher: { AND: [history, accountingDateWhere(period)] } };
+      const search = query.q?.trim();
+      const where: Prisma.VoucherLineWhereInput = {
+        ...scope,
+        voucher: { AND: [history, accountingDateWhere(period)] },
+        ...(search ? { OR: [
+          { description: { contains: search, mode: "insensitive" } },
+          { account: { OR: [
+            { code: { contains: search, mode: "insensitive" } },
+            { name: { contains: search, mode: "insensitive" } }
+          ] } },
+          { party: { name: { contains: search, mode: "insensitive" } } },
+          { voucher: { OR: [
+            { voucherNumber: { contains: search, mode: "insensitive" } },
+            { referenceNo: { contains: search, mode: "insensitive" } },
+            { memo: { contains: search, mode: "insensitive" } }
+          ] } }
+        ] } : {})
+      };
       const [lines, total, opening, movement] = await Promise.all([
         db.voucherLine.findMany({
           where, orderBy: ledgerSort, ...windowFor(query),
@@ -248,7 +265,24 @@ export class OperationsReportsService {
 
       const scope = { companyId, accountId: query.accountId, partyId: query.partyId, account: accountScope };
       const history = postedVoucherWhere(companyId);
-      const where = { ...scope, voucher: { AND: [history, accountingDateWhere(period)] } };
+      const search = query.q?.trim();
+      const where: Prisma.VoucherLineWhereInput = {
+        ...scope,
+        voucher: { AND: [history, accountingDateWhere(period)] },
+        ...(search ? { OR: [
+          { description: { contains: search, mode: "insensitive" } },
+          { account: { OR: [
+            { code: { contains: search, mode: "insensitive" } },
+            { name: { contains: search, mode: "insensitive" } }
+          ] } },
+          { party: { name: { contains: search, mode: "insensitive" } } },
+          { voucher: { OR: [
+            { voucherNumber: { contains: search, mode: "insensitive" } },
+            { referenceNo: { contains: search, mode: "insensitive" } },
+            { memo: { contains: search, mode: "insensitive" } }
+          ] } }
+        ] } : {})
+      };
       const [lines, opening, movement] = await Promise.all([
         db.voucherLine.findMany({
           where, orderBy: ledgerSort,
@@ -409,7 +443,14 @@ export class OperationsReportsService {
       const where: Prisma.VoucherWhereInput = {
         companyId, partyId: query.partyId, voucherType,
         status: register === "voided" ? "void" : undefined,
-        AND: [history, accountingDateWhere(period), ...foreign]
+        AND: [history, accountingDateWhere(period), ...foreign,
+          ...(query.q?.trim() ? [{ OR: [
+            { voucherNumber: { contains: query.q.trim(), mode: "insensitive" as const } },
+            { referenceNo: { contains: query.q.trim(), mode: "insensitive" as const } },
+            { memo: { contains: query.q.trim(), mode: "insensitive" as const } },
+            { party: { name: { contains: query.q.trim(), mode: "insensitive" as const } } }
+          ] }] : [])
+        ]
       };
       const [vouchers, total, totals] = await Promise.all([
         db.voucher.findMany({
@@ -448,7 +489,14 @@ export class OperationsReportsService {
       })) throw new NotFoundException("Party not found");
       const where: Prisma.VoucherWhereInput = {
         companyId, partyId: query.partyId,
-        AND: [postedVoucherWhere(companyId), accountingDateWhere(period)]
+        AND: [postedVoucherWhere(companyId), accountingDateWhere(period),
+          ...(query.q?.trim() ? [{ OR: [
+            { voucherNumber: { contains: query.q.trim(), mode: "insensitive" as const } },
+            { referenceNo: { contains: query.q.trim(), mode: "insensitive" as const } },
+            { memo: { contains: query.q.trim(), mode: "insensitive" as const } },
+            { party: { name: { contains: query.q.trim(), mode: "insensitive" as const } } }
+          ] }] : [])
+        ]
       };
       const [vouchers, totals] = await Promise.all([
         db.voucher.findMany({ where, orderBy: [{ voucherDate: "asc" }, { id: "asc" }], select: sourceSelect }),

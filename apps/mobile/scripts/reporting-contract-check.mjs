@@ -68,6 +68,7 @@ assert(supportedReportFormats("sales-register").includes("xlsx"));
 assert(supportedReportFormats("trial-balance").includes("xlsx"));
 assert(buildReportExportRequest("trial-balance", "AD", { from: "2026-01-01", to: "2026-01-31" }, "xlsx"));
 assert.equal(buildReportExportRequest("sales-register", "AD", {}, "pdf")?.path, "/reports/sales/register/export");
+assert.equal(buildReportExportRequest("stock-valuation", "AD", {}, "pdf")?.path, "/inventory/valuation/export");
 assert.deepEqual(supportedReportFormats("stock-summary", "BS"), []);
 assert(supportedReportFormats("stock-summary", "AD").includes("pdf"));
 

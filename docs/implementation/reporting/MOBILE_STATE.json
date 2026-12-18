@@ -18,7 +18,7 @@
     "inactive_stock_item_filter": "removed from Stock Valuation"
   },
   "verification": {
-    "mobile_typecheck": "previously passed; recheck blocked in current sandbox",
+    "mobile_typecheck": "passed",
     "reporting_contract_check": "passed: 20-route and AD/BS/export assertions",
     "automated_test_suite": "focused helper check only",
     "android_runtime": "blocked by sandbox runtime environment",

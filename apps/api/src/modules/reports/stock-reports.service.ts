@@ -172,7 +172,14 @@ export class StockReportsService {
 
       const scope: Prisma.StockLedgerWhereInput = {
         companyId, itemId: query.itemId, warehouseId: query.warehouseId,
-        item: { companyId }, AND: [
+        item: query.q?.trim() ? {
+          companyId,
+          OR: [
+            { name: { contains: query.q.trim(), mode: "insensitive" } },
+            { sku: { contains: query.q.trim(), mode: "insensitive" } }
+          ]
+        } : { companyId },
+        AND: [
           { OR: [{ voucherId: null }, { voucher: postedVoucherWhere(companyId) }] },
           { OR: [{ warehouseId: null }, { warehouse: { companyId } }] }
         ]

@@ -173,6 +173,10 @@ export const StockValuationQuerySchema = z.object({
   includeZero: z.coerce.boolean().optional()
 });
 
+export const StockValuationExportSchema = StockValuationQuerySchema.extend({
+  format: z.enum(["csv", "xlsx", "pdf"])
+});
+
 export const TrackedStockQuerySchema = z.object({
   itemId: z.string().uuid(),
   warehouseId: z.string().uuid().optional(),

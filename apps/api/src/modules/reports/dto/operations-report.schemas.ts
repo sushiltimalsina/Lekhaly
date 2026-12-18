@@ -11,7 +11,8 @@ export const ReportingPeriodSchema = z.object({
 
 export const ReportPageSchema = ReportingPeriodSchema.extend({
   page: z.coerce.number().int().min(1).max(1_000_000).default(1),
-  pageSize: z.coerce.number().int().min(1).max(200).default(50)
+  pageSize: z.coerce.number().int().min(1).max(200).default(50),
+  q: z.string().trim().max(200).optional()
 });
 export const ReconciliationStatementQuerySchema = ReportPageSchema.pick({ page: true, pageSize: true });
 export const StatementIdSchema = z.uuid();
@@ -24,6 +25,7 @@ export const LedgerBookQuerySchema = ReportPageSchema.extend({
 export const LedgerBookExportSchema = ReportingPeriodSchema.extend({
   accountId: z.uuid().optional(),
   partyId: z.uuid().optional(),
+  q: z.string().trim().max(200).optional(),
   format: z.enum(["csv", "xlsx", "pdf"])
 });
 
@@ -36,6 +38,7 @@ export const VoucherRegisterQuerySchema = ReportPageSchema.extend({
 });
 export const VoucherRegisterExportSchema = ReportingPeriodSchema.extend({
   partyId: z.uuid().optional(),
+  q: z.string().trim().max(200).optional(),
   format: z.enum(["csv", "xlsx", "pdf"])
 });
 export const AccountSummaryQuerySchema = ReportPageSchema.extend({ groupId: z.uuid().optional() });

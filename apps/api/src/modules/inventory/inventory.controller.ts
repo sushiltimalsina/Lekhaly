@@ -29,9 +29,12 @@ import {
   StockQuerySchema,
   TrackedStockQuerySchema,
   StockValuationQuerySchema,
+  StockValuationExportSchema,
   StockTransferSchema
 } from "./dto/inventory.schemas";
 import { InventoryService } from "./inventory.service";
+import { encodeReportPdf } from "../reports/report-pdf-export";
+import { encodeReportTable } from "../reports/report-table-export";
 
 @Controller("inventory")
 @Audit({ entityType: "inventory", idParam: "id" })
@@ -186,6 +189,37 @@ export class InventoryController {
     @Query(new ZodValidationPipe(StockValuationQuerySchema)) query: any
   ) {
     return this.inventory.getStockValuationReport(user, query);
+  }
+
+  @Post("valuation/export")
+  @Audit({ entityType: "report_export" })
+  @RequirePerm("export.pdf")
+  @RequireStep("sensitive")
+  async exportValuation(
+    @CurrentUser() user: AuthUser,
+    @Body(new ZodValidationPipe(StockValuationExportSchema)) body: any
+  ) {
+    const { format, ...filters } = body;
+    const data = await this.inventory.getStockValuationReport(user, filters);
+    const table: Array<Array<string | number | null>> = [
+      ["Item", "SKU", "Unit", "Group", "Quantity", "Average cost", "Total value"],
+      ...data.rows.map((row: any) => [
+        row.name, row.sku ?? "", row.unit ?? "", row.group ?? "",
+        row.totalQty, row.avgCost, row.totalValue
+      ])
+    ];
+    const fileName = `stock-valuation.${format}`;
+    if (format === "pdf") {
+      const lines = table.map((row) => row.map((cell) => String(cell ?? "")).join(" | "));
+      return {
+        report: "stock-valuation", format, fileName,
+        ...(await encodeReportPdf("Stock Valuation", lines, "landscape"))
+      };
+    }
+    return {
+      report: "stock-valuation", format, fileName,
+      ...encodeReportTable(format, table, "Stock Valuation")
+    };
   }
 
   @Get("batch-lots")
