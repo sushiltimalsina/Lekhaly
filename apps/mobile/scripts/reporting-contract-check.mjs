@@ -1,0 +1,74 @@
+import assert from "node:assert/strict";
+import {
+  buildReportRequest,
+  buildReportExportRequest,
+  reportDefinitions,
+  supportedReportFormats
+} from "../src/reporting.ts";
+
+const required = [
+  "trading-account", "profit-loss", "balance-sheet", "trial-balance", "cash-flow",
+  "general-ledger", "cash-book", "bank-book", "day-book",
+  "sales-register", "purchase-register", "sales-return-register", "purchase-return-register",
+  "customer-outstanding", "supplier-outstanding", "party-aging",
+  "stock-summary", "stock-ledger", "stock-valuation", "vat-summary"
+];
+
+assert.equal(reportDefinitions.filter((report) => required.includes(report.key)).length, 20);
+for (const key of required) assert(reportDefinitions.some((report) => report.key === key), `Missing report ${key}`);
+
+const ad = buildReportRequest("profit-loss", "AD", { from: "2026-01-01", to: "2026-01-31" });
+assert.equal(ad.query.from, "2026-01-01");
+assert.equal(ad.query.to, "2026-01-31");
+assert(!("fromBs" in ad.query));
+assert(!("toBs" in ad.query));
+
+const bs = buildReportRequest("profit-loss", "BS", { from: "2026-01-01", to: "2026-01-31" });
+assert(bs.query.fromBs);
+assert(bs.query.toBs);
+assert(!("from" in bs.query));
+assert(!("to" in bs.query));
+
+const point = buildReportRequest("party-aging", "BS", { to: "2026-01-31" });
+assert(point.query.asOfBs);
+assert(!("from" in point.query));
+assert(!("to" in point.query));
+
+for (const report of ["customer-outstanding", "supplier-outstanding"]) {
+  const outstanding = buildReportRequest(report, "AD", { to: "2026-01-31" });
+  assert.equal(outstanding.path, "/reports/party-aging");
+  assert.equal(outstanding.query.asOf, "2026-01-31");
+}
+
+const routeExpectations = {
+  "trading-account": "/reports/trading-account",
+  "profit-loss": "/reports/profit-loss",
+  "balance-sheet": "/reports/balance-sheet",
+  "trial-balance": "/reports/trial-balance",
+  "cash-flow": "/reports/cash-flow",
+  "general-ledger": "/reports/ledger-books/general",
+  "cash-book": "/reports/ledger-books/cash",
+  "bank-book": "/reports/ledger-books/bank",
+  "day-book": "/reports/voucher-registers/day-book",
+  "sales-register": "/reports/sales/register",
+  "sales-return-register": "/reports/sales/returns",
+  "purchase-register": "/reports/purchases/register",
+  "purchase-return-register": "/reports/purchases/returns",
+  "party-aging": "/reports/party-aging",
+  "stock-summary": "/reports/stock/summary",
+  "stock-ledger": "/reports/stock/ledger",
+  "stock-valuation": "/inventory/valuation",
+  "vat-summary": "/taxes/reports/vat/summary"
+};
+for (const [report, path] of Object.entries(routeExpectations)) {
+  assert.equal(buildReportRequest(report, "AD").path, path, `Unexpected route for ${report}`);
+}
+
+assert.deepEqual(supportedReportFormats("sales-register"), []);
+assert(supportedReportFormats("trial-balance").includes("xlsx"));
+assert(buildReportExportRequest("trial-balance", "AD", { from: "2026-01-01", to: "2026-01-31" }, "xlsx"));
+assert.equal(buildReportExportRequest("sales-register", "AD", {}, "pdf"), null);
+assert.deepEqual(supportedReportFormats("stock-summary", "BS"), []);
+assert(supportedReportFormats("stock-summary", "AD").includes("pdf"));
+
+console.log("Mobile reporting contract check passed: 20 required reports and AD/BS/export assertions.");

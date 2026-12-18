@@ -1,0 +1,239 @@
+import NepaliDateImport from "nepali-date-converter";
+
+type NepaliDateInstance = { format: (format: string, locale: "en" | "np") => string };
+type NepaliDateConstructor = {
+  new (): NepaliDateInstance;
+  new (value: Date): NepaliDateInstance;
+  new (year: number, month: number, day: number): NepaliDateInstance;
+};
+const NepaliDateImportValue = NepaliDateImport as unknown;
+const NepaliDateExport = (NepaliDateImportValue as { default?: unknown }).default;
+const NepaliDate = (typeof NepaliDateExport === "function"
+  ? NepaliDateExport
+  : NepaliDateImportValue) as NepaliDateConstructor;
+
+export type ReportKind =
+  | "trading-account" | "profit-loss" | "balance-sheet" | "trial-balance" | "cash-flow"
+  | "general-ledger" | "cash-book" | "bank-book" | "day-book"
+  | "sales-register" | "purchase-register" | "sales-return-register" | "purchase-return-register"
+  | "customer-outstanding" | "supplier-outstanding" | "party-aging"
+  | "stock-summary" | "stock-ledger" | "stock-valuation" | "vat-summary"
+  | "ledger" | "vat";
+
+export type ReportCategory = "Financial statements" | "Accounting books" | "Transaction registers" |
+  "Party reports" | "Inventory reports" | "Tax reports" | "Additional reports";
+export type ReportFormat = "pdf" | "csv" | "xlsx";
+export type ReportCalendar = "AD" | "BS";
+
+export type ReportFilters = {
+  from?: string;
+  to?: string;
+  partyId?: string;
+  accountId?: string;
+  itemId?: string;
+  warehouseId?: string;
+  page?: number;
+  pageSize?: number;
+  fiscalPeriod?: "current" | "previous";
+};
+
+export type ReportDefinition = {
+  key: ReportKind;
+  title: string;
+  detail: string;
+  category: ReportCategory;
+};
+
+export const reportDefinitions: ReportDefinition[] = [
+  { key: "trading-account", title: "Trading account", detail: "Gross sales, adjustments, cost of sales and gross profit", category: "Financial statements" },
+  { key: "profit-loss", title: "Profit & loss", detail: "Income, expenses and net profit", category: "Financial statements" },
+  { key: "balance-sheet", title: "Balance sheet", detail: "Assets, liabilities and equity as of a date", category: "Financial statements" },
+  { key: "trial-balance", title: "Trial balance", detail: "Opening, movement and closing debits and credits", category: "Financial statements" },
+  { key: "cash-flow", title: "Cash flow statement", detail: "Direct cash movements and reconciliation", category: "Financial statements" },
+  { key: "general-ledger", title: "General Ledger", detail: "Posted account entries and running balances", category: "Accounting books" },
+  { key: "cash-book", title: "Cash Book", detail: "Cash-account postings and running balances", category: "Accounting books" },
+  { key: "bank-book", title: "Bank Book", detail: "Bank-account postings and running balances", category: "Accounting books" },
+  { key: "day-book", title: "Day Book", detail: "Posted vouchers by accounting date", category: "Accounting books" },
+  { key: "sales-register", title: "Sales Register", detail: "Posted sales and effective reversals", category: "Transaction registers" },
+  { key: "purchase-register", title: "Purchase Register", detail: "Posted purchases, VAT and supplier details", category: "Transaction registers" },
+  { key: "sales-return-register", title: "Sales Return Register", detail: "Posted sales returns and reversals", category: "Transaction registers" },
+  { key: "purchase-return-register", title: "Purchase Return Register", detail: "Posted purchase returns, stock mode and VAT", category: "Transaction registers" },
+  { key: "customer-outstanding", title: "Customer Outstanding", detail: "Gross receivables, overdue, credits and advances", category: "Party reports" },
+  { key: "supplier-outstanding", title: "Supplier Outstanding", detail: "Gross payables, overdue, credits and advances", category: "Party reports" },
+  { key: "party-aging", title: "Party Aging", detail: "Separate receivable and payable aging by party", category: "Party reports" },
+  { key: "stock-summary", title: "Stock Summary", detail: "Server quantities, movements and availability", category: "Inventory reports" },
+  { key: "stock-ledger", title: "Stock Ledger", detail: "Item movement history from the stock ledger", category: "Inventory reports" },
+  { key: "stock-valuation", title: "Stock Valuation", detail: "Current server-valued on-hand quantities and costs", category: "Inventory reports" },
+  { key: "vat-summary", title: "VAT Summary", detail: "Recorded sales VAT, purchase VAT and net VAT", category: "Tax reports" },
+  { key: "ledger", title: "Party or Account Ledger", detail: "Transactions for one party or account", category: "Additional reports" },
+  { key: "vat", title: "VAT Register", detail: "Posted taxable activity and recorded VAT", category: "Additional reports" }
+];
+
+export type MobileReportRequest = {
+  path: string;
+  query: Record<string, string>;
+};
+
+function periodQuery(calendar: ReportCalendar, filters: ReportFilters) {
+  const query: Record<string, string> = {};
+  const fromKey = calendar === "BS" ? "fromBs" : "from";
+  const toKey = calendar === "BS" ? "toBs" : "to";
+  const toBs = (value: string) => new NepaliDate(new Date(`${value}T12:00:00.000Z`)).format("YYYY-MM-DD", "en");
+  if (filters.from) query[fromKey] = calendar === "BS" ? toBs(filters.from) : filters.from;
+  if (filters.to) query[toKey] = calendar === "BS" ? toBs(filters.to) : filters.to;
+  return query;
+}
+
+export function buildReportRequest(report: ReportKind, calendar: ReportCalendar, filters: ReportFilters = {}): MobileReportRequest {
+  const query = periodQuery(calendar, filters);
+  if (filters.page) query.page = String(filters.page);
+  if (filters.pageSize) query.pageSize = String(filters.pageSize);
+
+  if (report === "balance-sheet" || report === "party-aging" ||
+      report === "customer-outstanding" || report === "supplier-outstanding") {
+    delete query.from;
+    delete query.fromBs;
+    delete query.to;
+    delete query.toBs;
+    if (filters.to) query[calendar === "BS" ? "asOfBs" : "asOf"] = calendar === "BS"
+      ? new NepaliDate(new Date(`${filters.to}T12:00:00.000Z`)).format("YYYY-MM-DD", "en")
+      : filters.to;
+  }
+  if ((report === "trading-account" || report === "profit-loss") && filters.fiscalPeriod) query.fiscalPeriod = filters.fiscalPeriod;
+  if (report === "trading-account") query.compare = "true";
+
+  if (report === "customer-outstanding" || report === "supplier-outstanding") {
+    return { path: "/reports/party-aging", query };
+  }
+
+  if (report === "day-book") return { path: "/reports/voucher-registers/day-book", query };
+  if (report === "general-ledger" || report === "cash-book" || report === "bank-book") {
+    if (filters.accountId) query.accountId = filters.accountId;
+    if (filters.partyId) query.partyId = filters.partyId;
+    const book = report === "general-ledger" ? "general" : report === "cash-book" ? "cash" : "bank";
+    return { path: `/reports/ledger-books/${book}`, query };
+  }
+  if (report === "sales-register" || report === "sales-return-register") {
+    if (filters.partyId) query.partyId = filters.partyId;
+    return { path: `/reports/sales/${report === "sales-register" ? "register" : "returns"}`, query };
+  }
+  if (report === "purchase-register" || report === "purchase-return-register") {
+    if (filters.partyId) query.partyId = filters.partyId;
+    return { path: `/reports/purchases/${report === "purchase-register" ? "register" : "returns"}`, query };
+  }
+  if (report === "stock-ledger") {
+    if (filters.itemId) query.itemId = filters.itemId;
+    if (filters.warehouseId) query.warehouseId = filters.warehouseId;
+    return { path: "/reports/stock/ledger", query };
+  }
+  if (report === "stock-summary") {
+    if (filters.itemId) query.itemId = filters.itemId;
+    if (filters.warehouseId) query.warehouseId = filters.warehouseId;
+    return { path: "/reports/stock/summary", query };
+  }
+  if (report === "stock-valuation") {
+    return { path: "/inventory/valuation", query: filters.warehouseId ? { warehouseId: filters.warehouseId } : {} };
+  }
+  if (report === "vat") return { path: "/taxes/reports/vat", query };
+  if (report === "vat-summary") return { path: "/taxes/reports/vat/summary", query };
+  if (report === "ledger") {
+    if (filters.partyId) query.partyId = filters.partyId;
+    if (filters.accountId) query.accountId = filters.accountId;
+    return { path: "/reports/ledger", query };
+  }
+  return { path: `/reports/${report}`, query };
+}
+
+export type MobileReportExportRequest = {
+  path: string;
+  body: Record<string, string | boolean>;
+  query?: Record<string, string>;
+  format: ReportFormat;
+};
+
+const financialExportReports = new Set<ReportKind>([
+  "profit-loss", "balance-sheet", "trial-balance", "party-aging", "ledger"
+]);
+
+export function supportedReportFormats(report: ReportKind, calendar: ReportCalendar = "AD"): ReportFormat[] {
+  if (report === "stock-summary") return calendar === "AD" ? ["pdf"] : [];
+  if (["trading-account", "cash-flow", "day-book", "general-ledger", "cash-book", "bank-book"].includes(report)) {
+    return ["pdf", "csv", "xlsx"];
+  }
+  if (financialExportReports.has(report)) return ["pdf", "csv", "xlsx"];
+  return [];
+}
+
+export function buildReportExportRequest(
+  report: ReportKind,
+  calendar: ReportCalendar,
+  filters: ReportFilters,
+  format: ReportFormat
+): MobileReportExportRequest | null {
+  if (!supportedReportFormats(report, calendar).includes(format)) return null;
+  const { query } = buildReportRequest(report, calendar, filters);
+  if (report === "stock-summary") {
+    const stockQuery: Record<string, string> = {};
+    if (filters.from) stockQuery.from = `${filters.from}T00:00:00.000Z`;
+    if (filters.to) stockQuery.to = `${filters.to}T23:59:59.999Z`;
+    if (filters.itemId) stockQuery.itemId = filters.itemId;
+    if (filters.warehouseId) stockQuery.warehouseId = filters.warehouseId;
+    return { path: "/inventory/report/export", body: {}, query: stockQuery, format };
+  }
+  const body: Record<string, string | boolean> = { format };
+  if (report === "cash-flow" || report === "trading-account" || report === "day-book" ||
+      report === "general-ledger" || report === "cash-book" || report === "bank-book") {
+    Object.assign(body, query);
+  } else {
+    body.report = report;
+    Object.assign(body, query);
+  }
+  if (report === "trial-balance") body.allColumns = true;
+  if (report === "balance-sheet") {
+    body.showZero = true;
+    body.includeInactive = true;
+  }
+
+  const path = report === "cash-flow" ? "/reports/cash-flow/export"
+    : report === "trading-account" ? "/reports/trading-account/export"
+      : report === "day-book" ? "/reports/voucher-registers/day-book/export"
+        : report === "general-ledger" || report === "cash-book" || report === "bank-book"
+          ? `/reports/ledger-books/${report === "general-ledger" ? "general" : report === "cash-book" ? "cash" : "bank"}/export`
+          : "/reports/export";
+  return { path, body, format };
+}
+
+export function selectOutstandingRows(rows: Record<string, any>[], report: ReportKind) {
+  if (report === "customer-outstanding") return rows.filter((row) =>
+    Number(row.receivable?.grossOutstanding ?? row.receivable?.controlBalance ?? 0) !== 0 ||
+    Number(row.customerAdvanceBalance ?? 0) !== 0
+  );
+  if (report === "supplier-outstanding") return rows.filter((row) =>
+    Number(row.payable?.grossOutstanding ?? row.payable?.controlBalance ?? 0) !== 0 ||
+    Number(row.supplierAdvanceBalance ?? 0) !== 0
+  );
+  return rows;
+}
+
+export function reportSearchMatches(title: string, detail: string, search: string) {
+  const term = search.trim().toLocaleLowerCase();
+  return !term || `${title} ${detail}`.toLocaleLowerCase().includes(term);
+}
+
+const knownReportKinds = new Set(reportDefinitions.map(({ key }) => key));
+
+export function parseReportShortcuts(value: string | null): { favorites: ReportKind[]; recent: ReportKind[] } {
+  if (!value) return { favorites: [], recent: [] };
+  try {
+    const parsed: unknown = JSON.parse(value);
+    if (!parsed || typeof parsed !== "object") return { favorites: [], recent: [] };
+    const data = parsed as { favorites?: unknown; recent?: unknown };
+    const valid = (items: unknown) => Array.isArray(items)
+      ? [...new Set(items.filter((item): item is ReportKind => typeof item === "string" && knownReportKinds.has(item as ReportKind)))]
+      : [];
+    return { favorites: valid(data.favorites), recent: valid(data.recent).slice(0, 8) };
+  } catch {
+    return { favorites: [], recent: [] };
+  }
+}
+
