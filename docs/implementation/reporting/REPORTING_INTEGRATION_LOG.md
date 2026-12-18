@@ -29,4 +29,6 @@
 - PDF/transaction document unit suites passed: 3/3.
 - Android clean and serialized builds reached native linking but failed on undefined NDK C++ runtime symbols for arm64-v8a and x86_64.
 - iOS runtime is unavailable on this Windows host.
+- Live authenticated party browser journey passed against an isolated API and PostgreSQL database.
+- Fixed customer-directory party navigation with a direct party-profile anchor.
 - No `lekhaly_accounting` database was accessed.

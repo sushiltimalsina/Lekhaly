@@ -42,7 +42,7 @@ export default function PartyDirectory({ kind }: { kind: "customer" | "supplier"
     { key: "receivable", header: "Trade receivable", align: "right", cell: (row) => <MoneyText value={Number(row.tradeReceivableBalance ?? 0)} /> },
     { key: "payable", header: "Trade payable", align: "right", cell: (row) => <MoneyText value={Number(row.tradePayableBalance ?? 0)} /> },
     { key: "position", header: "Financial position", cell: (row) => <span className="text-xs font-medium capitalize">{row.financialPosition?.replace(/_/g, " ") ?? "Net zero"}</span> },
-    { key: "actions", header: "", align: "right", cell: (row) => <Button asChild variant="ghost" size="icon"><Link href={`/parties/${row.id}`} aria-label={`View ${row.name}`}><ExternalLink className="h-4 w-4" /></Link></Button> },
+    { key: "actions", header: "", align: "right", cell: (row) => <a href={`/parties/${row.id}`} aria-label={`View ${row.name}`} className="inline-flex h-9 w-9 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground"><ExternalLink className="h-4 w-4" /></a> },
   ];
 
   return <div className="space-y-6">
