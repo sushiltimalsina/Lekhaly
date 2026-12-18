@@ -1,0 +1,27 @@
+{
+  "branch": "parallel/mobile-reporting-finalization",
+  "base_commit": "d2edb39cdd6d718e1a849b7716fd6af02c255c2a",
+  "current_status": "IMPLEMENTATION_IN_PROGRESS",
+  "ownership": "apps/mobile and Mobile-specific reporting documentation only",
+  "required_reports": 20,
+  "cataloged_reports": 20,
+  "implementation": {
+    "report_center": "implemented",
+    "ad_bs_request_mapping": "implemented",
+    "favorites_recent": "implemented",
+    "filters": "partially implemented",
+    "preview": "partially implemented",
+    "pagination": "implemented for paged backend reports",
+    "export_ui": "implemented for supported backend contracts",
+    "native_runtime": "not yet verified"
+  },
+  "verification": {
+    "mobile_typecheck": "passed",
+    "reporting_contract_check": "passed",
+    "automated_test_suite": "focused helper check only",
+    "android_runtime": "not run",
+    "ios_runtime": "not run"
+  },
+  "latest_agent_checkpoint": "CODEX_STATE read-only: 853ba786; 182/182 API Jest, 24/24 PostgreSQL guarded tests, 66 migrations in disposable DB",
+  "lekhaly_accounting_accessed": false
+}
