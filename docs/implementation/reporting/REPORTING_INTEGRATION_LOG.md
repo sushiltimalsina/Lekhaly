@@ -22,3 +22,8 @@
 - No live API, PostgreSQL, emulator or iOS runtime verification was executed.
 - Focused Web report Playwright: 23/23 passed serially.
 - Desktop ledger search Playwright: 1/1 passed.
+- Created disposable loopback PostgreSQL database `lekhaly_tx_reporting_final_verify` on port 55432.
+- Applied all 74 migrations successfully.
+- Reporting PostgreSQL suite: 22/22 passed.
+- Posting and settlement PostgreSQL suite: 26/26 passed.
+- No `lekhaly_accounting` database was accessed.

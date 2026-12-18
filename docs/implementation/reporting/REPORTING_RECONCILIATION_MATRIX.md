@@ -1,5 +1,12 @@
 # Reporting Reconciliation Matrix
 
+## Current disposable-PostgreSQL evidence
+
+- Reporting integration suite: 22/22 passed on `lekhaly_tx_reporting_final_verify`.
+- Posting and settlement suite: 26/26 passed on the same disposable database.
+- Cash flow, VAT, party aging, stock summary/valuation, ledger, reversal and FX scenarios were exercised.
+- This evidence does not substitute for a full 20-report live acceptance dataset or export-content inspection.
+
 | Relationship | Required evidence | Status |
 |---|---|---|
 | Trial Balance debits = credits | API totals and ledger rows | NOT_VERIFIED |
