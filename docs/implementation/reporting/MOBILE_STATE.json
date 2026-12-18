@@ -13,7 +13,7 @@
     "preview": "partially implemented",
     "pagination": "implemented for paged backend reports",
     "export_ui": "implemented for supported backend contracts",
-    "native_runtime": "blocked by sandbox runtime environment",
+    "native_runtime": "blocked by Android NDK C++ linker configuration",
     "customer_supplier_outstanding": "corrected to use /reports/party-aging",
     "inactive_stock_item_filter": "removed from Stock Valuation"
   },
@@ -21,8 +21,8 @@
     "mobile_typecheck": "passed",
     "reporting_contract_check": "passed: 20-route and AD/BS/export assertions",
     "automated_test_suite": "focused helper check only",
-    "android_runtime": "blocked by sandbox runtime environment",
-    "ios_runtime": "blocked by sandbox runtime environment"
+    "android_runtime": "blocked: NDK 27.1.12297006 undefined C++ runtime symbols for arm64-v8a and x86_64",
+    "ios_runtime": "blocked: Windows host"
   },
   "documented_commit": "cf2280ec",
   "last_implemented_source_commit": "57b0a4c2",

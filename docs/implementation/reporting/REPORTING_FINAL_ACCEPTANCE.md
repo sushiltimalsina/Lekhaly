@@ -10,7 +10,7 @@ Initial implementation exists for all 20 reports. Customer/Supplier Outstanding 
 
 ## Backend, database and other clients
 
-Current-turn evidence includes API build, 216 passed Jest tests, Web build, Desktop build, 23/23 serial Web report Playwright tests, 1/1 Desktop ledger browser test, 22/22 reporting PostgreSQL tests and 26/26 posting/settlement PostgreSQL tests. API live journeys, export document-content validation and native runtime verification remain open.
+Current-turn evidence includes API build, 216 passed Jest tests, Web build, Desktop build, 23/23 serial Web report Playwright tests, 1/1 Desktop ledger browser test, 22/22 reporting PostgreSQL tests, 26/26 posting/settlement PostgreSQL tests and 3/3 PDF/transaction document unit tests. API live journeys and native runtime verification remain open. Android is blocked by NDK C++ runtime linking; iOS is unavailable on Windows.
 
 ## Safety
 

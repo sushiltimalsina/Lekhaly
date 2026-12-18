@@ -13,8 +13,8 @@
 - [ ] Authorization verified
 - [ ] Step-up exports verified
 - [ ] Live API journeys verified
-- [ ] Android runtime verified
-- [ ] iOS runtime verified
+- [ ] Android runtime verified (BLOCKED: NDK C++ linker)
+- [ ] iOS runtime verified (BLOCKED: Windows host)
 - [ ] Cross-report reconciliation verified
 - [x] API build passed
 - [x] Web production build passed

@@ -11,7 +11,7 @@
   "web": "VERIFIED_BUILD_AND_MOCKED_REPORT_JOURNEYS",
   "desktop": "VERIFIED_BUILD_AND_MOCKED_LEDGER_JOURNEY",
   "mobile": "IMPLEMENTED_UNVERIFIED",
-  "verification_environment": "BLOCKED_ENVIRONMENT",
+  "verification_environment": "PARTIAL_NATIVE_BLOCKER",
   "lekhaly_accounting_accessed": false,
   "required_reports": 20,
   "mobile": {
@@ -21,7 +21,8 @@
     "native_verified": 0
   },
   "critical_limitations": [
-    "Native Android and iOS verification have not been executed.",
+    "Android native verification is blocked by undefined C++ runtime symbols under NDK 27.1.12297006; arm64-v8a and x86_64 both fail.",
+    "iOS native verification is unavailable on Windows.",
     "Live API journeys have not been executed.",
     "Customer/supplier independent export presentation still requires live route parity verification.",
     "Server-wide report search is implemented but requires disposable-PostgreSQL verification.",
