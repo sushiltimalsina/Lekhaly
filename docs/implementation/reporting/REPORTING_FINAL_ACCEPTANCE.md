@@ -10,7 +10,7 @@ Initial implementation exists for all 20 reports. Customer/Supplier Outstanding 
 
 ## Backend, database and other clients
 
-Current-turn evidence includes API build, 216 passed Jest tests, Web build and Desktop build. API, database and export contents still need live/disposable-PostgreSQL acceptance.
+Current-turn evidence includes API build, 216 passed Jest tests, Web build, Desktop build, 23/23 serial Web report Playwright tests and 1/1 Desktop ledger browser test. API, database and export contents still need live/disposable-PostgreSQL acceptance.
 
 ## Safety
 

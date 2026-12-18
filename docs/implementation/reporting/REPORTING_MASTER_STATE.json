@@ -8,8 +8,8 @@
   "database": "HISTORICAL_EVIDENCE_ONLY",
   "backend": "IMPLEMENTED_UNVERIFIED",
   "api_contract": "PARTIAL",
-  "web": "VERIFIED_BUILD",
-  "desktop": "VERIFIED_BUILD",
+  "web": "VERIFIED_BUILD_AND_MOCKED_REPORT_JOURNEYS",
+  "desktop": "VERIFIED_BUILD_AND_MOCKED_LEDGER_JOURNEY",
   "mobile": "IMPLEMENTED_UNVERIFIED",
   "verification_environment": "BLOCKED_ENVIRONMENT",
   "lekhaly_accounting_accessed": false,
@@ -24,7 +24,7 @@
     "Native Android and iOS verification have not been executed.",
     "Live API journeys have not been executed.",
     "Customer/supplier independent export presentation still requires live route parity verification.",
-    "Server-wide report search requires a documented backend query contract.",
+    "Server-wide report search is implemented but requires disposable-PostgreSQL verification.",
     "Stock Summary export is hidden in BS until AD/BS export parity is verified.",
     "No database or PostgreSQL migration verification was run in this turn."
   ]

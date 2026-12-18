@@ -20,3 +20,5 @@
 - Web production build passed.
 - Desktop production build passed.
 - No live API, PostgreSQL, emulator or iOS runtime verification was executed.
+- Focused Web report Playwright: 23/23 passed serially.
+- Desktop ledger search Playwright: 1/1 passed.
