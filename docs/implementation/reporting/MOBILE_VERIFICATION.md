@@ -11,6 +11,10 @@
 | Live authenticated API | Not run | No credentials or authorized live service were used |
 | Live database | Not run | `lekhaly_accounting` was not accessed |
 
+## Commit
+
+- Implementation checkpoint: `75aa33e5`
+
 ## Verification rule
 
 A passing TypeScript check or helper test does not prove native rendering, export download/share behavior or live backend compatibility. Those checks remain listed until executed.

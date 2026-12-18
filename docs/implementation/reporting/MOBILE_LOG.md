@@ -13,6 +13,7 @@
 - Ran `pnpm run typecheck`: passed.
 - Ran `pnpm run test:reporting`: passed for 20-report coverage and AD/BS/export assertions.
 - Read Agent 1 `CODEX_STATE.json` as read-only coordination evidence; did not access `lekhaly_accounting`.
+- Committed the implementation checkpoint as `75aa33e5` (`feat(mobile): complete reporting center integration`).
 
 ## Current verification
 

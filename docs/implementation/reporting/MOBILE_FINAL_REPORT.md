@@ -22,3 +22,7 @@ Native Android/iOS and live authenticated API verification were not possible in 
 ## Safety
 
 No changes were made to backend, Web, Desktop, Prisma, shared dependency configuration or `lekhaly_accounting`.
+
+## Commit
+
+- `75aa33e5` - `feat(mobile): complete reporting center integration`
