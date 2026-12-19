@@ -2752,6 +2752,8 @@ function ReportsSheet({ calendar, language, devanagariDigits, palette, online, c
   const [previewData, setPreviewData] = useState<RecordRow | null>(null);
   const [previewError, setPreviewError] = useState("");
   const [previewSearch, setPreviewSearch] = useState("");
+  const [reportQuery, setReportQuery] = useState("");
+  const [appliedSearch, setAppliedSearch] = useState("");
   const [previewLimit, setPreviewLimit] = useState(20);
   const [partyId, setPartyId] = useState("");
   const [accountId, setAccountId] = useState("");
@@ -2786,6 +2788,9 @@ function ReportsSheet({ calendar, language, devanagariDigits, palette, online, c
     setReport(kind);
     setPreviewData(null);
     setPreviewError("");
+    setReportQuery("");
+    setAppliedSearch("");
+    setPreviewSearch("");
     setFrom("");
     setTo(["party-aging", "customer-outstanding", "supplier-outstanding", "balance-sheet"].includes(kind) ? reportToday() : "");
     setRangePreset("Custom");
@@ -2807,7 +2812,10 @@ function ReportsSheet({ calendar, language, devanagariDigits, palette, online, c
   useEffect(() => { if (initialReport) selectReport(initialReport); }, [initialReport]);
   useEffect(() => { if (initialPartyId) { setReport("ledger"); setPartyId(initialPartyId); } }, [initialPartyId]);
   const currencyCode = previewData?.metadata?.currency || previewData?.currency || "NPR";
-  const previewRows = useMemo<Array<{ section: string; name: string; value: string; recordId?: string }>>(() => {
+  const serverSearch = report === "day-book" || report === "general-ledger" || report === "cash-book" || report === "bank-book";
+  const previewRows = useMemo<Array<{
+    section: string; name: string; value: string; recordId?: string; reversalOfId?: string; reversalId?: string;
+  }>>(() => {
     if (!previewData) return [];
     if (report === "stock-summary") return (previewData.rows || []).map((row: RecordRow) => ({
       section: row.item?.groupName || "Stock",
@@ -2901,7 +2909,7 @@ function ReportsSheet({ calendar, language, devanagariDigits, palette, online, c
         section: `${row.accountingDate || ""} · ${row.voucherType || "Voucher"} · ${row.status || ""}`.trim(),
         name: `${row.voucherNumber || "Voucher"}${row.partyName ? ` · ${row.partyName}` : ""}`,
         value: `D ${reportAmount(row.debit, currencyCode)} · C ${reportAmount(row.credit, currencyCode)}`,
-        recordId: row.id
+        recordId: row.id, reversalOfId: row.reversalOfVoucherId, reversalId: row.reversalVoucherId
       }))
     ];
     if (report === "general-ledger" || report === "cash-book" || report === "bank-book") {
@@ -2914,7 +2922,8 @@ function ReportsSheet({ calendar, language, devanagariDigits, palette, online, c
           section: `${row.source?.accountingDate || ""} · ${row.source?.voucherType || "Voucher"} · ${row.source?.status || ""}`.trim(),
           name: `${row.source?.voucherNumber || "Voucher"}${row.party?.name ? ` · ${row.party.name}` : ""}${row.account?.name ? ` · ${row.account.code || ""} ${row.account.name}` : ""}`.trim(),
           value: `D ${reportAmount(row.debit, currencyCode)} · C ${reportAmount(row.credit, currencyCode)} · Balance ${reportAmount(row.runningBalance, currencyCode)}`,
-          recordId: row.source?.id
+          recordId: row.source?.id, reversalOfId: row.source?.reversalOfVoucherId,
+          reversalId: row.source?.reversalVoucherId
         })),
         { section: reportTitle, name: "Closing balance", value: reportAmount(previewData.totals?.closingBalance, currencyCode) }
       ];
@@ -2949,7 +2958,8 @@ function ReportsSheet({ calendar, language, devanagariDigits, palette, online, c
       value: money(row.isGroup ? row.subtotal : row.balance)
     }));
   }, [currencyCode, previewData, report]);
-  const filteredPreviewRows = previewRows.filter((row: { section: string; name: string; value: string }) => `${row.section} ${row.name}`.toLowerCase().includes(previewSearch.toLowerCase()));
+  const filteredPreviewRows = serverSearch ? previewRows : previewRows.filter((row) =>
+    `${row.section} ${row.name}`.toLowerCase().includes(previewSearch.toLowerCase()));
   const previewSections = filteredPreviewRows.reduce<Array<{ title: string; rows: typeof filteredPreviewRows }>>((sections, row) => {
     const title = row.section || "Report details";
     const existing = sections.find((section) => section.title === title);
@@ -3006,8 +3016,14 @@ function ReportsSheet({ calendar, language, devanagariDigits, palette, online, c
         { label: "Reconciliation difference", value: reportAmount(previewData.reconciliationDifference, currencyCode) }
       );
     } else if (report === "general-ledger" || report === "cash-book" || report === "bank-book") {
-      for (const [key, label] of [["openingBalance", "Opening"], ["debit", "Debit"], ["credit", "Credit"], ["closingBalance", "Closing"]] as const) {
+      for (const [key, label] of [["openingBalance", "Opening"], ["debit", "Period debit"], ["credit", "Period credit"], ["closingBalance", "Closing"]] as const) {
         summaryCards.push({ label, value: reportAmount(previewData.totals?.[key], currencyCode) });
+      }
+      if (previewData.matchedTotals) {
+        summaryCards.push(
+          { label: "Matched debit", value: reportAmount(previewData.matchedTotals.debit, currencyCode) },
+          { label: "Matched credit", value: reportAmount(previewData.matchedTotals.credit, currencyCode) }
+        );
       }
     } else if (report === "day-book") {
       summaryCards.push(
@@ -3091,16 +3107,20 @@ function ReportsSheet({ calendar, language, devanagariDigits, palette, online, c
     if (report === "ledger" && !partyId && !accountId) { setValidationError("Choose a party or account for the ledger."); return; }
     onExport(report, stepUpCode, pointInTimeReport ? undefined : from || undefined, to || undefined, {
       partyId: partyId || undefined, accountId: accountId || undefined, itemId: itemId || undefined,
-      warehouseId: warehouseId || undefined, fiscalPeriod
+      warehouseId: warehouseId || undefined, fiscalPeriod,
+      q: serverSearch ? (previewData ? appliedSearch : reportQuery.trim()) || undefined : undefined
     }, format, action);
   };
-  const showPreview = async (page = 1) => {
+  const showPreview = async (page = 1, search = reportQuery.trim()) => {
     setValidationError(""); setPreviewError(""); setPreviewBusy(true); setPreviewData(null); setPreviewLimit(20);
     if (report === "ledger" && !partyId && !accountId) { setValidationError("Choose a party or account for the ledger."); setPreviewBusy(false); return; }
     try { setPreviewData(await onPreview(report, pointInTimeReport ? undefined : from || undefined, to || undefined, {
       partyId: partyId || undefined, accountId: accountId || undefined, itemId: itemId || undefined,
-      warehouseId: warehouseId || undefined, fiscalPeriod, page, pageSize: 50
-    })); }
+      warehouseId: warehouseId || undefined, fiscalPeriod, page, pageSize: 50,
+      q: serverSearch ? search || undefined : undefined
+    }));
+      setAppliedSearch(search);
+    }
     catch (previewFailure) { setPreviewError(apiMessage(previewFailure)); }
     finally { setPreviewBusy(false); }
   };
@@ -3174,6 +3194,9 @@ function ReportsSheet({ calendar, language, devanagariDigits, palette, online, c
         </>}
         <View style={s.offlineNotice}><Ionicons name="document-text-outline" size={17} color={C.blue} /><View style={{ flex: 1 }}><Text style={s.offlineNoticeTitle}>Server report data</Text><Text style={s.offlineNoticeText}>Preview and supported exports use current results from your company APIs.</Text></View></View>
         {inventoryReport && !canViewInventory && <Text style={[s.errorText, { marginTop: 8 }]}>Inventory reports require masters.read permission.</Text>}
+        {serverSearch && <TextInput accessibilityLabel="Search report" value={reportQuery} onChangeText={setReportQuery}
+          placeholder="Search vouchers, accounts or parties" placeholderTextColor={C.muted} maxLength={200}
+          onSubmitEditing={() => { if (online && !previewBusy) void showPreview(); }} style={s.searchInput} />}
         <Pressable onPress={() => void showPreview()} disabled={!online || previewBusy || !canPreviewSelected} style={[s.secondaryAction, { marginTop: 10, minHeight: 44, flex: 0 }, (!online || previewBusy || !canPreviewSelected) && { opacity: 0.5 }]}>{previewBusy ? <ActivityIndicator size="small" color={C.blue} /> : <Ionicons name="eye-outline" size={17} color={C.blue} />}<Text style={s.secondaryActionText}>{previewBusy ? "Loading preview..." : "Preview report"}</Text></Pressable>
         {!!previewError && <View style={{ marginTop: 8 }}><Text style={s.errorText}>{previewError}</Text><Pressable accessibilityRole="button" onPress={() => void showPreview()} style={s.refreshLink}><Ionicons name="refresh-outline" size={16} color={C.blue} /><Text style={s.refreshLinkText}>Retry preview</Text></Pressable></View>}
         {previewData && <View style={{ marginTop: 14 }}>
@@ -3195,10 +3218,10 @@ function ReportsSheet({ calendar, language, devanagariDigits, palette, online, c
               <Text style={s.totalLabel}>{card.label.toLocaleUpperCase()}</Text><Text style={[s.totalAmount, { fontSize: 15 }]}>{card.value}</Text>
             </View>)}
           </View>}
-          <Text style={s.formSection}>REPORT PREVIEW · {filteredPreviewRows.length} LOADED ROWS</Text>
+          <Text style={s.formSection}>REPORT PREVIEW · {serverSearch ? previewData.pagination?.total ?? 0 : filteredPreviewRows.length} ROWS</Text>
           <View style={{ flexDirection: "row", gap: 8 }}>
-            <TextInput value={previewSearch} onChangeText={(value) => { setPreviewSearch(value); setPreviewLimit(20); }} placeholder="Search loaded rows" placeholderTextColor={C.muted} style={[s.searchInput, { flex: 1 }]} accessibilityLabel="Search loaded report rows" />
-            <Pressable accessibilityRole="button" accessibilityLabel="Refresh report" onPress={() => void showPreview(previewData?.pagination?.page || 1)} disabled={previewBusy || !online} style={[s.secondaryButtonSmall, (previewBusy || !online) && { opacity: 0.5 }]}>
+            {!serverSearch && <TextInput value={previewSearch} onChangeText={(value) => { setPreviewSearch(value); setPreviewLimit(20); }} placeholder="Search loaded rows" placeholderTextColor={C.muted} style={[s.searchInput, { flex: 1 }]} accessibilityLabel="Search loaded report rows" />}
+            <Pressable accessibilityRole="button" accessibilityLabel="Refresh report" onPress={() => void showPreview(previewData?.pagination?.page || 1, appliedSearch)} disabled={previewBusy || !online} style={[s.secondaryButtonSmall, (previewBusy || !online) && { opacity: 0.5 }]}>
               {previewBusy ? <ActivityIndicator size="small" color={C.blue} /> : <Ionicons name="refresh-outline" size={18} color={C.blue} />}
             </Pressable>
           </View>
@@ -3212,7 +3235,11 @@ function ReportsSheet({ calendar, language, devanagariDigits, palette, online, c
               ...(!collapsed ? rows.map((row, index) => {
                 const content = <><View style={s.documentLineCopy}><Text style={s.itemChoiceName}>{row.name || "—"}</Text></View><Text style={s.activityValue}>{row.value}</Text></>;
                 return row.recordId
-                  ? <Pressable key={`${section.title}-${row.name}-${index}`} accessibilityRole="button" accessibilityLabel={`Open voucher ${row.name}`} onPress={() => onOpenVoucher(row.recordId!)} style={s.documentLine}>{content}<Ionicons name="chevron-forward" size={15} color={C.muted} /></Pressable>
+                  ? <View key={`${section.title}-${row.name}-${index}`}>
+                    <Pressable accessibilityRole="button" accessibilityLabel={`Open voucher ${row.name}`} onPress={() => onOpenVoucher(row.recordId!)} style={s.documentLine}>{content}<Ionicons name="chevron-forward" size={15} color={C.muted} /></Pressable>
+                    {!!row.reversalOfId && <Pressable accessibilityRole="button" onPress={() => onOpenVoucher(row.reversalOfId!)} style={[s.refreshLink, { marginLeft: 12 }]}><Text style={s.refreshLinkText}>Original voucher</Text></Pressable>}
+                    {!!row.reversalId && <Pressable accessibilityRole="button" onPress={() => onOpenVoucher(row.reversalId!)} style={[s.refreshLink, { marginLeft: 12 }]}><Text style={s.refreshLinkText}>Reversing voucher</Text></Pressable>}
+                  </View>
                   : <View key={`${section.title}-${row.name}-${index}`} style={s.documentLine}>{content}</View>;
               }) : [])
             ];
@@ -3220,9 +3247,9 @@ function ReportsSheet({ calendar, language, devanagariDigits, palette, online, c
           {!filteredPreviewRows.length && <View style={s.emptySmall}><Text style={s.emptyTitle}>No report rows</Text><Text style={s.emptyCopy}>{previewSearch ? "No rows match this search." : "The server returned no data for these filters."}</Text></View>}
           {filteredPreviewRows.length > previewLimit && <Pressable style={s.refreshLink} onPress={() => setPreviewLimit((limit) => limit + 20)}><Text style={s.refreshLinkText}>Load more rows</Text></Pressable>}
           {previewData.pagination && <View style={[s.choiceRail, { marginTop: 8 }]}>
-            {previewData.pagination.page > 1 && <Pressable accessibilityRole="button" style={[s.choiceChip, { minHeight: 44 }]} onPress={() => void showPreview(previewData.pagination.page - 1)}><Text style={s.choiceText}>Previous page</Text></Pressable>}
+            {previewData.pagination.page > 1 && <Pressable accessibilityRole="button" style={[s.choiceChip, { minHeight: 44 }]} onPress={() => void showPreview(previewData.pagination.page - 1, appliedSearch)}><Text style={s.choiceText}>Previous page</Text></Pressable>}
             <Text style={[s.activitySubtitle, { alignSelf: "center" }]}>{previewData.pagination.page} · {previewData.pagination.total} total</Text>
-            {previewData.pagination.page * previewData.pagination.pageSize < previewData.pagination.total && <Pressable accessibilityRole="button" style={[s.choiceChip, { minHeight: 44 }]} onPress={() => void showPreview(previewData.pagination.page + 1)}><Text style={s.choiceText}>Next page</Text></Pressable>}
+            {previewData.pagination.page * previewData.pagination.pageSize < previewData.pagination.total && <Pressable accessibilityRole="button" style={[s.choiceChip, { minHeight: 44 }]} onPress={() => void showPreview(previewData.pagination.page + 1, appliedSearch)}><Text style={s.choiceText}>Next page</Text></Pressable>}
           </View>}
         </View>}
         {stepUpRequired && <View style={{ marginTop: 14 }}><Text style={s.fieldLabel}>AUTHENTICATOR CODE</Text><TextInput value={stepUpCode} onChangeText={setStepUpCode} placeholder="Enter your 6-digit code" placeholderTextColor="#A7B0BF" style={s.input} keyboardType="number-pad" maxLength={10} /></View>}

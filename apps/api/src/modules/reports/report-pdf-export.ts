@@ -4,8 +4,19 @@ import PDFDocument from "pdfkit";
 
 const bundledFont = join(__dirname, "fonts", "NotoSansDevanagari.ttf");
 
-export async function encodeReportPdf(title: string, lines: string[], orientation: "portrait" | "landscape" = "portrait") {
-  if (lines.length > 3_000) throw new UnprocessableEntityException("PDF export exceeds 3,000 lines. Select a shorter period.");
+export async function encodeReportPdf(
+  title: string,
+  lines: string[],
+  orientation: "portrait" | "landscape" = "portrait",
+  maxLines = 3_000
+) {
+  if (lines.length > maxLines) {
+    throw new UnprocessableEntityException(`PDF export exceeds ${maxLines.toLocaleString("en-US")} lines. Select a narrower range.`);
+  }
+  const textBytes = lines.reduce((size, line) => size + Buffer.byteLength(line, "utf8"), 0);
+  if (textBytes > 8 * 1024 * 1024) {
+    throw new UnprocessableEntityException("PDF export text exceeds 8 MiB. Select a narrower range.");
+  }
   return new Promise<{ contentType: string; contentBase64: string }>((resolve, reject) => {
     const document = new PDFDocument({ size: "A4", layout: orientation, margin: 44, font: bundledFont, info: { Title: title } });
     const chunks: Buffer[] = [];

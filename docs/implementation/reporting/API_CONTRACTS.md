@@ -159,3 +159,10 @@ Inactivity is measured in calendar days from the last recorded customer issue or
 ## Revision 7 · Expired and near-expiry stock
 
 `GET /reports/stock-expiry` (B06.13) requires `reports.view`. It accepts optional `itemId` and `warehouseId`, standard pagination, `daysAhead` from 0 to 365 (default 30), and `includeExpired=true|false` (default true). It reads current tracked layers with a recorded expiry and positive remaining quantity. Dates use the company's calendar date, and the forecast horizon is inclusive. Rows label `expired`, `expires-today` or `near-expiry` and expose item, location, batch, lot, expiry dates, remaining quantity and source ledger reference. Historical requests are outside the contract. The report reads expiry evidence without changing stock custody or valuation.
+## Ledger book and Day Book search
+
+The ledger book and voucher register GET queries accept an optional `q` of up to 200 characters. Search matches voucher numbers, recorded document references, parties and ledger descriptions or account names and codes. It also recognizes voucher types and statuses. Search terms are treated as literal text. Reversing entries can match their original voucher number.
+
+`GET /reports/ledger-books/:book` returns a matching row count in `pagination.total` and optional `matchedTotals.debit` and `matchedTotals.credit`. Its period totals and running balances use all ledger entries in the date, account and party scope. `GET /reports/voucher-registers/day-book` totals the complete matching voucher set. Exports accept the same `q` and ignore page selection. Ledger books and Day Book support up to 20,000 export rows and reject larger requests without truncation. PDF uses automatic page breaks and an 8 MiB input text limit.
+
+`GET /reports/sales/:report` and the protected `POST /reports/sales/:report/export` accept the same optional search term. Sales Register and Sales Return Register exports preserve report totals and source references; the 10,000-voucher service limit prevents partial output.

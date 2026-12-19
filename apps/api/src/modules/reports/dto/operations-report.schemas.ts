@@ -17,15 +17,16 @@ export const ReportPageSchema = ReportingPeriodSchema.extend({
 export const ReconciliationStatementQuerySchema = ReportPageSchema.pick({ page: true, pageSize: true });
 export const StatementIdSchema = z.uuid();
 
-export const LedgerBookSchema = z.enum(["general", "account", "cash", "bank", "expense"]);
-export const LedgerBookQuerySchema = ReportPageSchema.extend({
-  accountId: z.uuid().optional(),
-  partyId: z.uuid().optional()
-});
-export const LedgerBookExportSchema = ReportingPeriodSchema.extend({
-  accountId: z.uuid().optional(),
+export const ReportSearchSchema = z.string().trim().max(200).optional();
+const VoucherReportFiltersSchema = ReportingPeriodSchema.extend({
   partyId: z.uuid().optional(),
-  q: z.string().trim().max(200).optional(),
+  q: ReportSearchSchema
+});
+const LedgerReportFiltersSchema = VoucherReportFiltersSchema.extend({ accountId: z.uuid().optional() });
+
+export const LedgerBookSchema = z.enum(["general", "account", "cash", "bank", "expense"]);
+export const LedgerBookQuerySchema = ReportPageSchema.extend(LedgerReportFiltersSchema.shape);
+export const LedgerBookExportSchema = LedgerReportFiltersSchema.extend({
   format: z.enum(["csv", "xlsx", "pdf"])
 });
 
@@ -33,12 +34,8 @@ export const RegisterSchema = z.enum([
   "all", "day-book", "journal", "payment", "receipt", "contra", "voided", "reversal", "unposted",
   "foreign-currency", "exchange-rate-history"
 ]);
-export const VoucherRegisterQuerySchema = ReportPageSchema.extend({
-  partyId: z.uuid().optional()
-});
-export const VoucherRegisterExportSchema = ReportingPeriodSchema.extend({
-  partyId: z.uuid().optional(),
-  q: z.string().trim().max(200).optional(),
+export const VoucherRegisterQuerySchema = ReportPageSchema.extend(VoucherReportFiltersSchema.shape);
+export const VoucherRegisterExportSchema = VoucherReportFiltersSchema.extend({
   format: z.enum(["csv", "xlsx", "pdf"])
 });
 export const AccountSummaryQuerySchema = ReportPageSchema.extend({ groupId: z.uuid().optional() });
@@ -54,6 +51,8 @@ export type VoucherRegisterExportQuery = z.infer<typeof VoucherRegisterExportSch
 export type AccountSummaryQuery = z.infer<typeof AccountSummaryQuerySchema>;
 
 export const SalesReportSchema = z.enum(["register", "returns", "by-customer", "by-product", "by-category", "monthly", "discounts", "profitability"]);
+export const TransactionRegisterSchema = z.enum(["register", "returns"]);
+export type TransactionRegister = z.infer<typeof TransactionRegisterSchema>;
 export const SalesReportQuerySchema = VoucherRegisterQuerySchema;
 export type SalesReport = z.infer<typeof SalesReportSchema>;
 export type SalesReportQuery = z.infer<typeof SalesReportQuerySchema>;
@@ -73,6 +72,7 @@ export type StockReport = z.infer<typeof StockReportSchema>;
 export type StockReportQuery = z.infer<typeof StockReportQuerySchema>;
 export const OperationsReportExportSchema = ReportingPeriodSchema.extend({
   format: z.enum(["csv", "xlsx", "pdf"]),
+  q: ReportSearchSchema,
   partyId: z.uuid().optional(),
   itemId: z.uuid().optional(),
   warehouseId: z.uuid().optional()

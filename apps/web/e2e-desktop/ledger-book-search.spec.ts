@@ -11,28 +11,36 @@ const dayBook = {
   totals: { debit: "500", credit: "450" }
 };
 
-test("desktop day-book search filters the displayed page without changing server totals", async ({ page }) => {
+test("desktop day-book searches all pages and displays the totals returned for the search", async ({ page }) => {
   test.setTimeout(90_000);
   const requestUrls: string[] = [];
   await page.addInitScript(() => localStorage.setItem("lekhaly_token", "ledger-search-placeholder"));
-  await page.route("**/v1/auth/company", (route) => route.fulfill({
+  await page.route(/\/v1\/auth\/company$/, (route) => route.fulfill({
     json: { id: "company-1", name: "Desktop Ledger Search E2E", baseCurrency: "NPR", onboardingCompleted: true }
   }));
-  await page.route("**/v1/reports/voucher-registers/day-book**", (route) => {
+  await page.route(/\/v1\/reports\/voucher-registers\/day-book(?:\?.*)?$/, (route) => {
     requestUrls.push(route.request().url());
-    return route.fulfill({ json: dayBook });
+    const matched = new URL(route.request().url()).searchParams.get("q") === "Beta";
+    return route.fulfill({ json: {
+      ...dayBook,
+      rows: [dayBook.rows[matched ? 1 : 0]],
+      pagination: { page: 1, pageSize: 1, total: matched ? 1 : 2 },
+      totals: matched ? { debit: "20", credit: "20" } : dayBook.totals
+    } });
   });
 
   await page.goto("/reports/day-book", { waitUntil: "domcontentloaded" });
   await expect(page.getByRole("heading", { name: "Day Book" })).toBeVisible();
   await expect(page.getByRole("link", { name: "JV-001" })).toBeVisible();
-  await expect(page.getByRole("link", { name: "JV-002" })).toBeVisible();
-  const initialRequestCount = requestUrls.length;
-  await page.getByRole("searchbox", { name: "Search this page" }).fill("Alpha");
-  await expect(page.getByRole("link", { name: "JV-001" })).toBeVisible();
   await expect(page.getByRole("link", { name: "JV-002" })).toHaveCount(0);
-  await expect(page.getByText("NPR 500")).toBeVisible();
-  await expect(page.getByText("NPR 450")).toBeVisible();
-  expect(requestUrls.length).toBe(initialRequestCount);
-  expect(requestUrls.every((url) => !new URL(url).searchParams.has("search"))).toBe(true);
+  const initialRequestCount = requestUrls.length;
+  await page.getByRole("searchbox", { name: "Search report" }).fill("Beta");
+  await page.getByRole("button", { name: "Apply filters" }).click();
+  await expect(page.getByRole("link", { name: "JV-002" })).toHaveAttribute("href", "/vouchers/voucher-2");
+  await expect(page.getByRole("link", { name: "JV-001" })).toHaveCount(0);
+  await expect(page.getByText("NPR 20", { exact: true }).first()).toBeVisible();
+  expect(requestUrls).toHaveLength(initialRequestCount + 1);
+  const searchQuery = new URL(requestUrls.at(-1)!).searchParams;
+  expect(searchQuery.get("q")).toBe("Beta");
+  expect(searchQuery.get("page")).toBe("1");
 });

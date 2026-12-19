@@ -1,7 +1,9 @@
 import { Injectable, NotFoundException, UnprocessableEntityException } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
 import { PrismaService } from "../../common/prisma/prisma.service";
-import type { ForecastQuery, SalesReport, SalesReportQuery } from "./dto/operations-report.schemas";
+import type { ForecastQuery, SalesReport, SalesReportQuery, TransactionRegister, VoucherRegisterExportQuery } from "./dto/operations-report.schemas";
+import { encodeLargeReport, type ReportExportFormat } from "./report-table-export";
+import { transactionRegisterSearch } from "./voucher-report-search";
 import { forecastWindow, trailingMean } from "./reporting-forecast";
 import {
   accountingDateLabel, accountingDateWhere, postedVoucherWhere, reportingMetadata, resolveReportingPeriod
@@ -77,7 +79,7 @@ export class SalesReportsService {
     };
   }
 
-  async run(companyId: string, report: SalesReport, query: SalesReportQuery) {
+  async run(companyId: string, report: SalesReport, query: SalesReportQuery, allRows = false) {
     return this.prisma.$transaction(async (db) => {
       const period = await resolveReportingPeriod(db, companyId, query);
       if (query.partyId && !await db.party.findFirst({
@@ -90,14 +92,8 @@ export class SalesReportsService {
         companyId, voucherType: { in: types }, partyId: query.partyId, invoice: { companyId }
       };
       const where: Prisma.VoucherWhereInput = { AND: [
-        postedVoucherWhere(companyId), accountingDateWhere(period),
-        { OR: [document, { voucherType: "reversal", reversalOfVoucher: document }] },
-        ...(query.q?.trim() ? [{ OR: [
-          { voucherNumber: { contains: query.q.trim(), mode: "insensitive" as const } },
-          { referenceNo: { contains: query.q.trim(), mode: "insensitive" as const } },
-          { party: { name: { contains: query.q.trim(), mode: "insensitive" as const } } },
-          { invoice: { invoiceNo: { contains: query.q.trim(), mode: "insensitive" as const } } }
-        ] }] : [])
+        postedVoucherWhere(companyId), accountingDateWhere(period), transactionRegisterSearch(companyId, query.q),
+        { OR: [document, { voucherType: "reversal", reversalOfVoucher: document }] }
       ] };
       const eventCount = await db.voucher.count({ where });
       if (eventCount > 10_000) throw new UnprocessableEntityException("Sales report exceeds 10,000 vouchers. Select a shorter period.");
@@ -207,11 +203,47 @@ export class SalesReportsService {
       const offset = (query.page - 1) * query.pageSize;
       return {
         metadata: reportingMetadata(period), report, incompleteDocuments,
-        rows: rows.slice(offset, offset + query.pageSize),
+        rows: allRows ? rows : rows.slice(offset, offset + query.pageSize),
         pagination: { page: query.page, pageSize: query.pageSize, total: rows.length },
         totalsByCurrency: Array.from(totals, ([currency, amount]) => ({ currency, ...withProfit(amount) }))
           .sort((a, b) => a.currency.localeCompare(b.currency))
       };
     }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead, timeout: 20_000 });
+  }
+
+  async exportRegister(
+    companyId: string,
+    register: TransactionRegister,
+    query: Omit<VoucherRegisterExportQuery, "format">,
+    format: ReportExportFormat
+  ) {
+    const report = await this.run(companyId, register, { ...query, page: 1, pageSize: 50 }, true);
+    const title = register === "register" ? "Sales Register" : "Sales Return Register";
+    const table = [
+      ["Report", title], ["Company", report.metadata.companyName],
+      ["From", report.metadata.from], ["To", report.metadata.to],
+      ...(query.q ? [["Search", query.q]] : []),
+      ["Incomplete source documents", report.incompleteDocuments],
+      ["Currency", "Gross sales", "Returns", "Discounts", "Other deductions", "Additions", "Net before VAT", "VAT", "Billed total",
+        "Posted income (base)", "Posted cost (base)", "Gross profit (base)"],
+      ...report.totalsByCurrency.map((total) => [
+        total.currency, total.grossSales, total.returns, total.discounts, total.otherDeductions, total.additions, total.netSales,
+        total.tax, total.billed, total.postedRevenue, total.postedCostOfSales, total.grossProfit
+      ]),
+      [],
+      ["Accounting date", "Invoice", "Voucher", "Status", "Customer", "Currency", "Gross sales", "Returns", "Discounts",
+        "Other deductions", "Additions", "Net before VAT", "VAT", "Billed total", "Posted income (base)", "Posted cost (base)",
+        "Gross profit (base)", "Invoice ID", "Voucher ID", "Reversal of"],
+      ...report.rows.flatMap((row) => "voucherId" in row ? [[
+        row.accountingDate, row.invoiceNumber, row.voucherNumber, row.status, row.party?.name ?? null,
+        row.currency, row.grossSales, row.returns, row.discounts, row.otherDeductions, row.additions, row.netSales,
+        row.tax, row.billed, row.postedRevenue, row.postedCostOfSales, row.grossProfit, row.invoiceId, row.voucherId, row.reversalOfVoucherId
+      ]] : [])
+    ];
+    return {
+      report: register === "register" ? "sales-register" : "sales-return-register",
+      format, fileName: `sales-${register}-${report.metadata.to ?? "current"}.${format}`, metadata: report.metadata,
+      ...(await encodeLargeReport(format, title, table))
+    };
   }
 }

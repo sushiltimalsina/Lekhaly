@@ -1,8 +1,15 @@
 {
   "parent": "F32",
-  "branch": "parallel/codex-reporting-backend",
-  "checkpoint": "2026-12-15",
+  "branch": "codex/core-reporting-continuation",
+  "checkpoint": "2026-12-18",
   "status": "IN_PROGRESS",
+  "continuation": {
+    "baseline": "d2edb39c",
+    "baselineVerification": "264/264 API, 22/22 PostgreSQL reporting and 26/26 posting and settlement tests",
+    "database": "All 74 migrations, Prisma validation and client generation passed using the disposable local test database.",
+    "ledgerBooks": "Server search, separate matching ledger movements and bounded multipage PDF are implemented in the continuation. See BACKEND_VERIFICATION.md for current evidence.",
+    "transactionRegisters": "Sales Register and Sales Return Register backend work is in progress. Purchase counterparts and client wiring remain open."
+  },
   "tasks": {
     "B00.01": {
       "description": "Inspect existing ReportsService",

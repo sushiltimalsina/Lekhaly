@@ -261,6 +261,9 @@ export class OperationsReportsController {
     @Body(new ZodValidationPipe(OperationsReportExportSchema)) body: OperationsReportExportQuery
   ) {
     const { format, ...filters } = body;
+    if (report === "register" || report === "returns") {
+      return this.sales.exportRegister(user.companyId, report, filters, format);
+    }
     const rows: unknown[] = [];
     let page = 1;
     while (true) {

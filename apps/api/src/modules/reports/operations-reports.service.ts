@@ -6,13 +6,13 @@ import type {
   AccountSummaryQuery, ForecastQuery, LedgerBook, LedgerBookExportQuery, LedgerBookQuery, ReportPageQuery,
   VoucherRegister, VoucherRegisterExportQuery, VoucherRegisterQuery
 } from "./dto/operations-report.schemas";
-import { encodeReportPdf } from "./report-pdf-export";
-import { encodeReportTable } from "./report-table-export";
+import { assertReportExportRowLimit, encodeLargeReport, reportExportRowLimit, type ReportExportFormat } from "./report-table-export";
 import { forecastWindow, trailingMean } from "./reporting-forecast";
 import {
   accountingDateLabel, accountingDateWhere, postedVoucherWhere, reportingMetadata, resolveReportingPeriod
 } from "./reporting-period";
 import type { ReportingPeriod } from "./reporting-period";
+import { voucherLineReportSearch, voucherReportSearch } from "./voucher-report-search";
 
 const zero = new Prisma.Decimal(0);
 const amounts = { debit: true, credit: true } as const;
@@ -47,6 +47,62 @@ function windowFor(query: ReportPageQuery) {
 type Movement = { debit: Prisma.Decimal | null; credit: Prisma.Decimal | null };
 function net(movement?: Movement) {
   return (movement?.debit ?? zero).sub(movement?.credit ?? zero);
+}
+
+type LedgerLinePosition = { id: string; voucherId: string; lineNo: number; voucher: { voucherDate: Date } };
+
+function earlierLedgerLines(line: LedgerLinePosition): Prisma.VoucherLineWhereInput {
+  return { OR: [
+    { voucher: { voucherDate: { lt: line.voucher.voucherDate } } },
+    { voucher: { voucherDate: line.voucher.voucherDate }, voucherId: { lt: line.voucherId } },
+    { voucherId: line.voucherId, lineNo: { lt: line.lineNo } },
+    { voucherId: line.voucherId, lineNo: line.lineNo, id: { lt: line.id } }
+  ] };
+}
+
+async function ledgerBalances(
+  db: Prisma.TransactionClient,
+  periodScope: Prisma.VoucherLineWhereInput,
+  lines: Array<LedgerLinePosition & Movement>,
+  openingBalance: Prisma.Decimal,
+  searched: boolean,
+  laterPage: boolean
+) {
+  const [first] = lines;
+  if (!first) return [];
+  const beforeFirst = earlierLedgerLines(first);
+  const previous = searched || laterPage
+    ? await db.voucherLine.aggregate({ where: { AND: [periodScope, beforeFirst] }, _sum: amounts })
+    : undefined;
+  let running = openingBalance.add(net(previous?._sum));
+  if (!searched || lines.length === 1) {
+    return lines.map((line) => {
+      running = running.add(net(line));
+      return running;
+    });
+  }
+
+  // Search hides entries from the report table, while all postings still affect its balance.
+  const last = lines[lines.length - 1];
+  const balances: Prisma.Decimal[] = [];
+  const between: Prisma.VoucherLineWhereInput = {
+    AND: [periodScope, { NOT: beforeFirst }, { OR: [earlierLedgerLines(last), { id: last.id }] }]
+  };
+  let cursor: { id: string } | undefined;
+  while (balances.length < lines.length) {
+    const batch = await db.voucherLine.findMany({
+      where: between, orderBy: ledgerSort, cursor, skip: cursor ? 1 : 0, take: 1_000,
+      select: { id: true, debit: true, credit: true }
+    });
+    if (!batch.length) break;
+    for (const line of batch) {
+      running = running.add(net(line));
+      if (line.id === lines[balances.length]?.id) balances.push(running);
+    }
+    cursor = { id: batch[batch.length - 1].id };
+  }
+  if (balances.length !== lines.length) throw new Error("Could not reconstruct running balances for the selected ledger entries");
+  return balances;
 }
 
 function sourceReference(source: Source, period: ReportingPeriod) {
@@ -160,7 +216,7 @@ export class OperationsReportsService {
     }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
   }
 
-  async ledgerBook(companyId: string, book: LedgerBook, query: LedgerBookQuery) {
+  async ledgerBook(companyId: string, book: LedgerBook, query: LedgerBookQuery, allRows = false) {
     if (book === "account" && !query.accountId) throw new BadRequestException("accountId is required");
     return this.prisma.$transaction(async (db) => {
       const period = await resolveReportingPeriod(db, companyId, query);
@@ -178,175 +234,74 @@ export class OperationsReportsService {
 
       const scope = { companyId, accountId: query.accountId, partyId: query.partyId, account: accountScope };
       const history = postedVoucherWhere(companyId);
-      const search = query.q?.trim();
-      const where: Prisma.VoucherLineWhereInput = {
-        ...scope,
-        voucher: { AND: [history, accountingDateWhere(period)] },
-        ...(search ? { OR: [
-          { description: { contains: search, mode: "insensitive" } },
-          { account: { OR: [
-            { code: { contains: search, mode: "insensitive" } },
-            { name: { contains: search, mode: "insensitive" } }
-          ] } },
-          { party: { name: { contains: search, mode: "insensitive" } } },
-          { voucher: { OR: [
-            { voucherNumber: { contains: search, mode: "insensitive" } },
-            { referenceNo: { contains: search, mode: "insensitive" } },
-            { memo: { contains: search, mode: "insensitive" } }
-          ] } }
-        ] } : {})
-      };
-      const [lines, total, opening, movement] = await Promise.all([
+      const where: Prisma.VoucherLineWhereInput = { ...scope, voucher: { AND: [history, accountingDateWhere(period)] } };
+      const search = query.q;
+      const matchedWhere: Prisma.VoucherLineWhereInput = search ? {
+        AND: [where, { OR: [
+          { voucher: voucherReportSearch(companyId, search) }, voucherLineReportSearch(companyId, search)
+        ] }]
+      } : where;
+      const [lines, total, opening, movement, matches] = await Promise.all([
         db.voucherLine.findMany({
-          where, orderBy: ledgerSort, ...windowFor(query),
+          where: matchedWhere, orderBy: ledgerSort, ...(allRows ? { take: reportExportRowLimit + 1 } : windowFor(query)),
           include: { account: { select: ledgerAccountSelect }, voucher: { select: sourceSelect },
             party: { select: { companyId: true, id: true, name: true } } }
         }),
-        db.voucherLine.count({ where }),
+        db.voucherLine.count({ where: matchedWhere }),
         period.start && db.voucherLine.aggregate({
           where: { ...scope, voucher: { AND: [history, accountingDateWhere(period, true)] } }, _sum: amounts
         }),
-        db.voucherLine.aggregate({ where, _sum: amounts })
+        db.voucherLine.aggregate({ where, _sum: amounts }),
+        search ? db.voucherLine.aggregate({ where: matchedWhere, _sum: amounts }) : null
       ]);
 
+      if (allRows) assertReportExportRowLimit(total);
       const openingBalance = net(opening ? opening._sum : undefined);
-      let running = openingBalance;
-      const first = lines[0];
-      if (query.page > 1 && first) {
-        const prior = await db.voucherLine.aggregate({
-          where: { AND: [where, { OR: [
-            { voucher: { voucherDate: { lt: first.voucher.voucherDate } } },
-            { voucher: { voucherDate: first.voucher.voucherDate }, voucherId: { lt: first.voucherId } },
-            { voucherId: first.voucherId, lineNo: { lt: first.lineNo } },
-            { voucherId: first.voucherId, lineNo: first.lineNo, id: { lt: first.id } }
-          ] }] },
-          _sum: amounts
-        });
-        running = running.add(net(prior._sum));
-      }
-      const rows = lines.map(({ voucher, party, ...line }) => {
-        running = running.add(line.debit).sub(line.credit);
-        return {
+      const balances = await ledgerBalances(db, where, lines, openingBalance, Boolean(search), query.page > 1);
+      const rows = lines.map(({ voucher, party, ...line }, index) => ({
           id: line.id, lineNo: line.lineNo, account: line.account, description: line.description,
-          debit: line.debit, credit: line.credit, runningBalance: running,
+          debit: line.debit, credit: line.credit, runningBalance: balances[index],
           party: party?.companyId === companyId ? { id: party.id, name: party.name } : null,
           source: sourceReference(voucher, period)
-        };
-      });
+      }));
       return {
         metadata: reportingMetadata(period), book, accountId: query.accountId ?? null, partyId: query.partyId ?? null,
         rows, pagination: paginate(query, total),
+        ...(matches ? { matchedTotals: { debit: matches._sum.debit ?? zero, credit: matches._sum.credit ?? zero } } : {}),
         totals: { openingBalance, debit: movement._sum.debit ?? zero, credit: movement._sum.credit ?? zero,
           closingBalance: openingBalance.add(net(movement._sum)) }
       };
-    }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead, timeout: allRows ? 120_000 : 20_000 });
   }
 
   async exportLedgerBook(
     companyId: string,
     book: LedgerBook,
     query: Omit<LedgerBookExportQuery, "format">,
-    format: "csv" | "xlsx" | "pdf"
+    format: ReportExportFormat
   ) {
-    if (book === "account" && !query.accountId) throw new BadRequestException("accountId is required");
-    const report = await this.prisma.$transaction(async (db) => {
-      const period = await resolveReportingPeriod(db, companyId, query);
-      const accountScope: Prisma.ChartOfAccountWhereInput = {
-        companyId, isGroup: false, isPostable: true,
-        ...(book === "cash" || book === "bank" ? { controlPurpose: book } : {}),
-        ...(book === "expense" ? { type: "expense" } : {})
-      };
-      if (query.accountId && !await db.chartOfAccount.findFirst({
-        where: { ...accountScope, id: query.accountId }, select: { id: true }
-      })) throw new NotFoundException("Report account not found");
-      if (query.partyId && !await db.party.findFirst({
-        where: { id: query.partyId, companyId }, select: { id: true }
-      })) throw new NotFoundException("Party not found");
-
-      const scope = { companyId, accountId: query.accountId, partyId: query.partyId, account: accountScope };
-      const history = postedVoucherWhere(companyId);
-      const search = query.q?.trim();
-      const where: Prisma.VoucherLineWhereInput = {
-        ...scope,
-        voucher: { AND: [history, accountingDateWhere(period)] },
-        ...(search ? { OR: [
-          { description: { contains: search, mode: "insensitive" } },
-          { account: { OR: [
-            { code: { contains: search, mode: "insensitive" } },
-            { name: { contains: search, mode: "insensitive" } }
-          ] } },
-          { party: { name: { contains: search, mode: "insensitive" } } },
-          { voucher: { OR: [
-            { voucherNumber: { contains: search, mode: "insensitive" } },
-            { referenceNo: { contains: search, mode: "insensitive" } },
-            { memo: { contains: search, mode: "insensitive" } }
-          ] } }
-        ] } : {})
-      };
-      const [lines, opening, movement] = await Promise.all([
-        db.voucherLine.findMany({
-          where, orderBy: ledgerSort,
-          include: { account: { select: ledgerAccountSelect }, voucher: { select: sourceSelect },
-            party: { select: { companyId: true, id: true, name: true } } }
-        }),
-        period.start && db.voucherLine.aggregate({
-          where: { ...scope, voucher: { AND: [history, accountingDateWhere(period, true)] } }, _sum: amounts
-        }),
-        db.voucherLine.aggregate({ where, _sum: amounts })
-      ]);
-      const openingBalance = net(opening ? opening._sum : undefined);
-      let running = openingBalance;
-      const rows = lines.map(({ voucher, party, ...line }) => {
-        running = running.add(line.debit).sub(line.credit);
-        return {
-          date: sourceReference(voucher, period).accountingDate,
-          voucherNumber: voucher.voucherNumber ?? "",
-          voucherType: voucher.voucherType,
-          status: voucher.status,
-          accountCode: line.account.code,
-          accountName: line.account.name,
-          partyName: party?.companyId === companyId ? party.name : "",
-          description: line.description ?? "",
-          debit: line.debit,
-          credit: line.credit,
-          runningBalance: running
-        };
-      });
-      return {
-        metadata: reportingMetadata(period), openingBalance,
-        debit: movement._sum.debit ?? zero, credit: movement._sum.credit ?? zero,
-        closingBalance: openingBalance.add(net(movement._sum)), rows
-      };
-    }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead, timeout: 120_000 });
-
-    const table: Array<Array<string | Prisma.Decimal | null>> = [
-      ["Report", `${book === "general" ? "General Ledger" : `${book[0].toUpperCase()}${book.slice(1)} Book`}`],
-      ["Company", report.metadata.companyName],
-      ["From", report.metadata.from ?? "Open"],
-      ["To", report.metadata.to ?? "Current"],
-      ["Opening balance", report.openingBalance],
-      ["Debit", report.debit],
-      ["Credit", report.credit],
-      ["Closing balance", report.closingBalance],
-      ["Accounting date", "Voucher", "Type", "Status", "Account code", "Account", "Party", "Description", "Debit", "Credit", "Running balance"],
+    const report = await this.ledgerBook(companyId, book, { ...query, page: 1, pageSize: 50 }, true);
+    const title = book === "general" ? "General Ledger" : book[0].toUpperCase() + book.slice(1) + " Book";
+    const table = [
+      ["Report", title], ["Company", report.metadata.companyName], ["Currency", report.metadata.currency],
+      ["From", report.metadata.from ?? "Open"], ["To", report.metadata.to ?? "Current"],
+      ["Opening balance", report.totals.openingBalance],
+      ["Debit", report.totals.debit], ["Credit", report.totals.credit],
+      ["Closing balance", report.totals.closingBalance],
+      ...(report.matchedTotals ? [
+        ["Search", query.q ?? ""], ["Matched debit", report.matchedTotals.debit], ["Matched credit", report.matchedTotals.credit]
+      ] : []),
+      ["Accounting date", "Voucher", "Type", "Status", "Account code", "Account", "Party", "Description", "Debit", "Credit",
+        "Running balance", "Voucher ID", "Reversal of", "Reversed by"],
       ...report.rows.map((row) => [
-        row.date, row.voucherNumber, row.voucherType, row.status, row.accountCode, row.accountName, row.partyName,
-        row.description, row.debit, row.credit, row.runningBalance
+        row.source.accountingDate, row.source.voucherNumber, row.source.voucherType, row.source.status,
+        row.account.code, row.account.name, row.party?.name ?? row.source.partyName, row.description,
+        row.debit, row.credit, row.runningBalance, row.source.id, row.source.reversalOfVoucherId, row.source.reversalVoucherId
       ])
     ];
-    const fileName = `${book}-ledger-${report.metadata.to ?? "current"}.${format}`;
-    if (format === "pdf") {
-      const lines = table.map((row) => row.map((cell) =>
-        cell instanceof Prisma.Decimal ? cell.toFixed(2) : String(cell ?? "")
-      ).join(" | "));
-      return {
-        report: "ledger-book", format, fileName, metadata: report.metadata,
-        ...(await encodeReportPdf(table[0][1] as string, lines, "landscape"))
-      };
-    }
     return {
-      report: "ledger-book", format, fileName, metadata: report.metadata,
-      ...encodeReportTable(format, table, "Ledger Book")
+      report: "ledger-book", format, fileName: `${book}-ledger-${report.metadata.to ?? "current"}.${format}`,
+      metadata: report.metadata, ...(await encodeLargeReport(format, title, table, "Ledger Book"))
     };
   }
 
@@ -420,7 +375,7 @@ export class OperationsReportsService {
     }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
   }
 
-  async voucherRegister(companyId: string, register: VoucherRegister, query: VoucherRegisterQuery) {
+  async voucherRegister(companyId: string, register: VoucherRegister, query: VoucherRegisterQuery, allRows = false) {
     return this.prisma.$transaction(async (db) => {
       const period = await resolveReportingPeriod(db, companyId, query);
       if (query.partyId && !await db.party.findFirst({
@@ -440,25 +395,24 @@ export class OperationsReportsService {
       const foreign: Prisma.VoucherWhereInput[] = register === "foreign-currency"
         ? [{ OR: [foreignSource, { voucherType: "reversal", reversalOfVoucher: foreignSource }] }]
         : register === "exchange-rate-history" ? [foreignSource] : [];
+      const search = query.q ? { OR: [
+        voucherReportSearch(companyId, query.q),
+        { lines: { some: voucherLineReportSearch(companyId, query.q) } }
+      ] } : {};
       const where: Prisma.VoucherWhereInput = {
         companyId, partyId: query.partyId, voucherType,
         status: register === "voided" ? "void" : undefined,
-        AND: [history, accountingDateWhere(period), ...foreign,
-          ...(query.q?.trim() ? [{ OR: [
-            { voucherNumber: { contains: query.q.trim(), mode: "insensitive" as const } },
-            { referenceNo: { contains: query.q.trim(), mode: "insensitive" as const } },
-            { memo: { contains: query.q.trim(), mode: "insensitive" as const } },
-            { party: { name: { contains: query.q.trim(), mode: "insensitive" as const } } }
-          ] }] : [])
-        ]
+        AND: [history, accountingDateWhere(period), search, ...foreign]
       };
       const [vouchers, total, totals] = await Promise.all([
         db.voucher.findMany({
-          where, orderBy: [{ voucherDate: "asc" }, { id: "asc" }], ...windowFor(query), select: sourceSelect
+          where, orderBy: [{ voucherDate: "asc" }, { id: "asc" }],
+          ...(allRows ? { take: reportExportRowLimit + 1 } : windowFor(query)), select: sourceSelect
         }),
         db.voucher.count({ where }),
         db.voucherLine.aggregate({ where: { companyId, account: { companyId }, voucher: where }, _sum: amounts })
       ]);
+      if (allRows) assertReportExportRowLimit(total);
       const sums = vouchers.length ? await db.voucherLine.groupBy({
         by: ["voucherId"],
         where: { companyId, account: { companyId }, voucherId: { in: vouchers.map((voucher) => voucher.id) } },
@@ -474,73 +428,29 @@ export class OperationsReportsService {
         })),
         totals: { debit: totals._sum.debit ?? zero, credit: totals._sum.credit ?? zero }
       };
-    }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead, timeout: allRows ? 120_000 : 20_000 });
   }
 
   async exportDayBook(
     companyId: string,
     query: Omit<VoucherRegisterExportQuery, "format">,
-    format: "csv" | "xlsx" | "pdf"
+    format: ReportExportFormat
   ) {
-    const report = await this.prisma.$transaction(async (db) => {
-      const period = await resolveReportingPeriod(db, companyId, query);
-      if (query.partyId && !await db.party.findFirst({
-        where: { companyId, id: query.partyId }, select: { id: true }
-      })) throw new NotFoundException("Party not found");
-      const where: Prisma.VoucherWhereInput = {
-        companyId, partyId: query.partyId,
-        AND: [postedVoucherWhere(companyId), accountingDateWhere(period),
-          ...(query.q?.trim() ? [{ OR: [
-            { voucherNumber: { contains: query.q.trim(), mode: "insensitive" as const } },
-            { referenceNo: { contains: query.q.trim(), mode: "insensitive" as const } },
-            { memo: { contains: query.q.trim(), mode: "insensitive" as const } },
-            { party: { name: { contains: query.q.trim(), mode: "insensitive" as const } } }
-          ] }] : [])
-        ]
-      };
-      const [vouchers, totals] = await Promise.all([
-        db.voucher.findMany({ where, orderBy: [{ voucherDate: "asc" }, { id: "asc" }], select: sourceSelect }),
-        db.voucherLine.aggregate({ where: { companyId, account: { companyId }, voucher: where }, _sum: amounts })
-      ]);
-      const sums = vouchers.length ? await db.voucherLine.groupBy({
-        by: ["voucherId"],
-        where: { companyId, account: { companyId }, voucherId: { in: vouchers.map((voucher) => voucher.id) } },
-        _sum: amounts
-      }) : [];
-      const sumsByVoucher = new Map(sums.map((summary) => [summary.voucherId, summary._sum]));
-      return {
-        metadata: reportingMetadata(period),
-        debit: totals._sum.debit ?? zero, credit: totals._sum.credit ?? zero,
-        rows: vouchers.map((voucher) => ({
-          source: sourceReference(voucher, period),
-          debit: sumsByVoucher.get(voucher.id)?.debit ?? zero,
-          credit: sumsByVoucher.get(voucher.id)?.credit ?? zero
-        }))
-      };
-    }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead, timeout: 120_000 });
-    const table: Array<Array<string | Prisma.Decimal | null>> = [
-      ["Report", "Day Book"], ["Company", report.metadata.companyName],
+    const report = await this.voucherRegister(companyId, "day-book", { ...query, page: 1, pageSize: 50 }, true);
+    const table = [
+      ["Report", "Day Book"], ["Company", report.metadata.companyName], ["Currency", report.metadata.currency],
       ["From", report.metadata.from ?? "Open"], ["To", report.metadata.to ?? "Current"],
-      ["Debit", report.debit], ["Credit", report.credit],
-      ["Accounting date", "Voucher", "Type", "Status", "Party", "Debit", "Credit"],
-      ...report.rows.map(({ source, debit, credit }) => [
-        source.accountingDate, source.voucherNumber ?? "", source.voucherType, source.status,
-        source.partyName ?? "", debit, credit
+      ...(query.q ? [["Search", query.q]] : []),
+      ["Debit", report.totals.debit], ["Credit", report.totals.credit],
+      ["Accounting date", "Voucher", "Type", "Status", "Party", "Debit", "Credit", "Voucher ID", "Reversal of", "Reversed by"],
+      ...report.rows.map((row) => [
+        row.accountingDate, row.voucherNumber, row.voucherType, row.status, row.partyName, row.debit, row.credit,
+        row.id, row.reversalOfVoucherId, row.reversalVoucherId
       ])
     ];
-    const fileName = `day-book-${report.metadata.to ?? "current"}.${format}`;
-    if (format === "pdf") {
-      const lines = table.map((row) => row.map((cell) =>
-        cell instanceof Prisma.Decimal ? cell.toFixed(2) : String(cell ?? "")
-      ).join(" | "));
-      return {
-        report: "day-book", format, fileName, metadata: report.metadata,
-        ...(await encodeReportPdf("Day Book", lines, "landscape"))
-      };
-    }
     return {
-      report: "day-book", format, fileName, metadata: report.metadata,
-      ...encodeReportTable(format, table, "Day Book")
+      report: "day-book", format, fileName: `day-book-${report.metadata.to ?? "current"}.${format}`,
+      metadata: report.metadata, ...(await encodeLargeReport(format, "Day Book", table))
     };
   }
 }

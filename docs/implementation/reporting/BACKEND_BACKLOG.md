@@ -10,7 +10,7 @@
 | B05 | Party and settlement | IN_PROGRESS with historical settlement, aging and control acceptance |
 | B06 | Inventory | IN_PROGRESS with quantities and current layer-to-GL acceptance |
 | B07 | Tax and compliance | IN_PROGRESS with VAT-to-GL acceptance |
-| B08 | Trading Account | BLOCKED_DEPENDENCY on the shared financial statement contract |
+| B08 | Trading Account | IMPLEMENTED_UNVERIFIED across all acceptance gates. The posted P&L projection and protected exports are present. |
 | B09 | Cash flow | IN_PROGRESS with direct report and all three export formats verified |
 | B10 | Audit and controls | IN_PROGRESS with audit, numbering, anomaly and reconciliation checks |
 | B11 | Business analytics | IN_PROGRESS with source revenue, expense and cost reporting |

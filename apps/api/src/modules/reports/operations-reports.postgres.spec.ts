@@ -294,8 +294,10 @@ run("Reporting API on PostgreSQL", () => {
       report: "day-book", format: "csv", fileName: "day-book-2026-06-30.csv",
       contentType: "text/csv; charset=utf-8"
     });
-    expect(dayRows).toHaveLength(dayBook.body.pagination.total + 7);
-    expect(dayRows[6]).toEqual(["Accounting date", "Voucher", "Type", "Status", "Party", "Debit", "Credit"]);
+    expect(dayRows).toHaveLength(dayBook.body.pagination.total + 8);
+    expect(dayRows[7]).toEqual([
+      "Accounting date", "Voucher", "Type", "Status", "Party", "Debit", "Credit", "Voucher ID", "Reversal of", "Reversed by"
+    ]);
 
     const cashBook = await get("ledger-books/cash?" + period).expect(200);
     const cashExport = await postExport("ledger-books/cash/export", { ...body, format: "xlsx" }).expect(201);
@@ -306,10 +308,10 @@ run("Reporting API on PostgreSQL", () => {
     expect(cashExport.body).toMatchObject({
       report: "ledger-book", format: "xlsx", contentType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
     });
-    expect(cashRows).toHaveLength(cashBook.body.pagination.total + 9);
-    expect(cashRows[8]).toEqual([
+    expect(cashRows).toHaveLength(cashBook.body.pagination.total + 10);
+    expect(cashRows[9]).toEqual([
       "Accounting date", "Voucher", "Type", "Status", "Account code", "Account", "Party", "Description",
-      "Debit", "Credit", "Running balance"
+      "Debit", "Credit", "Running balance", "Voucher ID", "Reversal of", "Reversed by"
     ]);
 
     const pdfExport = await postExport("ledger-books/cash/export", { ...body, format: "pdf" }).expect(201);
@@ -370,6 +372,14 @@ run("Reporting API on PostgreSQL", () => {
     expect(product.body.rows[0]).toMatchObject({ name: "Reporting product", soldQuantity: "2", grossSales: "100" });
     const reversal = await get("sales/register?from=2026-09-01&to=2026-09-01").expect(200);
     expect(reversal.body.rows[0]).toMatchObject({ grossSales: "-100", tax: "-13", postedCostOfSales: "-55", grossProfit: "-45" });
+    const searchedReversal = await get("sales/register?from=2026-09-01&to=2026-09-01&q=Report%20customer").expect(200);
+    expect(searchedReversal.body.rows).toHaveLength(1);
+    const exported = await request(app.getHttpServer()).post("/v1/reports/sales/register/export")
+      .set("x-report-test-fixture", "export")
+      .send({ from: "2026-09-01", to: "2026-09-01", q: "Report customer", format: "csv" }).expect(201);
+    const csv = Buffer.from(exported.body.contentBase64, "base64").toString("utf8");
+    expect(csv).toContain("Report customer");
+    expect(csv).toContain("Sales Register");
   });
 
   it("separates recorded purchase item value, recoverable VAT, non-recoverable VAT and customs evidence", async () => {
@@ -675,4 +685,47 @@ run("Reporting API on PostgreSQL", () => {
     expect(parsed).toContain("134.75");
     expect(parsed).toContain("नेपाल");
   }, 60_000);
+
+  it("searches beyond the first page and keeps the original ledger running balances in previews and exports", async () => {
+    const filters = { from: "2026-06-01", to: "2026-07-01", q: "=TEST" };
+    const range = "from=2026-06-01&to=2026-07-01";
+    const path = "ledger-books/cash?";
+    const full = await get(path + range).expect(200);
+    const matched = full.body.rows.filter((row: { source: { id: string } }) => [original, reverse].includes(row.source.id));
+    expect(matched).toHaveLength(2);
+
+    const filtered = path + range + "&q=%3DTEST&pageSize=1";
+    const first = await get(filtered).expect(200);
+    const second = await get(filtered + "&page=2").expect(200);
+    expect(first.body).toMatchObject({
+      totals: full.body.totals,
+      matchedTotals: { debit: "41.25", credit: "41.25" },
+      rows: [matched[0]], pagination: { total: 2 }
+    });
+    expect(second.body.rows).toEqual([matched[1]]);
+    expect(second.body.rows[0].source.reversalOfVoucherId).toBe(original);
+    expect(first.body.rows[0].source.reversalVoucherId).toBe(reverse);
+    expect((await get(filtered, "other").expect(200)).body.pagination.total).toBe(0);
+    await get(filtered, "denied").expect(403);
+    expect((await get(path + range + "&q=%25").expect(200)).body.pagination.total).toBe(0);
+
+    const day = await get("voucher-registers/day-book?" + range + "&q=%3DTEST&page=2&pageSize=1").expect(200);
+    expect(day.body).toMatchObject({
+      pagination: { total: 2 },
+      rows: [{ id: reverse, reversalOfVoucherId: original }],
+      totals: { debit: "82.5", credit: "82.5" }
+    });
+    for (const exportPath of ["ledger-books/cash", "voucher-registers/day-book"]) {
+      const exported = await request(app.getHttpServer()).post(`/v1/reports/${exportPath}/export`)
+        .set("x-report-test-fixture", "export").send({ ...filters, format: "csv" }).expect(201);
+      const csv = Buffer.from(exported.body.contentBase64, "base64").toString("utf8");
+      const rows = csv.split("\r\n").filter((line) => /^"2026-/.test(line));
+      expect(rows).toHaveLength(2);
+      expect(rows[0]).toContain(original);
+      expect(rows[1]).toContain(reverse);
+      if (exportPath.startsWith("ledger")) {
+        expect(rows[1]).toContain("," + Number(matched[1].runningBalance).toFixed(2) + ",");
+      }
+    }
+  });
 });

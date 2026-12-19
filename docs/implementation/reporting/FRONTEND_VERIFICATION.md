@@ -118,3 +118,14 @@ Implementation commit: `63777979`.
 - NOT_RUN - Desktop production build
 - PASS - Web Cash Flow browser regression, 1/1 with mocked API. Verified the challenge, invalid-code recovery, normal session preservation, applied date filters and CSV download.
 - NOT_RUN - Live PostgreSQL API acceptance
+## 2026-12-18 continuation
+
+- Ledger book and Day Book search now submits to the report API on Web and Desktop. Exports reuse the applied search, while Mobile reuses it for pagination and server PDF. Voucher reversal links are available in the report views.
+- Mobile TypeScript passed for the continuation. Native execution is pending. The Pixel 9 Pro Android virtual device is configured and was idle during this checkpoint.
+- Recheck the new browser and accounting scenarios before marking the cross-client report matrix verified.
+
+## Reporting search follow-up
+
+- Desktop Day Book server-search browser test: PASS, 1/1.
+- Web Day Book search and protected-export browser cases: both passed in focused attempts. The combined rerun remained unstable with the reused Next dev server aborting a navigation; rerun together against a clean server before closing the gate.
+- Web TypeScript check: PASS. Live API and native-client acceptance remain outstanding.

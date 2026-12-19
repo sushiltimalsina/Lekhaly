@@ -115,6 +115,7 @@ type Props<Row extends {
   search?: string;
   searchLabel?: string;
   onSearchChange?: (value: string) => void;
+  printLabel?: string;
   loading: boolean;
   error: string | null;
   onFromChange: (value: string) => void;
@@ -154,6 +155,7 @@ export function DocumentRegisterReport<Row extends {
   search,
   searchLabel,
   onSearchChange,
+  printLabel = "Print",
   loading,
   error,
   onFromChange,
@@ -196,7 +198,8 @@ export function DocumentRegisterReport<Row extends {
         <button type="submit" disabled={loading} className="rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground disabled:opacity-60">
           {loading ? "Loading…" : "Apply filters"}
         </button>
-        <button type="button" onClick={() => window.print()} className="rounded-lg border border-border px-4 py-2 text-sm">Print</button>
+        <button type="button" disabled={!metadata || loading} onClick={() => window.print()}
+          className="rounded-lg border border-border px-4 py-2 text-sm disabled:opacity-60">{printLabel}</button>
       </form>
 
       {error ? (
