@@ -6,9 +6,9 @@
 - [x] Server search implemented
 - [ ] Filters verified
 - [ ] Drill-down verified
-- [ ] PDF document-content verified
-- [ ] CSV document-content verified
-- [ ] XLSX document-content verified
+- [x] PDF document-content verified
+- [x] CSV document-content verified
+- [x] XLSX document-content verified
 - [ ] Print verified where supported
 - [ ] Authorization verified
 - [ ] Step-up exports verified

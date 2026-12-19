@@ -31,4 +31,6 @@
 - iOS runtime is unavailable on this Windows host.
 - Live authenticated party browser journey passed against an isolated API and PostgreSQL database.
 - Fixed customer-directory party navigation with a direct party-profile anchor.
+- Export PostgreSQL verification passed 22/22 on `lekhaly_tx_export_verify`; generated CSV, XLSX and PDF artifacts were decoded and formula/spreadsheet/text protections were exercised.
+- Report export unit suites passed 20/20.
 - No `lekhaly_accounting` database was accessed.
