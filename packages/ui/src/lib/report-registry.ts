@@ -23,9 +23,10 @@ export type ReportDefinition = {
   description: string;
   category: ReportCategory;
   path?: string;
-  icon: "balance" | "ledger" | "sales" | "purchase" | "party" | "inventory" | "tax" | "assets" | "audit" | "analytics" | "currency"
+  icon: "balance" | "ledger" | "sales" | "salesReturn" | "salesOrder" | "purchase" | "purchaseReturn" | "purchaseOrder" | "paymentRegister" | "party" | "inventory" | "tax" | "assets" | "audit" | "analytics" | "currency"
     | "profitLoss" | "balanceSheet" | "trialBalance" | "tradingAccount" | "cashFlowStatement" | "changesInEquity"
-    | "generalLedger" | "accountLedger" | "dayBook" | "cashBook" | "bankBook" | "cashBankMovements" | "expenseDetails" | "openingBalance" | "voucherRegister";
+    | "generalLedger" | "accountLedger" | "dayBook" | "cashBook" | "bankBook" | "cashBankMovements" | "expenseDetails" | "openingBalance" | "voucherRegister"
+    | "receiptRegister" | "contraRegister" | "journalRegister" | "reversalRegister" | "voidedVouchers" | "unpostedVouchers";
   availability: ReportAvailability;
   feature?: "inventory";
 };
@@ -162,16 +163,17 @@ export const REPORT_REGISTRY: ReportDefinition[] = [
     description: "Review sales returns and their source documents.",
     category: "Sales Reports",
     path: "/reports/sales-return-register",
-    icon: "sales",
+    icon: "salesReturn",
     availability: "available",
   },
   {
     id: "sales-order-register",
     title: "Sales Order Register",
-    description: "Review sales orders and fulfillment status.",
+    description: "Review sales orders, fulfillment status and order value.",
     category: "Sales Reports",
-    icon: "sales",
-    availability: "planned",
+    path: "/reports/sales-orders",
+    icon: "salesOrder",
+    availability: "available",
   },
   {
     id: "purchase-register",
@@ -188,16 +190,17 @@ export const REPORT_REGISTRY: ReportDefinition[] = [
     description: "Review purchase returns and their source documents.",
     category: "Purchase Reports",
     path: "/reports/purchase-return-register",
-    icon: "purchase",
+    icon: "purchaseReturn",
     availability: "available",
   },
   {
     id: "purchase-order-register",
     title: "Purchase Order Register",
-    description: "Read-only purchase order reporting is pending reliable order totals and fulfillment fields.",
+    description: "Review purchase orders, receipt status and order value.",
     category: "Purchase Reports",
-    icon: "purchase",
-    availability: "planned",
+    path: "/reports/purchase-orders",
+    icon: "purchaseOrder",
+    availability: "available",
   },
   {
     id: "receipt-register",
@@ -205,7 +208,7 @@ export const REPORT_REGISTRY: ReportDefinition[] = [
     description: "Review posted receipt vouchers, parties, narration and voucher totals.",
     category: "Voucher Registers",
     path: "/reports/voucher-registers/receipt",
-    icon: "voucherRegister",
+    icon: "receiptRegister",
     availability: "available",
   },
   {
@@ -214,7 +217,7 @@ export const REPORT_REGISTRY: ReportDefinition[] = [
     description: "Review posted payment vouchers, parties, narration and voucher totals.",
     category: "Voucher Registers",
     path: "/reports/voucher-registers/payment",
-    icon: "voucherRegister",
+    icon: "paymentRegister",
     availability: "available",
   },
   {
@@ -223,7 +226,7 @@ export const REPORT_REGISTRY: ReportDefinition[] = [
     description: "Review posted cash and bank transfer vouchers.",
     category: "Voucher Registers",
     path: "/reports/voucher-registers/contra",
-    icon: "voucherRegister",
+    icon: "contraRegister",
     availability: "available",
   },
   {
@@ -232,7 +235,7 @@ export const REPORT_REGISTRY: ReportDefinition[] = [
     description: "Review posted journal vouchers and their account totals.",
     category: "Voucher Registers",
     path: "/reports/voucher-registers/journal",
-    icon: "voucherRegister",
+    icon: "journalRegister",
     availability: "available",
   },
   {
@@ -241,7 +244,7 @@ export const REPORT_REGISTRY: ReportDefinition[] = [
     description: "Review posted reversal vouchers alongside their source references and accounting dates.",
     category: "Voucher Registers",
     path: "/reports/voucher-registers/reversal",
-    icon: "voucherRegister",
+    icon: "reversalRegister",
     availability: "available",
   },
   {
@@ -250,7 +253,7 @@ export const REPORT_REGISTRY: ReportDefinition[] = [
     description: "Review voided voucher records and their historical posting context.",
     category: "Voucher Registers",
     path: "/reports/voucher-registers/voided",
-    icon: "voucherRegister",
+    icon: "voidedVouchers",
     availability: "available",
   },
   {
@@ -259,7 +262,7 @@ export const REPORT_REGISTRY: ReportDefinition[] = [
     description: "Review draft and pending-post vouchers. These records are excluded from posted financial totals.",
     category: "Voucher Registers",
     path: "/reports/voucher-registers/unposted",
-    icon: "voucherRegister",
+    icon: "unpostedVouchers",
     availability: "available",
   },
   {

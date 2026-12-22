@@ -137,6 +137,8 @@ import PurchaseReturnRegisterPage from "@/pages/reports/purchase-return-register
 import RatiosPage from "@/pages/reports/ratios";
 import ReceivableSummaryPage from "@/pages/reports/receivable-summary";
 import SalesRegisterPage from "@/pages/reports/sales-register";
+import SalesOrderRegisterPage from "@/pages/reports/sales-orders";
+import PurchaseOrderRegisterPage from "@/pages/reports/purchase-orders";
 import SalesReturnRegisterPage from "@/pages/reports/sales-return-register";
 import StockAgingReportPage from "@/pages/reports/stock-aging";
 import StockLedgerPage from "@/pages/reports/stock-ledger";
@@ -420,6 +422,8 @@ export default function App() {
                 <Route path="/reports/ratios" element={<RatiosPage />} />
                 <Route path="/reports/receivable-summary" element={<ReceivableSummaryPage />} />
                 <Route path="/reports/sales-register" element={<SalesRegisterPage />} />
+                <Route path="/reports/sales-orders" element={<SalesOrderRegisterPage />} />
+                <Route path="/reports/purchase-orders" element={<PurchaseOrderRegisterPage />} />
                 <Route path="/reports/sales-return-register" element={<SalesReturnRegisterPage />} />
                 <Route path="/reports/stock-aging" element={<StockAgingReportPage />} />
                 <Route path="/reports/stock-ledger" element={<StockLedgerPage />} />

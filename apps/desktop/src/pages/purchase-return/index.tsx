@@ -91,6 +91,10 @@ export default function PurchaseReturnListPage() {
     async function load() {
         setLoading(true);
         try {
+            if (pageSize === 0) {
+                const all = await listAllVouchers({ type: "purchase_return", q: filters.q || undefined, status: filters.status === "all" ? undefined : (filters.status as any), from: filters.from || undefined, to: filters.to || undefined });
+                setData(all); setTotalRecords(all.length); setTotalPages(1); return;
+            }
             const res = await listVouchers({
                 type: "purchase_return",
                 q: filters.q || undefined,
@@ -424,6 +428,7 @@ export default function PurchaseReturnListPage() {
                             <option value={20}>20</option>
                             <option value={50}>50</option>
                             <option value={100}>100</option>
+                            <option value={0}>All</option>
                         </select>
                     </div>
 

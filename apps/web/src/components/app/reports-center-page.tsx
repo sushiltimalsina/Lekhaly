@@ -9,6 +9,10 @@ export default function ReportsCenterPage() {
   const router = useRouter();
   const [inventoryEnabled, setInventoryEnabled] = React.useState<boolean | null>(null);
   const [inventoryError, setInventoryError] = React.useState<string>();
+  const handleBack = React.useCallback(() => {
+    if (typeof window !== "undefined" && window.history.length > 1) router.back();
+    else router.push("/dashboard");
+  }, [router]);
 
   React.useEffect(() => {
     let active = true;
@@ -28,6 +32,7 @@ export default function ReportsCenterPage() {
   return (
     <ReportsCenter
       navigate={(path) => router.push(path)}
+      onBack={handleBack}
       inventoryEnabled={inventoryEnabled}
       inventoryError={inventoryError}
     />

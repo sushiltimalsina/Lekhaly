@@ -1,9 +1,5 @@
 import { z } from "zod";
 
-export const ReportingFrameworkSchema = z.object({
-  framework: z.enum(["nfrs", "nfrs_sme", "nas_me", "nas_npo"])
-});
-
 export const ReportQuerySchema = z.object({
   from: z.coerce.date().optional(),
   fromBs: z.string().trim().max(20).optional(),

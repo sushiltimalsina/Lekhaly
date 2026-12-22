@@ -76,6 +76,27 @@ const baseReport = {
       isCalculated: false
     },
     {
+      accountId: "furniture",
+      accountCode: "1500",
+      name: "Furniture",
+      type: "asset",
+      section: "assets",
+      parentId: "assets",
+      isGroup: false,
+      isPostable: true,
+      isActive: true,
+      level: 1,
+      isContra: false,
+      balance: "0",
+      subtotal: "0",
+      comparativeBalance: null,
+      comparativeSubtotal: null,
+      varianceBalance: null,
+      varianceSubtotal: null,
+      classification: "non-current",
+      isCalculated: false
+    },
+    {
       accountId: "payables",
       accountCode: "2000",
       name: "Payables",
@@ -166,7 +187,43 @@ const baseReport = {
   comparison: null
 };
 
+test("refreshes an open Balance Sheet when a group is added and a ledger is posted", async ({ page }) => {
+  test.setTimeout(90_000);
+  await page.addInitScript(() => localStorage.setItem("lekhaly_token", "playwright-placeholder"));
+  await page.route("**/v1/auth/company", (route) => route.fulfill({ json: { id: "company-1", onboardingCompleted: true } }));
+  let revision = "0";
+  let notify: (() => void) | undefined;
+  await page.route("**/v1/reports/balance-sheet/updates**", async (route) => {
+    if (new URL(route.request().url()).searchParams.get("since") === revision) {
+      await new Promise<void>((resolve) => { notify = resolve; });
+    }
+    await route.fulfill({ json: { revision } });
+  });
+  const heading = { ...baseReport.rows[0], accountId: "new-group", accountCode: "1900", name: "New equipment heading", subtotal: "0" };
+  const posted = { ...baseReport.rows[1], accountId: "new-ledger", accountCode: "1901", name: "New equipment ledger", parentId: heading.accountId, balance: "250", subtotal: "250" };
+  await page.route(/\/v1\/reports\/balance-sheet(?:\?|$)/, (route) => route.fulfill({ json: {
+    ...baseReport,
+    rows: [...baseReport.rows, ...(revision === "0" ? [] : [{ ...heading, subtotal: revision === "2" ? "250" : "0" }]), ...(revision === "2" ? [posted] : [])],
+    totals: { ...baseReport.totals, assets: revision === "2" ? "1250" : "1000" }
+  } }));
+  const advance = async (next: string) => {
+    await expect.poll(() => Boolean(notify)).toBe(true);
+    revision = next;
+    const wake = notify;
+    notify = undefined;
+    wake?.();
+  };
+  await page.goto("/reports/balance-sheet");
+  await expect(page.getByTestId("balance-sheet-summary-assets")).toContainText("1,000.00", { timeout: 25_000 });
+  await advance("1");
+  await expect(page.getByText(heading.name, { exact: true })).toBeVisible();
+  await advance("2");
+  await expect(page.getByText(posted.name, { exact: true })).toBeVisible();
+  await expect(page.getByTestId("balance-sheet-summary-assets")).toContainText("1,250.00");
+});
+
 test("balance sheet keeps summary totals independent of filters and displays comparative detail", async ({ page }) => {
+  test.setTimeout(90_000);
   await page.addInitScript(() => {
     localStorage.setItem("lekhaly_token", "playwright-placeholder");
     localStorage.removeItem("lekhaly:balance-sheet:preferences");
@@ -179,7 +236,8 @@ test("balance sheet keeps summary totals independent of filters and displays com
   await page.route("**/v1/auth/company", (route) => route.fulfill({
     json: { id: "company-1", name: "Balance Sheet E2E", baseCurrency: "NPR", onboardingCompleted: true }
   }));
-  await page.route("**/v1/reports/balance-sheet**", (route) => {
+  await page.route("**/v1/reports/balance-sheet/updates**", (route) => route.abort());
+  await page.route(/\/v1\/reports\/balance-sheet(?:\?|$)/, (route) => {
     const url = new URL(route.request().url());
     const comparison = url.searchParams.get("comparison");
     if (comparison === "same-date-last-year") {
@@ -213,10 +271,16 @@ test("balance sheet keeps summary totals independent of filters and displays com
     }
     return route.fulfill({ json: baseReport });
   });
+  await page.route("**/v1/reports/export", (route) => {
+    expect(route.request().postDataJSON()).toMatchObject({
+      report: "balance-sheet", format: "csv", comparison: "same-date-last-year"
+    });
+    return route.fulfill({ json: { fileName: "balance-sheet.csv", contentBase64: Buffer.from("Balance Sheet\n").toString("base64") } });
+  });
 
   await page.goto("/reports/balance-sheet", { waitUntil: "domcontentloaded" });
   await expect(page.getByRole("heading", { name: "Balance Sheet", exact: true }).first()).toBeVisible();
-  await expect(page.getByText("The balance sheet equation is verified.")).toBeVisible();
+  await expect(page.getByText("The balance sheet equation is verified.")).toBeVisible({ timeout: 25_000 });
   await expect(page.getByTestId("balance-sheet-summary-assets").getByText("Total assets", { exact: true })).toBeVisible();
   await expect(page.getByText(/1,000\.00/).first()).toBeVisible();
   await expect(page.getByTestId("balance-sheet-summary-assets")).toHaveClass(/border-\[#5F83F1\]\/25/);
@@ -245,6 +309,9 @@ test("balance sheet keeps summary totals independent of filters and displays com
   await expect(page.getByRole("button", { name: "Cash" })).toBeVisible();
   await expect(page.getByText(/1,000\.00/).first()).toBeVisible();
   await expect(sideTotals).toContainText(/Total liabilities and equity.*1,000\.00/);
+  await page.getByPlaceholder("Search account name or code").fill("Furniture");
+  await expect(page.getByRole("button", { name: "Furniture" })).toBeVisible();
+  await expect(page.getByRole("row").filter({ has: page.getByRole("button", { name: "Furniture" }) })).toContainText("0.00");
 
   await filters.click();
   await page.getByLabel("Compare with").selectOption("same-date-last-year");
@@ -253,24 +320,116 @@ test("balance sheet keeps summary totals independent of filters and displays com
   await expect(page.getByText("Compared with 2025-06-30")).toBeVisible();
   await expect(sideTotals.getByText(/Comparative.*1,000\.00/)).toHaveCount(2);
   await expect(sideTotals.getByText(/Variance.*0\.00/)).toHaveCount(2);
+  await page.evaluate(() => { window.print = () => { document.body.dataset.balanceSheetPrinted = "true"; }; });
+  await page.getByRole("button", { name: "Print", exact: true }).click();
+  await expect(page.locator("body")).toHaveAttribute("data-balance-sheet-printed", "true");
+  await page.getByRole("button", { name: "Export", exact: true }).click();
+  const [download] = await Promise.all([
+    page.waitForEvent("download", { timeout: 15_000 }),
+    page.getByText("CSV", { exact: true }).click()
+  ]);
+  expect(download.suggestedFilename()).toBe("balance-sheet.csv");
 });
 
-test("saves reporting setup, shows working capital, and opens the unposted voucher review", async ({ page }) => {
-  await page.addInitScript(() => localStorage.setItem("lekhaly_token", "playwright-placeholder"));
+test("keeps a dated Balance Sheet snapshot through an outage and refreshes on reconnect", async ({ page }) => {
+  test.setTimeout(90_000);
+  await page.addInitScript(() => {
+    localStorage.setItem("lekhaly.dateFormat", "bs");
+    localStorage.setItem("lekhaly.settings", JSON.stringify({ language: "ne" }));
+    const payload = btoa(JSON.stringify({ sub: "snapshot-user", companyId: "company-1", perms: ["reports.view"], exp: Math.floor(Date.now() / 1_000) + 3_600 }));
+    if (!localStorage.getItem("lekhaly_token")) localStorage.setItem("lekhaly_token", `fixture.${payload}.test`);
+    if (!sessionStorage.getItem("lekhaly:balance-sheet:state")) sessionStorage.setItem("lekhaly:balance-sheet:state", JSON.stringify({
+      asOf: "2026-06-30", datePreset: "custom", comparison: "none"
+    }));
+  });
+  let available = true;
+  let assets = "1000";
+  await page.route("**/v1/auth/company", (route) => route.fulfill({ json: { id: "company-1", onboardingCompleted: true } }));
+  await page.route("**/v1/reports/balance-sheet/updates**", (route) => route.fulfill({ status: 404, json: {} }));
+  await page.route(/\/v1\/reports\/balance-sheet(?:\?|$)/, (route) => available
+    ? route.fulfill({ json: { ...baseReport, totals: { ...baseReport.totals, assets } } })
+    : route.abort());
+
+  await page.goto("/reports/balance-sheet");
+  const total = page.getByTestId("balance-sheet-summary-assets");
+  const offline = page.getByRole("status").filter({ hasText: "Offline · Showing balances last updated" });
+  await expect(total).toContainText("1,000.00", { timeout: 25_000 });
+  available = false;
+  await page.getByRole("button", { name: "Refresh", exact: true }).click();
+  await expect(offline).toBeVisible();
+  await expect(total).toContainText("1,000.00");
+  await page.reload();
+  await expect(offline).toBeVisible();
+  await expect(total).toContainText("1,000.00");
+  await expect(page.locator('header[aria-label="Balance Sheet heading"]')).toHaveText(/^वासलात\s*Balance Sheet E2E\s*मिति १६ असार २०८३ सम्म$/);
+  await expect(page.getByRole("button", { name: "Print", exact: true })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Export", exact: true })).toBeDisabled();
+
+  await page.getByRole("button", { name: "Filters" }).click();
+  await page.getByLabel("Compare with").selectOption("same-date-last-year");
+  await expect(page.getByRole("alert").filter({ hasText: "Balance Sheet unavailable" })).toBeVisible();
+  await expect(total).toHaveCount(0);
+  await page.getByLabel("Compare with").selectOption("none");
+  await expect(total).toContainText("1,000.00");
+
+  assets = "1250";
+  available = true;
+  await page.evaluate(() => window.dispatchEvent(new Event("online")));
+  await expect(total).toContainText("1,250.00");
+  await expect(offline).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Export", exact: true })).toBeEnabled();
+
+  available = false;
+  await page.evaluate(() => {
+    const payload = btoa(JSON.stringify({ sub: "different-user", companyId: "company-1", perms: ["reports.view"], exp: Math.floor(Date.now() / 1_000) + 3_600 }));
+    localStorage.setItem("lekhaly_token", `fixture.${payload}.test`);
+  });
+  await page.reload();
+  await expect(page.getByRole("alert").filter({ hasText: "Balance Sheet unavailable" })).toBeVisible();
+  await expect(total).toHaveCount(0);
+});
+
+test("configures reporting in settings and keeps the Balance Sheet read-only", async ({ page }) => {
+  test.setTimeout(90_000);
+  await page.addInitScript(() => {
+    localStorage.setItem("lekhaly_token", "playwright-placeholder");
+    localStorage.setItem("lekhaly.dateFormat", "ad");
+  });
+  let framework: string | null = null;
+  let groupClass: string | null = null;
+  let accountClass: string | null = null;
+  await page.route("**/v1/**", (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path.endsWith("/fiscal-sessions/active")) return route.fulfill({ body: "null", contentType: "application/json" });
+    if (path.endsWith("/inventory/settings")) return route.fulfill({ json: {} });
+    return route.fulfill({ json: [] });
+  });
   await page.route("**/v1/auth/company", (route) => route.fulfill({
-    json: { id: "company-1", name: "Balance Sheet E2E", baseCurrency: "NPR", onboardingCompleted: true }
+    json: { id: "company-1", name: "Balance Sheet E2E", baseCurrency: "NPR", onboardingCompleted: true,
+      reportingFramework: framework, canConfigureReporting: true }
   }));
-  let framework = false;
-  let classified = false;
-  await page.route("**/v1/reports/balance-sheet**", async (route) => {
-    if (route.request().method() === "PATCH") {
-      expect(route.request().postDataJSON()).toEqual({ framework: "nfrs_sme" });
-      framework = true;
-      return route.fulfill({ json: { reportingFramework: "nfrs_sme" } });
-    }
+  await page.route("**/v1/auth/company/reporting-framework", (route) => {
+    expect(route.request().method()).toBe("PATCH");
+    expect(route.request().postDataJSON()).toEqual({ framework: "nfrs_sme" });
+    framework = "nfrs_sme";
+    return route.fulfill({ json: { reportingFramework: framework } });
+  });
+  await page.route("**/v1/accounts/balance-sheet-classifications", (route) => route.fulfill({
+    json: { canConfigure: true, accounts: [
+      { id: "assets", code: "1000", name: "Assets", type: "asset", isGroup: true, isActive: true,
+        balanceSheetClass: groupClass, classification: groupClass, source: groupClass ? "explicit" : null },
+      { id: "cash", code: "1010", name: "Cash", type: "asset", isGroup: false, isActive: true,
+        balanceSheetClass: accountClass, classification: accountClass || groupClass, source: accountClass ? "explicit" : groupClass ? "group" : null }
+    ] }
+  }));
+  await page.route("**/v1/reports/balance-sheet/updates**", (route) => route.abort());
+  await page.route(/\/v1\/reports\/balance-sheet(?:\?|$)/, async (route) => {
+    expect(route.request().method()).toBe("GET");
+    const classified = Boolean(groupClass || accountClass);
     return route.fulfill({ json: {
       ...baseReport,
       canConfigure: true,
+      canViewChartOfAccounts: true,
       reportingFramework: framework ? "NFRS for SMEs" : null,
       reportingFrameworkCode: framework ? "nfrs_sme" : null,
       rows: baseReport.rows.map((row) => ({ ...row, classification: row.type === "liability" || classified && row.type === "asset" ? "current" : null })),
@@ -292,21 +451,47 @@ test("saves reporting setup, shows working capital, and opens the unposted vouch
       }
     } });
   });
-  await page.route("**/v1/accounts/*", async (route) => {
+  await page.route(/\/v1\/accounts\/(assets|cash)$/, async (route) => {
     expect(route.request().method()).toBe("PUT");
-    expect(route.request().postDataJSON()).toEqual({ balanceSheetClass: "current_quick" });
-    classified = true;
+    const { balanceSheetClass } = route.request().postDataJSON();
+    if (route.request().url().endsWith("/assets")) groupClass = balanceSheetClass;
+    else accountClass = balanceSheetClass;
     return route.fulfill({ json: {} });
   });
-  await page.goto("/reports/balance-sheet");
-  await page.getByText("Reporting setup", { exact: false }).first().click();
+  await page.goto("/configuration");
+  await expect(page.getByRole("heading", { name: "Company Accounting Settings" })).toBeVisible({ timeout: 25_000 });
   await page.getByLabel("Reporting framework").selectOption("nfrs_sme");
   await page.getByRole("button", { name: "Save framework" }).click();
-  await expect(page.getByText(/As of .*NFRS for SMEs/)).toBeVisible();
-  await page.getByLabel("Account classification").selectOption("current_quick");
+  await expect(page.getByText("Reporting framework saved.")).toBeVisible();
+  await page.goto("/reports/balance-sheet");
+  await expect(page.getByText("Reporting framework · NFRS for SMEs")).toBeVisible();
+  const heading = page.locator('header[aria-label="Balance Sheet heading"]');
+  await expect(heading).toHaveClass(/text-center/);
+  await expect(heading).toHaveText(/^Balance Sheet\s*Balance Sheet E2E\s*As of 30th June 2026$/);
+  await expect(page.getByLabel("Reporting framework")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Save classification" })).toHaveCount(0);
+  const classificationWarning = page.getByRole("status").filter({ hasText: "1 account needs classification" });
+  await classificationWarning.getByRole("link", { name: "Chart of Accounts" }).click();
+  await expect(page.getByLabel("Account or group to classify")).toHaveValue("cash", { timeout: 25_000 });
+  await page.getByLabel("Account or group to classify").selectOption("assets");
+  await page.getByLabel("Group classification").selectOption("current_quick");
   await page.getByRole("button", { name: "Save classification" }).click();
-  await expect(page.getByText("Current assets less current liabilities", { exact: true })).toBeVisible();
-  await page.getByText("1 unposted voucher", { exact: true }).click();
+  await expect(page.getByText("Classification saved.")).toBeVisible();
+  await page.getByLabel("Account or group to classify").selectOption("cash");
+  await expect(page.getByText(/inherited from a group/)).toBeVisible();
+  await page.getByLabel("Account classification", { exact: true }).selectOption("non_current");
+  await page.getByRole("button", { name: "Save classification" }).click();
+  await expect(page.getByText(/Non-current \(set directly\)/)).toBeVisible();
+  await page.getByLabel("Account classification", { exact: true }).selectOption("");
+  await page.getByRole("button", { name: "Save classification" }).click();
+  await expect(page.getByText(/inherited from a group/)).toBeVisible();
+  await page.goto("/reports/balance-sheet");
+  await expect(page.getByText("Reporting framework · NFRS for SMEs")).toBeVisible();
+  await expect(classificationWarning).toHaveCount(0);
+  await expect(page.getByText("Working capital", { exact: true }).locator("..")).toContainText("800.00");
+  const totals = page.getByTestId("balance-sheet-summary-assets").locator("..");
+  const warning = totals.locator("xpath=following-sibling::*[1]").getByText("1 unposted voucher excluded", { exact: true });
+  await warning.click();
   await expect(page.getByText(/RV-1.*Draft/)).toBeVisible();
   await page.getByRole("button", { name: "View unposted vouchers" }).click();
   await expect(page).toHaveURL(/\/vouchers\?status=unposted&to=/, { timeout: 20_000 });

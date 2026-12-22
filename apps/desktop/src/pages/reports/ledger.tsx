@@ -12,9 +12,9 @@ import { listAccounts } from "@/lib/api/accounts";
 import { listParties } from "@/lib/api/parties";
 import { useDateFormat } from "@/lib/date-format";
 import { getDateDisplay } from "@/lib/dates/display";
-import { Card, CardContent, Input } from "@lekhaly/ui";
+import { Card, CardContent, Input, ReportPageIcon } from "@lekhaly/ui";
 import { Button } from "@lekhaly/ui";
-import { Printer, FileDown, AlertCircle, BookOpen, Building2, Search, ArrowDownUp, TrendingUp, TrendingDown, Scale, ArrowLeft, FileText, Settings2, X, Check } from "lucide-react";
+import { Printer, FileDown, AlertCircle, BookOpen, BookUser, Building2, Search, ArrowDownUp, TrendingUp, TrendingDown, Scale, ArrowLeft, FileText, Settings2, X, Check } from "lucide-react";
 import { cn } from "@/lib/utils";
 import SearchableSelect from "@/components/app/searchable-select";
 import { getDateRange } from "@/lib/dates/ranges";
@@ -62,19 +62,7 @@ function formatLedgerVoucherType(voucherType?: string) {
 
 function getLedgerRowPath(row: Row) {
   if (!row.voucherId) return null;
-  if (row.voucherType === "sales_return" && row.invoiceId) {
-    return `/sales-return/view/${row.invoiceId}`;
-  }
-  if (row.voucherType === "sales_invoice" && row.invoiceId) {
-    return `/sales/view/${row.invoiceId}`;
-  }
-  if (row.voucherType === "purchase_return") {
-    return `/purchase-return/view/${row.voucherId}`;
-  }
-  if (row.voucherType === "purchase") {
-    return `/purchase/view/${row.voucherId}`;
-  }
-  return `/vouchers/view/${row.voucherId}`;
+  return `/vouchers/view/${encodeURIComponent(row.voucherId)}`;
 }
 
 function LedgerBalanceText({
@@ -526,14 +514,14 @@ export default function LedgerPage() {
       header: <span className="w-full block text-right">Debit</span>,
       align: "right",
       width: 140,
-      cell: (r) => <MoneyText value={Number(r.debit ?? 0)} currency={showCurrencySymbol ? undefined : ""} className={cn(r.debit === 0 && "text-muted-foreground/30")} />
+      cell: (r) => <MoneyText value={Number(r.debit ?? 0)} currency={showCurrencySymbol ? undefined : ""} className={cn("text-emerald-600 dark:text-emerald-400", r.debit === 0 && "text-muted-foreground/30")} />
     },
     {
       key: "credit",
       header: <span className="w-full block text-right">Credit</span>,
       align: "right",
       width: 140,
-      cell: (r) => <MoneyText value={Number(r.credit ?? 0)} currency={showCurrencySymbol ? undefined : ""} className={cn(r.credit === 0 && "text-muted-foreground/30")} />
+      cell: (r) => <MoneyText value={Number(r.credit ?? 0)} currency={showCurrencySymbol ? undefined : ""} className={cn("text-red-500 dark:text-red-400", r.credit === 0 && "text-muted-foreground/30")} />
     },
     {
       key: "balance",
@@ -614,15 +602,15 @@ export default function LedgerPage() {
 
           <div className="flex items-center justify-between gap-4">
             <div className={cn("flex items-center gap-4 transition-all duration-200", isBackMenuOpen && "pt-6")}>
-              <div className={cn("flex h-12 w-12 items-center justify-center rounded-2xl bg-blue-600 text-white shadow-xl shadow-blue-500/20 transition-all duration-200", isBackMenuOpen && "translate-y-4")}>
-                <BookOpen className="h-6 w-6" />
+              <div className={cn("transition-all duration-200", isBackMenuOpen && "translate-y-4")}>
+                <ReportPageIcon icon={BookUser} />
               </div>
               <div className={cn("transition-all duration-200", isBackMenuOpen && "translate-y-4")}>
                 <h1 className="text-2xl font-bold italic tracking-tight text-slate-900 dark:text-slate-100">
-                  General Ledger
+                  {partyId ? "Party Ledger" : accountId ? "Account Ledger" : "Account & Party Ledgers"}
                 </h1>
                 <p className="mt-1 text-xs font-medium text-muted-foreground">
-                  Review account and party transactions for the selected time period.
+                  {partyId ? "Review this customer or supplier’s transactions and running receivable or payable balance." : accountId ? "Review this chart account’s posted transactions and running balance." : "Choose one chart account or customer/supplier to inspect its detailed running ledger."}
                 </p>
               </div>
             </div>
@@ -647,7 +635,7 @@ export default function LedgerPage() {
             <div className="w-full min-w-[260px] flex-1 xl:max-w-[calc(100%-500px)]">
               <label className="mb-2 flex items-center gap-2 text-[10px] font-black uppercase tracking-widest text-muted-foreground">
                 <Building2 className="h-3 w-3" />
-                Account / Party
+              Ledger View
               </label>
               <SearchableSelect
                 options={sourceOptions}
@@ -926,7 +914,7 @@ export default function LedgerPage() {
             </div>
             <h3 className="text-lg font-bold text-foreground">Select an Account or Party</h3>
             <p className="mt-2 text-sm text-muted-foreground max-w-md">
-              Choose an account or party from the filters above to view their detailed transaction ledger with running balances.
+              Select one chart account to inspect its general ledger history, or one customer or supplier to see that party’s receivable or payable activity. The Day Book is the company-wide chronological voucher list.
             </p>
             <div className="flex items-center gap-6 mt-6 text-xs text-muted-foreground">
               <div className="flex items-center gap-1.5">
@@ -971,7 +959,7 @@ export default function LedgerPage() {
                   <TrendingUp className="h-3 w-3" /> Total Debit
                 </div>
                 <div className="mt-1.5 text-lg leading-tight font-bold tracking-tight">
-                  <MoneyText value={totalDebit} currency={showCurrencySymbol ? undefined : ""} />
+                  <MoneyText value={totalDebit} currency={showCurrencySymbol ? undefined : ""} className="text-emerald-600 dark:text-emerald-400" />
                 </div>
               </CardContent>
             </Card>
@@ -983,7 +971,7 @@ export default function LedgerPage() {
                   <TrendingDown className="h-3 w-3" /> Total Credit
                 </div>
                 <div className="mt-1.5 text-lg leading-tight font-bold tracking-tight">
-                  <MoneyText value={totalCredit} currency={showCurrencySymbol ? undefined : ""} />
+                  <MoneyText value={totalCredit} currency={showCurrencySymbol ? undefined : ""} className="text-red-500 dark:text-red-400" />
                 </div>
               </CardContent>
             </Card>
@@ -1006,7 +994,7 @@ export default function LedgerPage() {
             {/* Print header */}
             <div className="hidden print:flex flex-col items-center p-8 border-b border-border/50 text-foreground">
               <h1 className="text-2xl font-black">Lekhaly</h1>
-              <h2 className="text-lg font-bold mt-1 uppercase tracking-widest">General Ledger Report</h2>
+              <h2 className="text-lg font-bold mt-1 uppercase tracking-widest">Account or Party Ledger Report</h2>
               <div className="mt-4 flex gap-12 text-sm">
                 <div>
                   <span className="font-bold text-muted-foreground uppercase text-[10px] tracking-widest mr-2">Account/Party:</span>

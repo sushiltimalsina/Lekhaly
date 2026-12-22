@@ -1,5 +1,6 @@
 "use client";
 
+import { CompanyAccountingSettings } from "@lekhaly/ui";
 import * as React from "react";
 import PageHeader from "@/components/app/page-header";
 import { Button, Input, NEPAL_ADDRESS_DATA } from "@lekhaly/ui";
@@ -29,6 +30,7 @@ import FiscalSessionLockDialog from "./components/FiscalSessionLockDialog";
 import {
   completeCompanyOnboarding,
   getCompany,
+  setCompanyReportingFramework,
   updateCompany,
   listCompanyRegistrations,
   createCompanyRegistration,
@@ -331,7 +333,7 @@ function ConfigurationContent() {
     setError(null);
     try {
       const res = await updateCompany(updates);
-      setCompany(res);
+      setCompany((current: any) => ({ ...current, ...res }));
       // Keep locally edited fields if an older API response omits an optional
       // registration property, so saving never makes the controls disappear.
       setCompanyForm((current: any) => ({ ...current, ...res }));
@@ -616,6 +618,15 @@ function ConfigurationContent() {
         title="Configuration"
         description={onboarding ? "Finish your company details before using your workspace." : "Manage company details and operating defaults."}
       />
+      {company && !onboarding && <CompanyAccountingSettings
+        framework={company.reportingFramework ?? null}
+        canConfigure={company.canConfigureReporting === true}
+        onSave={async (framework) => {
+          const result = await setCompanyReportingFramework(framework);
+          setCompany((current: any) => ({ ...current, ...result }));
+        }}
+      />}
+
 
       <button type="button" onClick={() => router.push("/print-studio")} className="flex w-full items-center justify-between gap-4 rounded-xl border bg-card p-4 text-left transition hover:border-primary/40 hover:bg-muted/20 sm:p-5">
         <span className="flex items-center gap-3"><span className="grid h-10 w-10 place-items-center rounded-lg bg-primary/10 text-primary"><Printer size={19}/></span><span><span className="block font-semibold">Print Studio</span><span className="mt-0.5 block text-sm text-muted-foreground">Configure document templates, assignments, and printing preferences.</span></span></span><ArrowUpRight size={17} className="shrink-0 text-muted-foreground"/>

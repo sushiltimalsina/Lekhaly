@@ -15,14 +15,15 @@ import { PartyReportsService } from "./party-reports.service";
 import { ControlReportsService } from "./control-reports.service";
 import { InventoryReconciliationReportService } from "./inventory-reconciliation-report.service";
 import { TradingAccountService } from "./trading-account.service";
+import { BalanceSheetUpdates, BalanceSheetUpdatesController } from "./balance-sheet-updates";
 
 @Module({
   imports: [OutboxModule, PartiesModule],
-  controllers: [ReportsController, OperationsReportsController],
+  controllers: [ReportsController, OperationsReportsController, BalanceSheetUpdatesController],
   providers: [
     ReportsService, DashboardService, OperationsReportsService, CashFlowReportService, SalesReportsService,
     PurchaseReportsService, VatReconciliationReportService, StockReportsService, PartyReportsService, ControlReportsService,
-    InventoryReconciliationReportService, TradingAccountService
+    InventoryReconciliationReportService, TradingAccountService, BalanceSheetUpdates
   ]
 })
 export class ReportsModule {}

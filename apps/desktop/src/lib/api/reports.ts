@@ -33,6 +33,9 @@ import type {
   AccountSummaryExportFile,
   PurchaseRegisterResponse,
   SalesRegisterResponse,
+  OrderRegisterResponse,
+  OrderRegisterQuery,
+  OrderRegisterExportFile,
   VatReconciliationResponse,
 } from "@lekhaly/ui";
 
@@ -85,6 +88,14 @@ export async function getSalesRegister(params: RegisterQuery) {
     path: "/reports/sales/register",
     query: params,
   });
+}
+
+export async function getOrderRegister(kind: "sales" | "purchase", params: OrderRegisterQuery) {
+  return apiRequest<OrderRegisterResponse>({ method: "GET", path: `/reports/orders/${kind}`, query: params });
+}
+
+export async function exportOrderRegister(kind: "sales" | "purchase", body: Omit<OrderRegisterQuery, "page" | "pageSize"> & { format: "csv" | "xlsx" | "pdf" }) {
+  return apiRequest<OrderRegisterExportFile>({ method: "POST", path: `/reports/orders/${kind}/export`, body });
 }
 
 export async function getSalesReturnRegister(params: RegisterQuery) {

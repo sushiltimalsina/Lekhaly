@@ -1,7 +1,9 @@
-import React from "react";
+﻿import React from "react";
 import {
   DocumentRegisterReport,
+  fetchAllRegisterRows,
   formatReportAmount,
+  transactionReportIcons,
   type PurchaseRegisterResponse,
   type PurchaseRegisterRow,
   type RegisterReportColumn,
@@ -21,7 +23,7 @@ export default function PurchaseReturnRegisterPage() {
     setLoading(true);
     setError(null);
     try {
-      setData(await getPurchaseReturnRegister(filters));
+      setData(filters.pageSize === 0 ? await fetchAllRegisterRows(getPurchaseReturnRegister, filters) : await getPurchaseReturnRegister(filters));
     } catch (requestError) {
       setError(requestError instanceof Error ? requestError.message : "Could not load the purchase return register.");
     } finally {
@@ -38,7 +40,7 @@ export default function PurchaseReturnRegisterPage() {
     { key: "date", title: "Accounting date", render: (row) => row.accountingDate },
     { key: "voucher", title: "Voucher", render: (row) => <><strong>{row.voucherNumber}</strong><span className="ml-2 text-xs text-muted-foreground">{row.kind.replace(/_/g, " ")}</span>{row.reversalOfVoucherId ? <span className="block text-xs text-muted-foreground">Reversal</span> : null}</> },
     { key: "supplier", title: "Supplier", render: (row) => row.party?.name ?? "Unassigned" },
-    { key: "credit-note", title: "Supplier credit note", render: (row) => row.vendorInvoiceNo ?? "—" },
+    { key: "credit-note", title: "Supplier credit note", render: (row) => row.vendorInvoiceNo ?? "â€”" },
     { key: "status", title: "Status", render: (row) => row.status },
     { key: "returns", title: "Returns (base currency)", align: "right", render: (row) => formatReportAmount(row.returns, currency) },
     { key: "recoverable-vat", title: "Recoverable VAT", align: "right", render: (row) => formatReportAmount(row.recoverableVat, currency) },
@@ -53,6 +55,7 @@ export default function PurchaseReturnRegisterPage() {
   return (
     <DocumentRegisterReport
       title="Purchase Return Register"
+      titleIcon={transactionReportIcons.purchaseReturn}
       description="Posted purchase returns and reversals with server-reported item costs and VAT."
       metadata={data?.metadata ?? null}
       rows={data?.rows ?? []}
@@ -64,10 +67,13 @@ export default function PurchaseReturnRegisterPage() {
       to={query.to ?? ""}
       loading={loading}
       error={error}
+      onRowClick={(row) => { window.location.href = `/vouchers/view/${encodeURIComponent(row.voucherId)}`; }}
       onFromChange={(from) => setQuery((current) => ({ ...current, from: from || undefined, page: 1 }))}
       onToChange={(to) => setQuery((current) => ({ ...current, to: to || undefined, page: 1 }))}
       onApply={() => void load(query)}
       onRetry={() => void load(query)}
+      pageSizeValue={query.pageSize}
+      onPageSizeChange={(pageSize) => { const next = { ...query, page: 1, pageSize }; setQuery(next); void load(next); }}
       onPageChange={(page) => {
         const next = { ...query, page };
         setQuery(next);
@@ -76,3 +82,5 @@ export default function PurchaseReturnRegisterPage() {
     />
   );
 }
+
+

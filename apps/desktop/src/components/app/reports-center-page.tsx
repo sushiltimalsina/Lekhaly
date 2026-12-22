@@ -7,6 +7,10 @@ export default function ReportsCenterPage() {
   const navigate = useNavigate();
   const [inventoryEnabled, setInventoryEnabled] = React.useState<boolean | null>(null);
   const [inventoryError, setInventoryError] = React.useState<string>();
+  const handleBack = React.useCallback(() => {
+    if (typeof window !== "undefined" && window.history.length > 1) navigate(-1);
+    else navigate("/dashboard");
+  }, [navigate]);
 
   React.useEffect(() => {
     let active = true;
@@ -26,6 +30,7 @@ export default function ReportsCenterPage() {
   return (
     <ReportsCenter
       navigate={(path) => navigate(path)}
+      onBack={handleBack}
       inventoryEnabled={inventoryEnabled}
       inventoryError={inventoryError}
     />

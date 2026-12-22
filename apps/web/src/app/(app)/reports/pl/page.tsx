@@ -7,8 +7,8 @@ import { MoneyText } from "@/components/app/money";
 import AdvancedFilterBar, { type FilterValueState } from "@/components/app/advanced-filter-bar";
 import { exportReport, getProfitLoss } from "@/lib/api/reports";
 import { useDateFormat } from "@/lib/date-format";
-import { Card } from "@lekhaly/ui";
-import { ArrowLeft, Calculator, ChevronDown, ChevronRight, Download, FileText, Landmark, Printer, RefreshCw, TrendingDown, TrendingUp } from "lucide-react";
+import { Card, ReportPageIcon } from "@lekhaly/ui";
+import { ArrowLeft, BarChart3 as ChartNoAxesCombined, Calculator, ChevronDown, ChevronRight, Download, FileText, Landmark, Printer, RefreshCw, TrendingDown, TrendingUp } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { DateRangeKey } from "@/lib/dates/ranges";
 import { adToBs } from "@/lib/dates/convert";
@@ -332,7 +332,10 @@ export default function ProfitLossPage() {
             onReports={() => router.push("/reports")}
           />
           <div>
-            <h1 className="text-3xl font-semibold tracking-tight">Profit &amp; Loss</h1>
+            <h1 className="flex items-center gap-2 text-3xl font-semibold tracking-tight">
+              <ReportPageIcon icon={ChartNoAxesCombined} />
+              Profit &amp; Loss
+            </h1>
             <p className="mt-1 text-sm text-muted-foreground">Statement of financial performance</p>
           </div>
         </div>

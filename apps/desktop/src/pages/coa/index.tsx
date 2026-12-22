@@ -2,12 +2,12 @@ import * as React from "react";
 import { useNavigate } from "react-router-dom";
 import PageHeader from "@/components/app/page-header";
 import DataTable, { Column } from "@/components/app/data-table";
-import { Button } from "@lekhaly/ui";
+import { AccountClassificationSettings, Button } from "@lekhaly/ui";
 import { Input } from "@lekhaly/ui";
 import { Search, Layers, FolderPlus, RefreshCw, ChevronRight, ChevronDown, BookPlus, Pencil, Trash2, RotateCcw, ChevronsUpDown } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { apiRequest } from "@/lib/api/client";
-import { getAccountSummary, getAccountTypes, type AccountRecord, type AccountType, type AccountTypeOption, FALLBACK_ACCOUNT_TYPE_OPTIONS } from "@/lib/api/accounts";
+import { getAccountClassifications, setBalanceSheetClass, getAccountSummary, getAccountTypes, type AccountRecord, type AccountType, type AccountTypeOption, FALLBACK_ACCOUNT_TYPE_OPTIONS } from "@/lib/api/accounts";
 import AddAccountGroupDialog from "@/components/app/add-account-group-dialog";
 import { MoneyText } from "@/components/app/money";
 
@@ -296,6 +296,8 @@ export default function CoaPage() {
           </Button>
         </div>
       </div>
+
+      <AccountClassificationSettings load={getAccountClassifications} update={setBalanceSheetClass} />
 
       {error && (
         <div role="alert" className="flex items-center justify-between rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-900/60 dark:bg-red-950/30 dark:text-red-300">

@@ -687,13 +687,14 @@ export default function AddItemDialog({ open, onClose, onSuccess }: AddItemDialo
                             </label>
                             <label className="space-y-1.5">
                                 <span className="text-xs font-bold text-slate-600 dark:text-slate-400 ml-1">PURCHASE / COGS ACCOUNT</span>
+                                <span className="block text-xs text-muted-foreground">For furniture or equipment, select its Asset ledger so posted purchases appear under that account on the Balance Sheet.</span>
                                 <SearchableSelect
                                     options={expenseAccountOptions}
                                     valueId={form.expenseAccountId}
                                     onChange={(id) => update("expenseAccountId", id)}
                                     getLabel={accountLabel}
                                     getDetail={(account: any) => account.type ? account.type : ""}
-                                    placeholder="Search purchase or COGS account..."
+                                    placeholder="Search purchase, COGS, or asset account..."
                                     disabled={form.type === "services"}
                                 />
                             </label>

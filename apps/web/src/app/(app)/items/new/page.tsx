@@ -617,7 +617,7 @@ export default function NewItemPage() {
                   placeholder="Search income account..."
                 />
               </Field>
-              <Field label="Purchase / COGS Account" hint="Used for purchase cost, COGS, or inventory asset fallback.">
+              <Field label="Purchase / COGS Account" hint="For furniture or equipment, select its Asset ledger here so posted purchases appear under that account on the Balance Sheet.">
                 <SearchableSelect
                   options={expenseAccountOptions}
                   valueId={form.expenseAccountId}

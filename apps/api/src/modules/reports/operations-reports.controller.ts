@@ -10,13 +10,14 @@ import {
   PartyReportQuerySchema, PurchaseReportSchema, ReconciliationStatementQuerySchema, ReportingPeriodSchema,
   ForecastQuerySchema, SalesReportSchema, SalesReportQuerySchema,
   StatementIdSchema, StockExpiryQuerySchema, StockHealthReportSchema, StockHealthQuerySchema, StockReportSchema, StockReportQuerySchema,
-  VoucherRegisterExportSchema, VoucherRegisterQuerySchema
+  VoucherRegisterExportSchema, VoucherRegisterQuerySchema, OrderRegisterSchema, OrderRegisterQuerySchema, OrderRegisterExportSchema
 } from "./dto/operations-report.schemas";
 import type {
   AccountSummaryExportQuery, AccountSummaryQuery, AuditReportQuery, ControlReport, LedgerBook, LedgerBookExportQuery, LedgerBookQuery,
   PartyReportQuery, PurchaseReport, ReportPageQuery, ReportingPeriodQuery, ForecastQuery, SalesReport, SalesReportQuery,
   StockExpiryQuery, StockHealthReport, StockHealthQuery, StockReport, StockReportQuery,
-  VoucherRegister, VoucherRegisterExportQuery, VoucherRegisterQuery, OperationsReportExportQuery
+  VoucherRegister, VoucherRegisterExportQuery, VoucherRegisterQuery, OperationsReportExportQuery,
+  OrderRegister, OrderRegisterQuery, OrderRegisterExportQuery
 } from "./dto/operations-report.schemas";
 import { OperationsReportsService } from "./operations-reports.service";
 import { SalesReportsService } from "./sales-reports.service";
@@ -414,6 +415,28 @@ export class OperationsReportsController {
     @Body(new ZodValidationPipe(VoucherRegisterExportSchema)) { format, ...query }: VoucherRegisterExportQuery
   ) {
     return this.operations.exportVoucherRegister(user.companyId, register, query, format);
+  }
+
+  @Get("orders/:register")
+  @RequirePerm("reports.view")
+  orderRegister(
+    @CurrentUser() user: AuthUser,
+    @Param("register", new ZodValidationPipe(OrderRegisterSchema)) register: OrderRegister,
+    @Query(new ZodValidationPipe(OrderRegisterQuerySchema)) query: OrderRegisterQuery
+  ) {
+    return this.operations.orderRegister(user.companyId, register, query);
+  }
+
+  @Post("orders/:register/export")
+  @Audit({ entityType: "report_export" })
+  @RequirePerm("reports.view", "export.pdf")
+  @RequireStep("sensitive")
+  exportOrderRegister(
+    @CurrentUser() user: AuthUser,
+    @Param("register", new ZodValidationPipe(OrderRegisterSchema)) register: OrderRegister,
+    @Body(new ZodValidationPipe(OrderRegisterExportSchema)) { format, ...query }: OrderRegisterExportQuery
+  ) {
+    return this.operations.exportOrderRegister(user.companyId, register, query, format);
   }
 
 }

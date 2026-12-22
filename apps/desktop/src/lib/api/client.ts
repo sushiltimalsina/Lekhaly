@@ -37,6 +37,7 @@ type OfflineQueueItem = {
 };
 
 type RequestOptions = {
+  signal?: AbortSignal;
   method?: HttpMethod;
   path: string;
   query?: Record<string, string | number | boolean | undefined | null>;
@@ -228,6 +229,7 @@ async function executeRequest(opts: RequestOptions) {
   return fetch(buildUrl(opts.path, opts.query), {
     method: opts.method ?? "GET",
     headers,
+    signal: opts.signal,
     body: opts.body instanceof FormData ? opts.body : opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
   });
 }

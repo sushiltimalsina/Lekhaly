@@ -820,14 +820,23 @@ describe("ReportsService export", () => {
     });
     expect(prisma.voucherLine.findMany).toHaveBeenCalledTimes(1);
 
+    // A configured group takes precedence over the accounting purpose of a child ledger.
     Object.assign(accounts[0], { balanceSheetClass: "current_quick" });
-    Object.assign(accounts[2], { balanceSheetClass: "current" });
+    Object.assign(accounts[1], { controlPurpose: "fixed_asset" });
+    Object.assign(accounts[2], { controlPurpose: "trade_payable" });
     const classified = await service.balanceSheet("company-1", { asOf: report.asOf });
     expect(classified.classification.configured).toBe(true);
     expect(classified.rows.find((row) => row.accountId === "cash")).toMatchObject({ classification: "current", quickAsset: true });
     expect(classified.ratios).toMatchObject({
       workingCapital: new Prisma.Decimal(800), currentRatio: new Prisma.Decimal(5), quickRatio: new Prisma.Decimal(5)
     });
+    expect(classified.rows.find((row) => row.accountId === "payable")).toMatchObject({ classification: "current", quickAsset: false });
+
+    Object.assign(accounts[1], { balanceSheetClass: "non_current" });
+    const overridden = await service.balanceSheet("company-1", { asOf: report.asOf });
+    expect(overridden.rows.find((row) => row.accountId === "cash")).toMatchObject({ classification: "non-current", quickAsset: false });
+    expect(overridden.totals).toEqual(report.totals);
+    Object.assign(accounts[1], { balanceSheetClass: null });
 
     const csvExport = await service.exportPdf("company-1", {
       report: "balance-sheet",

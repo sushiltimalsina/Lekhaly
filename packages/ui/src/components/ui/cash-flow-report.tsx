@@ -1,4 +1,6 @@
 import * as React from "react";
+import { Banknote } from "lucide-react";
+import { ReportPageIcon } from "../report-page-icon";
 import { useReportDownload } from "./report-download";
 
 export type CashFlowQuery = {
@@ -139,7 +141,10 @@ export function CashFlowReport({ data, filters, loading, error, onFilterChange, 
     <main className="space-y-6">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div>
-          <h1 className="text-2xl font-semibold text-foreground">Cash Flow Statement</h1>
+          <h1 className="flex items-center gap-2 text-2xl font-semibold text-foreground">
+            <ReportPageIcon icon={Banknote} />
+            Cash Flow Statement
+          </h1>
           <p className="mt-1 text-sm text-muted-foreground">Direct cash movements from posted ledger activity. Unclassified movements are shown separately.</p>
         </div>
         <div className="flex flex-wrap gap-2 print:hidden">

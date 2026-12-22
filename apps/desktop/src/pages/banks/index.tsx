@@ -19,8 +19,10 @@ import {
     ChevronRight
 } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { listAccounts, AccountRecord } from "@/lib/api/accounts";
+import { AccountRecord } from "@/lib/api/accounts";
 import { connectBankSync, createReconciliation, uploadBankStatement } from "@/lib/api/banking";
+import { getLedgerBookReport } from "@/lib/api/reports";
+import type { LedgerBookReport } from "@lekhaly/ui";
 
 type BankAccountRow = AccountRecord & {
     accountNumber?: string;
@@ -42,24 +44,14 @@ export default function BanksPage() {
         setLoading(true);
         setError(null);
         try {
-            const res = await listAccounts({ type: 'asset' });
-            const data = Array.isArray(res) ? res : (res as any)?.data || [];
-
-            const filtered = data.filter((acc: any) =>
-                acc.name.toLowerCase().includes('bank') ||
-                acc.name.toLowerCase().includes('nabil') ||
-                acc.name.toLowerCase().includes('nic') ||
-                acc.name.toLowerCase().includes('siddhartha') ||
-                acc.name.toLowerCase().includes('saving') ||
-                acc.name.toLowerCase().includes('current')
-            ).map((acc: any) => ({
-                ...acc,
-                bankName: acc.name.split(' - ')[0],
-                accountNumber: acc.code || "XXXX-" + (Math.floor(Math.random() * 9000) + 1000),
-                balance: (Math.random() * 500000) + 10000
-            }));
-
-            setBanks(filtered);
+            const report = await getLedgerBookReport("bank", { page: 1, pageSize: 250 }) as LedgerBookReport;
+            const bankNames = new Map((report.bankAccounts ?? []).map((account) => [account.id, account.bankName ?? ""]));
+            setBanks((report.accountSummaries ?? []).map((account) => ({
+                id: account.id, code: account.code, name: account.name, type: "asset" as const,
+                isActive: account.isActive, isPostable: true, isGroup: false,
+                bankName: bankNames.get(account.id) || account.bankName || undefined,
+                accountNumber: undefined, balance: Number(account.closingBalance)
+            })));
         } catch (err: any) {
             setError(err.message || "Failed to load bank accounts");
         } finally {

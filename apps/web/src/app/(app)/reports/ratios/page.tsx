@@ -96,7 +96,7 @@ export default function RatiosPage() {
             {error && <div role="alert" className="flex items-center gap-2 rounded-xl border border-destructive/30 bg-destructive/5 p-4 text-sm text-destructive"><AlertCircle className="h-4 w-4" />{error}</div>}
             {!loading && data?.currentRatio === null && (
                 <div role="status" className="rounded-xl border border-amber-500/30 bg-amber-500/5 p-4 text-sm text-amber-800 dark:text-amber-300">
-                    {data.classificationComplete ? "Current ratio requires positive current liabilities." : "Complete account classification in the Balance Sheet’s Reporting setup to calculate the current ratio."}
+                    {data.classificationComplete ? "Current ratio requires positive current liabilities." : "Complete account classification in the Chart of Accounts to calculate the current ratio."}
                 </div>
             )}
 

@@ -17,6 +17,7 @@ export type ReportKind =
   | "general-ledger" | "cash-book" | "bank-book" | "day-book"
   | "receipt-register" | "payment-register" | "contra-register" | "journal-register" | "reversal-register" | "voided-vouchers" | "unposted-vouchers"
   | "sales-register" | "purchase-register" | "sales-return-register" | "purchase-return-register"
+  | "sales-order-register" | "purchase-order-register"
   | "customer-outstanding" | "supplier-outstanding" | "party-aging"
   | "stock-summary" | "stock-ledger" | "stock-valuation" | "vat-summary"
   | "ledger" | "vat";
@@ -65,6 +66,8 @@ export const reportDefinitions: ReportDefinition[] = [
   { key: "sales-return-register", title: "Sales Return Register", detail: "Posted sales returns and reversals", category: "Sales reports" },
   { key: "purchase-register", title: "Purchase Register", detail: "Posted purchases, VAT and supplier details", category: "Purchase reports" },
   { key: "purchase-return-register", title: "Purchase Return Register", detail: "Posted purchase returns, stock mode and VAT", category: "Purchase reports" },
+  { key: "sales-order-register", title: "Sales Order Register", detail: "Sales orders, fulfillment status and order value", category: "Sales reports" },
+  { key: "purchase-order-register", title: "Purchase Order Register", detail: "Purchase orders, receipt status and order value", category: "Purchase reports" },
   { key: "receipt-register", title: "Receipt Register", detail: "Posted receipt vouchers", category: "Voucher registers" },
   { key: "payment-register", title: "Payment Register", detail: "Posted payment vouchers", category: "Voucher registers" },
   { key: "contra-register", title: "Contra Register", detail: "Posted cash and bank transfers", category: "Voucher registers" },
@@ -158,6 +161,11 @@ export function buildReportRequest(report: ReportKind, calendar: ReportCalendar,
     if (filters.partyId) query.partyId = filters.partyId;
     return { path: `/reports/purchases/${report === "purchase-register" ? "register" : "returns"}`, query };
   }
+  if (report === "sales-order-register" || report === "purchase-order-register") {
+    if (filters.partyId) query.partyId = filters.partyId;
+    if (filters.status) query.status = filters.status;
+    return { path: `/reports/orders/${report === "sales-order-register" ? "sales" : "purchase"}`, query };
+  }
   if (report === "stock-ledger") {
     if (filters.itemId) query.itemId = filters.itemId;
     if (filters.warehouseId) query.warehouseId = filters.warehouseId;
@@ -201,6 +209,7 @@ export function supportedReportFormats(report: ReportKind, calendar: ReportCalen
   if ([
     "sales-register", "purchase-register", "sales-return-register",
     "purchase-return-register", "stock-ledger", "stock-valuation", "vat-summary"
+    , "sales-order-register", "purchase-order-register"
   ].includes(report)) {
     return ["pdf", "csv", "xlsx"];
   }
@@ -235,6 +244,7 @@ export function buildReportExportRequest(
       report === "general-ledger" || report === "cash-book" || report === "bank-book" ||
       report === "sales-register" || report === "purchase-register" ||
       report === "sales-return-register" || report === "purchase-return-register" ||
+      report === "sales-order-register" || report === "purchase-order-register" ||
       report === "stock-ledger" || report === "vat-summary") {
     Object.assign(body, query);
   } else {
@@ -259,6 +269,8 @@ export function buildReportExportRequest(
             ? `/reports/sales/${report === "sales-register" ? "register" : "returns"}/export`
             : report === "purchase-register" || report === "purchase-return-register"
               ? `/reports/purchases/${report === "purchase-register" ? "register" : "returns"}/export`
+              : report === "sales-order-register" || report === "purchase-order-register"
+                ? `/reports/orders/${report === "sales-order-register" ? "sales" : "purchase"}/export`
               : report === "stock-ledger" ? "/reports/stock/ledger/export"
                 : report === "vat-summary" ? "/reports/vat-reconciliation/export"
           : "/reports/export";

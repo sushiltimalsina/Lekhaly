@@ -207,6 +207,14 @@ export async function updateProfile(body: Record<string, unknown>) {
   });
 }
 
+export function setCompanyReportingFramework(framework: import("@lekhaly/ui").ReportingFramework) {
+  return apiRequest<{ reportingFramework: import("@lekhaly/ui").ReportingFramework }>({
+    method: "PATCH",
+    path: "/auth/company/reporting-framework",
+    body: { framework }
+  });
+}
+
 export async function getCompany() {
   return apiRequest<any>({
     method: "GET",

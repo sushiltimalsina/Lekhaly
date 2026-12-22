@@ -1,7 +1,11 @@
 // apps/web/src/lib/api/accounts.ts
 
 import { apiRequest } from "./client";
-import type { BalanceSheetClass } from "@lekhaly/ui";
+import type { AccountClassifications, BalanceSheetClass } from "@lekhaly/ui";
+
+export function getAccountClassifications() {
+  return apiRequest<AccountClassifications>({ method: "GET", path: "/accounts/balance-sheet-classifications" });
+}
 
 export async function setBalanceSheetClass(accountId: string, balanceSheetClass: BalanceSheetClass | null) {
   return apiRequest({ method: "PUT", path: `/accounts/${encodeURIComponent(accountId)}`, body: { balanceSheetClass } });

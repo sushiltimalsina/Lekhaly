@@ -94,6 +94,10 @@ export default function JournalsListPage() {
     async function load() {
         setLoading(true);
         try {
+            if (pageSize === 0) {
+                const all = await listAllVouchers({ type: "journal", q: filters.q || undefined, status: filters.status === "all" ? undefined : (filters.status as any), from: filters.from || undefined, to: filters.to || undefined });
+                setVouchers(all); setTotalRecords(all.length); setTotalPages(1); return;
+            }
             const res = await listVouchers({
                 type: "journal",
                 q: filters.q || undefined,
@@ -497,6 +501,7 @@ export default function JournalsListPage() {
                             <option value={20}>20</option>
                             <option value={50}>50</option>
                             <option value={100}>100</option>
+                            <option value={0}>All</option>
                         </select>
                     </div>
 

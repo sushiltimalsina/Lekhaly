@@ -1,10 +1,20 @@
 "use client";
 
 import * as React from "react";
-import { ArrowLeft, FileText } from "lucide-react";
+import { ArrowLeft, ChevronDown, FileText, type LucideIcon } from "lucide-react";
 import { cn } from "../lib/utils";
 
-export function ReportsBackButton({ onBack, onReports }: { onBack: () => void; onReports: () => void }) {
+export function ReportsBackButton({
+  onBack,
+  onDestination,
+  destinationLabel = "Back to Reports",
+  destinationIcon: DestinationIcon = FileText,
+}: {
+  onBack: () => void;
+  onDestination: () => void;
+  destinationLabel?: string;
+  destinationIcon?: LucideIcon;
+}) {
   const [open, setOpen] = React.useState(false);
   const ref = React.useRef<HTMLDivElement>(null);
 
@@ -23,16 +33,14 @@ export function ReportsBackButton({ onBack, onReports }: { onBack: () => void; o
       onMouseEnter={() => setOpen(true)}
       onMouseLeave={() => setOpen(false)}
     >
-      <button
-        type="button"
-        aria-haspopup="menu"
-        aria-expanded={open}
-        onClick={onBack}
-        className="inline-flex h-9 items-center gap-2 rounded-full border border-slate-200 bg-white pl-3.5 pr-4 text-xs font-bold text-slate-800 shadow-sm transition-all hover:border-blue-500 hover:bg-blue-50 hover:text-blue-700 dark:border-zinc-700 dark:bg-zinc-900 dark:text-slate-200 dark:hover:border-blue-500 dark:hover:bg-blue-950/40 dark:hover:text-blue-400"
-      >
-        <ArrowLeft className="h-3.5 w-3.5" />
-        Back
-      </button>
+      <div className="inline-flex h-9 overflow-hidden rounded-full border border-slate-200 bg-white text-xs font-bold text-slate-800 shadow-sm transition-all hover:border-blue-500 dark:border-zinc-700 dark:bg-zinc-900 dark:text-slate-200">
+        <button type="button" onClick={onBack} className="inline-flex items-center gap-2 pl-3.5 pr-2 hover:bg-blue-50 hover:text-blue-700 dark:hover:bg-blue-950/40 dark:hover:text-blue-400">
+          <ArrowLeft className="h-3.5 w-3.5" />Back
+        </button>
+        <button type="button" aria-label="Show Back Options" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((value) => !value)} className="inline-flex items-center border-l border-slate-200 px-2.5 hover:bg-blue-50 hover:text-blue-700 dark:border-zinc-700 dark:hover:bg-blue-950/40 dark:hover:text-blue-400">
+          <ChevronDown className={`h-3.5 w-3.5 transition-transform ${open ? "rotate-180" : ""}`} />
+        </button>
+      </div>
 
       <div
         className={cn(
@@ -45,11 +53,11 @@ export function ReportsBackButton({ onBack, onReports }: { onBack: () => void; o
             <button
               type="button"
               role="menuitem"
-              onClick={() => { setOpen(false); onReports(); }}
+              onClick={() => { setOpen(false); onDestination(); }}
               className="flex w-full items-center gap-2.5 rounded-xl px-3.5 py-2 text-left text-xs font-bold text-slate-700 transition-colors hover:bg-blue-50 hover:text-blue-700 dark:text-slate-200 dark:hover:bg-blue-950/40 dark:hover:text-blue-400"
             >
-              <FileText className="h-4 w-4 shrink-0 text-blue-600 dark:text-blue-400" />
-              <span>Back to Reports</span>
+              <DestinationIcon className="h-4 w-4 shrink-0 text-blue-600 dark:text-blue-400" />
+              <span>{destinationLabel}</span>
             </button>
           </div>
         </div>

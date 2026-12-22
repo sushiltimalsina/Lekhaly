@@ -852,6 +852,7 @@ export default function App() {
     const pagedReports: ReportKind[] = [
       "cash-flow", "day-book", "general-ledger", "cash-book", "bank-book",
       "sales-register", "purchase-register", "sales-return-register", "purchase-return-register",
+      "sales-order-register", "purchase-order-register",
       "stock-summary", "stock-ledger"
     ];
     const request = buildReportRequest(report, preferences.calendar, {
@@ -3176,6 +3177,15 @@ function ReportsSheet({ token, visible, calendar, language, devanagariDigits, pa
       value: `Items ${reportAmount(row.purchases, currencyCode)} · Returns ${reportAmount(row.returns, currencyCode)} · Recoverable VAT ${reportAmount(row.recoverableVat, currencyCode)}`,
       recordId: row.voucherId
     }));
+    if (report === "sales-order-register" || report === "purchase-order-register") return [
+      ...(previewData.totals ? [{ section: reportTitle(report), name: "Order totals", value: `${Number(previewData.totals.orders || 0).toLocaleString()} orders · ${reportAmount(previewData.totals.orderValue, currencyCode)}` }] : []),
+      ...(previewData.rows || []).map((row: RecordRow) => ({
+        section: `${row.date || ""} · ${row.status || ""}`.trim(),
+        name: `${row.orderNumber || "Order"}${row.party?.name ? ` · ${row.party.name}` : ""}`,
+        value: `Total ${reportAmount(row.total, currencyCode)} · ${row.items?.map((item: RecordRow) => `${item.name}: ${item.fulfilled}/${item.ordered}${item.unit ? ` ${item.unit}` : ""}`).join(" · ") || "No item details"}`,
+        recordId: row.id
+      }))
+    ];
     if (report === "stock-ledger") return (previewData.rows || []).map((row: RecordRow) => ({
       section: `${row.accountingDate || ""} · ${row.sourceDocumentType || "Movement"} · ${row.warehouse?.name || "All warehouses"}`,
       name: `${row.item?.name || "Inventory item"}${row.item?.sku ? ` · ${row.item.sku}` : ""}`,
@@ -3220,7 +3230,7 @@ function ReportsSheet({ token, visible, calendar, language, devanagariDigits, pa
   const canPreviewSelected = !inventoryReport || canViewInventory;
   const exportFormats = supportedReportFormats(report, calendar);
   const canExportSelected = canExport && exportFormats.length > 0;
-  const canChooseParty = ["ledger", "general-ledger", "cash-book", "bank-book", "sales-register", "sales-return-register", "purchase-register", "purchase-return-register", ...voucherRegisterReports].includes(report);
+  const canChooseParty = ["ledger", "general-ledger", "cash-book", "bank-book", "sales-register", "sales-return-register", "purchase-register", "purchase-return-register", "sales-order-register", "purchase-order-register", ...voucherRegisterReports].includes(report);
   const canChooseAccount = ["ledger", "general-ledger", "cash-book", "bank-book"].includes(report);
   const canChooseItem = ["stock-summary", "stock-ledger"].includes(report);
   const canChooseStockScope = ["stock-summary", "stock-ledger", "stock-valuation"].includes(report);
@@ -5450,6 +5460,8 @@ function reportTitle(report: ReportKind) {
   if (report === "purchase-register") return "Purchase Register";
   if (report === "sales-return-register") return "Sales Return Register";
   if (report === "purchase-return-register") return "Purchase Return Register";
+  if (report === "sales-order-register") return "Sales Order Register";
+  if (report === "purchase-order-register") return "Purchase Order Register";
   if (report === "customer-outstanding") return "Customer Outstanding";
   if (report === "supplier-outstanding") return "Supplier Outstanding";
   if (report === "party-aging") return "Party Aging";

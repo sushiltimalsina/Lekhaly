@@ -3,6 +3,7 @@ import { CoaControlPurpose, CoaType, Prisma } from "@prisma/client";
 import { PrismaService } from "../../common/prisma/prisma.service";
 import type { AuthUser } from "../../common/auth/auth.types";
 import { lockCompanyPosting } from "../../common/transactions/posting-lock";
+import { resolveBalanceSheetClass } from "./balance-sheet-classification";
 import { assertCompatiblePurpose, inheritedPurpose } from "./account-purpose";
 
 @Injectable()
@@ -154,7 +155,7 @@ export class AccountsService {
         const controlPurpose = requestedPurpose ?? inheritedPurpose(type, parent.ancestors);
         const code = requestedCode || await this.nextAvailableAccountCode(tx, user.companyId, type, parent);
 
-        return tx.chartOfAccount.create({
+        const created = await tx.chartOfAccount.create({
           data: {
             companyId: user.companyId,
             code,
@@ -171,6 +172,14 @@ export class AccountsService {
             isActive: input.isActive ?? true
           }
         });
+        if (!isGroup && controlPurpose === "bank") {
+          await tx.bankAccount.upsert({
+            where: { companyId_accountId: { companyId: user.companyId, accountId: created.id } },
+            create: { companyId: user.companyId, accountId: created.id, bankName: created.name },
+            update: { bankName: created.name }
+          });
+        }
+        return created;
       });
     } catch (error) {
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
@@ -192,6 +201,12 @@ export class AccountsService {
     const balanceSheetClass = input.balanceSheetClass as typeof account.balanceSheetClass | undefined;
     const nextBalanceSheetClass = balanceSheetClass === undefined ? account.balanceSheetClass : balanceSheetClass;
     this.validateBalanceSheetClass(type, nextBalanceSheetClass);
+    if (balanceSheetClass !== undefined && Object.keys(input).length === 1) {
+      if (balanceSheetClass === account.balanceSheetClass) return account;
+      const updated = await tx.chartOfAccount.update({ where: { id }, data: { balanceSheetClass } });
+      await this.auditBalanceSheetClassChange(tx, user, id);
+      return updated;
+    }
     const parent = await this.validateParent(user.companyId, parentId, type, id, tx);
     const isGroup = (input as any).isGroup ?? account.isGroup;
     const isContra = (input as any).isContra ?? account.isContra;
@@ -263,14 +278,47 @@ export class AccountsService {
         await tx.chartOfAccount.update({ where: { id: child.id }, data: { controlPurpose: inherited } });
       }
     }
+    if (!isGroup && controlPurpose === "bank") {
+      await tx.bankAccount.upsert({
+        where: { companyId_accountId: { companyId: user.companyId, accountId: id } },
+        create: { companyId: user.companyId, accountId: id, bankName: updated.name },
+        update: { bankName: updated.name }
+      });
+    }
     if (controlPurpose !== account.controlPurpose || parentId !== account.parentId) {
       await tx.auditLog.create({ data: { companyId: user.companyId, actorType: "user", actorUserId: user.sub, action: "account_purpose_or_parent_changed", entityType: "ChartOfAccount", entityId: id } });
     }
     if (nextBalanceSheetClass !== account.balanceSheetClass) {
-      await tx.auditLog.create({ data: { companyId: user.companyId, actorType: "user", actorUserId: user.sub, action: "balance_sheet_class_changed", entityType: "ChartOfAccount", entityId: id } });
+      await this.auditBalanceSheetClassChange(tx, user, id);
     }
     return updated;
     });
+  }
+
+  private auditBalanceSheetClassChange(tx: Prisma.TransactionClient, user: AuthUser, id: string) {
+    return tx.auditLog.create({ data: {
+      companyId: user.companyId, actorType: "user", actorUserId: user.sub,
+      action: "balance_sheet_class_changed", entityType: "ChartOfAccount", entityId: id
+    } });
+  }
+
+  async listBalanceSheetClassifications(user: AuthUser) {
+    const accounts = await this.prisma.chartOfAccount.findMany({
+      where: { companyId: user.companyId, type: { in: ["asset", "liability"] } },
+      select: {
+        id: true, code: true, name: true, type: true, parentId: true, isGroup: true,
+        isActive: true, balanceSheetClass: true, controlPurpose: true
+      },
+      orderBy: { code: "asc" }
+    });
+    const byId = new Map(accounts.map((account) => [account.id, account]));
+    return {
+      canConfigure: user.perms?.includes("masters.write") ?? false,
+      accounts: accounts.map(({ controlPurpose, ...account }) => ({
+        ...account,
+        ...resolveBalanceSheetClass({ ...account, controlPurpose }, byId)
+      }))
+    };
   }
 
   async get(user: AuthUser, id: string) {

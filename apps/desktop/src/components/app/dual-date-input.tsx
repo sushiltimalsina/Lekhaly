@@ -13,6 +13,7 @@ import { Calendar as CalendarPicker } from "./calendar";
 type DualDateValue = { ad: string; bs: string };
 
 type DualDateInputProps = {
+  id?: string;
   label?: string;
   value: DualDateValue;
   onChange: (next: DualDateValue) => void;
@@ -54,6 +55,7 @@ function useOutsideClick<T extends HTMLElement>(
 const DualDateInput = React.forwardRef<HTMLInputElement, DualDateInputProps>(
   (props, ref) => {
     const {
+      id,
       label,
       value,
       onChange,
@@ -68,6 +70,8 @@ const DualDateInput = React.forwardRef<HTMLInputElement, DualDateInputProps>(
       accentColor = "bg-primary",
       popupZIndex = 1500,
     } = props;
+    const generatedInputId = React.useId();
+    const inputId = id ?? generatedInputId;
 
     const [mounted, setMounted] = React.useState(false);
     const [preference, setPreference] = React.useState<CalendarPreference>(
@@ -162,7 +166,7 @@ const DualDateInput = React.forwardRef<HTMLInputElement, DualDateInputProps>(
     return (
       <div className={cn("space-y-1 relative", className)}>
         {label ? (
-          <label className="text-[10px] font-black uppercase tracking-widest text-slate-400 dark:text-slate-500 block mb-1">
+          <label htmlFor={inputId} className="text-[10px] font-black uppercase tracking-widest text-slate-400 dark:text-slate-500 block mb-1">
             {label}
             {required ? " *" : ""}
           </label>
@@ -171,6 +175,7 @@ const DualDateInput = React.forwardRef<HTMLInputElement, DualDateInputProps>(
         <div className="group/input">
           <div className="relative">
             <Input
+              id={inputId}
               ref={ref}
               autoFocus={autoFocus}
               type="text"

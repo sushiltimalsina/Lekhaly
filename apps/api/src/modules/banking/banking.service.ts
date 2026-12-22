@@ -29,13 +29,27 @@ export class BankingService {
     input: { accountId: string; bankName?: string; accountNumber?: string }
   ) {
     await this.ensureBankAccount(user, input.accountId);
-    return this.prisma.bankAccount.create({
-      data: {
-        companyId: user.companyId,
-        accountId: input.accountId,
-        bankName: input.bankName,
-        accountNumber: input.accountNumber
-      }
+    return this.prisma.$transaction(async (tx) => {
+      await tx.chartOfAccount.update({
+        where: { id: input.accountId }, data: { controlPurpose: "bank", purposeOverride: true }
+      });
+      return tx.bankAccount.create({
+        data: {
+          companyId: user.companyId,
+          accountId: input.accountId,
+          bankName: input.bankName,
+          accountNumber: input.accountNumber
+        },
+        include: { account: { select: { id: true, code: true, name: true, isActive: true } } }
+      });
+    });
+  }
+
+  async listBankAccounts(user: AuthUser) {
+    return this.prisma.bankAccount.findMany({
+      where: { companyId: user.companyId },
+      orderBy: [{ bankName: "asc" }, { account: { code: "asc" } }],
+      include: { account: { select: { id: true, code: true, name: true, isActive: true, controlPurpose: true } } }
     });
   }
 

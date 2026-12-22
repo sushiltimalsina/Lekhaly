@@ -1,8 +1,10 @@
 import { Body, Controller, Get, Patch, Post, Query, Res, UsePipes } from "@nestjs/common";
+import type { ReportingFramework } from "@prisma/client";
 import type { Response } from "express";
 import { CurrentUser, Public, RequirePerm } from "../../common/auth/auth.decorator";
 import type { AuthUser } from "../../common/auth/auth.types";
 import { ZodValidationPipe } from "../../common/zod/zod.pipe";
+import { ReportingFrameworkSchema } from "../../common/transactions/reporting-framework";
 import {
   CompanySchema,
   CompleteCompanyOnboardingSchema,
@@ -150,8 +152,18 @@ export class AuthV1Controller {
 
   @Get("company")
   @RequirePerm("masters.read")
-  company(@CurrentUser("sub") userId: string) {
-    return this.auth.getCompany(userId);
+  async company(@CurrentUser() user: AuthUser) {
+    const company = await this.auth.getCompany(user.sub);
+    return company && { ...company, canConfigureReporting: user.perms?.includes("masters.write") ?? false };
+  }
+
+  @Patch("company/reporting-framework")
+  @RequirePerm("masters.write")
+  updateReportingFramework(
+    @CurrentUser() user: AuthUser,
+    @Body(new ZodValidationPipe(ReportingFrameworkSchema)) body: { framework: ReportingFramework }
+  ) {
+    return this.auth.setReportingFramework(user, body.framework);
   }
 
   @Patch("company")

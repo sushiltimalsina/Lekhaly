@@ -1,5 +1,7 @@
 import { Body, Controller, Get, Patch, Post, Query } from "@nestjs/common";
+import { z } from "zod";
 import type { ReportingFramework } from "@prisma/client";
+import { ReportingFrameworkSchema } from "../../common/transactions/reporting-framework";
 import { Audit } from "../../common/audit/audit.decorator";
 import { CurrentUser, RequirePerm, RequireStep } from "../../common/auth/auth.decorator";
 import { ZodValidationPipe } from "../../common/zod/zod.pipe";
@@ -13,10 +15,10 @@ import {
   LedgerQuerySchema,
   ProfitLossQuerySchema,
   ReportQuerySchema,
-  ReportingFrameworkSchema,
   TradingAccountQuerySchema,
   TradingAccountExportSchema
 } from "./dto/report.schemas";
+import { encodeLargeReport, type ReportExportFormat } from "./report-table-export";
 import type { CashFlowExportQuery, CashFlowQuery, TradingAccountExportQuery, TradingAccountQuery } from "./dto/report.schemas";
 import { ReportsService } from "./reports.service";
 import { DashboardService } from "./dashboard.service";
@@ -65,6 +67,33 @@ export class ReportsController {
     return this.reports.profitAndLoss(user.companyId, query);
   }
 
+  @Post("expenses-details/export")
+  @Audit({ entityType: "report_export" })
+  @RequirePerm("reports.view", "export.pdf")
+  @RequireStep("sensitive")
+  async exportExpenseDetails(
+    @CurrentUser() user: AuthUser,
+    @Body(new ZodValidationPipe(ProfitLossQuerySchema.extend({ format: z.enum(["csv", "xlsx", "pdf"]), view: z.enum(["both", "income", "expense"]).default("both") }))) body: any
+  ) {
+    const { format, view = "both", ...query } = body as { format: ReportExportFormat; view?: "both" | "income" | "expense"; from?: Date; fromBs?: string; to?: Date; toBs?: string; fiscalPeriod?: "current" | "previous" };
+    const report = await this.reports.profitAndLoss(user.companyId, query);
+    const rows = report.rows.filter((row) => view === "both" || row.type === view);
+    const incomes = rows.filter((row) => row.type === "income");
+    const expenses = rows.filter((row) => row.type === "expense");
+    const incomeTotal = incomes.reduce((sum, row) => sum + Number(row.amount), 0);
+    const expenseTotal = expenses.reduce((sum, row) => sum + Number(row.amount), 0);
+    const table = [
+      ["Report", "Income & Expense Details"], ["Company", report.companyName ?? ""], ["Currency", report.currency ?? ""],
+      ["From", report.period?.from ? String(report.period.from) : "Open"], ["To", report.period?.to ? String(report.period.to) : "Current"],
+      ["Total Income", incomeTotal], ["Total Expenses", expenseTotal], ["Net Profit / (Loss)", incomeTotal - expenseTotal],
+      ["Account Code", "Account", "Type", "Classification", "Amount"],
+      ...rows.map((row) => [row.accountCode, row.name, row.type, row.section === "cogs" ? "Cost Of Sales (COGS)" : row.section === "finance-costs" ? "Finance Costs" : row.section === "tax" ? "Income Tax Expense" : row.groupName ?? (row.type === "income" ? "Income" : "Indirect Expenses"), row.amount])
+    ];
+    return { report: "income-expense-details", format, fileName: `income-expense-details-${report.period?.to ?? "current"}.${format}`,
+      metadata: { companyName: report.companyName, currency: report.currency, from: report.period?.from, to: report.period?.to },
+      ...await encodeLargeReport(format, "Income & Expense Details", table, "Ledger Book") };
+  }
+
   @Get("trading-account")
   @RequirePerm("reports.view")
   tradingAccount(
@@ -93,7 +122,8 @@ export class ReportsController {
   ) {
     return this.reports.balanceSheet(user.companyId, query).then((report) => ({
       ...report,
-      canConfigure: user.perms?.includes("masters.write") ?? false
+      canConfigure: user.perms?.includes("masters.write") ?? false,
+      canViewChartOfAccounts: user.perms?.includes("masters.read") ?? false
     }));
   }
 

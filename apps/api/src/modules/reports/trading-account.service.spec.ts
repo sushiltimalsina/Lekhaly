@@ -17,6 +17,7 @@ function statement(options: {
   return {
     companyName: "Example Company",
     currency: "NPR",
+    reportingFramework: "NFRS",
     period: { from: new Date("2026-07-01"), to: new Date("2026-07-31") },
     comparisonPeriod: options.comparisonPeriod ?? null,
     rows: options.rows,
@@ -70,9 +71,13 @@ describe("TradingAccountService", () => {
     expect(result.totals.salesReturns.toFixed(2)).toBe("10.00");
     expect(result.totals.salesAdjustments.toFixed(2)).toBe("5.00");
     expect(result.totals.netSales.toFixed(2)).toBe("85.00");
+    expect(result.totals.grossSales.sub(result.totals.salesReturns).sub(result.totals.salesAdjustments).toFixed(2)).toBe(
+      result.totals.netSales.toFixed(2)
+    );
     expect(result.totals.costOfSales.toFixed(2)).toBe("40.00");
     expect(result.totals.grossProfit.toFixed(2)).toBe("45.00");
     expect(result.totals.grossMarginPercent?.toFixed(2)).toBe("52.94");
+    expect(result.reportingFramework).toBe("NFRS");
     expect(reports.profitAndLoss).toHaveBeenCalledTimes(1);
   });
 
@@ -86,12 +91,15 @@ describe("TradingAccountService", () => {
     const service = new TradingAccountService(reports as unknown as ReportsService);
 
     const report = await service.statement("company-1", { compare: true });
-    const exported = await service.export("company-1", {}, "csv");
+    const exported = await service.export("company-1", { compare: true }, "csv");
 
     expect(report.comparison?.totals.grossProfit.toFixed(2)).toBe("0.00");
     expect(reports.profitAndLoss).toHaveBeenNthCalledWith(2, "company-1", {
       from: comparisonPeriod.from, to: comparisonPeriod.to
     });
-    expect(Buffer.from(exported.contentBase64, "base64").toString("utf8")).toContain("Gross profit");
+    const exportText = Buffer.from(exported.contentBase64, "base64").toString("utf8");
+    expect(exportText).toContain("Gross profit");
+    expect(exportText).toContain("Reporting framework");
+    expect(exportText).toContain("Comparison");
   });
 });

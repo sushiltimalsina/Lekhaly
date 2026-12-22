@@ -11,11 +11,12 @@ const required = [
   "general-ledger", "cash-book", "bank-book", "day-book",
   "receipt-register", "payment-register", "contra-register", "journal-register", "reversal-register", "voided-vouchers", "unposted-vouchers",
   "sales-register", "purchase-register", "sales-return-register", "purchase-return-register",
+  "sales-order-register", "purchase-order-register",
   "customer-outstanding", "supplier-outstanding", "party-aging",
   "stock-summary", "stock-ledger", "stock-valuation", "vat-summary"
 ];
 
-assert.equal(reportDefinitions.filter((report) => required.includes(report.key)).length, 27);
+assert.equal(reportDefinitions.filter((report) => required.includes(report.key)).length, 29);
 for (const key of required) assert(reportDefinitions.some((report) => report.key === key), `Missing report ${key}`);
 
 const ad = buildReportRequest("profit-loss", "AD", { from: "2026-01-01", to: "2026-01-31" });
@@ -63,6 +64,13 @@ assert.deepEqual(bankBook.query, {
 const receiptRegister = buildReportRequest("receipt-register", "AD", {
   from: "2026-06-01", to: "2026-06-30", partyId: "party-1", q: "receipt", page: 2, pageSize: 100
 });
+const salesOrders = buildReportRequest("sales-order-register", "AD", { from: "2026-06-01", to: "2026-06-30", status: "open", q: "SO-1" });
+assert.equal(salesOrders.path, "/reports/orders/sales");
+assert.equal(salesOrders.query.status, "open");
+const purchaseOrders = buildReportRequest("purchase-order-register", "AD", { partyId: "party-1" });
+assert.equal(purchaseOrders.path, "/reports/orders/purchase");
+assert.equal(purchaseOrders.query.partyId, "party-1");
+assert.equal(buildReportExportRequest("sales-order-register", "AD", { status: "open" }, "xlsx")?.path, "/reports/orders/sales/export");
 assert.equal(receiptRegister.path, "/reports/voucher-registers/receipt");
 assert.equal(receiptRegister.query.partyId, "party-1");
 assert.equal(receiptRegister.query.from, "2026-06-01");
@@ -99,6 +107,8 @@ const routeExpectations = {
   "sales-return-register": "/reports/sales/returns",
   "purchase-register": "/reports/purchases/register",
   "purchase-return-register": "/reports/purchases/returns",
+  "sales-order-register": "/reports/orders/sales",
+  "purchase-order-register": "/reports/orders/purchase",
   "party-aging": "/reports/party-aging",
   "stock-summary": "/reports/stock/summary",
   "stock-ledger": "/reports/stock/ledger",
@@ -117,4 +127,4 @@ assert.equal(buildReportExportRequest("stock-valuation", "AD", {}, "pdf")?.path,
 assert.deepEqual(supportedReportFormats("stock-summary", "BS"), []);
 assert(supportedReportFormats("stock-summary", "AD").includes("pdf"));
 
-console.log("Mobile reporting contract check passed: 27 required reports and AD/BS/export assertions.");
+console.log("Mobile reporting contract check passed: 29 required reports and AD/BS/export assertions.");

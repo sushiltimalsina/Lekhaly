@@ -15,6 +15,16 @@ test.beforeEach(async ({ page }) => {
 test("Reports Center searches reports and persists favorites", async ({ page }) => {
   await page.goto("/reports", { waitUntil: "domcontentloaded" });
   await expect(page.getByRole("heading", { name: "Reports Center" })).toBeVisible({ timeout: 20_000 });
+  const backButton = page.getByRole("button", { name: "Back", exact: true });
+  await expect(backButton).toBeVisible();
+  await backButton.hover();
+  const dashboardItem = page.getByRole("menuitem", { name: "Back to Dashboard" });
+  await expect(dashboardItem).toBeVisible();
+  await dashboardItem.click();
+  await expect(page).toHaveURL(/\/dashboard$/);
+  await expect(dashboardItem).toBeHidden();
+  await page.goto("/reports", { waitUntil: "domcontentloaded" });
+  await expect(page.getByRole("heading", { name: "Reports Center" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Fixed Assets" })).toBeVisible();
 
   await page.getByRole("button", { name: "Add Trial Balance to favorites" }).click();
@@ -320,6 +330,7 @@ test("trading account shows server totals and applies comparison filters", async
       json: {
         companyName: "Reports E2E",
         currency: "NPR",
+        reportingFramework: "NFRS",
         period: { from: "2026-07-01", to: "2026-07-31" },
         totals: {
           grossSales: "100.00", salesReturns: "10.00", salesAdjustments: "5.00",
@@ -335,7 +346,10 @@ test("trading account shows server totals and applies comparison filters", async
             grossSales: "80.00", salesReturns: "0.00", salesAdjustments: "0.00",
             netSales: "80.00", costOfSales: "30.00", grossProfit: "50.00", grossMarginPercent: "62.50",
           },
-          rows: [],
+          rows: [{
+            accountId: "sales-account", accountCode: "4000", name: "Sales",
+            group: "grossSales", amount: "80.00",
+          }],
         } : null,
       },
     });
@@ -343,19 +357,25 @@ test("trading account shows server totals and applies comparison filters", async
   await page.goto("/reports/trading-account", { waitUntil: "domcontentloaded" });
   await expect(page.getByRole("heading", { name: "Trading Account" })).toBeVisible();
   await expect.poll(() => requestedUrls.length).toBe(1);
-  await expect(page.getByText("NPR 45.00")).toBeVisible({ timeout: 15000 });
-  await expect(page.getByText("52.94%")).toBeVisible({ timeout: 15000 });
+  await expect(page.getByText("NPR 45.00").first()).toBeVisible({ timeout: 15000 });
+  await expect(page.getByText("52.94%").first()).toBeVisible({ timeout: 15000 });
 
-  await page.getByRole("textbox", { name: "From", exact: true }).fill("2026-07-01");
-  await page.getByRole("textbox", { name: "To", exact: true }).fill("2026-07-31");
-  await page.getByRole("checkbox", { name: "Compare period" }).check();
+  await expect(page.getByText("Reporting framework: NFRS")).toBeVisible();
+  await expect.poll(() => new URL(requestedUrls[0]).searchParams.get("fiscalPeriod")).toBe("current");
+  await page.getByRole("combobox", { name: "Fiscal period" }).selectOption("custom");
+  await page.getByRole("textbox", { name: "From" }).fill("2026-07-01");
+  await page.getByRole("textbox", { name: "To" }).fill("2026-07-31");
+  await page.getByRole("checkbox", { name: "Compare with prior period" }).check();
   await page.getByRole("button", { name: "Apply filters" }).click();
   await expect.poll(() => requestedUrls.length).toBe(2);
   const query = new URL(requestedUrls[1]).searchParams;
   expect(query.get("from")).toBe("2026-07-01");
   expect(query.get("to")).toBe("2026-07-31");
   expect(query.get("compare")).toBe("true");
-  await expect(page.getByText("2026-06-01 to 2026-06-30")).toBeVisible();
+  await expect(page.getByText(/Comparative period:/)).toBeVisible();
+  const salesRow = page.getByRole("row").filter({ hasText: "4000 Sales" });
+  await expect(salesRow.getByText("NPR 80.00")).toBeVisible();
+  await expect(salesRow.getByText("NPR 100.00")).toBeVisible();
 });
 
 test("general ledger displays server-returned running balances", async ({ page }) => {
@@ -390,4 +410,42 @@ test("general ledger displays server-returned running balances", async ({ page }
   await expect(page.getByText("Main Cash")).toBeVisible();
   await expect(page.getByText("75.00").first()).toBeVisible();
   expect(new URL(requestedUrls[0]).searchParams.get("page")).toBe("1");
+});
+
+test("bank book groups independent balances and sends bank and voucher filters", async ({ page }) => {
+  const urls: string[] = [];
+  await page.route("**/v1/reports/ledger-books/bank**", (route) => {
+    urls.push(route.request().url());
+    return route.fulfill({ json: {
+      book: "bank",
+      metadata: { companyName: "Reports E2E", currency: "NPR", timezone: "Asia/Kathmandu", from: "2026-06-01", to: "2026-06-30" },
+      bankAccounts: [{ id: "bank-1", code: "1010", name: "Operating Bank", isActive: true }, { id: "bank-2", code: "1020", name: "Reserve Bank", isActive: true }],
+      fiscalSessions: [{ id: "fy-1", name: "FY 2026", startDate: "2026-01-01", endDate: "2026-12-31", isLocked: false }],
+      accountSummaries: [
+        { id: "bank-1", code: "1010", name: "Operating Bank", isActive: true, openingBalance: "100", debit: "50", credit: "20", closingBalance: "130" },
+        { id: "bank-2", code: "1020", name: "Reserve Bank", isActive: true, openingBalance: "200", debit: "0", credit: "10", closingBalance: "190" },
+      ],
+      rows: [{ id: "line-1", account: { id: "bank-1", code: "1010", name: "Operating Bank" }, debit: "50", credit: "0", runningBalance: "150", party: null, source: { id: "voucher-1", voucherNumber: "RC-1", voucherType: "receipt", accountingDate: "2026-06-12", status: "posted", partyName: null, referenceNo: "REF-1", memo: "Customer receipt", reversalOfVoucherId: null } }],
+      totals: { openingBalance: "300", debit: "50", credit: "30", closingBalance: "320" },
+      pagination: { page: 1, pageSize: 50, total: 1 },
+    } });
+  });
+  await page.goto("/reports/bank-book", { waitUntil: "domcontentloaded" });
+  await expect(page.getByRole("heading", { name: "Bank Book" })).toBeVisible();
+  await expect(page.getByText("Reports E2E", { exact: true })).toBeVisible();
+  await expect(page.getByText(/For the period of/)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Current Fiscal Year" })).toBeVisible();
+  await expect(page.getByRole("button", { name: /Operating Bank/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: /Reserve Bank/ })).toBeVisible();
+  await page.getByLabel("Bank account").selectOption("bank-1");
+  await page.getByLabel("Voucher type").selectOption("receipt");
+  await expect(page.getByLabel("Sort by")).toHaveCount(0);
+  await expect.poll(() => urls.length).toBeGreaterThan(1);
+  const requested = new URL(urls.at(-1)!);
+  expect(requested.searchParams.get("accountId")).toBe("bank-1");
+  expect(requested.searchParams.get("voucherType")).toBe("receipt");
+  await expect(page.getByRole("link", { name: "RC-1" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Apply filters" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Reset" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /Export/ })).toBeVisible();
 });

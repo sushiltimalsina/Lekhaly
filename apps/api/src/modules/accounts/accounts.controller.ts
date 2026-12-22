@@ -31,6 +31,12 @@ export class AccountsController {
     return this.accounts.update(user, id, body);
   }
 
+  @Get("balance-sheet-classifications")
+  @RequirePerm("masters.read")
+  listBalanceSheetClassifications(@CurrentUser() user: AuthUser) {
+    return this.accounts.listBalanceSheetClassifications(user);
+  }
+
   @Get(":id")
   @RequirePerm("masters.read")
   get(@CurrentUser() user: AuthUser, @Param("id") id: string) {

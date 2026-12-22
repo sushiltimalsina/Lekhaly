@@ -75,6 +75,30 @@ describe("AccountsService", () => {
     expect(created.purposeOverride).toBe(false);
   });
 
+  it("registers a newly created bank-purpose ledger for the Bank Book", async () => {
+    const tx = {
+      $queryRaw: jest.fn(),
+      $executeRaw: jest.fn(),
+      chartOfAccount: {
+        findUnique: jest.fn().mockResolvedValue(null),
+        create: jest.fn(({ data }: any) => Promise.resolve({ id: "bank-ledger-1", ...data }))
+      },
+      bankAccount: { upsert: jest.fn().mockResolvedValue({ id: "bank-link-1" }) }
+    };
+    prisma.$transaction.mockImplementation((callback: any) => callback(tx));
+
+    const created = await service.create({ companyId: "company-1", perms: ["masters.write"] } as any, {
+      code: "11121", name: "ABC Bank", type: "asset", controlPurpose: "bank", isGroup: false
+    } as any);
+
+    expect(created.id).toBe("bank-ledger-1");
+    expect(tx.bankAccount.upsert).toHaveBeenCalledWith({
+      where: { companyId_accountId: { companyId: "company-1", accountId: "bank-ledger-1" } },
+      create: { companyId: "company-1", accountId: "bank-ledger-1", bankName: "ABC Bank" },
+      update: { bankName: "ABC Bank" }
+    });
+  });
+
   it("rejects an unauthorized purpose override", async () => {
     await expect(service.create({ companyId: "company-1", perms: [] } as any, {
       name: "Cash", type: "asset", controlPurpose: "cash"
@@ -99,6 +123,29 @@ describe("AccountsService", () => {
     } as any)).rejects.toThrow("control purpose, parent or contra status cannot change while the account is referenced");
     expect(tx.$queryRaw).toHaveBeenCalledTimes(1);
     expect(tx.$queryRaw.mock.invocationCallOrder[0]).toBeLessThan(tx.chartOfAccount.findFirst.mock.invocationCallOrder[0]);
+  });
+
+  it("clears a historical account override without rewriting the inactive group or the posting purpose", async () => {
+    const account = {
+      id: "ledger-1", companyId: "company-1", parentId: "inactive-group", type: "asset",
+      balanceSheetClass: "non_current", controlPurpose: "bank", isActive: false
+    };
+    const tx = {
+      $queryRaw: jest.fn(),
+      chartOfAccount: {
+        findFirst: jest.fn().mockResolvedValueOnce(account),
+        update: jest.fn().mockResolvedValueOnce({ ...account, balanceSheetClass: null })
+      },
+      auditLog: { create: jest.fn() }
+    };
+    prisma.$transaction.mockImplementation((callback: any) => callback(tx));
+
+    await service.update({ sub: "user-1", companyId: "company-1", perms: ["masters.write"] } as any, account.id, { balanceSheetClass: null });
+
+    expect(tx.chartOfAccount.findFirst).toHaveBeenCalledWith({ where: { id: account.id, companyId: account.companyId } });
+    expect(tx.chartOfAccount.findFirst).toHaveBeenCalledTimes(1);
+    expect(tx.chartOfAccount.update).toHaveBeenCalledWith({ where: { id: account.id }, data: { balanceSheetClass: null } });
+    expect(tx.auditLog.create).toHaveBeenCalledWith({ data: expect.objectContaining({ action: "balance_sheet_class_changed", entityId: account.id }) });
   });
 
   it("rejects moving an account under one of its descendants", async () => {

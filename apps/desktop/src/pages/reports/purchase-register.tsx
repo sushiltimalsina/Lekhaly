@@ -1,7 +1,9 @@
-import React from "react";
+﻿import React from "react";
 import {
   DocumentRegisterReport,
+  fetchAllRegisterRows,
   formatReportAmount,
+  transactionReportIcons,
   type PurchaseRegisterResponse,
   type PurchaseRegisterRow,
   type RegisterReportColumn,
@@ -21,7 +23,7 @@ export default function PurchaseRegisterPage() {
     setLoading(true);
     setError(null);
     try {
-      setData(await getPurchaseRegister(filters));
+      setData(filters.pageSize === 0 ? await fetchAllRegisterRows(getPurchaseRegister, filters) : await getPurchaseRegister(filters));
     } catch (requestError) {
       setError(requestError instanceof Error ? requestError.message : "Could not load the purchase register.");
     } finally {
@@ -42,7 +44,7 @@ export default function PurchaseRegisterPage() {
       render: (row) => <><strong>{row.voucherNumber}</strong><span className="ml-2 text-xs text-muted-foreground">{row.kind.replace(/_/g, " ")}</span>{row.reversalOfVoucherId ? <span className="block text-xs text-muted-foreground">Reversal</span> : null}</>,
     },
     { key: "supplier", title: "Supplier", render: (row) => row.party?.name ?? "Unassigned" },
-    { key: "vendor-reference", title: "Supplier bill", render: (row) => row.vendorInvoiceNo ?? "—" },
+    { key: "vendor-reference", title: "Supplier bill", render: (row) => row.vendorInvoiceNo ?? "â€”" },
     { key: "status", title: "Status", render: (row) => row.status },
     { key: "purchases", title: "Purchases (base currency)", align: "right", render: (row) => formatReportAmount(row.purchases, currency) },
     { key: "returns", title: "Returns (base currency)", align: "right", render: (row) => formatReportAmount(row.returns, currency) },
@@ -61,6 +63,7 @@ export default function PurchaseRegisterPage() {
   return (
     <DocumentRegisterReport
       title="Purchase Register"
+      titleIcon={transactionReportIcons.purchase}
       description="Posted purchase invoices and reversals with server-reported item costs and VAT."
       metadata={data?.metadata ?? null}
       rows={data?.rows ?? []}
@@ -72,10 +75,13 @@ export default function PurchaseRegisterPage() {
       to={query.to ?? ""}
       loading={loading}
       error={error}
+      onRowClick={(row) => { window.location.href = `/vouchers/view/${encodeURIComponent(row.voucherId)}`; }}
       onFromChange={(from) => setQuery((current) => ({ ...current, from: from || undefined, page: 1 }))}
       onToChange={(to) => setQuery((current) => ({ ...current, to: to || undefined, page: 1 }))}
       onApply={() => void load(query)}
       onRetry={() => void load(query)}
+      pageSizeValue={query.pageSize}
+      onPageSizeChange={(pageSize) => { const next = { ...query, page: 1, pageSize }; setQuery(next); void load(next); }}
       onPageChange={(page) => {
         const next = { ...query, page };
         setQuery(next);
@@ -84,3 +90,5 @@ export default function PurchaseRegisterPage() {
     />
   );
 }
+
+

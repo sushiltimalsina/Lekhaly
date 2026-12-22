@@ -2,7 +2,6 @@ import * as React from "react";
 import {
   Activity,
   AlertCircle,
-  ArrowDownUp,
   BarChart3,
   BarChart3 as ChartNoAxesCombined,
   PieChart as ChartPie,
@@ -10,7 +9,6 @@ import {
   Banknote,
   BookOpen,
   BookUser,
-  Building2,
   CalendarDays,
   ClipboardList,
   ChevronRight,
@@ -29,7 +27,8 @@ import {
   X,
   Wallet,
 } from "lucide-react";
-import { REPORT_CATEGORIES, REPORT_REGISTRY, type ReportDefinition } from "../../lib/report-registry";
+import { REPORT_CATEGORIES, REPORT_REGISTRY, type ReportCategory, type ReportDefinition } from "../../lib/report-registry";
+import { transactionReportIcons, voucherRegisterIcons } from "../../lib/transaction-report-icons";
 import { ReportsBackButton } from "../reports-back-button";
 import { ReportPageIcon } from "../report-page-icon";
 import { Button } from "./button";
@@ -49,6 +48,19 @@ type ReportsCenterProps = {
 
 const STORAGE_KEY = "lekhaly.reports-center.v1";
 const EMPTY_PREFERENCES: Preferences = { favorites: [], usage: {} };
+const REPORT_ORDER_BY_CATEGORY = {
+  "Sales Reports": ["sales-register", "sales-return-register", "sales-order-register"],
+  "Purchase Reports": ["purchase-register", "purchase-return-register", "purchase-order-register"],
+  "Voucher Registers": [
+    "receipt-register",
+    "payment-register",
+    "contra-register",
+    "journal-register",
+    "reversal-register",
+    "voided-vouchers",
+    "unposted-vouchers",
+  ],
+} satisfies Partial<Record<ReportCategory, readonly string[]>>;
 
 const iconByKey = {
   balance: Scale,
@@ -62,8 +74,19 @@ const iconByKey = {
   expenseDetails: ReceiptText,
   openingBalance: History,
   voucherRegister: ClipboardList,
-  sales: ArrowDownUp,
-  purchase: Building2,
+  receiptRegister: voucherRegisterIcons.receipt,
+  contraRegister: voucherRegisterIcons.contra,
+  journalRegister: voucherRegisterIcons.journal,
+  reversalRegister: voucherRegisterIcons.reversal,
+  voidedVouchers: voucherRegisterIcons.voided,
+  unpostedVouchers: voucherRegisterIcons.unposted,
+  sales: transactionReportIcons.sales,
+  salesReturn: transactionReportIcons.salesReturn,
+  salesOrder: transactionReportIcons.salesOrder,
+  purchase: transactionReportIcons.purchase,
+  purchaseReturn: transactionReportIcons.purchaseReturn,
+  purchaseOrder: transactionReportIcons.purchaseOrder,
+  paymentRegister: transactionReportIcons.paymentRegister,
   party: Banknote,
   inventory: Package,
   tax: FileText,
@@ -192,6 +215,10 @@ export function ReportsCenter({ navigate, onBack, inventoryEnabled, inventoryErr
       return (preferences.usage[b.id]?.lastVisitedAt ?? "").localeCompare(preferences.usage[a.id]?.lastVisitedAt ?? "");
     }
     if (activeView === "frequent") return (preferences.usage[b.id]?.count ?? 0) - (preferences.usage[a.id]?.count ?? 0);
+    if (a.category === b.category) {
+      const reportOrder = REPORT_ORDER_BY_CATEGORY[a.category];
+      if (reportOrder) return reportOrder.indexOf(a.id) - reportOrder.indexOf(b.id);
+    }
     return REPORT_CATEGORIES.indexOf(a.category) - REPORT_CATEGORIES.indexOf(b.category) ||
       a.title.localeCompare(b.title);
   });

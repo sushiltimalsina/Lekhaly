@@ -29,7 +29,7 @@ function tradingPeriod(statement: ProfitLoss) {
         : row.isContra ? "salesAdjustments" : "grossSales";
     const amount = group === "salesReturns" || group === "salesAdjustments" ? row.amount.negated() : row.amount;
     if (group !== "costOfSales") totals[group] = totals[group].add(amount);
-    return [{ accountId: row.accountId, accountCode: row.accountCode, name: row.name, group, amount }];
+    return [{ accountId: row.accountId, accountCode: row.accountCode, name: row.name, groupName: row.groupName, group, amount }];
   });
   return { period: statement.period, totals, rows };
 }
@@ -48,6 +48,7 @@ export class TradingAccountService {
     return {
       companyName: current.companyName,
       currency: current.currency,
+      reportingFramework: current.reportingFramework,
       ...tradingPeriod(current),
       comparison: prior ? tradingPeriod(prior) : null
     };
@@ -56,13 +57,15 @@ export class TradingAccountService {
   async export(companyId: string, query: TradingQuery, format: ExportFormat) {
     const report = await this.statement(companyId, query);
     const columns = [
-      ["Gross sales", "grossSales"], ["Sales returns", "salesReturns"], ["Sales adjustments", "salesAdjustments"],
+      ["Gross sales", "grossSales"], ["Less: Sales returns", "salesReturns"],
+      ["Less: Sales discounts and adjustments", "salesAdjustments"],
       ["Net sales", "netSales"], ["Cost of sales", "costOfSales"], ["Gross profit", "grossProfit"],
       ["Gross margin (%)", "grossMarginPercent"]
     ] as const;
     const periods = report.comparison ? [report, report.comparison] : [report];
     const table = [
       ["Company", report.companyName, "Currency", report.currency],
+      ["Reporting framework", report.reportingFramework ?? "Not configured"],
       ...periods.flatMap((statement, index) => [
         [index === 0 ? "Current" : "Comparison", statement.period.from?.toISOString().slice(0, 10) ?? "",
           statement.period.to?.toISOString().slice(0, 10) ?? ""],

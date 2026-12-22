@@ -15,6 +15,7 @@ export type ProfitLossReportRow = {
 export type ProfitLossReportResponse = {
   companyName?: string;
   currency?: string;
+  reportingFramework?: string | null;
   period?: { from: string | null; to: string | null };
   comparisonPeriod?: { from: string | null; to: string | null } | null;
   rows: ProfitLossReportRow[];

@@ -98,6 +98,10 @@ export default function ReceiptsListPage() {
     async function load() {
         setLoading(true);
         try {
+            if (pageSize === 0) {
+                const all = await listAllVouchers({ type: "receipt", q: filters.q || undefined, status: filters.status === "all" ? undefined : (filters.status as any), from: filters.from || undefined, to: filters.to || undefined });
+                setVouchers(all); setTotalRecords(all.length); setTotalPages(1); return;
+            }
             const res = await listVouchers({
                 type: "receipt",
                 q: filters.q || undefined,
@@ -264,7 +268,9 @@ export default function ReceiptsListPage() {
 
                                     // Extract payer name or ledger accounts
                                     const lineParty = v.lines?.find((line: any) => line.party?.name || line.partyName);
-                                    const firstAccount = lineParty?.party?.name || lineParty?.partyName || v.party?.name || v.partyName || v.lines?.[0]?.account?.name || draftNumbers.get(v.id) || v.voucherNumber || v.voucherNo || `RV-${v.id.slice(0, 6)}`;
+                                    const partyName = lineParty?.party?.name || lineParty?.partyName || v.party?.name || v.partyName;
+                                    const accountNames = [...new Set((v.lines || []).filter((line: any) => Number(line.debit || 0) > 0 || Number(line.credit || 0) > 0).map((line: any) => line.account?.name || line.accountName).filter(Boolean))];
+                                    const firstAccount = partyName || (accountNames.length > 1 ? "Multiple Accounts" : accountNames[0] || draftNumbers.get(v.id) || v.voucherNumber || v.voucherNo || `RV-${v.id.slice(0, 6)}`);
                                     const totalEntries = v.lines?.length || 0;
 
                                     const py = compactMode ? "py-2.5" : "py-5";
@@ -473,6 +479,7 @@ export default function ReceiptsListPage() {
                             <option value={20}>20</option>
                             <option value={50}>50</option>
                             <option value={100}>100</option>
+                            <option value={0}>All</option>
                         </select>
                     </div>
 

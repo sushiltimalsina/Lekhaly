@@ -1,6 +1,7 @@
 ﻿import * as React from "react";
 import { BookOpen, CalendarDays, ChevronDown, Download, Landmark, Printer, Settings2, X, TrendingDown, TrendingUp, Wallet, type LucideIcon } from "lucide-react";
 import { DocumentRegisterReport, fetchAllRegisterRows, formatReportAmount, type RegisterReportColumn, type ReportMetadata } from "./document-register-report";
+import { transactionReportIcons, voucherRegisterIcons } from "../../lib/transaction-report-icons";
 import { useReportDownload } from "./report-download";
 import { Button } from "./button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "./dropdown-menu";
@@ -107,13 +108,13 @@ const titleIcons = {
   general: BookOpen,
   cash: Wallet,
   bank: Landmark,
-  receipt: Wallet,
-  payment: Wallet,
-  contra: Landmark,
-  journal: BookOpen,
-  reversal: BookOpen,
-  voided: BookOpen,
-  unposted: BookOpen,
+  receipt: voucherRegisterIcons.receipt,
+  payment: transactionReportIcons.paymentRegister,
+  contra: voucherRegisterIcons.contra,
+  journal: voucherRegisterIcons.journal,
+  reversal: voucherRegisterIcons.reversal,
+  voided: voucherRegisterIcons.voided,
+  unposted: voucherRegisterIcons.unposted,
 } satisfies Record<LedgerReportKind, LucideIcon>;
 const initial: LedgerReportQuery = { page: 1, pageSize: 50 };
 

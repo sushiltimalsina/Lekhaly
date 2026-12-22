@@ -1,7 +1,7 @@
 import * as dotenv from "dotenv";
 dotenv.config({ path: ".env" });
 
-import { PrismaClient, CoaType, PartyType, ItemType } from "@prisma/client";
+import { PrismaClient, CoaType, CoaControlPurpose, PartyType, ItemType } from "@prisma/client";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { Pool } from "pg";
 import argon2 from "argon2";
@@ -90,8 +90,8 @@ async function createDemoCompany(permAll: string[]) {
   await prisma.userRole.create({ data: { userId: adminUser.id, roleId: adminRole.id } });
 
   // Create Chart of Accounts
-  const cash = await prisma.chartOfAccount.create({ data: { companyId: company.id, code: "1010", name: "Cash in Hand", type: CoaType.asset } });
-  const bank = await prisma.chartOfAccount.create({ data: { companyId: company.id, code: "1020", name: "Bank", type: CoaType.asset } });
+  const cash = await prisma.chartOfAccount.create({ data: { companyId: company.id, code: "1010", name: "Cash in Hand", type: CoaType.asset, controlPurpose: CoaControlPurpose.cash, purposeOverride: true } });
+  const bank = await prisma.chartOfAccount.create({ data: { companyId: company.id, code: "1020", name: "Bank", type: CoaType.asset, controlPurpose: CoaControlPurpose.bank, purposeOverride: true } });
   const ar = await prisma.chartOfAccount.create({ data: { companyId: company.id, code: "1100", name: "Accounts Receivable", type: CoaType.asset } });
   const vatReceivable = await prisma.chartOfAccount.create({ data: { companyId: company.id, code: "1110", name: "VAT Receivable", type: CoaType.asset } });
   await prisma.chartOfAccount.create({ data: { companyId: company.id, code: "1200", name: "Inventory", type: CoaType.asset } });

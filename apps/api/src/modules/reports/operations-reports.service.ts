@@ -4,12 +4,12 @@ import type { VoucherType } from "@prisma/client";
 import { PrismaService } from "../../common/prisma/prisma.service";
 import type {
   AccountSummaryQuery, ForecastQuery, LedgerBook, LedgerBookExportQuery, LedgerBookQuery, ReportPageQuery,
-  VoucherRegister, VoucherRegisterExportQuery, VoucherRegisterQuery
+  VoucherRegister, VoucherRegisterExportQuery, VoucherRegisterQuery, OrderRegister, OrderRegisterExportQuery, OrderRegisterQuery
 } from "./dto/operations-report.schemas";
 import { assertReportExportRowLimit, encodeLargeReport, reportExportRowLimit, type ReportExportFormat } from "./report-table-export";
 import { forecastWindow, trailingMean } from "./reporting-forecast";
 import {
-  accountingDateLabel, accountingDateWhere, postedVoucherWhere, reportingMetadata, resolveReportingPeriod
+  accountingDateLabel, accountingDateWhere, postedVoucherWhere, reportDateWhere, reportingMetadata, resolveReportingPeriod
 } from "./reporting-period";
 import type { ReportingPeriod } from "./reporting-period";
 import { voucherLineReportSearch, voucherReportSearch } from "./voucher-report-search";
@@ -658,5 +658,89 @@ export class OperationsReportsService {
     ];
     return { report: `voucher-register-${register}`, format, fileName: `voucher-register-${register}-${report.metadata.to ?? "current"}.${format}`,
       metadata: report.metadata, ...(await encodeLargeReport(format, title, table)) };
+  }
+
+  async orderRegister(companyId: string, register: OrderRegister, query: OrderRegisterQuery, allRows = false) {
+    const acceptedStatuses = register === "sales" ? ["draft", "open", "fulfilled", "cancelled"] : ["draft", "open", "received", "cancelled"];
+    if (query.status && !acceptedStatuses.includes(query.status)) throw new BadRequestException("Status is not valid for this order register");
+    return this.prisma.$transaction(async (db) => {
+      const period = await resolveReportingPeriod(db, companyId, query);
+      if (query.partyId && !await db.party.findFirst({ where: { id: query.partyId, companyId }, select: { id: true } })) {
+        throw new NotFoundException("Party not found");
+      }
+      const date = reportDateWhere("date", period);
+      const search = query.q ? { OR: register === "sales" ? [
+        { orderNo: { contains: query.q, mode: "insensitive" as const } },
+        { customerPoRef: { contains: query.q, mode: "insensitive" as const } },
+        { memo: { contains: query.q, mode: "insensitive" as const } },
+        { party: { name: { contains: query.q, mode: "insensitive" as const } } }
+      ] : [
+        { orderNo: { contains: query.q, mode: "insensitive" as const } },
+        { vendorRef: { contains: query.q, mode: "insensitive" as const } },
+        { memo: { contains: query.q, mode: "insensitive" as const } },
+        { party: { name: { contains: query.q, mode: "insensitive" as const } } }
+      ] } : {};
+      const where = { companyId, partyId: query.partyId, status: query.status, ...date, ...search };
+      const skip = allRows ? 0 : (query.page - 1) * query.pageSize;
+      const take = allRows ? reportExportRowLimit + 1 : query.pageSize;
+      const [rows, total, amount, openOrders, completedOrders, cancelledOrders] = register === "sales"
+        ? await Promise.all([
+          db.salesOrder.findMany({ where: where as Prisma.SalesOrderWhereInput, orderBy: [{ date: "desc" }, { createdAt: "desc" }, { id: "desc" }], skip, take,
+            include: { party: { select: { id: true, name: true } }, invoice: { select: { id: true, status: true, invoiceNo: true } },
+              items: { include: { item: { select: { name: true, unit: true } } } } } }),
+          db.salesOrder.count({ where: where as Prisma.SalesOrderWhereInput }),
+          db.salesOrder.aggregate({ where: where as Prisma.SalesOrderWhereInput, _sum: { total: true } }),
+          db.salesOrder.count({ where: { ...where as Prisma.SalesOrderWhereInput, status: "open" } }),
+          db.salesOrder.count({ where: { ...where as Prisma.SalesOrderWhereInput, status: "fulfilled" } }),
+          db.salesOrder.count({ where: { ...where as Prisma.SalesOrderWhereInput, status: "cancelled" } })
+        ])
+        : await Promise.all([
+          db.purchaseOrder.findMany({ where: where as Prisma.PurchaseOrderWhereInput, orderBy: [{ date: "desc" }, { createdAt: "desc" }, { id: "desc" }], skip, take,
+            include: { party: { select: { id: true, name: true } }, invoice: { select: { id: true, status: true, voucherNumber: true, vendorInvoiceNo: true } },
+              items: { include: { item: { select: { name: true, unit: true } } } } } }),
+          db.purchaseOrder.count({ where: where as Prisma.PurchaseOrderWhereInput }),
+          db.purchaseOrder.aggregate({ where: where as Prisma.PurchaseOrderWhereInput, _sum: { total: true } }),
+          db.purchaseOrder.count({ where: { ...where as Prisma.PurchaseOrderWhereInput, status: "open" } }),
+          db.purchaseOrder.count({ where: { ...where as Prisma.PurchaseOrderWhereInput, status: "received" } }),
+          db.purchaseOrder.count({ where: { ...where as Prisma.PurchaseOrderWhereInput, status: "cancelled" } })
+        ]);
+      if (allRows) assertReportExportRowLimit(total);
+      const normalized = rows.map((order) => ({
+        id: order.id, voucherId: order.id, orderNumber: order.orderNo ?? (order.id.slice(0, 8)), voucherNumber: order.orderNo ?? order.id.slice(0, 8),
+        date: order.date, accountingDate: order.date, dateBs: order.dateBs,
+        status: order.status, party: order.party ? { id: order.party.id, name: order.party.name } : null,
+        reference: "customerPoRef" in order ? order.customerPoRef : order.vendorRef,
+        expectedDelivery: order.expectedDelivery, total: order.total ?? zero,
+        invoiceNumber: order.invoice && "invoiceNo" in order.invoice ? order.invoice.invoiceNo
+          : order.invoice && "voucherNumber" in order.invoice ? order.invoice.voucherNumber : null,
+        items: order.items.map((line) => {
+          const ordered = line.qty;
+          const fulfilled = register === "sales" ? ("fulfilledQty" in line ? line.fulfilledQty : zero) : ("receivedQty" in line ? line.receivedQty : zero);
+          return { name: line.item?.name ?? line.description ?? "Item", unit: line.item?.unit ?? "", ordered, fulfilled,
+            remaining: Prisma.Decimal.max(ordered.sub(fulfilled), zero) };
+        })
+      }));
+      return {
+        metadata: reportingMetadata(period), register, rows: normalized,
+        pagination: paginate(query, total),
+        totals: { orders: total, orderValue: amount._sum.total ?? zero, openOrders, completedOrders, cancelledOrders }
+      };
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead, timeout: allRows ? 120_000 : 20_000 });
+  }
+
+  async exportOrderRegister(companyId: string, register: OrderRegister, query: Omit<OrderRegisterExportQuery, "format">, format: ReportExportFormat) {
+    const report = await this.orderRegister(companyId, register, { ...query, page: 1, pageSize: 50 }, true);
+    const title = register === "sales" ? "Sales Order Register" : "Purchase Order Register";
+    const table = [
+      ["Report", title], ["Company", report.metadata.companyName], ["Currency", report.metadata.currency],
+      ["From", report.metadata.from ?? "Open"], ["To", report.metadata.to ?? "Current"],
+      ["Order count", String(report.totals.orders)], ["Order value", String(report.totals.orderValue)],
+      ["Order number", "Date", "Status", register === "sales" ? "Customer" : "Supplier", "Reference", "Expected delivery", "Order total", "Invoice / Purchase voucher", "Item fulfillment by unit"],
+      ...report.rows.map((row) => [row.orderNumber, row.date.toISOString().slice(0, 10), row.status, row.party?.name ?? "", row.reference ?? "", row.expectedDelivery?.toISOString().slice(0, 10) ?? "", String(row.total), row.invoiceNumber ?? "",
+        row.items.map((item) => `${item.name}: ${item.ordered} ${item.unit} ordered, ${item.fulfilled} fulfilled/received, ${item.remaining} remaining`).join("; ")])
+    ];
+    const slug = `${register}-order-register`;
+    return { report: slug, format, fileName: `${slug}-${report.metadata.to ?? "current"}.${format}`, metadata: report.metadata,
+      ...(await encodeLargeReport(format, title, table)) };
   }
 }

@@ -1,25 +1,32 @@
 "use client";
 
 import * as React from "react";
+import { formatStatementAsOf, watchBalanceSheet } from "@lekhaly/core";
+import NepaliDate from "nepali-date-converter";
+import { useDateFormat } from "@/lib/date-format";
+import { useSettings } from "@/lib/store/settings";
+import { ApiError, apiRequest } from "@/lib/api/client";
+import { getToken, subscribeAuth } from "@/lib/store/auth";
 import { useRouter } from "next/navigation";
 import AdvancedFilterBar, { type FilterBarConfig } from "@/components/app/advanced-filter-bar";
 import { DualDateInput } from "@/components/app/dual-date-input";
 import { MoneyText } from "@/components/app/money";
 import { adToBs, normalizeAdDate } from "@/lib/dates/convert";
-import { exportReport, getBalanceSheet, setBalanceSheetFramework } from "@/lib/api/reports";
-import { setBalanceSheetClass } from "@/lib/api/accounts";
-import { AlertCircle, FileDown, FileSpreadsheet, FileText, Printer, RefreshCw } from "lucide-react";
+import { exportReport, getBalanceSheet } from "@/lib/api/reports";
+import Link from "next/link";
+import { AlertCircle, FileDown, FileSpreadsheet, FileText, Printer, RefreshCw, Scale } from "lucide-react";
 import {
   BalanceSheetReportView,
+  ReportPageIcon,
   Button,
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
   ReportsBackButton,
+  useBalanceSheetData,
   type BalanceSheetComparisonMode,
   type BalanceSheetLayout,
-  type BalanceSheetReportResponse,
   type BalanceSheetReportRow
 } from "@lekhaly/ui";
 import { cn } from "@/lib/utils";
@@ -37,6 +44,7 @@ type Preferences = {
 };
 type SavedState = {
   asOf?: string;
+  datePreset?: Preset;
   compareAsOf?: string;
   comparison?: BalanceSheetComparisonMode;
   search?: string;
@@ -77,8 +85,9 @@ function readSavedState(): SavedState | null {
 }
 
 export default function BalanceSheetPage() {
+  const { dateFormat } = useDateFormat();
+  const { language } = useSettings();
   const router = useRouter();
-  const [report, setReport] = React.useState<BalanceSheetReportResponse | null>(null);
   const [asOf, setAsOf] = React.useState<string>();
   const [datePreset, setDatePreset] = React.useState<Preset>("today");
   const [comparison, setComparison] = React.useState<BalanceSheetComparisonMode>("none");
@@ -91,11 +100,9 @@ export default function BalanceSheetPage() {
   const [showZeroBalances, setShowZeroBalances] = React.useState(false);
   const [showInactiveAccounts, setShowInactiveAccounts] = React.useState(false);
   const [accountType, setAccountType] = React.useState<AccountType>("all");
-  const [loading, setLoading] = React.useState(false);
   const [exporting, setExporting] = React.useState(false);
-  const [error, setError] = React.useState<string | null>(null);
+  const [exportError, setExportError] = React.useState<string | null>(null);
   const [restored, setRestored] = React.useState(false);
-  const requestId = React.useRef(0);
 
   React.useEffect(() => {
     const savedState = readSavedState();
@@ -103,6 +110,8 @@ export default function BalanceSheetPage() {
       const savedAsOf = savedState.asOf ? normalizeAdDate(savedState.asOf) : "";
       const savedCompareAsOf = savedState.compareAsOf ? normalizeAdDate(savedState.compareAsOf) : "";
       if (savedAsOf) setAsOf(savedAsOf);
+      if (savedState.datePreset && isPreset(savedState.datePreset)) setDatePreset(savedState.datePreset);
+      else if (savedAsOf) setDatePreset("custom");
       if (savedCompareAsOf) setCompareAsOf(savedCompareAsOf);
       if (savedState.comparison && isComparisonMode(savedState.comparison)) setComparison(savedState.comparison);
       if (savedState.search) setSearch(savedState.search);
@@ -129,8 +138,8 @@ export default function BalanceSheetPage() {
 
   React.useEffect(() => {
     if (!restored) return;
-    window.sessionStorage.setItem(stateKey, JSON.stringify({ asOf, compareAsOf, comparison, search } satisfies SavedState));
-  }, [asOf, compareAsOf, comparison, restored, search]);
+    window.sessionStorage.setItem(stateKey, JSON.stringify({ asOf, datePreset, compareAsOf, comparison, search } satisfies SavedState));
+  }, [asOf, datePreset, compareAsOf, comparison, restored, search]);
 
   React.useEffect(() => {
     if (!restored) return;
@@ -145,31 +154,38 @@ export default function BalanceSheetPage() {
     } satisfies Preferences));
   }, [accountType, layout, restored, showBalanceVerification, showGroupSubtotals, showInactiveAccounts, showPercentOfAssets, showZeroBalances]);
 
-  const run = React.useCallback(async () => {
-    const id = ++requestId.current;
-    setLoading(true);
-    setError(null);
-    try {
-      const result = await getBalanceSheet({
-        asOf,
-        comparison,
-        ...(comparison === "custom" ? { compareAsOf } : {})
-      });
-      if (id !== requestId.current) return;
-      setReport(result);
-      if (!asOf) setAsOf(result.asOf.slice(0, 10));
-    } catch (reason) {
-      if (id !== requestId.current) return;
-      setReport(null);
-      setError(reason instanceof Error ? reason.message : "Failed to load the Balance Sheet.");
-    } finally {
-      if (id === requestId.current) setLoading(false);
-    }
-  }, [asOf, compareAsOf, comparison]);
-
+  const asOfFilter = datePreset === "today" ? undefined : asOf;
+  const { report, run, loading, offline, error, lastUpdated } = useBalanceSheetData({
+    enabled: restored, asOf: asOfFilter, comparison, compareAsOf: comparison === "custom" ? compareAsOf : undefined,
+    getToken, subscribeAuth, fetchReport: getBalanceSheet
+  });
   React.useEffect(() => {
-    if (restored) void run();
-  }, [restored, run]);
+    if (report && !asOfFilter) setAsOf(report.asOf.slice(0, 10));
+  }, [asOfFilter, report]);
+
+  const liveRefresh = React.useRef(run);
+  React.useEffect(() => { liveRefresh.current = run; }, [run]);
+  React.useEffect(() => {
+    if (!restored) return;
+    const controller = new AbortController();
+    void watchBalanceSheet(
+      async (since, signal) => {
+        try {
+          return await apiRequest<{ revision: string }>({
+            path: "/reports/balance-sheet/updates", query: { since }, signal
+          });
+        } catch (reason) {
+          const status = reason instanceof ApiError ? reason.status : undefined;
+          if (!signal.aborted && (reason instanceof TypeError || status === 401 || status === 403 ||
+            status === 502 || status === 503 || status === 504)) await liveRefresh.current(true);
+          throw reason;
+        }
+      },
+      () => liveRefresh.current(true),
+      controller.signal
+    );
+    return () => controller.abort();
+  }, [restored]);
 
   const applyPreset = (preset: Preset) => {
     setDatePreset(preset);
@@ -186,13 +202,14 @@ export default function BalanceSheetPage() {
   };
 
   const handleExport = async (format: "pdf" | "xlsx" | "csv") => {
+    if (!report || offline) return;
     setExporting(true);
-    setError(null);
+    setExportError(null);
     try {
       const result = await exportReport({
         report: "balance-sheet",
         format,
-        asOf,
+        asOf: asOfFilter,
         comparison,
         ...(comparison === "custom" ? { compareAsOf } : {}),
         search,
@@ -215,14 +232,14 @@ export default function BalanceSheetPage() {
       anchor.click();
       URL.revokeObjectURL(url);
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : `Could not export the Balance Sheet as ${format.toUpperCase()}.`);
+      setExportError(reason instanceof Error ? reason.message : `Could not export the Balance Sheet as ${format.toUpperCase()}.`);
     } finally {
       setExporting(false);
     }
   };
 
   const saveState = () => {
-    window.sessionStorage.setItem(stateKey, JSON.stringify({ asOf, compareAsOf, comparison, search } satisfies SavedState));
+    window.sessionStorage.setItem(stateKey, JSON.stringify({ asOf, datePreset, compareAsOf, comparison, search } satisfies SavedState));
   };
   const handleRowOpen = (row: BalanceSheetReportRow) => {
     if (!report) return;
@@ -259,13 +276,20 @@ export default function BalanceSheetPage() {
     if (isComparisonMode(event.target.value)) setComparison(event.target.value);
   };
 
+  const accountToClassify = report?.rows.find((row) => row.accountId && row.type !== "equity"
+    && !row.classification && Number(row.balance) !== 0)?.accountId;
+  const classificationUrl = `/coa${accountToClassify ? `?classify=${encodeURIComponent(accountToClassify)}` : ""}#account-classification`;
+
   return (
     <div className="space-y-5">
       <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between print:hidden">
         <div className="space-y-3">
-          <ReportsBackButton onBack={handleBack} onReports={() => router.push("/reports")} />
+          <ReportsBackButton onBack={handleBack} onDestination={() => router.push("/reports")} />
           <div>
-            <h1 className="text-3xl font-semibold tracking-tight">Balance Sheet</h1>
+            <h1 className="flex items-center gap-2 text-3xl font-semibold tracking-tight">
+              <ReportPageIcon icon={Scale} />
+              Balance Sheet
+            </h1>
             <p className="mt-1 text-sm text-muted-foreground">As-of financial position with account hierarchy and reconciliation.</p>
           </div>
         </div>
@@ -273,12 +297,12 @@ export default function BalanceSheetPage() {
           <Button variant="outline" size="sm" onClick={() => void run()} disabled={loading} className="h-9">
             <RefreshCw className={cn("mr-2 h-4 w-4", loading && "animate-spin")} />Refresh
           </Button>
-          <Button variant="outline" size="sm" onClick={() => window.print()} className="h-9">
+          <Button variant="outline" size="sm" onClick={() => window.print()} disabled={!report || offline} className="h-9">
             <Printer className="mr-2 h-4 w-4" />Print
           </Button>
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <Button size="sm" disabled={exporting || !report} className="h-9">
+              <Button size="sm" disabled={exporting || !report || offline} className="h-9">
                 <FileDown className="mr-2 h-4 w-4" />{exporting ? "Exporting..." : "Export"}
               </Button>
             </DropdownMenuTrigger>
@@ -350,7 +374,12 @@ export default function BalanceSheetPage() {
       <BalanceSheetReportView
         report={report}
         loading={loading}
-        error={error}
+        error={error ?? exportError}
+        offline={offline}
+        lastUpdated={lastUpdated}
+        onRetry={() => { setExportError(null); void run(); }}
+        statementTitle={language === "ne" ? "वासलात" : "Balance Sheet"}
+        formatAsOf={(date) => formatStatementAsOf(date, language, dateFormat === "bs" ? NepaliDate.fromAD : undefined)}
         search={search}
         layout={layout}
         showGroupSubtotals={showGroupSubtotals}
@@ -366,8 +395,9 @@ export default function BalanceSheetPage() {
         onShowZeroBalancesChange={setShowZeroBalances}
         onShowInactiveAccountsChange={setShowInactiveAccounts}
         onAccountOpen={handleRowOpen}
-        onSetFramework={async (framework) => { await setBalanceSheetFramework(framework); await run(); }}
-        onClassifyAccount={async (id, classification) => { await setBalanceSheetClass(id, classification); await run(); }}
+        classificationLink={(report?.canViewChartOfAccounts ?? report?.canConfigure) && (
+          <Link href={classificationUrl} className="font-semibold underline underline-offset-2">Chart of Accounts</Link>
+        )}
         onReviewVouchers={(id) => {
           const params = new URLSearchParams({ status: "unposted" });
           if (report?.integrity.pendingVoucherThrough) params.set("to", report.integrity.pendingVoucherThrough);

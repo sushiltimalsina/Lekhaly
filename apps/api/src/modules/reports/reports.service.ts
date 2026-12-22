@@ -4,6 +4,8 @@ import { PrismaService } from "../../common/prisma/prisma.service";
 import { SALES_RETURN_RECLASSIFICATION } from "../../common/transactions/sales-return-reclassification";
 import { adToBsDate, bsFiscalYearRange, getCurrentBsDate, resolveAdDate } from "../../common/date/nepali-date";
 import { SALES_RETURNS_ACCOUNT_NAMES } from "../accounts/coa-seeder.service";
+import { resolveBalanceSheetClass } from "../accounts/balance-sheet-classification";
+import { saveReportingFramework } from "../../common/transactions/reporting-framework";
 import { OutboxService } from "../outbox/outbox.service";
 import { PartiesService } from "../parties/parties.service";
 import * as XLSX from "xlsx";
@@ -688,6 +690,7 @@ export class ReportsService {
     }
 
     const nonZeroRows = rows.filter((row) => {
+      if (row.isGroup && row.isActive) return true;
       const comparativeHasBalance = (amount: Prisma.Decimal | null) => amount !== null && !amount.isZero();
       if (row.isCalculated) return !row.balance.isZero() || comparativeHasBalance(row.comparativeBalance);
       const balance = row.isGroup ? row.subtotal : row.balance;
@@ -1061,6 +1064,7 @@ export class ReportsService {
     return {
       companyName: company.name,
       currency: company.baseCurrency,
+      reportingFramework: company.reportingFramework ? frameworkLabels[company.reportingFramework] : null,
       period: { from: range.from ?? null, to: range.to ?? null },
       comparisonPeriod: comparison ? { from: comparison.from ?? null, to: comparison.to ?? null } : null,
       rows,
@@ -1082,15 +1086,7 @@ export class ReportsService {
   }
 
   async setReportingFramework(companyId: string, userId: string, framework: ReportingFramework) {
-    return this.prisma.$transaction(async (tx) => {
-      const company = await tx.company.update({
-        where: { id: companyId }, data: { reportingFramework: framework }, select: { reportingFramework: true }
-      });
-      await tx.auditLog.create({ data: {
-        companyId, actorUserId: userId, actorType: "user", action: "reporting_framework_set", entityType: "Company", entityId: companyId
-      } });
-      return company;
-    });
+    return saveReportingFramework(this.prisma, companyId, userId, framework);
   }
 
   private async balanceSheetSnapshot(companyId: string, company: Company, asOf: Date) {
@@ -1119,6 +1115,7 @@ export class ReportsService {
           name: true,
           type: true,
           balanceSheetClass: true,
+          controlPurpose: true,
           parentId: true,
           isGroup: true,
           isPostable: true,
@@ -1187,20 +1184,9 @@ export class ReportsService {
         balances.get(accountId) ?? new Prisma.Decimal(0)
       );
     };
-    const classificationFor = (account: (typeof accounts)[number]): BalanceSheetClass | null => {
-      if (account.type !== "asset" && account.type !== "liability") return null;
-      let node: typeof account | undefined = account;
-      const visited = new Set<string>();
-      while (node && node.type === account.type && !visited.has(node.id)) {
-        if (node.balanceSheetClass) return node.balanceSheetClass;
-        visited.add(node.id);
-        node = node.parentId ? accountById.get(node.parentId) : undefined;
-      }
-      return null;
-    };
     const rows: BalanceSheetRow[] = accounts.filter((account) => account.type !== "income" && account.type !== "expense").map((account) => {
       const balance = balances.get(account.id) ?? new Prisma.Decimal(0);
-      const classification = classificationFor(account);
+      const { classification } = resolveBalanceSheetClass(account, accountById);
       return {
         accountId: account.id,
         accountCode: account.code,

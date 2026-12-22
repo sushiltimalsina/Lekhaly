@@ -7,8 +7,10 @@ describe("Company profile authorization", () => {
   it.each([
     [AuthController, "company", ["masters.read"]],
     [AuthController, "updateCompany", ["masters.write"]],
+    [AuthController, "updateReportingFramework", ["masters.write"]],
     [AuthV1Controller, "company", ["masters.read"]],
-    [AuthV1Controller, "updateCompany", ["masters.write"]]
+    [AuthV1Controller, "updateCompany", ["masters.write"]],
+    [AuthV1Controller, "updateReportingFramework", ["masters.write"]]
   ] as const)("protects %s.%s with %s", (controller, method, expected) => {
     expect(Reflect.getMetadata(PERMS_KEY, (controller as any).prototype[method])).toEqual(expected);
   });

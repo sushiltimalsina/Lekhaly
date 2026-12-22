@@ -64,6 +64,7 @@ export type BalanceSheetReportResponse = {
   reportingFramework: string | null;
   reportingFrameworkCode?: ReportingFramework | null;
   canConfigure?: boolean;
+  canViewChartOfAccounts?: boolean;
   asOf: string;
   period: { from: string | null; to: string };
   fiscalSession: {

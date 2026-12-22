@@ -6,7 +6,7 @@ import AdvancedFilterBar, { type FilterBarConfig, type FilterValueState } from "
 import { MoneyText } from "@/components/app/money";
 import { exportReport, getTrialBalance } from "@/lib/api/reports";
 import { getDateRange, type DateRangeKey } from "@/lib/dates/ranges";
-import { AlertCircle, FileDown, FileSpreadsheet, FileText, Printer, RefreshCw } from "lucide-react";
+import { AlertCircle, FileDown, FileSpreadsheet, FileText, Printer, RefreshCw, Table2 } from "lucide-react";
 import {
   Button,
   DropdownMenu,
@@ -14,6 +14,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
   ReportsBackButton,
+  ReportPageIcon,
   TrialBalanceFilterControls,
   TrialBalanceReportView,
   trialBalanceViewOptions,
@@ -242,9 +243,12 @@ export default function TrialBalancePage() {
     <div className="space-y-5">
       <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between print:hidden">
         <div className="space-y-3">
-          <ReportsBackButton onBack={handleBack} onReports={() => navigate("/reports")} />
+          <ReportsBackButton onBack={handleBack} onDestination={() => navigate("/reports")} />
           <div>
-            <h1 className="text-3xl font-semibold tracking-tight">Trial Balance</h1>
+            <h1 className="flex items-center gap-2 text-3xl font-semibold tracking-tight">
+              <ReportPageIcon icon={Table2} />
+              Trial Balance
+            </h1>
             <p className="mt-1 text-sm text-muted-foreground">Account balances and financial reconciliation.</p>
           </div>
         </div>

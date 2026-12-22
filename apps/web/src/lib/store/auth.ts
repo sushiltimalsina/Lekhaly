@@ -1,5 +1,7 @@
 // apps/web/src/lib/store/auth.ts
 
+import { balanceSheetSnapshotScope, clearBalanceSheetSnapshots } from "@lekhaly/ui";
+
 type AuthState = {
   token: string | null;
   refreshToken: string | null;
@@ -30,6 +32,10 @@ export function getRefreshToken() {
 }
 
 export function setToken(token: string, refreshToken?: string) {
+  const previous = getToken();
+  if (previous !== token && balanceSheetSnapshotScope(previous, -Infinity) !== balanceSheetSnapshotScope(token, -Infinity)) {
+    clearBalanceSheetSnapshots();
+  }
   state = { token, refreshToken: refreshToken ?? null };
   if (typeof window !== "undefined") {
     localStorage.setItem(KEY, token);
@@ -40,6 +46,7 @@ export function setToken(token: string, refreshToken?: string) {
 }
 
 export function clearToken() {
+  clearBalanceSheetSnapshots();
   state = { token: null, refreshToken: null };
   if (typeof window !== "undefined") {
     localStorage.removeItem(KEY);
@@ -61,6 +68,9 @@ export function initAuthStorageSync() {
 
   const onStorage = (e: StorageEvent) => {
     if (e.key !== KEY && e.key !== REFRESH_KEY) return;
+    if (e.key === KEY && (!e.newValue || balanceSheetSnapshotScope(e.oldValue, -Infinity) !== balanceSheetSnapshotScope(e.newValue, -Infinity))) {
+      clearBalanceSheetSnapshots();
+    }
     state = {
       token: localStorage.getItem(KEY),
       refreshToken: localStorage.getItem(REFRESH_KEY)

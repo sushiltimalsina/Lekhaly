@@ -44,6 +44,17 @@ export const VoucherRegisterQuerySchema = ReportPageSchema.extend(VoucherReportF
 export const VoucherRegisterExportSchema = VoucherReportFiltersSchema.extend({
   format: z.enum(["csv", "xlsx", "pdf"])
 });
+export const OrderRegisterSchema = z.enum(["sales", "purchase"]);
+const OrderRegisterFiltersSchema = ReportingPeriodSchema.extend({
+  partyId: z.uuid().optional(),
+  status: z.enum(["draft", "open", "fulfilled", "received", "cancelled"]).optional(),
+  q: ReportSearchSchema
+});
+export const OrderRegisterQuerySchema = ReportPageSchema.extend(OrderRegisterFiltersSchema.shape);
+export const OrderRegisterExportSchema = OrderRegisterFiltersSchema.extend({ format: z.enum(["csv", "xlsx", "pdf"]) });
+export type OrderRegister = z.infer<typeof OrderRegisterSchema>;
+export type OrderRegisterQuery = z.infer<typeof OrderRegisterQuerySchema>;
+export type OrderRegisterExportQuery = z.infer<typeof OrderRegisterExportSchema>;
 export const AccountSummaryQuerySchema = ReportPageSchema.extend({ groupId: z.uuid().optional() });
 export const AccountSummaryExportSchema = ReportingPeriodSchema.extend({ format: z.enum(["csv", "xlsx", "pdf"]) });
 

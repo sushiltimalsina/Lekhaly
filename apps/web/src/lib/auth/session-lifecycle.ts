@@ -1,5 +1,6 @@
 import { logoutOnClose } from "@/lib/api/auth";
-import { getToken } from "@/lib/store/auth";
+import { getToken, initAuthStorageSync } from "@/lib/store/auth";
+import { canResumeOfflineBalanceSheet } from "@lekhaly/ui";
 
 type TabPresence = {
   updatedAt: number;
@@ -54,6 +55,7 @@ function removeTabPresence(tabId: string) {
 export function startBrowserSessionLifecycle() {
   if (typeof window === "undefined" || !getToken()) return () => {};
 
+  const stopAuthSync = initAuthStorageSync();
   const tabId = createTabId();
   writeTabPresence(tabId, "active");
   const heartbeat = window.setInterval(
@@ -70,7 +72,9 @@ export function startBrowserSessionLifecycle() {
     const otherActiveTabsRemain = Object.entries(readTabPresence()).some(
       ([id, tab]) => id !== tabId && tab.state === "active" && now - tab.updatedAt <= TAB_PRESENCE_TTL_MS,
     );
-    if (!otherActiveTabsRemain) logoutOnClose();
+    // Page hide also fires on reload. Keep the signed-in tab available for its saved offline report.
+    const resumeOfflineReport = window.location.pathname === "/reports/balance-sheet" && canResumeOfflineBalanceSheet(getToken());
+    if (!otherActiveTabsRemain && !resumeOfflineReport) logoutOnClose();
   };
 
   const handlePageShow = (event: PageTransitionEvent) => {
@@ -81,6 +85,7 @@ export function startBrowserSessionLifecycle() {
   window.addEventListener("pagehide", handlePageHide);
   window.addEventListener("pageshow", handlePageShow);
   return () => {
+    stopAuthSync();
     window.clearInterval(heartbeat);
     window.removeEventListener("pagehide", handlePageHide);
     window.removeEventListener("pageshow", handlePageShow);

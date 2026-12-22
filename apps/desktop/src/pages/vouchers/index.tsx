@@ -33,7 +33,7 @@ import AdvancedFilterBar from "@/components/app/advanced-filter-bar";
 const VOUCHER_TYPE_METADATA: Record<string, { label: string; icon: any; color: string }> = {
   sales_invoice: { label: "Sales Invoice", icon: FileText, color: "text-emerald-600 bg-emerald-50 dark:bg-emerald-900/20" },
   sales_return: { label: "Sales Return", icon: History, color: "text-red-600 bg-red-50 dark:bg-red-900/20" },
-  purchase: { label: "Purchase", icon: ShoppingCart, color: "text-orange-600 bg-orange-50 dark:bg-orange-900/20" },
+  purchase: { label: "Purchase Invoice", icon: ShoppingCart, color: "text-orange-600 bg-orange-50 dark:bg-orange-900/20" },
   purchase_return: { label: "Purchase Return", icon: RotateCw, color: "text-blue-600 bg-blue-50 dark:bg-blue-900/20" },
   receipt: { label: "Receipt", icon: Wallet, color: "text-emerald-600 bg-emerald-50 dark:bg-emerald-900/20" },
   payment: { label: "Payment", icon: Wallet, color: "text-orange-600 bg-orange-50 dark:bg-orange-900/20" },
@@ -54,15 +54,8 @@ export default function VouchersListPage() {
   const draftPrefixes = useVoucherDraftPrefixes();
   const draftNumbers = React.useMemo(() => getDraftVoucherNumbers(vouchers, draftPrefixes), [vouchers, draftPrefixes]);
   const [selectedIds, setSelectedIds] = React.useState<string[]>([]);
-  const detailPathForVoucher = (voucher: any) => {
-    switch (voucher.voucherType) {
-      case "sales_invoice": return voucher.invoice?.id ? `/sales/view/${voucher.invoice.id}` : `/vouchers/view/${voucher.id}`;
-      case "sales_return": return voucher.invoice?.id ? `/sales-return/view/${voucher.invoice.id}` : `/vouchers/view/${voucher.id}`;
-      case "purchase": return `/purchase/view/${voucher.id}`;
-      case "purchase_return": return `/purchase-return/view/${voucher.id}`;
-      default: return `/vouchers/view/${voucher.id}`;
-    }
-  };
+  const [visibleColumns, setVisibleColumns] = React.useState<string[]>(["date", "voucherNo", "type", "particulars", "amount", "status"]);
+  const detailPathForVoucher = (voucher: any) => `/vouchers/view/${encodeURIComponent(voucher.id)}`;
   const [selectionMode, setSelectionMode] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
 
@@ -81,6 +74,21 @@ export default function VouchersListPage() {
   const [totalRecords, setTotalRecords] = React.useState(0);
 
   const isContraList = filters.type === "contra" || location.pathname === "/contras";
+  const columnOptions = [
+    { key: "date", label: "Date", defaultVisible: true },
+    { key: "voucherNo", label: "Voucher Reference", defaultVisible: true },
+    ...(!isContraList ? [{ key: "type", label: "Category", defaultVisible: true }] : []),
+    { key: "particulars", label: isContraList ? "Debit / Credit Accounts" : "Party Context", defaultVisible: true },
+    { key: "debitAccount", label: "Debit Account", defaultVisible: false },
+    { key: "creditAccount", label: "Credit Account", defaultVisible: false },
+    { key: "amount", label: "Amount", defaultVisible: true },
+    { key: "debit", label: "Debit", defaultVisible: false },
+    { key: "credit", label: "Credit", defaultVisible: false },
+    { key: "memo", label: "Narration", defaultVisible: false },
+    { key: "additionalNote", label: "Additional Note", defaultVisible: false },
+    { key: "postedAt", label: "Posted Date/Time", defaultVisible: false },
+    { key: "status", label: "Status", defaultVisible: true },
+  ];
   const [addMenuOpen, setAddMenuOpen] = React.useState(false);
   React.useEffect(() => { const close = () => setAddMenuOpen(false); document.addEventListener("click", close); return () => document.removeEventListener("click", close); }, []);
   const resetVoucherFilters = () => setFilters({ q: "", type: isContraList ? "contra" : "all", status: "all", from: null, to: null });
@@ -105,6 +113,10 @@ export default function VouchersListPage() {
   async function load() {
     setLoading(true);
     try {
+      if (pageSize === 0) {
+        const all = await listAllVouchers({ q: filters.q || undefined, type: filters.type === "all" ? undefined : (filters.type as VoucherType), status: filters.status === "all" ? undefined : (filters.status as any), from: filters.from || undefined, to: filters.to || undefined });
+        setVouchers(all); setTotalRecords(all.length); setTotalPages(1); return;
+      }
       const res = await listVouchers({
         q: filters.q || undefined,
         type: isContraList ? "contra" : (filters.type === "all" ? undefined : (filters.type as VoucherType)),
@@ -196,23 +208,7 @@ export default function VouchersListPage() {
               <VoucherListActions
                 title={isContraList ? "Contra Vouchers" : "Vouchers"}
                 draftPrefixes={draftPrefixes}
-                columns={isContraList
-                  ? [
-                    { key: "date", label: "Date" },
-                    { key: "voucherNo", label: "Voucher Reference" },
-                    { key: "debitAccount", label: "Debit Account" },
-                    { key: "creditAccount", label: "Credit Account" },
-                    { key: "amount", label: "Amount" },
-                    { key: "status", label: "Status" },
-                  ]
-                  : [
-                    { key: "date", label: "Date" },
-                    { key: "voucherNo", label: "Voucher Reference" },
-                    { key: "type", label: "Category" },
-                    { key: "particulars", label: "Party Context" },
-                    { key: "amount", label: "Amount" },
-                    { key: "status", label: "Status" },
-                  ]}
+                columns={columnOptions.filter(({ key }) => visibleColumns.includes(key) && (!isContraList || key !== "type")).map(({ key, label }) => ({ key, label }))}
                 loadRows={() => listAllVouchers({
                   q: filters.q || undefined,
                   type: isContraList ? "contra" : filters.type === "all" ? undefined : filters.type as VoucherType,
@@ -285,6 +281,8 @@ export default function VouchersListPage() {
         searchValue={filters.q}
         onFilterChange={handleFilterChange}
         filterOptions={filterOptions}
+        columnOptions={columnOptions}
+        onVisibleColumnsChange={setVisibleColumns}
       />
       {filters.status === "draft" && <div className="flex items-center justify-between rounded-xl border bg-card px-4 py-3 text-sm"><span>{selectionMode ? `${selectedIds.length} selected` : "Draft actions"}</span>{selectionMode ? <Button variant="outline" disabled={!canDeleteSelected} onClick={() => void removeSelectedDrafts()} className="text-red-600">Delete Selected Drafts</Button> : <Button variant="outline" onClick={() => setSelectionMode(true)} className="text-red-600">Delete Drafts</Button>}</div>}
 
@@ -305,12 +303,20 @@ export default function VouchersListPage() {
               <table className="w-full text-sm text-left">
                 <thead>
                   <tr className="border-b border-slate-100 dark:border-slate-800 bg-slate-50/30 dark:bg-slate-900/30">
-                    {selectionMode && <th className="px-6 py-4 font-black text-slate-400 uppercase tracking-widest text-[10px]"><input type="checkbox" aria-label="Select all visible vouchers" checked={vouchers.length > 0 && vouchers.every((row) => selectedIds.includes(row.id))} onChange={(event) => setSelectedIds(event.target.checked ? vouchers.map((row) => row.id) : [])} /></th>}<th className="px-6 py-4 font-black text-slate-400 uppercase tracking-widest text-[10px]">Date Identity</th>
-                    <th className="px-6 py-4 font-black text-slate-400 uppercase tracking-widest text-[10px]">Voucher Reference</th>
-                    {!isContraList && <th className="px-6 py-4 font-black text-slate-400 uppercase tracking-widest text-[10px]">Category</th>}
-                    <th className="px-6 py-4 font-black text-slate-400 uppercase tracking-widest text-[10px]">{isContraList ? "Debit / Credit Accounts" : "Party Context"}</th>
-                    <th className="px-6 py-4 font-black text-slate-400 uppercase tracking-widest text-[10px] text-right">Amount</th>
-                    <th className="px-6 py-4 font-black text-slate-400 uppercase tracking-widest text-[10px] text-center">Status</th>
+                    {selectionMode && <th className="px-6 py-4 font-black text-slate-400 uppercase tracking-widest text-[10px]"><input type="checkbox" aria-label="Select all visible vouchers" checked={vouchers.length > 0 && vouchers.every((row) => selectedIds.includes(row.id))} onChange={(event) => setSelectedIds(event.target.checked ? vouchers.map((row) => row.id) : [])} /></th>}
+                    {visibleColumns.includes("date") && <th className="px-6 py-4 font-black text-slate-400 uppercase tracking-widest text-[10px]">Date</th>}
+                    {visibleColumns.includes("voucherNo") && <th className="px-6 py-4 font-black text-slate-400 uppercase tracking-widest text-[10px]">Voucher Reference</th>}
+                    {!isContraList && visibleColumns.includes("type") && <th className="px-6 py-4 font-black text-slate-400 uppercase tracking-widest text-[10px]">Category</th>}
+                    {visibleColumns.includes("particulars") && <th className="px-6 py-4 font-black text-slate-400 uppercase tracking-widest text-[10px]">{isContraList ? "Debit / Credit Accounts" : "Party Context"}</th>}
+                    {visibleColumns.includes("debitAccount") && <th className="px-6 py-4 font-black text-slate-400 uppercase tracking-widest text-[10px]">Debit Account</th>}
+                    {visibleColumns.includes("creditAccount") && <th className="px-6 py-4 font-black text-slate-400 uppercase tracking-widest text-[10px]">Credit Account</th>}
+                    {visibleColumns.includes("amount") && <th className="px-6 py-4 font-black text-slate-400 uppercase tracking-widest text-[10px] text-right">Amount</th>}
+                    {visibleColumns.includes("debit") && <th className="px-6 py-4 font-black text-emerald-600 uppercase tracking-widest text-[10px] text-right">Debit</th>}
+                    {visibleColumns.includes("credit") && <th className="px-6 py-4 font-black text-red-500 uppercase tracking-widest text-[10px] text-right">Credit</th>}
+                    {visibleColumns.includes("memo") && <th className="px-6 py-4 font-black text-slate-400 uppercase tracking-widest text-[10px]">Narration</th>}
+                    {visibleColumns.includes("additionalNote") && <th className="px-6 py-4 font-black text-slate-400 uppercase tracking-widest text-[10px]">Additional Note</th>}
+                    {visibleColumns.includes("postedAt") && <th className="px-6 py-4 font-black text-slate-400 uppercase tracking-widest text-[10px]">Posted At</th>}
+                    {visibleColumns.includes("status") && <th className="px-6 py-4 font-black text-slate-400 uppercase tracking-widest text-[10px] text-center">Status</th>}
                     <th className="px-6 w-10 py-4"></th>
                   </tr>
                 </thead>
@@ -326,9 +332,11 @@ export default function VouchersListPage() {
                     const debitAccount = v.lines?.find((line: any) => Number(line.debit || 0) > 0)?.account?.name || v.lines?.find((line: any) => Number(line.debit || 0) > 0)?.accountName;
                     const creditAccount = v.lines?.find((line: any) => Number(line.credit || 0) > 0)?.account?.name || v.lines?.find((line: any) => Number(line.credit || 0) > 0)?.accountName;
                     const lineParty = v.lines?.find((line: any) => line.party?.name || line.partyName);
+                    const partyName = lineParty?.party?.name || lineParty?.partyName || v.party?.name || v.partyName;
+                    const accountNames = [...new Set((v.lines || []).filter((line: any) => Number(line.debit || 0) > 0 || Number(line.credit || 0) > 0).map((line: any) => line.account?.name || line.accountName).filter(Boolean))];
                     const partyContext = isContraList
                       ? [debitAccount, creditAccount].filter(Boolean).join(" → ") || "Contra Entry"
-                      : lineParty?.party?.name || lineParty?.partyName || v.party?.name || v.partyName || "General Entry";
+                      : partyName || (accountNames.length > 1 ? "Multiple Accounts" : accountNames[0] || "General Entry");
                     const partyContextNote = (() => {
                       if (v.voucherType === "sales_invoice") {
                         const invoiceNumber = v.invoice?.invoiceNo || draftNumbers.get(v.id) || v.voucherNumber || v.voucherNo;
@@ -358,13 +366,13 @@ export default function VouchersListPage() {
                         className="group cursor-pointer hover:bg-indigo-50/20 dark:hover:bg-indigo-900/10 transition-colors"
                       >
                         {selectionMode && <td className={`px-6 ${py} whitespace-nowrap`} onClick={(event) => event.stopPropagation()}><input type="checkbox" aria-label={`Select ${v.voucherNumber || v.id}`} checked={selectedIds.includes(v.id)} onChange={(event) => setSelectedIds((current) => event.target.checked ? [...current, v.id] : current.filter((id) => id !== v.id))} /></td>}
-                        <td className={`px-6 ${py} whitespace-nowrap`}>
+                        {visibleColumns.includes("date") && <td className={`px-6 ${py} whitespace-nowrap`}>
                           <div className="flex flex-col">
                             <span className="font-bold text-slate-700 dark:text-slate-200">{dateInfo.primary}</span>
                             <span className="text-[10px] text-slate-400 font-black uppercase tracking-tighter">{dateInfo.secondary}</span>
                           </div>
-                        </td>
-                        <td className={`px-6 ${py} whitespace-nowrap`}>
+                        </td>}
+                        {visibleColumns.includes("voucherNo") && <td className={`px-6 ${py} whitespace-nowrap`}>
                           <div className="flex flex-col">
                             <span className="font-black text-slate-900 dark:text-white group-hover:text-indigo-600 transition-colors">
                               {draftNumbers.get(v.id) || v.voucherNumber || v.voucherNo || "VOUCHER-" + v.id.slice(0, 4)}
@@ -373,14 +381,14 @@ export default function VouchersListPage() {
                               <span className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Ref: {v.referenceNo}</span>
                             )}
                           </div>
-                        </td>
-                        {!isContraList && <td className={`px-6 ${py} whitespace-nowrap`}>
+                        </td>}
+                        {!isContraList && visibleColumns.includes("type") && <td className={`px-6 ${py} whitespace-nowrap`}>
                           <div className={cn("inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[10px] font-black uppercase tracking-wider shadow-sm", meta.color)}>
                             <Icon className="h-3 w-3" />
                             {meta.label}
                           </div>
                         </td>}
-                        <td className={`px-6 ${py}`}>
+                        {visibleColumns.includes("particulars") && <td className={`px-6 ${py}`}>
                           <div className="flex flex-col max-w-[200px]">
                             <span className="truncate font-bold text-slate-700 dark:text-slate-200">
                               {partyContext}
@@ -389,8 +397,10 @@ export default function VouchersListPage() {
                               {partyContextNote}
                             </span>
                           </div>
-                        </td>
-                        <td className={`px-6 ${py} whitespace-nowrap text-right`}>
+                        </td>}
+                        {visibleColumns.includes("debitAccount") && <td className={`px-6 ${py}`}>{debitAccount || "—"}</td>}
+                        {visibleColumns.includes("creditAccount") && <td className={`px-6 ${py}`}>{creditAccount || "—"}</td>}
+                        {visibleColumns.includes("amount") && <td className={`px-6 ${py} whitespace-nowrap text-right`}>
                           <div className="flex flex-col items-end">
                             <span className="font-black text-slate-900 dark:text-white tabular-nums text-sm">
                               {isDraft ? "—" : <MoneyText value={totalDebit} />}
@@ -401,12 +411,19 @@ export default function VouchersListPage() {
                               </span>
                             )}
                           </div>
-                        </td>
-                        <td className={`px-6 ${py} whitespace-nowrap text-center`}>
+                        </td>}
+                        {visibleColumns.includes("debit") && <td className={`px-6 ${py} whitespace-nowrap text-right font-semibold text-emerald-600 tabular-nums`}>{isDraft ? "—" : <MoneyText value={totalDebit} />}</td>}
+                        {visibleColumns.includes("credit") && <td className={`px-6 ${py} whitespace-nowrap text-right font-semibold text-red-500 tabular-nums`}>{isDraft ? "—" : <MoneyText value={totalCredit} />}</td>}
+                        {visibleColumns.includes("memo") && <td className={`px-6 ${py} max-w-[240px] truncate`}>{v.memo || "—"}</td>}
+                        {visibleColumns.includes("additionalNote") && <td className={`px-6 ${py} max-w-[240px] truncate`}>{v.additionalNote || "—"}</td>}
+                        {visibleColumns.includes("postedAt") && <td className={`px-6 ${py} whitespace-nowrap`}>{v.postedAt ? getDateDisplay({ ad: v.postedAt, format: dateFormat }).primary : "—"}</td>}
+                        {visibleColumns.includes("status") && <td className={`px-6 ${py} whitespace-nowrap text-center`}>
                           <StatusBadge status={v.status as DocStatus} />
-                        </td>
+                        </td>}
                         <td className={`px-6 ${py} text-right`}>
-                          <ChevronRight className="h-4 w-4 text-slate-300 group-hover:text-indigo-400 group-hover:translate-x-1 transition-all" />
+                          <Link to={detailPathForVoucher(v)} onClick={(event) => event.stopPropagation()} className="inline-flex items-center gap-1 text-xs font-bold text-indigo-600 hover:text-indigo-500">
+                            View <ChevronRight className="h-4 w-4" />
+                          </Link>
                         </td>
                       </tr>
                     );
@@ -428,6 +445,7 @@ export default function VouchersListPage() {
                   <option value={20}>20</option>
                   <option value={50}>50</option>
                   <option value={100}>100</option>
+                  <option value={0}>All</option>
                 </select>
               </div>
 

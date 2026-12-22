@@ -10,6 +10,7 @@ import {
 import { cn } from "../lib/utils";
 import type { BalanceSheetReportResponse, BalanceSheetReportRow } from "../lib/balance-sheet-report-types";
 import { BalanceSheetReview } from "./balance-sheet-review";
+import { Button } from "./ui/button";
 
 export type BalanceSheetLayout = "vertical" | "horizontal";
 
@@ -17,6 +18,11 @@ type Props = {
   report: BalanceSheetReportResponse | null;
   loading: boolean;
   error: string | null;
+  offline?: boolean;
+  lastUpdated?: number;
+  onRetry?: () => void;
+  statementTitle: string;
+  formatAsOf: (date: string) => string;
   search: string;
   layout: BalanceSheetLayout;
   showGroupSubtotals: boolean;
@@ -32,8 +38,7 @@ type Props = {
   onShowZeroBalancesChange: (value: boolean) => void;
   onShowInactiveAccountsChange: (value: boolean) => void;
   onAccountOpen?: (row: BalanceSheetReportRow) => void;
-  onSetFramework: React.ComponentProps<typeof BalanceSheetReview>["onSetFramework"];
-  onClassifyAccount: React.ComponentProps<typeof BalanceSheetReview>["onClassifyAccount"];
+  classificationLink?: React.ReactNode;
   onReviewVouchers: React.ComponentProps<typeof BalanceSheetReview>["onReviewVouchers"];
   formatMoney: (amount: string | number) => React.ReactNode;
 };
@@ -81,6 +86,11 @@ export function BalanceSheetReportView({
   report,
   loading,
   error,
+  offline,
+  lastUpdated,
+  onRetry,
+  statementTitle,
+  formatAsOf,
   search,
   layout,
   showGroupSubtotals,
@@ -96,8 +106,7 @@ export function BalanceSheetReportView({
   onShowZeroBalancesChange,
   onShowInactiveAccountsChange,
   onAccountOpen,
-  onSetFramework,
-  onClassifyAccount,
+  classificationLink,
   onReviewVouchers,
   formatMoney
 }: Props) {
@@ -116,7 +125,7 @@ export function BalanceSheetReportView({
   const visibleIds = React.useMemo(() => {
     const visible = new Set<string>();
     const hasBalance = (row: BalanceSheetReportRow) => {
-      if (showZeroBalances) return true;
+      if (showZeroBalances || (row.isGroup && row.isActive)) return true;
       const balance = row.isGroup ? row.subtotal : row.balance;
       const comparison = row.isGroup ? row.comparativeSubtotal : row.comparativeBalance;
       return amountIsNonZero(balance) || amountIsNonZero(comparison);
@@ -135,7 +144,7 @@ export function BalanceSheetReportView({
     );
     if (query) {
       for (const match of matches) {
-        if (hasBalance(match)) {
+        if (hasBalance(match) || (match.accountId && !match.isGroup)) {
           if (match.accountId) includeAncestors(match);
           else visible.add(rowKey(match));
         }
@@ -167,8 +176,12 @@ export function BalanceSheetReportView({
   if (!report && loading) {
     return <div role="status" className="rounded-xl border border-border bg-card p-6 text-sm text-muted-foreground">Loading balance sheet...</div>;
   }
-  if (!report && error) {
-    return <div role="alert" className="rounded-xl border border-destructive/30 bg-destructive/5 p-4 text-sm text-destructive">{error}</div>;
+  if (!report && (offline || error)) {
+    return <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-destructive/30 bg-destructive/5 p-4 text-sm text-destructive">
+      <div><p className="font-semibold">Balance Sheet unavailable</p>
+        <p className="mt-1">{offline ? "The server could not load the report and there’s no saved copy for the selected dates." : error}</p></div>
+      {onRetry && <Button type="button" variant="outline" size="sm" onClick={onRetry}>Retry</Button>}
+    </div>;
   }
   if (!report) return null;
 
@@ -367,7 +380,10 @@ export function BalanceSheetReportView({
   return (
     <div className="space-y-4">
       {error && <div role="alert" className="rounded-xl border border-destructive/30 bg-destructive/5 p-4 text-sm text-destructive">{error}</div>}
-      <BalanceSheetReview report={report} onSetFramework={onSetFramework} onClassifyAccount={onClassifyAccount} onReviewVouchers={onReviewVouchers} />
+      {offline && lastUpdated !== undefined && <div role="status" data-balance-sheet-offline className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-2 text-sm text-amber-800 dark:text-amber-200">
+        <span>Offline · Showing balances last updated <time dateTime={new Date(lastUpdated).toISOString()}>{new Date(lastUpdated).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}</time></span>
+        {onRetry && <Button type="button" variant="outline" size="sm" className="print:hidden" onClick={onRetry} disabled={loading}>Retry</Button>}
+      </div>}
 
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4 print:hidden">
         <SummaryCard tone="assets" title="Total assets" amount={report.totals.assets} comparison={report.comparison?.totals.assets} variance={report.comparison?.variances.assets} formatMoney={formatMoney} />
@@ -376,9 +392,11 @@ export function BalanceSheetReportView({
         <div className="rounded-xl border border-border/70 bg-card p-4">
           <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Working capital</p>
           <p className="mt-2 text-lg font-bold">{report.ratios.workingCapital === null ? "Not available" : formatMoney(report.ratios.workingCapital)}</p>
-          <p className="mt-1 text-xs text-muted-foreground">{report.ratios.workingCapital === null ? "Complete the account classifications in Reporting setup." : "Current assets less current liabilities"}</p>
+          <p className="mt-1 text-xs text-muted-foreground">Current assets less current liabilities</p>
         </div>
       </div>
+
+      <BalanceSheetReview report={report} classificationLink={classificationLink} onReviewVouchers={onReviewVouchers} />
 
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border/70 bg-card p-3 print:hidden">
         <div className="flex items-center gap-2">
@@ -395,6 +413,8 @@ export function BalanceSheetReportView({
         <button type="button" onClick={updateCollapse} className="rounded-lg border border-border px-3 py-1.5 text-xs font-medium hover:bg-muted">
           {allCollapsed ? "Expand all groups" : "Collapse all groups"}
         </button>
+        <span className="text-xs text-muted-foreground">Reporting framework · {report.reportingFramework ?? "Not configured"}</span>
+        {loading && <span role="status" className="text-xs text-muted-foreground">Updating...</span>}
         <details className="relative">
           <summary className="cursor-pointer list-none rounded-lg border border-border px-3 py-1.5 text-xs font-medium hover:bg-muted">Display settings</summary>
           <div className="absolute right-0 z-20 mt-2 w-72 space-y-3 rounded-xl border border-border bg-popover p-4 text-popover-foreground shadow-xl">
@@ -408,31 +428,12 @@ export function BalanceSheetReportView({
       </div>
 
       <div className={cn("rounded-xl border border-border/70 bg-card p-4 sm:p-6", loading && "opacity-70")}>
-        <div className="mb-5 flex flex-wrap items-start justify-between gap-3 border-b border-border pb-4">
-          <div>
-            <h1 className="text-xl font-bold">{report.company.name}</h1>
-            <p className="mt-1 text-sm font-semibold">Balance Sheet</p>
-            {(report.company.tradeName || report.company.ownerName || report.company.legalStructure ||
-              report.company.address || report.company.panNumber || report.company.vatNumber) && (
-              <p className="mt-1 text-xs text-muted-foreground">
-                {[
-                  report.company.tradeName,
-                  report.company.ownerName,
-                  report.company.legalStructure,
-                  report.company.address,
-                  report.company.panNumber ? `PAN ${report.company.panNumber}` : null,
-                  report.company.vatNumber ? `VAT ${report.company.vatNumber}` : null
-                ].filter(Boolean).join(" | ")}
-              </p>
-            )}
-            <p className="mt-1 text-xs text-muted-foreground">
-              As of {report.asOf.slice(0, 10)} | {report.company.baseCurrency}
-              {report.reportingFramework && ` | ${report.reportingFramework}`}
-              {report.comparison && ` | Compared with ${report.comparison.asOf.slice(0, 10)}`}
-            </p>
-          </div>
-          {loading && <span role="status" className="text-xs text-muted-foreground">Updating...</span>}
-        </div>
+        <header className="mb-5 border-b border-border pb-4 text-center" aria-label="Balance Sheet heading">
+          <h2 className="text-xl font-bold">{statementTitle}</h2>
+          <p className="mt-1 text-base font-semibold">{report.company.name}</p>
+          <p className="mt-1 text-sm text-muted-foreground"><time dateTime={report.asOf.slice(0, 10)}>{formatAsOf(report.asOf)}</time></p>
+        </header>
+        {report.comparison && <p className="mb-3 text-xs text-muted-foreground">Compared with {report.comparison.asOf.slice(0, 10)}</p>}
         <p className="mb-3 text-xs text-muted-foreground print:hidden">Summary totals are company-wide; account search and display filters only change the detail rows.</p>
         {layout === "horizontal" ? (
           accountType === "asset" ? renderSection("assets", "Assets")

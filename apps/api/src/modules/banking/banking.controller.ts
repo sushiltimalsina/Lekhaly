@@ -99,6 +99,12 @@ export class BankingController {
     return this.banking.createBankAccount(user, body);
   }
 
+  @Get("accounts")
+  @RequirePerm("masters.read")
+  listBankAccounts(@CurrentUser() user: AuthUser) {
+    return this.banking.listBankAccounts(user);
+  }
+
   @Post("statements")
   @RequirePerm("masters.write")
   @RequireStep("sensitive")

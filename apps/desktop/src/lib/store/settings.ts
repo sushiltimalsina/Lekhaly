@@ -1,5 +1,7 @@
 "use client";
 
+import { useSyncExternalStore } from "react";
+
 export type CalendarPreference = "BS" | "AD";
 export type DefaultDateRange = "today" | "this_week" | "this_month" | "this_quarter" | "this_year";
 export type PrintLayout = "a4" | "a5" | "thermal";
@@ -110,4 +112,8 @@ export function subscribeSettings(listener: (next: SettingsState) => void) {
   return () => {
     listeners.delete(listener);
   };
+}
+
+export function useSettings() {
+  return useSyncExternalStore(subscribeSettings, getSettings, () => DEFAULT_STATE);
 }

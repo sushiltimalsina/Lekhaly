@@ -7,6 +7,12 @@ export type BankAccountInput = {
   accountNumber?: string;
 };
 
+export type BankAccountRecord = { id: string; accountId: string; bankName: string | null; accountNumber: string | null; account: { id: string; code: string; name: string; isActive: boolean } };
+
+export function listBankAccounts() {
+  return apiRequest<BankAccountRecord[]>({ method: "GET", path: "/banking/accounts" });
+}
+
 export type BankStatementInput = {
   bankAccountId: string;
   periodFrom?: string;

@@ -2,7 +2,9 @@ import { BadRequestException, ConflictException, ForbiddenException, Injectable,
 import { JwtService } from "@nestjs/jwt";
 import type { JwtSignOptions } from "@nestjs/jwt";
 import { PrismaService } from "../../common/prisma/prisma.service";
-import { Prisma } from "@prisma/client";
+import { Prisma, type ReportingFramework } from "@prisma/client";
+import type { AuthUser } from "../../common/auth/auth.types";
+import { saveReportingFramework } from "../../common/transactions/reporting-framework";
 import { FiscalSessionsService } from "../fiscal-sessions/fiscal-sessions.service";
 import { CoaSeederService } from "../accounts/coa-seeder.service";
 import { ItemsSeederService } from "../items/items-seeder.service";
@@ -937,6 +939,10 @@ export class AuthService {
     });
   }
 
+  setReportingFramework(user: AuthUser, framework: ReportingFramework) {
+    return saveReportingFramework(this.prisma, user.companyId, user.sub, framework);
+  }
+
   async getCompany(userId: string) {
     const user = await this.prisma.user.findUnique({
       where: { id: userId },
@@ -952,6 +958,7 @@ export class AuthService {
         taxRegistrationStatus: true,
         timezone: true,
         fiscalYearStartMonth: true,
+        reportingFramework: true,
         invoicePrefix: true,
         purchasePrefix: true,
         salesReturnPrefix: true,

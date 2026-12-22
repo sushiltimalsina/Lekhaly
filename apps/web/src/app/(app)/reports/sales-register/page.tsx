@@ -1,9 +1,11 @@
-"use client";
+﻿"use client";
 
 import * as React from "react";
 import {
   DocumentRegisterReport,
+  fetchAllRegisterRows,
   formatReportAmount,
+  transactionReportIcons,
   type RegisterReportColumn,
   type SalesRegisterResponse,
   type SalesRegisterRow,
@@ -23,7 +25,7 @@ export default function SalesRegisterPage() {
     setLoading(true);
     setError(null);
     try {
-      setData(await getSalesRegister(filters));
+      setData(filters.pageSize === 0 ? await fetchAllRegisterRows(getSalesRegister, filters) : await getSalesRegister(filters));
     } catch (requestError) {
       setError(requestError instanceof Error ? requestError.message : "Could not load the sales register.");
     } finally {
@@ -59,6 +61,7 @@ export default function SalesRegisterPage() {
   return (
     <DocumentRegisterReport
       title="Sales Register"
+      titleIcon={transactionReportIcons.sales}
       description="Posted sales invoices and reversals with server-reported ledger and document totals."
       metadata={data?.metadata ?? null}
       rows={data?.rows ?? []}
@@ -70,10 +73,13 @@ export default function SalesRegisterPage() {
       to={query.to ?? ""}
       loading={loading}
       error={error}
+      onRowClick={(row) => { window.location.href = `/vouchers/${encodeURIComponent(row.voucherId)}`; }}
       onFromChange={(from) => setQuery((current) => ({ ...current, from: from || undefined, page: 1 }))}
       onToChange={(to) => setQuery((current) => ({ ...current, to: to || undefined, page: 1 }))}
       onApply={() => void load(query)}
       onRetry={() => void load(query)}
+      pageSizeValue={query.pageSize}
+      onPageSizeChange={(pageSize) => { const next = { ...query, page: 1, pageSize }; setQuery(next); void load(next); }}
       onPageChange={(page) => {
         const next = { ...query, page };
         setQuery(next);
@@ -82,3 +88,5 @@ export default function SalesRegisterPage() {
     />
   );
 }
+
+
