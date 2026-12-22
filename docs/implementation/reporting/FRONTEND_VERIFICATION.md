@@ -125,6 +125,7 @@ Implementation commit: `63777979`.
 - PASS - Desktop TypeScript, `pnpm exec tsc --noEmit -p apps/desktop/tsconfig.json`.
 - PASS - Mobile TypeScript and reporting contract assertions (27 report definitions, including seven voucher-register routes and exports).
 - PASS - Focused Web mocked browser test for the Unposted Voucher Register (1/1): read-only voucher link, status context, and no posted debit/credit summary.
+- PASS - Shared Day Book server-search browser regression (1/1) after aligning its assertions with immediate advanced-filter search and the row/link accessibility wrapper.
 - FAIL - Existing Reports Center search/favorites browser test did not navigate to Dashboard after clicking its menu item. This is independent of the new register route and remains open.
 - NOT RUN - Authenticated live API and native Mobile acceptance.
 ## 2026-12-18 continuation

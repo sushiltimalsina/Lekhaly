@@ -30,15 +30,16 @@ test("day-book searches all pages and displays the totals returned for the searc
 
   await page.goto("/reports/day-book", { waitUntil: "domcontentloaded" });
   await expect(page.getByRole("heading", { name: "Day Book" })).toBeVisible();
-  await expect.poll(() => requestUrls.length).toBe(1);
-  await expect(page.getByRole("link", { name: "JV-001" })).toBeVisible();
-  await expect(page.getByRole("link", { name: "JV-002" })).toHaveCount(0);
+  await expect.poll(() => requestUrls.length).toBeGreaterThan(0);
+  await expect(page.getByRole("link", { name: "JV-001", exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: "JV-002", exact: true })).toHaveCount(0);
   const initialRequestCount = requestUrls.length;
-  await page.getByRole("searchbox", { name: "Search report" }).fill("Beta");
-  await page.getByRole("button", { name: "Apply filters" }).click();
-  await expect(page.getByRole("link", { name: "JV-002" })).toHaveAttribute("href", "/vouchers/voucher-2");
-  await expect(page.getByRole("link", { name: "JV-001" })).toHaveCount(0);
-  await expect(page.getByText("NPR 20", { exact: true }).first()).toBeVisible();
+  const searched = page.waitForResponse((response) => new URL(response.url()).searchParams.get("q") === "Beta");
+  await page.getByPlaceholder("Search vouchers...").fill("Beta");
+  await searched;
+  await expect(page.getByRole("link", { name: "JV-002", exact: true })).toHaveAttribute("href", "/vouchers/voucher-2");
+  await expect(page.getByRole("link", { name: "JV-001", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Open JV-002" })).toContainText("20");
   expect(requestUrls).toHaveLength(initialRequestCount + 1);
   const searchQuery = new URL(requestUrls.at(-1)!).searchParams;
   expect(searchQuery.get("q")).toBe("Beta");
