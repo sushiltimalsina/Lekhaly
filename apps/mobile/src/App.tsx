@@ -3009,7 +3009,7 @@ function ReportsSheet({ token, visible, calendar, language, devanagariDigits, pa
     setPreviewSearch("");
     setFrom("");
     setTo(["party-aging", "customer-outstanding", "supplier-outstanding"].includes(kind) ? reportToday() : "");
-    setRangePreset(kind === "trading-account" || kind === "bank-book" ? "This fiscal year" : "Custom");
+    setRangePreset(kind === "trading-account" || kind === "bank-book" || ["receipt-register", "payment-register", "contra-register", "journal-register", "reversal-register", "voided-vouchers", "unposted-vouchers"].includes(kind) ? "This fiscal year" : "Custom");
     setPartyId("");
     setAccountId("");
     setItemId("");
