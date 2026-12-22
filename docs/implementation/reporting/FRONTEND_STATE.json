@@ -2,7 +2,7 @@
   "workstream": "Reporting frontend",
   "branch": "codex/transaction-register-finalization",
   "base_head": "d2edb39c",
-  "latest_commit": "8b2d34e4",
+  "latest_commit": "121e0a80",
   "status": "IN_PROGRESS",
   "current_task": "Voucher register finalization committed; live database integration and existing Reports Center menu regression remain open",
   "integration": {
