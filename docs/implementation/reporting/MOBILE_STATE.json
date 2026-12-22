@@ -25,10 +25,10 @@
     "ios_runtime": "blocked: Windows host"
   },
   "documented_commit": "077004c7",
-  "last_implemented_source_commit": "077004c7",
+  "last_implemented_source_commit": "8b2d34e4",
   "uncommitted_finalization_changes": false,
   "last_mobile_source_update": "Bank Book now supports bank and voucher-type filters, API fiscal-year selection, grouped per-account balances and independent running balances; Mobile typecheck and reporting contract checks passed",
-  "latest_mobile_source_update": "Voucher Registers added to Mobile Reports Center with party/status/date/search filters, protected exports, and unposted vouchers excluded from financial summary totals",
+  "latest_mobile_source_update": "Voucher Registers added to Mobile Reports Center with party/status/date/search filters, protected exports, unposted vouchers excluded from financial summary totals, and a current fiscal year default",
   "individual_report_acceptance": {
     "trading-account": "IMPLEMENTED_UNVERIFIED",
     "profit-loss": "IMPLEMENTED_UNVERIFIED",
