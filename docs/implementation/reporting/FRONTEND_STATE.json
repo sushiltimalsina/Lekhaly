@@ -2,9 +2,9 @@
   "workstream": "Reporting frontend",
   "branch": "codex/transaction-register-finalization",
   "base_head": "d2edb39c",
-  "latest_commit": "d2edb39c",
+  "latest_commit": "077004c7",
   "status": "IN_PROGRESS",
-  "current_task": "Transaction/register finalization: Web/Desktop voucher registers and Mobile catalog/API/export alignment",
+  "current_task": "Voucher register finalization committed; live database integration and existing Reports Center menu regression remain open",
   "integration": {
     "source": "2f35307c",
     "status": "IMPLEMENTED_UNVERIFIED",
