@@ -21,7 +21,9 @@ export const ReportSearchSchema = z.string().trim().max(200).optional();
 const VoucherReportFiltersSchema = ReportingPeriodSchema.extend({
   partyId: z.uuid().optional(),
   status: z.enum(["draft", "pending_post", "posted", "void"]).optional(),
-  q: ReportSearchSchema
+  q: ReportSearchSchema,
+  minAmount: z.coerce.number().finite().min(0).optional(),
+  maxAmount: z.coerce.number().finite().min(0).optional()
 });
 const LedgerReportFiltersSchema = VoucherReportFiltersSchema.extend({ accountId: z.uuid().optional() });
 const LedgerBookFiltersSchema = LedgerReportFiltersSchema.extend({
@@ -48,7 +50,9 @@ export const OrderRegisterSchema = z.enum(["sales", "purchase"]);
 const OrderRegisterFiltersSchema = ReportingPeriodSchema.extend({
   partyId: z.uuid().optional(),
   status: z.enum(["draft", "open", "fulfilled", "received", "cancelled"]).optional(),
-  q: ReportSearchSchema
+  q: ReportSearchSchema,
+  minAmount: z.coerce.number().finite().min(0).optional(),
+  maxAmount: z.coerce.number().finite().min(0).optional()
 });
 export const OrderRegisterQuerySchema = ReportPageSchema.extend(OrderRegisterFiltersSchema.shape);
 export const OrderRegisterExportSchema = OrderRegisterFiltersSchema.extend({ format: z.enum(["csv", "xlsx", "pdf"]) });
@@ -93,6 +97,8 @@ export const OperationsReportExportSchema = ReportingPeriodSchema.extend({
   format: z.enum(["csv", "xlsx", "pdf"]),
   q: ReportSearchSchema,
   partyId: z.uuid().optional(),
+  minAmount: z.coerce.number().finite().min(0).optional(),
+  maxAmount: z.coerce.number().finite().min(0).optional(),
   itemId: z.uuid().optional(),
   warehouseId: z.uuid().optional()
 });

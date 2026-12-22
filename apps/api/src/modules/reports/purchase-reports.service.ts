@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException, UnprocessableEntityException } from "@nestjs/common";
+import { BadRequestException, Injectable, NotFoundException, UnprocessableEntityException } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
 import { PrismaService } from "../../common/prisma/prisma.service";
 import type { PurchaseReport, VoucherRegisterQuery } from "./dto/operations-report.schemas";
@@ -39,6 +39,9 @@ export class PurchaseReportsService {
   async run(companyId: string, report: PurchaseReport, query: VoucherRegisterQuery) {
     return this.prisma.$transaction(async (db) => {
       const period = await resolveReportingPeriod(db, companyId, query);
+      if (query.minAmount !== undefined && query.maxAmount !== undefined && query.minAmount > query.maxAmount) {
+        throw new BadRequestException("Minimum amount must not exceed maximum amount");
+      }
       if (query.partyId && !await db.party.findFirst({ where: { companyId, id: query.partyId }, select: { id: true } })) {
         throw new NotFoundException("Supplier not found");
       }
@@ -120,7 +123,7 @@ export class PurchaseReportsService {
             documentCurrency: source.documentCurrency, documentExchangeRate: source.documentExchangeRate,
             accountingDate: accountingDateLabel(event.voucherDate, period.timezone),
             reversalOfVoucherId: event.voucherType === "reversal" ? source.id : null,
-            ...amounts, lines
+            ...amounts, amount: amounts.purchases.add(amounts.returns).add(amounts.recoverableVat).add(amounts.nonRecoverableVat).abs(), lines
           });
         }
       }
@@ -133,11 +136,18 @@ export class PurchaseReportsService {
           pricedQuantity, averageUnitCost: pricedQuantity.gt(0) ? pricedCost.div(pricedQuantity).toDecimalPlaces(4) : null
         } : {})
       })) : documents;
+      const bounded = report === "register" || report === "returns"
+        ? documents.filter((row) => (query.minAmount === undefined || row.amount.gte(query.minAmount)) &&
+            (query.maxAmount === undefined || row.amount.lte(query.maxAmount)))
+        : rows;
+      const filteredTotals = report === "register" || report === "returns"
+        ? (bounded as typeof documents).reduce((sum, row) => add(sum, row), money())
+        : totals;
       const offset = (query.page - 1) * query.pageSize;
       return {
-        metadata: reportingMetadata(period), report, incompleteDocuments, rows: rows.slice(offset, offset + query.pageSize),
-        totals: { ...totals, netItemCost: totals.purchases.sub(totals.returns) },
-        pagination: { page: query.page, pageSize: query.pageSize, total: rows.length }
+        metadata: reportingMetadata(period), report, incompleteDocuments, rows: bounded.slice(offset, offset + query.pageSize),
+        totals: { ...filteredTotals, netItemCost: filteredTotals.purchases.sub(filteredTotals.returns) },
+        pagination: { page: query.page, pageSize: query.pageSize, total: bounded.length }
       };
     }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead, timeout: 20_000 });
   }

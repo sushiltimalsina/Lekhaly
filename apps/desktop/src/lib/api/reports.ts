@@ -39,7 +39,7 @@ import type {
   VatReconciliationResponse,
 } from "@lekhaly/ui";
 
-type RegisterQuery = { from?: string; to?: string; page: number; pageSize: number };
+type RegisterQuery = { from?: string; to?: string; page: number; pageSize: number; q?: string; partyId?: string; status?: string; minAmount?: string; maxAmount?: string };
 
 import type {
   LedgerBookReport, LedgerReportExportFile, LedgerReportExportQuery, LedgerReportKind, LedgerReportQuery, VoucherReport,
@@ -94,8 +94,9 @@ export async function getOrderRegister(kind: "sales" | "purchase", params: Order
   return apiRequest<OrderRegisterResponse>({ method: "GET", path: `/reports/orders/${kind}`, query: params });
 }
 
-export async function exportOrderRegister(kind: "sales" | "purchase", body: Omit<OrderRegisterQuery, "page" | "pageSize"> & { format: "csv" | "xlsx" | "pdf" }) {
-  return apiRequest<OrderRegisterExportFile>({ method: "POST", path: `/reports/orders/${kind}/export`, body });
+export async function exportOrderRegister(kind: "sales" | "purchase", body: Omit<OrderRegisterQuery, "page" | "pageSize"> & { format: "csv" | "xlsx" | "pdf" }, stepUpToken?: string) {
+  return apiRequest<OrderRegisterExportFile>({ method: "POST", path: `/reports/orders/${kind}/export`, body,
+    ...(stepUpToken ? { auth: false, headers: { Authorization: `Bearer ${stepUpToken}` } } : {}) });
 }
 
 export async function getSalesReturnRegister(params: RegisterQuery) {
@@ -104,6 +105,11 @@ export async function getSalesReturnRegister(params: RegisterQuery) {
     path: "/reports/sales/returns",
     query: params,
   });
+}
+
+export async function exportSalesRegister(register: "register" | "returns", body: Omit<RegisterQuery, "page" | "pageSize"> & { format: "csv" | "xlsx" | "pdf" }, stepUpToken?: string) {
+  return apiRequest<{ contentBase64: string; contentType: string; fileName: string }>({ method: "POST", path: `/reports/sales/${register}/export`, body,
+    ...(stepUpToken ? { auth: false, headers: { Authorization: `Bearer ${stepUpToken}` } } : {}) });
 }
 
 export async function getPurchaseRegister(params: RegisterQuery) {
@@ -120,6 +126,11 @@ export async function getPurchaseReturnRegister(params: RegisterQuery) {
     path: "/reports/purchases/returns",
     query: params,
   });
+}
+
+export async function exportPurchaseRegister(register: "register" | "returns", body: Omit<RegisterQuery, "page" | "pageSize"> & { format: "csv" | "xlsx" | "pdf" }, stepUpToken?: string) {
+  return apiRequest<{ contentBase64: string; contentType: string; fileName: string }>({ method: "POST", path: `/reports/purchases/${register}/export`, body,
+    ...(stepUpToken ? { auth: false, headers: { Authorization: `Bearer ${stepUpToken}` } } : {}) });
 }
 
 export async function getCashBankMovements(params: AccountSummaryQuery) {

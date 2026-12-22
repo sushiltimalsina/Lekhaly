@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException, UnprocessableEntityException } from "@nestjs/common";
+import { BadRequestException, Injectable, NotFoundException, UnprocessableEntityException } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
 import { PrismaService } from "../../common/prisma/prisma.service";
 import type { ForecastQuery, SalesReport, SalesReportQuery, TransactionRegister, VoucherRegisterExportQuery } from "./dto/operations-report.schemas";
@@ -88,8 +88,14 @@ export class SalesReportsService {
 
       const types: ("sales_invoice" | "sales_return")[] = report === "register" ? ["sales_invoice"]
         : report === "returns" ? ["sales_return"] : ["sales_invoice", "sales_return"];
+      if (query.minAmount !== undefined && query.maxAmount !== undefined && query.minAmount > query.maxAmount) {
+        throw new BadRequestException("Minimum amount must not exceed maximum amount");
+      }
+      const invoiceTotal: Prisma.DecimalFilter = {};
+      if (query.minAmount !== undefined) invoiceTotal.gte = new Prisma.Decimal(query.minAmount);
+      if (query.maxAmount !== undefined) invoiceTotal.lte = new Prisma.Decimal(query.maxAmount);
       const document: Prisma.VoucherWhereInput = {
-        companyId, voucherType: { in: types }, partyId: query.partyId, invoice: { companyId }
+        companyId, voucherType: { in: types }, partyId: query.partyId, invoice: { companyId, ...(Object.keys(invoiceTotal).length ? { total: invoiceTotal } : {}) }
       };
       const where: Prisma.VoucherWhereInput = { AND: [
         postedVoucherWhere(companyId), accountingDateWhere(period), transactionRegisterSearch(companyId, query.q),

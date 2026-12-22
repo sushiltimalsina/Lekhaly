@@ -23,6 +23,9 @@ export type SalesRegisterRow = {
   currency: string;
   grossSales: string;
   returns: string;
+  discounts: string;
+  otherDeductions: string;
+  additions: string;
   netSales: string;
   tax: string;
   billed: string;
@@ -62,6 +65,11 @@ export type PurchaseRegisterRow = {
   sourceVoucherNumber: string;
   kind: string;
   vendorInvoiceNo: string | null;
+  vendorInvoiceDate?: string | null;
+  supplierCreditNoteNo?: string | null;
+  supplierCreditNoteDate?: string | null;
+  purchaseDocumentKind?: string | null;
+  customsDeclarationNo?: string | null;
   accountingDate: string;
   reversalOfVoucherId: string | null;
   documentCurrency: string | null;
@@ -70,6 +78,8 @@ export type PurchaseRegisterRow = {
   returns: string;
   recoverableVat: string;
   nonRecoverableVat: string;
+  amount?: string;
+  lines?: Array<{ lineId: string; itemId: string; name: string; qty: string }>;
 };
 
 export type PurchaseRegisterResponse = {
@@ -155,6 +165,10 @@ type Props<Row extends {
   onRetry: () => void;
   onPageChange: (page: number) => void;
   onRowClick?: (row: Row) => void;
+  amountMin?: string;
+  amountMax?: string;
+  onAmountRangeChange?: (min: string, max: string) => void;
+  defaultColumnKeys?: string[];
 };
 
 function formatAmount(value: string, currency: string) {
@@ -211,7 +225,14 @@ export function DocumentRegisterReport<Row extends {
   onRetry,
   onPageChange,
   onRowClick,
+  amountMin = "",
+  amountMax = "",
+  onAmountRangeChange,
+  defaultColumnKeys,
 }: Props<Row>) {
+  const [columnSettingsOpen, setColumnSettingsOpen] = React.useState(false);
+  const [visibleColumns, setVisibleColumns] = React.useState<string[]>(() => defaultColumnKeys ?? columns.map((column) => column.key));
+  const displayColumns = columns.filter((column) => visibleColumns.includes(column.key));
   return (
     <main className="space-y-6">
       <header className="flex w-full min-w-0 flex-wrap items-start gap-4">
@@ -244,6 +265,18 @@ export function DocumentRegisterReport<Row extends {
           </label>
         ) : null}
         {filterControls}
+        {onAmountRangeChange ? <div className="flex flex-wrap items-end gap-2 rounded-lg border border-border bg-background/50 p-2">
+          <span className="w-full text-xs font-semibold uppercase tracking-wide text-muted-foreground">Amount Range · {metadata?.currency ?? "Currency"}</span>
+          <label className="text-xs text-muted-foreground">Minimum<input aria-label="Minimum amount" type="number" min="0" step="0.01" value={amountMin} onChange={(event) => onAmountRangeChange(event.target.value, amountMax)} placeholder="Any" className="mt-1 block w-28 rounded-lg border border-border bg-background px-2 py-2 text-foreground" /></label>
+          <label className="text-xs text-muted-foreground">Maximum<input aria-label="Maximum amount" type="number" min="0" step="0.01" value={amountMax} onChange={(event) => onAmountRangeChange(amountMin, event.target.value)} placeholder="Any" className="mt-1 block w-28 rounded-lg border border-border bg-background px-2 py-2 text-foreground" /></label>
+        </div> : null}
+        <div className="relative">
+          <button type="button" aria-expanded={columnSettingsOpen} onClick={() => setColumnSettingsOpen((open) => !open)} className="rounded-lg border border-border px-3 py-2 text-sm font-medium">Columns &amp; Display</button>
+          {columnSettingsOpen ? <div className="absolute right-0 z-30 mt-2 max-h-80 w-72 overflow-y-auto rounded-xl border border-border bg-card p-3 shadow-xl">
+            <div className="mb-2 flex items-center justify-between"><strong className="text-sm">Visible Columns</strong><div className="flex gap-3"><button type="button" className="text-xs text-muted-foreground" onClick={() => setVisibleColumns(defaultColumnKeys ?? columns.map((column) => column.key))}>Reset</button><button type="button" className="text-xs text-primary" onClick={() => setVisibleColumns(columns.map((column) => column.key))}>Show all</button></div></div>
+            {columns.map((column) => <label key={column.key} className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-2 text-sm hover:bg-muted/50"><input type="checkbox" checked={visibleColumns.includes(column.key)} onChange={(event) => setVisibleColumns((current) => event.target.checked ? [...current, column.key] : current.filter((key) => key !== column.key))} />{column.title}</label>)}
+          </div> : null}
+        </div>
         {!hideApplyButton && <button type="submit" disabled={loading} className="rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground disabled:opacity-60">
           {loading ? "Loading…" : "Apply filters"}
         </button>}
@@ -294,7 +327,7 @@ export function DocumentRegisterReport<Row extends {
               <div className="overflow-x-auto">
                 <table className="w-full min-w-[780px] text-left text-sm">
                   <thead className="bg-muted/50 text-xs uppercase text-muted-foreground">
-                    <tr>{columns.map((column) => <th key={column.key} className={`px-4 py-3 font-bold tracking-wider ${column.align === "right" ? "text-right" : ""}`}>{column.title}</th>)}</tr>
+                    <tr>{displayColumns.map((column) => <th key={column.key} className={`px-4 py-3 font-bold tracking-wider ${column.align === "right" ? "text-right" : ""}`}>{column.title}</th>)}</tr>
                   </thead>
                   <tbody>
                     {rows.map((row) => (
@@ -314,7 +347,7 @@ export function DocumentRegisterReport<Row extends {
                         aria-label={onRowClick ? `Open ${row.voucherNumber}` : undefined}
                         role={onRowClick ? "link" : undefined}
                       >
-                        {columns.map((column) => (
+                        {displayColumns.map((column) => (
                           <td key={column.key} className={`px-4 py-3 ${column.align === "right" ? "text-right tabular-nums" : ""}`}>
                             {column.render(row)}
                           </td>

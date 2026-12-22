@@ -7,7 +7,7 @@ import { Button } from "./button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "./dropdown-menu";
 
 export type LedgerReportKind = "day-book" | "general" | "cash" | "bank" | "receipt" | "payment" | "contra" | "journal" | "reversal" | "voided" | "unposted";
-type LedgerReportFilters = { from?: string; to?: string; fiscalSessionId?: string; voucherType?: string; accountId?: string; partyId?: string; status?: string; sortBy?: "narration" | "entry" | "voucher"; sortDirection?: "asc" | "desc"; q?: string };
+type LedgerReportFilters = { from?: string; to?: string; fiscalSessionId?: string; voucherType?: string; accountId?: string; partyId?: string; status?: string; minAmount?: string; maxAmount?: string; sortBy?: "narration" | "entry" | "voucher"; sortDirection?: "asc" | "desc"; q?: string };
 export type LedgerReportQuery = LedgerReportFilters & { page: number; pageSize: number };
 export type LedgerReportExportQuery = LedgerReportFilters & { format: "csv" | "xlsx" | "pdf" };
 export type LedgerReportExportFile = { contentBase64: string; contentType: string; fileName: string };
@@ -354,6 +354,8 @@ export function LedgerBookReportPage({ kind, getReport, exportReport, authorizeE
     pagination={report?.pagination ?? null} from={filters.from ?? ""} to={filters.to ?? ""}
     loading={loading} error={error}
     search={filters.q ?? ""}
+    amountMin={isVoucherRegister(kind) ? filters.minAmount ?? "" : undefined} amountMax={isVoucherRegister(kind) ? filters.maxAmount ?? "" : undefined}
+    onAmountRangeChange={isVoucherRegister(kind) ? (minAmount, maxAmount) => { const next = { ...filters, minAmount: minAmount || undefined, maxAmount: maxAmount || undefined, page: 1 }; setFilters(next); void load(next); } : undefined}
     searchLabel="Search report"
     printLabel={kind === "bank" || kind === "cash" || kind === "general" || isVoucherRegister(kind) ? null : "Print page"}
     onSearchChange={kind === "bank" || kind === "cash" || kind === "general" || isVoucherRegister(kind) ? undefined : (q) => {

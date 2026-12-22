@@ -2977,6 +2977,8 @@ function ReportsSheet({ token, visible, calendar, language, devanagariDigits, pa
   const [fiscalSessionId, setFiscalSessionId] = useState("");
   const [voucherTypeFilter, setVoucherTypeFilter] = useState("");
   const [voucherStatusFilter, setVoucherStatusFilter] = useState("");
+  const [minimumAmount, setMinimumAmount] = useState("");
+  const [maximumAmount, setMaximumAmount] = useState("");
   const [bankSortBy, setBankSortBy] = useState<"" | "narration" | "entry" | "voucher">("");
   const [bankSortDirection, setBankSortDirection] = useState<"asc" | "desc">("asc");
   const [collapsedSections, setCollapsedSections] = useState<Record<string, boolean>>({});
@@ -3017,6 +3019,7 @@ function ReportsSheet({ token, visible, calendar, language, devanagariDigits, pa
     setWarehouseId("");
     setFiscalPeriod("current");
     setFiscalSessionId(""); setVoucherTypeFilter(""); setVoucherStatusFilter(""); setBankSortBy(""); setBankSortDirection("asc");
+    setMinimumAmount(""); setMaximumAmount("");
     setCollapsedSections({});
     const nextRecent = [kind, ...recent.filter((entry) => entry !== kind)].slice(0, 8);
     saveShortcuts(favorites, nextRecent);
@@ -3362,6 +3365,7 @@ function ReportsSheet({ token, visible, calendar, language, devanagariDigits, pa
       partyId: partyId || undefined, accountId: accountId || undefined, itemId: itemId || undefined,
       warehouseId: warehouseId || undefined, fiscalPeriod, fiscalSessionId: fiscalSessionId || undefined, voucherType: voucherTypeFilter || undefined,
       status: voucherStatusFilter || undefined,
+      minAmount: minimumAmount || undefined, maxAmount: maximumAmount || undefined,
       sortBy: bankSortBy || undefined, sortDirection: bankSortBy ? bankSortDirection : undefined,
       q: serverSearch ? (previewData ? appliedSearch : reportQuery.trim()) || undefined : undefined
     }, format, action);
@@ -3382,6 +3386,7 @@ function ReportsSheet({ token, visible, calendar, language, devanagariDigits, pa
         partyId: partyId || undefined, accountId: accountId || undefined, itemId: itemId || undefined,
         warehouseId: warehouseId || undefined, fiscalPeriod, fiscalSessionId: fiscalSessionId || undefined, voucherType: voucherTypeFilter || undefined,
         status: voucherStatusFilter || undefined,
+        minAmount: minimumAmount || undefined, maxAmount: maximumAmount || undefined,
         sortBy: bankSortBy || undefined, sortDirection: bankSortBy ? bankSortDirection : undefined, page, pageSize: 50,
         q: serverSearch ? search || undefined : undefined
       });
@@ -3451,6 +3456,13 @@ function ReportsSheet({ token, visible, calendar, language, devanagariDigits, pa
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.choiceRail}>
             {[{ value: "", label: "All statuses" }, ...(report === "unposted-vouchers" ? [{ value: "draft", label: "Draft" }, { value: "pending_post", label: "Pending post" }] : report === "voided-vouchers" ? [{ value: "void", label: "Voided" }] : [{ value: "posted", label: "Posted" }, { value: "void", label: "Voided" }])].map((item) => <Pressable key={item.value || "all-statuses"} onPress={() => setVoucherStatusFilter(item.value)} style={[s.choiceChip, voucherStatusFilter === item.value && s.choiceChipActive]}><Text style={[s.choiceText, voucherStatusFilter === item.value && s.choiceTextActive]}>{item.label}</Text></Pressable>)}
           </ScrollView>
+        </View>}
+        {["sales-register", "sales-return-register", "purchase-register", "purchase-return-register", "sales-order-register", "purchase-order-register", ...voucherRegisterReports].includes(report) && <View style={{ marginTop: 12 }}>
+          <Text style={s.fieldLabel}>AMOUNT RANGE</Text>
+          <View style={{ flexDirection: "row", gap: 9 }}>
+            <TextInput accessibilityLabel="Minimum amount" value={minimumAmount} onChangeText={setMinimumAmount} placeholder="Minimum · any" placeholderTextColor={C.muted} keyboardType="decimal-pad" style={[s.searchInput, { flex: 1 }]} />
+            <TextInput accessibilityLabel="Maximum amount" value={maximumAmount} onChangeText={setMaximumAmount} placeholder="Maximum · any" placeholderTextColor={C.muted} keyboardType="decimal-pad" style={[s.searchInput, { flex: 1 }]} />
+          </View>
         </View>}
         {canChooseAccount && <View style={{ marginTop: 12 }}>
           <Text style={s.fieldLabel}>ACCOUNT FILTER</Text>

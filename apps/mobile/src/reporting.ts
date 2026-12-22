@@ -38,6 +38,8 @@ export type ReportFilters = {
   page?: number;
   pageSize?: number;
   q?: string;
+  minAmount?: string;
+  maxAmount?: string;
   fiscalPeriod?: "current" | "previous";
   fiscalSessionId?: string;
   voucherType?: string;
@@ -115,6 +117,8 @@ export function buildReportRequest(report: ReportKind, calendar: ReportCalendar,
   if (filters.page) query.page = String(filters.page);
   if (filters.pageSize) query.pageSize = String(filters.pageSize);
   if (filters.q?.trim()) query.q = filters.q.trim();
+  if (filters.minAmount?.trim()) query.minAmount = filters.minAmount.trim();
+  if (filters.maxAmount?.trim()) query.maxAmount = filters.maxAmount.trim();
   if (filters.fiscalSessionId) query.fiscalSessionId = filters.fiscalSessionId;
   if (filters.status) query.status = filters.status;
   if (filters.voucherType) query.voucherType = filters.voucherType;

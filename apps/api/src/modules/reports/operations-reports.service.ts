@@ -561,11 +561,37 @@ export class OperationsReportsService {
         voucherReportSearch(companyId, query.q),
         { lines: { some: voucherLineReportSearch(companyId, query.q) } }
       ] } : {};
-      const where: Prisma.VoucherWhereInput = {
+      let where: Prisma.VoucherWhereInput = {
         companyId, partyId: query.partyId, voucherType,
         status: register === "voided" ? "void" : query.status,
         AND: [history, accountingDateWhere(period), search, ...foreign]
       };
+      if (query.minAmount !== undefined && query.maxAmount !== undefined && query.minAmount > query.maxAmount) {
+        throw new BadRequestException("Minimum amount must not exceed maximum amount");
+      }
+      if (query.minAmount !== undefined || query.maxAmount !== undefined) {
+        const candidateIds: string[] = [];
+        const debitByVoucher = new Map<string, Prisma.Decimal>();
+        const batchSize = 5_000;
+        for (let skip = 0; ; skip += batchSize) {
+          const candidates = await db.voucher.findMany({ where, select: { id: true }, orderBy: [{ id: "asc" }], skip, take: batchSize });
+          if (!candidates.length) break;
+          candidateIds.push(...candidates.map(({ id }) => id));
+          const sums = await db.voucherLine.groupBy({
+            by: ["voucherId"], where: { companyId, account: { companyId }, voucherId: { in: candidates.map((row) => row.id) } },
+            _sum: amounts
+          });
+          for (const row of sums) debitByVoucher.set(row.voucherId, row._sum.debit ?? zero);
+          if (candidates.length < batchSize) break;
+        }
+        const min = query.minAmount === undefined ? null : new Prisma.Decimal(query.minAmount);
+        const max = query.maxAmount === undefined ? null : new Prisma.Decimal(query.maxAmount);
+        const ids = candidateIds.filter((id) => {
+          const amount = debitByVoucher.get(id) ?? zero;
+          return (!min || amount.gte(min)) && (!max || amount.lte(max));
+        });
+        where = { AND: [where, { id: { in: ids } }] };
+      }
       const [vouchers, total, totals] = await Promise.all([
         db.voucher.findMany({
           where, orderBy: [{ voucherDate: "asc" }, { id: "asc" }],
@@ -663,6 +689,7 @@ export class OperationsReportsService {
   async orderRegister(companyId: string, register: OrderRegister, query: OrderRegisterQuery, allRows = false) {
     const acceptedStatuses = register === "sales" ? ["draft", "open", "fulfilled", "cancelled"] : ["draft", "open", "received", "cancelled"];
     if (query.status && !acceptedStatuses.includes(query.status)) throw new BadRequestException("Status is not valid for this order register");
+    if (query.minAmount !== undefined && query.maxAmount !== undefined && query.minAmount > query.maxAmount) throw new BadRequestException("Minimum amount must not exceed maximum amount");
     return this.prisma.$transaction(async (db) => {
       const period = await resolveReportingPeriod(db, companyId, query);
       if (query.partyId && !await db.party.findFirst({ where: { id: query.partyId, companyId }, select: { id: true } })) {
@@ -681,6 +708,13 @@ export class OperationsReportsService {
         { party: { name: { contains: query.q, mode: "insensitive" as const } } }
       ] } : {};
       const where = { companyId, partyId: query.partyId, status: query.status, ...date, ...search };
+      if (query.minAmount !== undefined || query.maxAmount !== undefined) {
+        const amount: Prisma.DecimalFilter = {};
+        if (query.minAmount !== undefined) amount.gte = new Prisma.Decimal(query.minAmount);
+        if (query.maxAmount !== undefined) amount.lte = new Prisma.Decimal(query.maxAmount);
+        if (register === "sales") (where as Prisma.SalesOrderWhereInput).total = amount;
+        else (where as Prisma.PurchaseOrderWhereInput).total = amount;
+      }
       const skip = allRows ? 0 : (query.page - 1) * query.pageSize;
       const take = allRows ? reportExportRowLimit + 1 : query.pageSize;
       const [rows, total, amount, openOrders, completedOrders, cancelledOrders] = register === "sales"

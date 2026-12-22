@@ -48,7 +48,7 @@ type ReportsCenterProps = {
 
 const STORAGE_KEY = "lekhaly.reports-center.v1";
 const EMPTY_PREFERENCES: Preferences = { favorites: [], usage: {} };
-const REPORT_ORDER_BY_CATEGORY = {
+const REPORT_ORDER_BY_CATEGORY: Partial<Record<ReportCategory, string[]>> = {
   "Sales Reports": ["sales-register", "sales-return-register", "sales-order-register"],
   "Purchase Reports": ["purchase-register", "purchase-return-register", "purchase-order-register"],
   "Voucher Registers": [
