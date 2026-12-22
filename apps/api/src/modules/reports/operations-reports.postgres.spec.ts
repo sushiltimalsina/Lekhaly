@@ -13,8 +13,10 @@ import { PartiesService } from "../parties/parties.service";
 import { AnomalyService } from "../anomaly/anomaly.service";
 import { CashFlowReportService } from "./cash-flow-report.service";
 import { ReportsController } from "./reports.controller";
+import { BalanceSheetUpdates, BalanceSheetUpdatesController } from "./balance-sheet-updates";
 import { DashboardService } from "./dashboard.service";
 import { ReportsService } from "./reports.service";
+import { OutboxService } from "../outbox/outbox.service";
 import { TradingAccountService } from "./trading-account.service";
 import { OperationsReportsController } from "./operations-reports.controller";
 import { OperationsReportsService } from "./operations-reports.service";
@@ -61,10 +63,10 @@ run("Reporting API on PostgreSQL", () => {
     }
     db = new PrismaService();
     const mod = await Test.createTestingModule({
-      controllers: [OperationsReportsController, ReportsController],
+      controllers: [OperationsReportsController, ReportsController, BalanceSheetUpdatesController],
       providers: [
         { provide: PrismaService, useValue: db }, { provide: APP_GUARD, useClass: PermissionsGuard },
-        { provide: DashboardService, useValue: {} }, { provide: ReportsService, useValue: {} },
+        { provide: DashboardService, useValue: {} }, { provide: OutboxService, useValue: {} }, ReportsService, BalanceSheetUpdates,
         { provide: TradingAccountService, useValue: {} },
         { provide: APP_GUARD, useClass: StepUpGuard },
         OperationsReportsService, CashFlowReportService, SalesReportsService, PurchaseReportsService,
@@ -310,7 +312,7 @@ run("Reporting API on PostgreSQL", () => {
     });
     expect(cashRows).toHaveLength(cashBook.body.pagination.total + 10);
     expect(cashRows[9]).toEqual([
-      "Accounting date", "Voucher", "Type", "Status", "Account code", "Account", "Party", "Description",
+      "Accounting date", "Voucher", "Type", "Status", "Account code", "Account", "Party", "Reference", "Memo", "Description",
       "Debit", "Credit", "Running balance", "Voucher ID", "Reversal of", "Reversed by"
     ]);
 
@@ -319,6 +321,22 @@ run("Reporting API on PostgreSQL", () => {
       report: "ledger-book", format: "pdf", contentType: "application/pdf"
     });
     expect(Buffer.from(pdfExport.body.contentBase64, "base64").subarray(0, 5).toString()).toBe("%PDF-");
+  });
+
+  it("returns bank accounts with independent balances and applies server-side voucher filters", async () => {
+    const response = await get("ledger-books/bank?" + period + "&pageSize=1").expect(200);
+    expect(response.body.bankAccounts).toEqual([expect.objectContaining({ id: bankId, code: "A2", name: "Custom bank" })]);
+    expect(response.body.accountSummaries).toEqual([expect.objectContaining({
+      id: bankId, openingBalance: "0", debit: "29", credit: "15.5", closingBalance: "13.5"
+    })]);
+    const journal = await get("ledger-books/bank?" + period + "&voucherType=journal").expect(200);
+    expect(journal.body.pagination.total).toBe(1);
+    expect(journal.body.rows[0].runningBalance).toBe("13.5");
+    expect(journal.body.totals).toEqual({ openingBalance: "0", debit: "29", credit: "15.5", closingBalance: "13.5" });
+    const selected = await get("ledger-books/bank?" + period + "&accountId=" + bankId).expect(200);
+    expect(selected.body.rows.every((row: { account: { id: string } }) => row.account.id === bankId)).toBe(true);
+    const exported = await postExport("ledger-books/bank/export", { from: "2026-06-01", to: "2026-06-30", format: "csv" }).expect(201);
+    expect(exported.body.contentBase64).toContain("QmFuayBhY2NvdW50");
   });
 
   it("retains the posted original before reversal and reconciles running balances across pages", async () => {
@@ -335,6 +353,15 @@ run("Reporting API on PostgreSQL", () => {
     expect(july.body.rows).toEqual([expect.objectContaining({ id: reverse, reversalOfVoucherId: original })]);
     const drafts = await get("voucher-registers/unposted?" + period).expect(200);
     expect(drafts.body.rows).toEqual([expect.objectContaining({ status: "draft" })]);
+    expect(drafts.body.totals).toBeNull();
+    for (const register of ["receipt", "payment", "contra", "journal"] as const) {
+      const response = await get(`voucher-registers/${register}?${period}&partyId=${customerId}`).expect(200);
+      expect(response.body).toMatchObject({ register, pagination: { page: 1, pageSize: 50 } });
+      expect(response.body.totals).toEqual(expect.objectContaining({ debit: expect.any(String), credit: expect.any(String) }));
+    }
+    const registerExport = await postExport("voucher-registers/receipt/export", { from: "2026-06-01", to: "2026-06-30", format: "csv" }).expect(201);
+    expect(registerExport.body.report).toBe("voucher-register-receipt");
+    expect(registerExport.body.contentBase64).toBeTruthy();
   });
 
   it("rolls up each postable ledger once across multiple COA levels", async () => {
@@ -727,5 +754,40 @@ run("Reporting API on PostgreSQL", () => {
         expect(rows[1]).toContain("," + Number(matched[1].runningBalance).toFixed(2) + ",");
       }
     }
+  });
+
+  it("invalidates an open Balance Sheet after chart changes and committed postings", async () => {
+    const updates = "balance-sheet/updates";
+    const report = "balance-sheet?asOf=2027-01-05";
+    await get(updates, "denied").expect(403);
+    const foreignRevision = (await get(updates, "other").expect(200)).body.revision;
+    const start = (await get(updates).expect(200)).body.revision;
+    const notice = get(`${updates}?since=${start}`).timeout(5_000).expect(200).then(({ body }) => body.revision);
+    const heading = await db.chartOfAccount.create({ data: {
+      companyId, code: "LIVE-HEADING", name: "Live equipment heading", type: "asset", isGroup: true, isPostable: false, parentId: rootId
+    } });
+    expect(await notice).not.toBe(start);
+    expect((await get(report).expect(200)).body.rows).toContainEqual(expect.objectContaining({ accountId: heading.id, subtotal: "0" }));
+    const draft = await db.voucher.create({ data: {
+      companyId, voucherType: "journal", status: "draft", voucherDate: at("2027-01-04"),
+      lines: { create: [
+        { companyId, lineNo: 1, accountId: cashId, debit: 15 },
+        { companyId, lineNo: 2, accountId: capitalId, credit: 15 }
+      ] }
+    } });
+    const before = (await get(report).expect(200)).body;
+    const draftRevision = (await get(updates).expect(200)).body.revision;
+    await expect(db.$transaction(async (tx) => {
+      await tx.voucher.update({ where: { id: draft.id }, data: { status: "posted", postedAt: at("2027-01-04") } });
+      throw new Error("roll back the posting");
+    })).rejects.toThrow("roll back the posting");
+    expect((await get(updates).expect(200)).body.revision).toBe(draftRevision);
+    const posting = get(`${updates}?since=${draftRevision}`).timeout(5_000).expect(200).then(({ body }) => body.revision);
+    await db.voucher.update({ where: { id: draft.id }, data: { status: "posted", postedAt: at("2027-01-04") } });
+    expect(await posting).not.toBe(draftRevision);
+    const after = (await get(report).expect(200)).body;
+    expect(Number(after.totals.assets) - Number(before.totals.assets)).toBe(15);
+    expect(after.integrity.pendingVoucherCount).toBe(before.integrity.pendingVoucherCount - 1);
+    expect((await get(updates, "other").expect(200)).body.revision).toBe(foreignRevision);
   });
 });

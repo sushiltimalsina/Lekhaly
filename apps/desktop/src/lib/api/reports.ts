@@ -6,7 +6,6 @@ import type {
   CashFlowQuery,
   CashFlowReportResult,
   ProfitLossReportResponse,
-  ReportingFramework,
   TrialBalanceReportResponse
 } from "@lekhaly/ui";
 
@@ -30,6 +29,8 @@ export type BalanceSheetReportParams = {
 import type {
   AccountSummaryQuery,
   AccountSummaryResponse,
+  AccountSummaryExportQuery,
+  AccountSummaryExportFile,
   PurchaseRegisterResponse,
   SalesRegisterResponse,
   VatReconciliationResponse,
@@ -43,8 +44,8 @@ import type {
 } from "@lekhaly/ui";
 
 export async function getLedgerBookReport(kind: LedgerReportKind, query: LedgerReportQuery) {
-  if (kind === "day-book") {
-    return apiRequest<VoucherReport>({ method: "GET", path: "/reports/voucher-registers/day-book", query });
+  if (!["general", "cash", "bank"].includes(kind)) {
+    return apiRequest<VoucherReport>({ method: "GET", path: `/reports/voucher-registers/${kind}`, query });
   }
   return apiRequest<LedgerBookReport>({ method: "GET", path: `/reports/ledger-books/${kind}`, query });
 }
@@ -54,8 +55,8 @@ export async function exportLedgerBookReport(
   body: LedgerReportExportQuery,
   stepUpToken?: string
 ) {
-  const path = kind === "day-book"
-    ? "/reports/voucher-registers/day-book/export"
+  const path = !["general", "cash", "bank"].includes(kind)
+    ? `/reports/voucher-registers/${kind}/export`
     : `/reports/ledger-books/${kind}/export`;
   return apiRequest<LedgerReportExportFile>({
     method: "POST",
@@ -118,12 +119,31 @@ export async function getCashBankMovements(params: AccountSummaryQuery) {
   });
 }
 
+export async function exportCashBankMovements(body: AccountSummaryExportQuery, stepUpToken?: string) {
+  return apiRequest<AccountSummaryExportFile>({
+    method: "POST",
+    path: "/reports/cash-bank-movements/export",
+    body,
+    ...(stepUpToken ? { auth: false, headers: { Authorization: `Bearer ${stepUpToken}` } } : {}),
+  });
+}
+
 export async function getOpeningBalances(params: AccountSummaryQuery) {
   return apiRequest<AccountSummaryResponse>({
     method: "GET",
     path: "/reports/opening-balances",
     query: params,
   });
+}
+
+export async function exportOpeningBalances(body: AccountSummaryExportQuery, stepUpToken?: string) {
+  return apiRequest<AccountSummaryExportFile>({ method: "POST", path: "/reports/opening-balances/export", body,
+    ...(stepUpToken ? { auth: false, headers: { Authorization: `Bearer ${stepUpToken}` } } : {}) });
+}
+
+export async function exportExpenseDetails(body: { from?: string; fromBs?: string; to?: string; toBs?: string; view?: "both" | "income" | "expense"; format: "csv" | "xlsx" | "pdf" }, stepUpToken?: string) {
+  return apiRequest<AccountSummaryExportFile>({ method: "POST", path: "/reports/expenses-details/export", body,
+    ...(stepUpToken ? { auth: false, headers: { Authorization: `Bearer ${stepUpToken}` } } : {}) });
 }
 
 export async function getVatReconciliation(params: { from?: string; to?: string }) {
@@ -156,10 +176,6 @@ export async function getBalanceSheet(params?: BalanceSheetReportParams) {
     path: "/reports/balance-sheet",
     query: params,
   });
-}
-
-export async function setBalanceSheetFramework(framework: ReportingFramework) {
-  return apiRequest({ method: "PATCH", path: "/reports/balance-sheet/framework", body: { framework } });
 }
 
 export async function getPartyAging(params?: Record<string, any>) {

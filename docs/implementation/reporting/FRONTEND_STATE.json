@@ -1,10 +1,10 @@
 {
   "workstream": "Reporting frontend",
-  "branch": "codex/core-reporting-continuation",
+  "branch": "codex/transaction-register-finalization",
   "base_head": "d2edb39c",
   "latest_commit": "d2edb39c",
   "status": "IN_PROGRESS",
-  "current_task": "U03.04 Day Book and U03.01/U03.05/U03.06 ledger book search and export acceptance",
+  "current_task": "Transaction/register finalization: Web/Desktop voucher registers and Mobile catalog/API/export alignment",
   "integration": {
     "source": "2f35307c",
     "status": "IMPLEMENTED_UNVERIFIED",
@@ -160,8 +160,8 @@
         "mobile": "Reports preview: Day Book, General Ledger, Cash Book and Bank Book"
       },
       "api": "GET /reports/voucher-registers/day-book, GET /reports/ledger-books/:book, POST /reports/voucher-registers/day-book/export and POST /reports/ledger-books/:book/export",
-      "behavior": "Web/Desktop use paginated API responses, date filters, server totals, running balances where applicable, voucher drill-down, print and page-local search. Audited exports return the full date/account/party-filtered dataset from a repeatable-read snapshot in CSV/XLSX/PDF with reports.view, export.pdf and sensitive step-up protection. Mobile adds server-paged previews and server PDF save/share.",
-      "verification": "Full API regression passed 264/264 across 39 suites; isolated reporting PostgreSQL integration passed 22/22 and validates authorization, step-up and generated CSV/XLSX/PDF contents. Focused Web E2E passed 2/2; Web TypeScript, Desktop production build and Mobile typecheck passed. PDF over 3,000 lines is explicitly rejected; server-side search and ledger reconciliation remain open."
+      "behavior": "Web/Desktop Bank Book provides bank/fiscal-year/voucher-type/date/search filters, independent account activity sections and running balances, voucher drill-down, AD/BS-aware dates, print and one CSV/XLSX/PDF export menu. Mobile groups bank activity by account and provides server-side bank, voucher-type, fiscal-year and date filters with existing preview/export flows.",
+      "verification": "Web and Desktop TypeScript passed; focused mocked Bank Book Playwright passed 1/1 on Web and Desktop. Mobile typecheck and reporting contract check passed. API typecheck is blocked by four existing nullable-total errors in posting.postgres.spec.ts; no disposable DB configuration was present, so guarded PostgreSQL acceptance was not run."
     },
     "U03-U18": {
       "status": "IN_PROGRESS"

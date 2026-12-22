@@ -108,6 +108,12 @@ Verification results and commit references are maintained in [BACKEND_VERIFICATI
 - `GET /reports/modified-draft-history` (B10.03) requires `reports.view` and `settings.security`. It accepts period, pagination, and optional UUID `actorUserId`. It returns IDs and hashes for the recorded before and after snapshots where both show a voucher draft. Unsnapshotted history cannot be reconstructed.
 - `POST /reports/cash-flow/export` additionally accepts `format: "pdf"`. The PDF embeds the Noto Sans Devanagari font and includes the rendered totals and rows from the same report data. A report over 3,000 rendered input lines returns 422. The legacy `POST /reports/export` route also produces PDF bytes for its existing report selections. Its financial statement calculation contracts remain user-owned.
 
+## Transaction register finalization
+
+- `GET /reports/voucher-registers/:register` accepts the existing `receipt`, `payment`, `contra`, `journal`, `reversal`, `voided` and `unposted` register values, in addition to the pre-existing registers. It uses the shared reporting period, `partyId`, `q`, `page`, and `pageSize` filters and returns voucher rows with source references, party context, narration/notes, debit and credit. Totals are independent of page size. `unposted` returns `totals: null` so draft and pending-post entries cannot be presented as posted financial activity.
+- `POST /reports/voucher-registers/:register/export` accepts the same period, party and search filters plus `format: "csv" | "xlsx" | "pdf"`. It requires `reports.view`, `export.pdf` and sensitive step-up verification, collects the full filtered result within the report export limit, and retains the existing tenant-scoped query. The specific legacy Day Book export route remains compatible.
+- These routes are read-only. Web and Desktop source links use the existing voucher detail routes; Mobile uses the same API and export contracts. Receipt, Payment, Contra, Journal, Reversal, Voided and Unposted report routes are discoverable in Reports Center. Order report cards remain planned until reporting-grade fulfillment and totals are supported.
+
 ```json
 {"receivable":{"documentBalance":"113","subledgerBalance":"113","controlBalance":"113","difference":"0"},"credit":{"configuredLimit":"150","receivableExposure":"113","availableCredit":"37"},"reconciled":true}
 ```

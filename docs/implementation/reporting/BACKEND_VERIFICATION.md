@@ -41,3 +41,10 @@ Prisma validation and isolated client generation passed. All 74 migrations appli
 The continuation adds focused cases for full-dataset ledger search, period and matched totals, running balances, voucher reversals, tenant and permission checks, matching export rows and multipage PDF output over 3,000 rows. The [core reporting matrix](CORE_REPORTING_MATRIX.md) tracks the integration gates.
 
 The search follow-up passed the API build and 25/25 focused reporting PostgreSQL and export-unit tests on an isolated database after all 74 migrations were applied. Full-suite release acceptance and cross-client accounting reconciliation remain separate gates.
+
+## 2026-12-22 transaction register finalization
+
+- PASS - Nest API build.
+- PASS - 20 focused ReportsService and TradingAccountService unit tests.
+- Added PostgreSQL assertions for voucher register filters, protected receipt export and null totals for unposted vouchers. NOT RUN because `LEKHALY_REPORTING_TEST_DB` was not enabled; no database connection was made.
+- API source typecheck still reports four existing nullability errors in `src/common/transactions/posting.postgres.spec.ts`; the production Nest build succeeds.

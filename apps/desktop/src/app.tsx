@@ -2,7 +2,7 @@
 import React, { useEffect } from "react";
 import { Routes, Route, Navigate, useLocation, useNavigate } from "react-router-dom";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { getToken } from "@/lib/store/auth";
+import { getToken, initAuthStorageSync } from "@/lib/store/auth";
 import { getCompany, logout, logoutOnClose } from "@/lib/api/auth";
 import { installPrintStudioPrintBridge } from "@/lib/print-studio-runtime";
 
@@ -121,6 +121,7 @@ import CashFlowPage from "@/pages/reports/cash-flow";
 import CashBankMovementsPage from "@/pages/reports/cash-bank-movements";
 import OpeningBalancesPage from "@/pages/reports/opening-balances";
 import DayBookPage from "@/pages/reports/day-book";
+import VoucherRegisterPage from "@/pages/reports/voucher-register";
 import GeneralLedgerPage from "@/pages/reports/general-ledger";
 import CashBookPage from "@/pages/reports/cash-book";
 import BankBookPage from "@/pages/reports/bank-book";
@@ -176,6 +177,7 @@ function AppShell({ children }: { children: React.ReactNode }) {
   const isCreationPage = false;
 
   useEffect(() => installPrintStudioPrintBridge(), []);
+  useEffect(() => initAuthStorageSync(), []);
 
   useEffect(() => {
     // Vite browser previews and Playwright do not expose Tauri's window bridge.
@@ -402,6 +404,7 @@ export default function App() {
                 <Route path="/reports/cash-bank-movements" element={<CashBankMovementsPage />} />
                 <Route path="/reports/opening-balances" element={<OpeningBalancesPage />} />
                 <Route path="/reports/day-book" element={<DayBookPage />} />
+                <Route path="/reports/voucher-registers/:register" element={<VoucherRegisterPage />} />
                 <Route path="/reports/general-ledger" element={<GeneralLedgerPage />} />
                 <Route path="/reports/cash-book" element={<CashBookPage />} />
                 <Route path="/reports/bank-book" element={<BankBookPage />} />

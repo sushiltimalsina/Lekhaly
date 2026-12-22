@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { formatStatementAsOf, watchBalanceSheet } from "@lekhaly/core";
 import {
   ActivityIndicator,
   Alert,
@@ -155,11 +156,12 @@ function reportAmount(value: number | string | null | undefined, currencyCode = 
   const amount = Number(value ?? 0);
   if (!Number.isFinite(amount)) return "—";
   const code = String(currencyCode || "NPR").toUpperCase();
+  const symbol = ({ NPR: "रु.", INR: "₹", USD: "$" } as Record<string, string>)[code] || code;
   const formatted = new Intl.NumberFormat("en-IN", {
     maximumFractionDigits: 2,
     minimumFractionDigits: 2
   }).format(amount);
-  return localizeDigits(`${code} ${formatted}`, useDevanagariDigits);
+  return localizeDigits(`${symbol} ${formatted}`, useDevanagariDigits);
 }
 function localIsoDate(date = new Date()) {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
@@ -282,6 +284,8 @@ export default function App() {
   const [partyDirectoryOpen, setPartyDirectoryOpen] = useState(false);
   const [reportInitialPartyId, setReportInitialPartyId] = useState("");
   const [reportInitialKind, setReportInitialKind] = useState<ReportKind | null>(null);
+  const [accountingSettings, setAccountingSettings] = useState<"framework" | "classification" | null>(null);
+  const [classificationAccountId, setClassificationAccountId] = useState("");
   const [ledgerOpen, setLedgerOpen] = useState(false);
   const [ledgerParty, setLedgerParty] = useState<RecordRow | null>(null);
   const [ledgerData, setLedgerData] = useState<RecordRow | null>(null);
@@ -1783,6 +1787,8 @@ export default function App() {
       setStats(null);
       setCompany(null);
       setProfile(null);
+      setAccountingSettings(null);
+      setClassificationAccountId("");
       setTab("Home");
       try {
         await clearUserCache();
@@ -1827,7 +1833,7 @@ export default function App() {
       </View>
       <SyncStatusBar online={isOnline} pending={offlineSales.filter((sale) => sale.syncState !== "synced").length}
         lastSyncAt={lastSyncAt} syncing={syncing} notice={syncNotice} onSync={() => void syncNow(false)} />
-      <ScrollView style={s.scroll} contentContainerStyle={s.content} showsVerticalScrollIndicator={false}
+      <ScrollView style={s.scroll} contentContainerStyle={s.content} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled"
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={C.blue} />}>
         {tab === "Home" && <Dashboard stats={stats} chart={chart} profile={profile} loading={loading} offline={!isOnline}
           calendar={preferences.calendar} devanagariDigits={preferences.devanagariDigits}
@@ -1862,8 +1868,16 @@ export default function App() {
             }
             setStockCountOpen(true);
           }} onOpenItem={(item) => void openItem(item)} />}
-        {tab === "More" && <MoreScreen company={company} profile={profile} biometricEnabled={biometricEnabled}
+        {tab === "More" && accountingSettings && hasPermission("masters.read") && <AccountingSettingsPage
+          mode={accountingSettings} token={token} online={isOnline} canWrite={hasPermission("masters.write")}
+          initialAccountId={classificationAccountId} onClose={() => setAccountingSettings(null)} />}
+        {tab === "More" && !accountingSettings && <MoreScreen company={company} profile={profile} biometricEnabled={biometricEnabled}
           preferences={preferences} onPreferencesChange={updatePreferences}
+          onAccountingSettings={hasPermission("masters.read") ? () => setAccountingSettings("framework") : undefined}
+          onChartOfAccounts={hasPermission("masters.read") ? () => {
+            setClassificationAccountId("");
+            setAccountingSettings("classification");
+          } : undefined}
           onToggleBiometric={() => void toggleBiometricLock()} pendingRecords={offlineSales.filter((record) => record.syncState !== "synced")}
           syncedRecords={offlineSales.filter((record) => record.syncState === "synced").slice(0, 5)}
           onOpenPending={openPendingRecord} onLogout={doLogout} onCreate={() => setActionOpen(true)} onReports={() => void openReports()}
@@ -1878,7 +1892,7 @@ export default function App() {
       <NavigationDrawer visible={drawerOpen} tab={tab} company={company} profile={profile} online={isOnline}
         pending={offlineSales.filter((sale) => sale.syncState !== "synced").length}
         onClose={() => setDrawerOpen(false)}
-        onNavigate={(nextTab) => { setTab(nextTab); setDrawerOpen(false); }}
+        onNavigate={(nextTab) => { setAccountingSettings(null); setTab(nextTab); setDrawerOpen(false); }}
         onReports={() => { setDrawerOpen(false); void openReports(); }}
         onParties={() => {
           setDrawerOpen(false);
@@ -1960,11 +1974,16 @@ export default function App() {
         onOpenPending={(record) => { setAlertsOpen(false); openPendingRecord(record); }} />}
       {collectionsOpen && <CollectionsSheet rows={collectionRows} onClose={() => setCollectionsOpen(false)}
         onOpenParty={(party) => { setCollectionsOpen(false); void openCustomer(party); }} />}
-      {reportsOpen && <ReportsSheet calendar={preferences.calendar} language={preferences.language} devanagariDigits={preferences.devanagariDigits} palette={{ ...C }} online={isOnline} canExport={hasPermission("export.pdf")} canViewInventory={hasPermission("masters.read")}
+      {reportsOpen && <ReportsSheet token={token} visible={!accountingSettings} calendar={preferences.calendar} language={preferences.language} devanagariDigits={preferences.devanagariDigits} palette={{ ...C }} online={isOnline} canExport={hasPermission("export.pdf")} canViewInventory={hasPermission("masters.read")}
         parties={partyList} accounts={saleCatalog?.accounts || []} items={items} warehouses={warehouses}
         exporting={reportsExporting} stepUpRequired={reportsStepUpRequired} error={reportsError}
         updatedAt={reportsUpdatedAt} initialPartyId={reportInitialPartyId} initialReport={reportInitialKind} onClose={() => { setReportsOpen(false); setReportInitialPartyId(""); setReportInitialKind(null); }}
         onOpenVoucher={(id) => { setReportsOpen(false); void openTransactionRecord({ id, category: "vouchers" }); }}
+        onChartOfAccounts={hasPermission("masters.read") ? (id) => {
+          setClassificationAccountId(id);
+          setTab("More");
+          setAccountingSettings("classification");
+        } : undefined}
         onPreview={previewReport}
         onExport={(report, code, from, to, filters, format, action) => void exportReport(report, code, from, to, filters, format, action)} />}
       {selectedItem && <ItemDetailsSheet item={selectedItem} stock={selectedItemStock}
@@ -2419,11 +2438,12 @@ function ItemRow({ item, last, onPress }: { item: RecordRow; last: boolean; onPr
   return <Pressable onPress={onPress} style={[s.invoiceRow, last && s.activityLast]}><View style={s.productIcon}><Ionicons name="cube-outline" size={18} color={C.blue} /></View><View style={s.invoiceInfo}><Text style={s.activityTitle} numberOfLines={1}>{item.name}</Text><Text style={s.activitySubtitle}>{item.sku || item.unit || "Product"}</Text></View><View style={s.activityAmount}><Text style={s.activityValue}>{stock.toLocaleString()} <Text style={s.stockUnit}>{item.unit || "units"}</Text></Text><Text style={[s.activityStatus, low && { color: C.amber }]}>{low ? "Low stock" : "In stock"}</Text></View></Pressable>;
 }
 
-function MoreScreen({ company, profile, biometricEnabled, onToggleBiometric, pendingRecords, syncedRecords, onOpenPending, onLogout, onCreate, onParties, onReports, preferences, onPreferencesChange }: {
+function MoreScreen({ company, profile, biometricEnabled, onToggleBiometric, pendingRecords, syncedRecords, onOpenPending, onLogout, onCreate, onParties, onReports, onAccountingSettings, onChartOfAccounts, preferences, onPreferencesChange }: {
   company: RecordRow | null; profile: RecordRow | null; pendingRecords: LocalSale[];
   syncedRecords: LocalSale[];
   preferences: AppPreferences; onPreferencesChange: (preferences: AppPreferences) => void;
   biometricEnabled: boolean; onToggleBiometric: () => void;
+  onAccountingSettings?: () => void; onChartOfAccounts?: () => void;
   onOpenPending: (record: LocalSale) => void; onLogout: () => void; onCreate: () => void; onParties: () => void; onReports: () => void;
 }) {
   const [statementId,setStatementId]=useState("");
@@ -2453,6 +2473,8 @@ function MoreScreen({ company, profile, biometricEnabled, onToggleBiometric, pen
   };
   const options: { icon: keyof typeof Ionicons.glyphMap; title: string; detail: string; action: () => void }[] = [
     { icon: "bar-chart-outline", title: "Reports", detail: "Fetch current performance and financial data", action: onReports },
+    ...(onAccountingSettings ? [{ icon: "settings-outline" as const, title: "Company Accounting Settings", detail: "Reporting framework", action: onAccountingSettings }] : []),
+    ...(onChartOfAccounts ? [{ icon: "list-outline" as const, title: "Chart of Accounts", detail: "Current and non-current classification", action: onChartOfAccounts }] : []),
     { icon: "people-outline", title: "Customers & suppliers", detail: "Balances, invoices, receipts and payments", action: onParties },
     { icon: "add-circle-outline", title: "New transaction", detail: "Create a sales invoice draft", action: onCreate },
     { icon: "help-circle-outline", title: "Help & support", detail: "Get help with your account", action: () => Alert.alert("Lekhaly support", "Ask your company administrator for help getting started.") },
@@ -2512,6 +2534,191 @@ function MoreScreen({ company, profile, biometricEnabled, onToggleBiometric, pen
     <Pressable onPress={onLogout} style={s.signOutButton}><Ionicons name="log-out-outline" size={18} color={C.red} /><Text style={s.signOutText}>Sign out</Text></Pressable>
     <Text style={s.versionLabel}>LEKHALY MOBILE · VERSION 0.1.0</Text>
   </>;
+}
+
+const mobileReportingFrameworks = [
+  { value: "nfrs", label: "NFRS" },
+  { value: "nfrs_sme", label: "NFRS for SMEs" },
+  { value: "nas_me", label: "NAS for Micro Entities" },
+  { value: "nas_npo", label: "NAS for Not-for-Profit Organizations" }
+];
+
+const mobileClassifications = [
+  { value: "", label: "Automatic" },
+  { value: "current", label: "Current" },
+  { value: "current_quick", label: "Current · Include in quick ratio" },
+  { value: "non_current", label: "Non-current" }
+];
+
+type ClassificationAccount = {
+  id: string; code: string; name: string; type: "asset" | "liability"; isGroup: boolean; isActive: boolean;
+  balanceSheetClass: string | null; classification: string | null; source: "explicit" | "group" | "purpose" | null;
+};
+
+function AccountingSettingsPage({ mode, token, online, canWrite, initialAccountId, onClose }: {
+  mode: "framework" | "classification"; token: string; online: boolean; canWrite: boolean;
+  initialAccountId: string; onClose: () => void;
+}) {
+  const frameworkMode = mode === "framework";
+  const [framework, setFramework] = useState("");
+  const [accounts, setAccounts] = useState<ClassificationAccount[]>([]);
+  const [selectedId, setSelectedId] = useState(initialAccountId);
+  const [search, setSearch] = useState("");
+  const [limit, setLimit] = useState(25);
+  const [draft, setDraft] = useState<string | null>(null);
+  const [ready, setReady] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [saved, setSaved] = useState(false);
+  const [error, setError] = useState("");
+  const [attempt, setAttempt] = useState(0);
+  const selected = accounts.find((account) => account.id === selectedId);
+  const matching = accounts.filter((account) => `${account.code} ${account.name}`.toLowerCase().includes(search.trim().toLowerCase()));
+  const value = draft ?? (frameworkMode ? framework : selected?.balanceSheetClass ?? "");
+  const choices = frameworkMode ? mobileReportingFrameworks
+    : mobileClassifications.filter((option) => selected?.type === "asset" || option.value !== "current_quick");
+  const readAccounts = useCallback(() => api<{ accounts: ClassificationAccount[] }>("/accounts/balance-sheet-classifications", {}, token), [token]);
+
+  useEffect(() => {
+    if (!online) return;
+    let active = true;
+    setReady(false);
+    setError("");
+    const load = async () => {
+      try {
+        if (frameworkMode) {
+          const company = await api<{ reportingFramework: string | null }>("/auth/company", {}, token);
+          if (active) setFramework(company.reportingFramework ?? "");
+        } else {
+          const result = await readAccounts();
+          if (active) setAccounts(result.accounts);
+        }
+        if (active) setReady(true);
+      } catch (reason) {
+        if (active) setError(apiMessage(reason));
+      }
+    };
+    void load();
+    return () => { active = false; };
+  }, [frameworkMode, token, online, attempt, readAccounts]);
+
+  const save = async () => {
+    if (!online || !canWrite || !ready || saving) return;
+    setSaving(true);
+    setError("");
+    setSaved(false);
+    try {
+      if (frameworkMode) {
+        const result = await api<{ reportingFramework: string }>("/auth/company/reporting-framework", {
+          method: "PATCH", body: JSON.stringify({ framework: value })
+        }, token);
+        setFramework(result.reportingFramework);
+      } else if (selected) {
+        await api(`/accounts/${encodeURIComponent(selected.id)}`, {
+          method: "PUT", body: JSON.stringify({ balanceSheetClass: value || null })
+        }, token);
+        setAccounts((await readAccounts()).accounts);
+      }
+      setDraft(null);
+      setSaved(true);
+    } catch (reason) {
+      setError(apiMessage(reason));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const effective = selected?.classification && mobileClassifications.find((option) => option.value === selected.classification)?.label;
+  const source = selected?.source === "group" ? "inherited from a group" : selected?.source === "purpose" ? "from accounting purpose" : "set directly";
+
+  return <>
+    <Pressable accessibilityRole="button" onPress={onClose} disabled={saving} style={s.refreshLink}>
+      <Ionicons name="arrow-back" size={16} color={C.blue} /><Text style={s.refreshLinkText}>Back</Text>
+    </Pressable>
+    <View style={s.pageHeading}>
+      <Text style={s.pageTitle}>{frameworkMode ? "Company Accounting Settings" : "Chart of Accounts"}</Text>
+      <Text style={s.pageSubtitle}>{frameworkMode ? "Reporting framework" : "Current and non-current classification"}</Text>
+    </View>
+    <View style={[s.preferencesCard, { paddingVertical: 12, gap: 8 }]}>
+        {!online && <Text style={s.activitySubtitle}>Connect to load and change accounting settings.</Text>}
+        {online && !ready && !error && <ActivityIndicator color={C.blue} />}
+        {!!error && <><Text accessibilityRole="alert" style={s.errorText}>{error}</Text>
+          <Pressable onPress={() => setAttempt((current) => current + 1)} style={s.refreshLink}><Text style={s.refreshLinkText}>Reload settings</Text></Pressable></>}
+        {ready && online && <>
+          {!frameworkMode && <>
+            <Text style={s.activitySubtitle}>Accounts inherit their group’s classification unless overridden. Automatic also uses the accounting purpose when the group has no classification.</Text>
+            {selected && <View style={[s.totalPreview, { alignItems: "flex-start", flexDirection: "column", justifyContent: "center" }]}>
+              <Text style={s.itemChoiceName}>{selected.code} {selected.name}{selected.isGroup ? " (group)" : ""}</Text>
+              <Text style={s.activitySubtitle}>{effective ? `${effective} (${source})` : "Unclassified"}</Text>
+            </View>}
+          </>}
+          {canWrite && (frameworkMode || selected) && <>
+            <PreferenceGroup label={frameworkMode ? "Reporting framework" : selected?.isGroup ? "Group classification" : "Account classification"}
+              values={choices} selected={value} onSelect={(next) => { if (!saving) { setDraft(next); setSaved(false); } }} />
+            <Pressable accessibilityRole="button" style={[s.primaryWide, (saving || draft === null) && { opacity: 0.5 }]} onPress={() => void save()}
+              disabled={saving || draft === null}><Text style={s.primaryWideText}>{saving ? "Saving…" : frameworkMode ? "Save framework" : "Save classification"}</Text></Pressable>
+          </>}
+          {frameworkMode && !canWrite && <Text style={s.activitySubtitle}>{mobileReportingFrameworks.find((option) => option.value === framework)?.label ?? "Not configured"}</Text>}
+          {saved && <Text accessibilityLiveRegion="polite" style={s.activitySubtitle}>{frameworkMode ? "Reporting framework saved." : "Classification saved."}</Text>}
+          {!frameworkMode && <>
+            <TextInput accessibilityLabel="Search accounts and groups" value={search} editable={!saving}
+              onChangeText={(next) => { setSearch(next); setLimit(25); }} placeholder="Search by code or name" placeholderTextColor={C.muted} style={s.searchInput} />
+            {matching.slice(0, limit).map((account) => <Pressable key={account.id} accessibilityRole="button"
+              accessibilityState={{ selected: account.id === selectedId }} disabled={saving} style={s.documentLine}
+              onPress={() => { setSelectedId(account.id); setDraft(null); setSaved(false); }}>
+              <Text style={[s.itemChoiceName, { flex: 1 }]}>{account.code} {account.name}{account.isGroup ? " (group)" : ""}{!account.isActive ? " (inactive)" : ""}</Text>
+              {account.id === selectedId && <Ionicons name="checkmark" size={18} color={C.blue} />}
+            </Pressable>)}
+            {!matching.length && <Text style={s.activitySubtitle}>No matching asset or liability accounts.</Text>}
+            {matching.length > limit && <Pressable onPress={() => setLimit((current) => current + 25)} style={s.refreshLink}><Text style={s.refreshLinkText}>Load more accounts</Text></Pressable>}
+          </>}
+        </>}
+    </View>
+  </>;
+}
+
+function BalanceSheetClassificationNotice({ data, onChartOfAccounts }: {
+  data: RecordRow; onChartOfAccounts?: (accountId: string) => void;
+}) {
+  const count = (data.classification?.unclassifiedAssetAccounts ?? 0) + (data.classification?.unclassifiedLiabilityAccounts ?? 0);
+  const review = () => {
+    const account = data.rows?.find((row: RecordRow) => row.accountId && row.type !== "equity" && !row.classification && Number(row.balance) !== 0);
+    onChartOfAccounts?.(account?.accountId ?? "");
+  };
+  return <>
+    <Text style={s.activitySubtitle}>Reporting framework · {data.reportingFramework ?? "Not configured"}</Text>
+    {count > 0 && <View style={s.offlineNotice}>
+      <Ionicons name="warning-outline" color={C.amber} size={17} />
+      <View style={{ flex: 1 }}>
+        <Text style={s.offlineNoticeText}>{count} {count === 1 ? "account needs" : "accounts need"} classification for liquidity calculations.</Text>
+        {onChartOfAccounts && <Pressable accessibilityRole="link" onPress={review}><Text style={s.linkText}>Chart of Accounts</Text></Pressable>}
+      </View>
+    </View>}
+  </>;
+}
+
+function UnpostedVouchersNotice({ integrity, onOpenVoucher }: {
+  integrity?: RecordRow; onOpenVoucher: (id: string) => void;
+}) {
+  const [expanded, setExpanded] = useState(false);
+  const count = integrity?.pendingVoucherCount ?? 0;
+  if (!count) return null;
+  const vouchers: RecordRow[] = integrity?.pendingVouchers ?? [];
+  const label = `${count} unposted ${count === 1 ? "voucher" : "vouchers"} excluded`;
+
+  return <View style={[s.offlineNotice, { flexDirection: "column", alignItems: "stretch" }]}>
+    <Pressable accessibilityRole="button" accessibilityState={{ expanded }} onPress={() => setExpanded((current) => !current)}
+      style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+      <Ionicons name="warning-outline" color={C.amber} size={17} />
+      <Text style={s.activityTitle}>{label}</Text>
+    </Pressable>
+    {expanded && <View>
+      <Text style={s.activitySubtitle}>Posted balances exclude drafts and vouchers awaiting posting.</Text>
+      {vouchers.map((voucher) => <Pressable key={voucher.id} accessibilityRole="button" style={s.documentLine} onPress={() => onOpenVoucher(voucher.id)}>
+        <Text style={[s.itemChoiceName, { flex: 1 }]}>{voucher.voucherNumber || voucher.voucherType?.replace(/_/g, " ")} · {voucher.status === "draft" ? "Draft" : "Awaiting posting"}</Text>
+        <Ionicons name="chevron-forward" size={15} color={C.muted} />
+      </Pressable>)}
+    </View>}
+  </View>;
 }
 
 function PreferenceGroup({ label, values, selected, onSelect }: {
@@ -2734,11 +2941,12 @@ function CollectionsSheet({ rows, onClose, onOpenParty }: {
   </Modal>;
 }
 
-function ReportsSheet({ calendar, language, devanagariDigits, palette, online, canExport, canViewInventory, exporting, stepUpRequired, error, updatedAt, initialPartyId, initialReport, parties, accounts, items, warehouses, onClose, onOpenVoucher, onPreview, onExport }: {
+function ReportsSheet({ token, visible, calendar, language, devanagariDigits, palette, online, canExport, canViewInventory, exporting, stepUpRequired, error, updatedAt, initialPartyId, initialReport, parties, accounts, items, warehouses, onClose, onOpenVoucher, onChartOfAccounts, onPreview, onExport }: {
   calendar: AppPreferences["calendar"]; language: AppPreferences["language"]; devanagariDigits: boolean; palette: typeof C;
-  online: boolean; canExport: boolean; canViewInventory: boolean; exporting: boolean; stepUpRequired: boolean; error: string;
+  token: string; visible: boolean; online: boolean; canExport: boolean; canViewInventory: boolean; exporting: boolean; stepUpRequired: boolean; error: string;
   updatedAt: string | null; initialPartyId: string; initialReport: ReportKind | null; parties: RecordRow[]; accounts: RecordRow[];
   items: RecordRow[]; warehouses: RecordRow[]; onClose: () => void; onOpenVoucher: (id: string) => void;
+  onChartOfAccounts?: (accountId: string) => void;
   onPreview: (report: ReportKind, from?: string, to?: string, filters?: ReportFilters) => Promise<RecordRow>;
   onExport: (report: ReportKind, stepUpCode: string, from?: string, to?: string, filters?: ReportFilters, format?: ReportFormat, action?: "export" | "share" | "preview") => void;
 }) {
@@ -2750,6 +2958,7 @@ function ReportsSheet({ calendar, language, devanagariDigits, palette, online, c
   const [rangePreset, setRangePreset] = useState("Custom");
   const [previewBusy, setPreviewBusy] = useState(false);
   const [previewData, setPreviewData] = useState<RecordRow | null>(null);
+  const previewRequest = useRef(0);
   const [previewError, setPreviewError] = useState("");
   const [previewSearch, setPreviewSearch] = useState("");
   const [reportQuery, setReportQuery] = useState("");
@@ -2764,6 +2973,11 @@ function ReportsSheet({ calendar, language, devanagariDigits, palette, online, c
   const [favorites, setFavorites] = useState<ReportKind[]>([]);
   const [recent, setRecent] = useState<ReportKind[]>([]);
   const [fiscalPeriod, setFiscalPeriod] = useState<"current" | "previous">("current");
+  const [fiscalSessionId, setFiscalSessionId] = useState("");
+  const [voucherTypeFilter, setVoucherTypeFilter] = useState("");
+  const [voucherStatusFilter, setVoucherStatusFilter] = useState("");
+  const [bankSortBy, setBankSortBy] = useState<"" | "narration" | "entry" | "voucher">("");
+  const [bankSortDirection, setBankSortDirection] = useState<"asc" | "desc">("asc");
   const [collapsedSections, setCollapsedSections] = useState<Record<string, boolean>>({});
 
   useEffect(() => {
@@ -2785,20 +2999,23 @@ function ReportsSheet({ calendar, language, devanagariDigits, palette, online, c
   };
 
   const selectReport = (kind: ReportKind) => {
+    ++previewRequest.current;
     setReport(kind);
+    setPreviewBusy(false);
     setPreviewData(null);
     setPreviewError("");
     setReportQuery("");
     setAppliedSearch("");
     setPreviewSearch("");
     setFrom("");
-    setTo(["party-aging", "customer-outstanding", "supplier-outstanding", "balance-sheet"].includes(kind) ? reportToday() : "");
-    setRangePreset("Custom");
+    setTo(["party-aging", "customer-outstanding", "supplier-outstanding"].includes(kind) ? reportToday() : "");
+    setRangePreset(kind === "trading-account" || kind === "bank-book" ? "This fiscal year" : "Custom");
     setPartyId("");
     setAccountId("");
     setItemId("");
     setWarehouseId("");
     setFiscalPeriod("current");
+    setFiscalSessionId(""); setVoucherTypeFilter(""); setVoucherStatusFilter(""); setBankSortBy(""); setBankSortDirection("asc");
     setCollapsedSections({});
     const nextRecent = [kind, ...recent.filter((entry) => entry !== kind)].slice(0, 8);
     saveShortcuts(favorites, nextRecent);
@@ -2812,7 +3029,10 @@ function ReportsSheet({ calendar, language, devanagariDigits, palette, online, c
   useEffect(() => { if (initialReport) selectReport(initialReport); }, [initialReport]);
   useEffect(() => { if (initialPartyId) { setReport("ledger"); setPartyId(initialPartyId); } }, [initialPartyId]);
   const currencyCode = previewData?.metadata?.currency || previewData?.currency || "NPR";
-  const serverSearch = report === "day-book" || report === "general-ledger" || report === "cash-book" || report === "bank-book";
+  const voucherRegisterReports = ["receipt-register", "payment-register", "contra-register", "journal-register", "reversal-register", "voided-vouchers", "unposted-vouchers"];
+  const serverSearch = report === "day-book" || voucherRegisterReports.includes(report) || report === "general-ledger" || report === "cash-book" || report === "bank-book";
+  const bankAccountOptions: RecordRow[] = report === "bank-book" && Array.isArray(previewData?.bankAccounts)
+    ? previewData.bankAccounts : accounts.filter((account) => account.controlPurpose === "bank");
   const previewRows = useMemo<Array<{
     section: string; name: string; value: string; recordId?: string; reversalOfId?: string; reversalId?: string;
   }>>(() => {
@@ -2845,21 +3065,25 @@ function ReportsSheet({ calendar, language, devanagariDigits, palette, online, c
     }));
     if (report === "trading-account") {
       const labels = {
-        grossSales: "Gross sales", salesReturns: "Sales returns", salesAdjustments: "Sales adjustments",
+        grossSales: "Gross sales", salesReturns: "Less: Sales returns",
+        salesAdjustments: "Less: Sales discounts and adjustments",
         netSales: "Net sales", costOfSales: "Cost of sales", grossProfit: "Gross profit", grossMarginPercent: "Gross margin"
       } as const;
       const periods = [{ section: "Current period", data: previewData }];
       if (previewData.comparison) periods.push({ section: "Comparison period", data: previewData.comparison });
+      const detailRows = (rows: RecordRow[] = [], period = "Current period") => rows.map((row) => ({
+        section: `${period} · ${labels[row.group as keyof typeof labels] || "Trading activity"}`,
+        name: `${row.accountCode} ${row.name}`,
+        value: reportAmount(row.amount, currencyCode)
+      }));
       return [
         ...periods.flatMap(({ section, data }) => Object.entries(labels).map(([key, name]) => ({
           section, name, value: key === "grossMarginPercent"
             ? data.totals[key] === null ? "—" : `${data.totals[key]}%`
             : reportAmount(data.totals[key], currencyCode)
         }))),
-        ...(previewData.rows || []).map((row: RecordRow) => ({
-          section: labels[row.group as keyof typeof labels] || "Trading activity",
-          name: `${row.accountCode} ${row.name}`, value: reportAmount(row.amount, currencyCode)
-        }))
+        ...detailRows(previewData.rows),
+        ...detailRows(previewData.comparison?.rows, "Comparative period")
       ];
     }
     if (report === "trial-balance") return (previewData.rows || []).map((row: RecordRow) => {
@@ -2902,9 +3126,11 @@ function ReportsSheet({ calendar, language, devanagariDigits, palette, online, c
         ])
       ];
     });
-    if (report === "day-book") return [
-      { section: "Day Book totals", name: "Debit", value: reportAmount(previewData.totals?.debit, currencyCode) },
-      { section: "Day Book totals", name: "Credit", value: reportAmount(previewData.totals?.credit, currencyCode) },
+    if (report === "day-book" || voucherRegisterReports.includes(report)) return [
+      ...(previewData.totals ? [
+        { section: reportTitle(report), name: "Debit", value: reportAmount(previewData.totals.debit, currencyCode) },
+        { section: reportTitle(report), name: "Credit", value: reportAmount(previewData.totals.credit, currencyCode) }
+      ] : []),
       ...(previewData.rows || []).map((row: RecordRow) => ({
         section: `${row.accountingDate || ""} · ${row.voucherType || "Voucher"} · ${row.status || ""}`.trim(),
         name: `${row.voucherNumber || "Voucher"}${row.partyName ? ` · ${row.partyName}` : ""}`,
@@ -2914,6 +3140,16 @@ function ReportsSheet({ calendar, language, devanagariDigits, palette, online, c
     ];
     if (report === "general-ledger" || report === "cash-book" || report === "bank-book") {
       const reportTitle = report === "general-ledger" ? "General Ledger" : report === "cash-book" ? "Cash Book" : "Bank Book";
+      if (report === "bank-book" && Array.isArray(previewData.accountSummaries)) return previewData.accountSummaries.flatMap((account: RecordRow) => [
+        { section: `${account.code} · ${account.name}`, name: `Opening · ${reportAmount(account.openingBalance, currencyCode)}`, value: `Debit ${reportAmount(account.debit, currencyCode)} · Credit ${reportAmount(account.credit, currencyCode)}` },
+        ...(previewData.rows || []).filter((row: RecordRow) => row.account?.id === account.id).map((row: RecordRow) => ({
+          section: `${account.code} · ${account.name}`,
+          name: `${row.source?.accountingDate || ""} · ${row.source?.voucherNumber || "Voucher"}${row.party?.name ? ` · ${row.party.name}` : ""}`,
+          value: `D ${reportAmount(row.debit, currencyCode)} · C ${reportAmount(row.credit, currencyCode)} · Balance ${reportAmount(row.runningBalance, currencyCode)}`,
+          recordId: row.source?.id, reversalOfId: row.source?.reversalOfVoucherId, reversalId: row.source?.reversalVoucherId
+        })),
+        { section: `${account.code} · ${account.name}`, name: `Closing · ${reportAmount(account.closingBalance, currencyCode)}`, value: "" }
+      ]);
       return [
         { section: reportTitle, name: "Opening balance", value: reportAmount(previewData.totals?.openingBalance, currencyCode) },
         { section: reportTitle, name: "Debit", value: reportAmount(previewData.totals?.debit, currencyCode) },
@@ -2970,7 +3206,7 @@ function ReportsSheet({ calendar, language, devanagariDigits, palette, online, c
   const reportOptions = reportDefinitions;
   const categoryOptions: Array<"All" | "Favorites" | "Recent" | ReportCategory> = [
     "All", "Favorites", "Recent", "Financial statements", "Accounting books",
-    "Transaction registers", "Party reports", "Inventory reports", "Tax reports", "Additional reports"
+    "Sales reports", "Purchase reports", "Voucher registers", "Transaction registers", "Party reports", "Inventory reports", "Tax reports", "Additional reports"
   ];
   const visibleReportOptions = reportOptions.filter((option) =>
     (categoryFilter === "All" || (categoryFilter === "Favorites" ? favorites.includes(option.key)
@@ -2984,7 +3220,7 @@ function ReportsSheet({ calendar, language, devanagariDigits, palette, online, c
   const canPreviewSelected = !inventoryReport || canViewInventory;
   const exportFormats = supportedReportFormats(report, calendar);
   const canExportSelected = canExport && exportFormats.length > 0;
-  const canChooseParty = ["ledger", "general-ledger", "cash-book", "bank-book", "sales-register", "sales-return-register", "purchase-register", "purchase-return-register"].includes(report);
+  const canChooseParty = ["ledger", "general-ledger", "cash-book", "bank-book", "sales-register", "sales-return-register", "purchase-register", "purchase-return-register", ...voucherRegisterReports].includes(report);
   const canChooseAccount = ["ledger", "general-ledger", "cash-book", "bank-book"].includes(report);
   const canChooseItem = ["stock-summary", "stock-ledger"].includes(report);
   const canChooseStockScope = ["stock-summary", "stock-ledger", "stock-valuation"].includes(report);
@@ -3025,10 +3261,10 @@ function ReportsSheet({ calendar, language, devanagariDigits, palette, online, c
           { label: "Matched credit", value: reportAmount(previewData.matchedTotals.credit, currencyCode) }
         );
       }
-    } else if (report === "day-book") {
-      summaryCards.push(
-        { label: "Debit", value: reportAmount(previewData.totals?.debit, currencyCode) },
-        { label: "Credit", value: reportAmount(previewData.totals?.credit, currencyCode) }
+    } else if (report === "day-book" || voucherRegisterReports.includes(report)) {
+      if (previewData.totals) summaryCards.push(
+        { label: "Debit", value: reportAmount(previewData.totals.debit, currencyCode) },
+        { label: "Credit", value: reportAmount(previewData.totals.credit, currencyCode) }
       );
     } else if (report === "sales-register" || report === "sales-return-register") {
       for (const currencyTotals of previewData.totalsByCurrency || []) {
@@ -3085,7 +3321,10 @@ function ReportsSheet({ calendar, language, devanagariDigits, palette, online, c
     else if (preset === "This month") start = new Date(today.getFullYear(), today.getMonth(), 1);
     else if (preset === "Last month") { start = new Date(today.getFullYear(), today.getMonth() - 1, 1); end = new Date(today.getFullYear(), today.getMonth(), 0); }
     else if (preset === "This quarter") start = new Date(today.getFullYear(), Math.floor(today.getMonth() / 3) * 3, 1);
-    else if (preset === "This fiscal year") { setFrom(""); setTo(""); return; }
+    else if (preset === "This fiscal year") {
+      if (report === "trading-account") setFiscalPeriod("current");
+      setFrom(""); setTo(""); return;
+    }
     setFrom(dateString(start)); setTo(dateString(end));
   };
   const submit = (format: ReportFormat, action: "export" | "share" | "preview" = "export") => {
@@ -3099,6 +3338,10 @@ function ReportsSheet({ calendar, language, devanagariDigits, palette, online, c
       setValidationError("Enter dates in YYYY-MM-DD format.");
       return;
     }
+    if (report === "trading-account" && rangePreset === "Custom" && !from && !to) {
+      setValidationError("Enter at least one date for the custom period.");
+      return;
+    }
     if (from && to && from > to) {
       setValidationError("The start date must be before the end date.");
       return;
@@ -3107,24 +3350,63 @@ function ReportsSheet({ calendar, language, devanagariDigits, palette, online, c
     if (report === "ledger" && !partyId && !accountId) { setValidationError("Choose a party or account for the ledger."); return; }
     onExport(report, stepUpCode, pointInTimeReport ? undefined : from || undefined, to || undefined, {
       partyId: partyId || undefined, accountId: accountId || undefined, itemId: itemId || undefined,
-      warehouseId: warehouseId || undefined, fiscalPeriod,
+      warehouseId: warehouseId || undefined, fiscalPeriod, fiscalSessionId: fiscalSessionId || undefined, voucherType: voucherTypeFilter || undefined,
+      status: voucherStatusFilter || undefined,
+      sortBy: bankSortBy || undefined, sortDirection: bankSortBy ? bankSortDirection : undefined,
       q: serverSearch ? (previewData ? appliedSearch : reportQuery.trim()) || undefined : undefined
     }, format, action);
   };
-  const showPreview = async (page = 1, search = reportQuery.trim()) => {
-    setValidationError(""); setPreviewError(""); setPreviewBusy(true); setPreviewData(null); setPreviewLimit(20);
-    if (report === "ledger" && !partyId && !accountId) { setValidationError("Choose a party or account for the ledger."); setPreviewBusy(false); return; }
-    try { setPreviewData(await onPreview(report, pointInTimeReport ? undefined : from || undefined, to || undefined, {
-      partyId: partyId || undefined, accountId: accountId || undefined, itemId: itemId || undefined,
-      warehouseId: warehouseId || undefined, fiscalPeriod, page, pageSize: 50,
-      q: serverSearch ? search || undefined : undefined
-    }));
-      setAppliedSearch(search);
+  const showPreview = async (page = 1, search = reportQuery.trim(), signal?: AbortSignal) => {
+    const request = ++previewRequest.current;
+    if (!signal) {
+      setValidationError(""); setPreviewError(""); setPreviewBusy(true); setPreviewData(null); setPreviewLimit(20);
     }
-    catch (previewFailure) { setPreviewError(apiMessage(previewFailure)); }
-    finally { setPreviewBusy(false); }
+    if (report === "trading-account" && rangePreset === "Custom" && !from && !to) {
+      setValidationError("Enter at least one date for the custom period.");
+      setPreviewBusy(false);
+      return false;
+    }
+    if (report === "ledger" && !partyId && !accountId) { setValidationError("Choose a party or account for the ledger."); setPreviewBusy(false); return false; }
+    try {
+      const data = await onPreview(report, pointInTimeReport ? undefined : from || undefined, to || undefined, {
+        partyId: partyId || undefined, accountId: accountId || undefined, itemId: itemId || undefined,
+        warehouseId: warehouseId || undefined, fiscalPeriod, fiscalSessionId: fiscalSessionId || undefined, voucherType: voucherTypeFilter || undefined,
+        status: voucherStatusFilter || undefined,
+        sortBy: bankSortBy || undefined, sortDirection: bankSortBy ? bankSortDirection : undefined, page, pageSize: 50,
+        q: serverSearch ? search || undefined : undefined
+      });
+      if (signal?.aborted || request !== previewRequest.current) return false;
+      setPreviewData(data);
+      setAppliedSearch(search);
+      return true;
+    } catch (previewFailure) {
+      if (!signal && request === previewRequest.current) setPreviewError(apiMessage(previewFailure));
+      return false;
+    } finally {
+      if (request === previewRequest.current) setPreviewBusy(false);
+    }
   };
-  return <Modal transparent visible animationType="slide" onRequestClose={onClose}>
+  const livePreview = useRef(showPreview);
+  useEffect(() => { livePreview.current = showPreview; });
+  const watchPreview = report === "balance-sheet" && visible && online && Boolean(previewData);
+  useEffect(() => {
+    if (!watchPreview) return;
+    let controller: AbortController | undefined;
+    const update = (state: typeof AppState.currentState) => {
+      controller?.abort();
+      if (state !== "active") return;
+      const { signal } = controller = new AbortController();
+      void watchBalanceSheet(
+        (since, requestSignal) => api<{ revision: string }>(`/reports/balance-sheet/updates${since === undefined ? "" : `?since=${encodeURIComponent(since)}`}`, { signal: requestSignal }, token),
+        () => livePreview.current(1, "", signal),
+        signal
+      );
+    };
+    update(AppState.currentState);
+    const subscription = AppState.addEventListener("change", update);
+    return () => { subscription.remove(); controller?.abort(); };
+  }, [token, watchPreview]);
+  return <Modal transparent visible={visible} animationType="slide" onRequestClose={onClose}>
     <View style={s.formModal}><View style={s.detailsSheet}><View style={s.sheetHandle} />
       <View style={s.sheetHeading}><View><Text style={s.sheetTitle}>Reports</Text><Text style={s.sheetSubtitle}>Browse, preview and export company reports</Text></View><Pressable onPress={onClose} style={s.closeButton}><Ionicons name="close" size={19} color={C.muted} /></Pressable></View>
       <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
@@ -3154,12 +3436,19 @@ function ReportsSheet({ calendar, language, devanagariDigits, palette, online, c
             {parties.map((party) => <Pressable key={party.id} onPress={() => setPartyId(party.id)} style={[s.choiceChip, partyId === party.id && s.choiceChipActive]}><Text style={[s.choiceText, partyId === party.id && s.choiceTextActive]}>{party.name}</Text></Pressable>)}
           </ScrollView>
         </View>}
+        {voucherRegisterReports.includes(report) && <View style={{ marginTop: 12 }}>
+          <Text style={s.fieldLabel}>STATUS FILTER</Text>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.choiceRail}>
+            {[{ value: "", label: "All statuses" }, ...(report === "unposted-vouchers" ? [{ value: "draft", label: "Draft" }, { value: "pending_post", label: "Pending post" }] : report === "voided-vouchers" ? [{ value: "void", label: "Voided" }] : [{ value: "posted", label: "Posted" }, { value: "void", label: "Voided" }])].map((item) => <Pressable key={item.value || "all-statuses"} onPress={() => setVoucherStatusFilter(item.value)} style={[s.choiceChip, voucherStatusFilter === item.value && s.choiceChipActive]}><Text style={[s.choiceText, voucherStatusFilter === item.value && s.choiceTextActive]}>{item.label}</Text></Pressable>)}
+          </ScrollView>
+        </View>}
         {canChooseAccount && <View style={{ marginTop: 12 }}>
           <Text style={s.fieldLabel}>ACCOUNT FILTER</Text>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.choiceRail}>
-            <Pressable onPress={() => setAccountId("")} style={[s.choiceChip, !accountId && s.choiceChipActive]}><Text style={[s.choiceText, !accountId && s.choiceTextActive]}>All accounts</Text></Pressable>
-            {accounts.map((account) => <Pressable key={account.id} onPress={() => setAccountId(account.id)} style={[s.choiceChip, accountId === account.id && s.choiceChipActive]}><Text style={[s.choiceText, accountId === account.id && s.choiceTextActive]}>{account.code ? `${account.code} ` : ""}{account.name}</Text></Pressable>)}
+            <Pressable onPress={() => setAccountId("")} style={[s.choiceChip, !accountId && s.choiceChipActive]}><Text style={[s.choiceText, !accountId && s.choiceTextActive]}>{report === "bank-book" ? "All bank accounts" : "All accounts"}</Text></Pressable>
+            {(report === "bank-book" ? bankAccountOptions : accounts).map((account) => <Pressable key={account.id} onPress={() => setAccountId(account.id)} style={[s.choiceChip, accountId === account.id && s.choiceChipActive]}><Text style={[s.choiceText, accountId === account.id && s.choiceTextActive]}>{account.code ? `${account.code} ` : ""}{account.name}</Text></Pressable>)}
           </ScrollView>
+           {report === "bank-book" && <View style={[s.saleLineCard, { marginTop: 12 }]}><Text style={s.fieldLabel}>VOUCHER TYPE</Text><ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.choiceRail}><Pressable onPress={() => setVoucherTypeFilter("")} style={[s.choiceChip, !voucherTypeFilter && s.choiceChipActive]}><Text style={[s.choiceText, !voucherTypeFilter && s.choiceTextActive]}>All types</Text></Pressable>{["receipt", "payment", "contra", "journal", "opening", "reversal"].map((type) => <Pressable key={type} onPress={() => setVoucherTypeFilter(type)} style={[s.choiceChip, voucherTypeFilter === type && s.choiceChipActive]}><Text style={[s.choiceText, voucherTypeFilter === type && s.choiceTextActive]}>{type.replace(/_/g, " ")}</Text></Pressable>)}</ScrollView><Text style={[s.fieldLabel, { marginTop: 10 }]}>SORT BY</Text><View style={s.choiceRail}>{(["", "narration", "entry", "voucher"] as const).map((sort) => <Pressable key={sort || "date"} onPress={() => setBankSortBy(sort)} style={[s.choiceChip, bankSortBy === sort && s.choiceChipActive]}><Text style={[s.choiceText, bankSortBy === sort && s.choiceTextActive]}>{sort ? ({ narration: "Narration", entry: "Entry number", voucher: "Voucher number" } as const)[sort] : "Date"}</Text></Pressable>)}<Pressable onPress={() => setBankSortDirection((value) => value === "asc" ? "desc" : "asc")} style={s.choiceChip}><Text style={s.choiceText}>{bankSortDirection === "asc" ? "Ascending" : "Descending"}</Text></Pressable></View></View>}
         </View>}
         {canChooseStockScope && <View style={{ marginTop: 12 }}>
           {canChooseItem && <><Text style={s.fieldLabel}>ITEM FILTER</Text>
@@ -3175,13 +3464,13 @@ function ReportsSheet({ calendar, language, devanagariDigits, palette, online, c
         </View>}
         {pointInTimeReport ? <View style={{ marginTop: 17 }}>
           <Text style={s.formSection}>AS OF DATE</Text>
-          <CalendarDatePicker value={to || localIsoDate()} calendar={calendar} language={language} devanagariDigits={devanagariDigits} palette={palette} label="As of date" onChange={(value) => { setTo(value); setPreviewData(null); }} />
+          <CalendarDatePicker value={to || previewData?.asOf?.slice(0, 10) || localIsoDate()} calendar={calendar} language={language} devanagariDigits={devanagariDigits} palette={palette} label="As of date" onChange={(value) => { ++previewRequest.current; setPreviewBusy(false); setTo(value); setPreviewData(null); }} />
         </View> : report !== "stock-valuation" && <>
           <Text style={[s.formSection, { marginTop: 17 }]}>DATE RANGE · OPTIONAL</Text>
           {(report === "trading-account" || report === "profit-loss") && <View>
             <Text style={s.fieldLabel}>FISCAL YEAR</Text>
             <View style={s.choiceRail}>
-              {(["current", "previous"] as const).map((period) => <Pressable key={period} accessibilityRole="button" accessibilityState={{ selected: fiscalPeriod === period }} onPress={() => { setFiscalPeriod(period); setFrom(""); setTo(""); setPreviewData(null); }} style={[s.choiceChip, fiscalPeriod === period && s.choiceChipActive]}>
+              {(["current", "previous"] as const).map((period) => <Pressable key={period} accessibilityRole="button" accessibilityState={{ selected: fiscalPeriod === period }} onPress={() => { setFiscalPeriod(period); setFrom(""); setTo(""); setRangePreset(period === "current" ? "This fiscal year" : "Previous fiscal year"); setPreviewData(null); }} style={[s.choiceChip, fiscalPeriod === period && s.choiceChipActive]}>
                 <Text style={[s.choiceText, fiscalPeriod === period && s.choiceTextActive]}>{period === "current" ? "Current year" : "Previous year"}</Text>
               </Pressable>)}
             </View>
@@ -3191,6 +3480,7 @@ function ReportsSheet({ calendar, language, devanagariDigits, palette, online, c
             <View style={{ flex: 1 }}><CalendarDatePicker value={from} calendar={calendar} language={language} devanagariDigits={devanagariDigits} palette={palette} label="From" onChange={(value) => { setFrom(value); setRangePreset("Custom"); setPreviewData(null); }} /></View>
             <View style={{ flex: 1 }}><CalendarDatePicker value={to} calendar={calendar} language={language} devanagariDigits={devanagariDigits} palette={palette} label="To" onChange={(value) => { setTo(value); setRangePreset("Custom"); setPreviewData(null); }} /></View>
           </View>
+           {report === "bank-book" && (previewData?.fiscalSessions?.length ?? 0) > 0 && <View style={{ marginTop: 10 }}><Text style={s.fieldLabel}>FISCAL YEAR</Text><ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.choiceRail}><Pressable onPress={() => { setFiscalSessionId(""); setFrom(""); setTo(""); setPreviewData(null); }} style={[s.choiceChip, !fiscalSessionId && s.choiceChipActive]}><Text style={[s.choiceText, !fiscalSessionId && s.choiceTextActive]}>Current fiscal year</Text></Pressable>{previewData?.fiscalSessions?.map((session: RecordRow) => <Pressable key={session.id} onPress={() => { setFiscalSessionId(session.id); setFrom(""); setTo(""); setPreviewData(null); }} style={[s.choiceChip, fiscalSessionId === session.id && s.choiceChipActive]}><Text style={[s.choiceText, fiscalSessionId === session.id && s.choiceTextActive]}>{session.name}</Text></Pressable>)}</ScrollView></View>}
         </>}
         <View style={s.offlineNotice}><Ionicons name="document-text-outline" size={17} color={C.blue} /><View style={{ flex: 1 }}><Text style={s.offlineNoticeTitle}>Server report data</Text><Text style={s.offlineNoticeText}>Preview and supported exports use current results from your company APIs.</Text></View></View>
         {inventoryReport && !canViewInventory && <Text style={[s.errorText, { marginTop: 8 }]}>Inventory reports require masters.read permission.</Text>}
@@ -3201,9 +3491,35 @@ function ReportsSheet({ calendar, language, devanagariDigits, palette, online, c
         {!!previewError && <View style={{ marginTop: 8 }}><Text style={s.errorText}>{previewError}</Text><Pressable accessibilityRole="button" onPress={() => void showPreview()} style={s.refreshLink}><Ionicons name="refresh-outline" size={16} color={C.blue} /><Text style={s.refreshLinkText}>Retry preview</Text></Pressable></View>}
         {previewData && <View style={{ marginTop: 14 }}>
           {report === "stock-valuation" && previewData.meta?.valuationSource === "disabled" && <Text style={[s.activitySubtitle, { color: C.amber }]}>Inventory tracking is disabled by company settings; the server returned no valuation rows.</Text>}
-          {pointInTimeReport && (previewData.asOf || previewData.metadata?.asOf) && <Text style={s.activitySubtitle}>As of {String(previewData.asOf || previewData.metadata.asOf).slice(0, 10)} · server-reported balances</Text>}
+          {report !== "balance-sheet" && pointInTimeReport && (previewData.asOf || previewData.metadata?.asOf) && <Text style={s.activitySubtitle}>As of {String(previewData.asOf || previewData.metadata.asOf).slice(0, 10)} · server-reported balances</Text>}
+          {report === "bank-book" && <View style={{ alignItems: "center", gap: 3, marginBottom: 12 }}><Text accessibilityRole="header" style={[s.sheetTitle, { textAlign: "center" }]}>{previewData.metadata?.companyName || previewData.companyName || "Company"}</Text><Text style={[s.activityTitle, { textAlign: "center" }]}>Bank Book</Text><Text style={[s.activitySubtitle, { textAlign: "center" }]}>{previewData.metadata?.from ? formatStatementAsOf(previewData.metadata.from, language, calendar === "BS" ? NepaliDate.fromAD : undefined, devanagariDigits) : "Open"} – {previewData.metadata?.to ? formatStatementAsOf(previewData.metadata.to, language, calendar === "BS" ? NepaliDate.fromAD : undefined, devanagariDigits) : "Current"} · Amounts in {currencyCode === "NPR" ? "रु." : currencyCode === "INR" ? "₹" : currencyCode === "USD" ? "$" : currencyCode}</Text></View>}
+          {report === "trading-account" && <View style={{ alignItems: "center", gap: 3, marginBottom: 12 }}>
+            <Text accessibilityRole="header" style={[s.sheetTitle, { textAlign: "center" }]}>Trading Account</Text>
+            <Text style={[s.activityTitle, { textAlign: "center" }]}>{previewData.companyName || "Lekhaly"}</Text>
+            {!!previewData.period && <Text style={[s.activitySubtitle, { textAlign: "center" }]}>
+              {previewData.period.from ? formatStatementAsOf(
+                previewData.period.from, language, calendar === "BS" ? NepaliDate.fromAD : undefined, devanagariDigits
+              ) : "Start"} – {previewData.period.to ? formatStatementAsOf(
+                previewData.period.to, language, calendar === "BS" ? NepaliDate.fromAD : undefined, devanagariDigits
+              ) : "End"}
+            </Text>}
+            <Text style={[s.activitySubtitle, { textAlign: "center" }]}>
+              Reporting framework · {previewData.reportingFramework || "Not configured"} · Amounts in {currencyCode}
+            </Text>
+            <Text style={[s.activitySubtitle, { textAlign: "center" }]}>
+              Management schedule from posted ledgers; not a standalone NFRS financial statement.
+            </Text>
+          </View>}
           {report === "balance-sheet" && previewData.totals && <View>
-            <Text style={s.activitySubtitle}>As of {String(previewData.asOf).slice(0, 10)}</Text>
+            <View style={{ alignItems: "center", gap: 3, marginBottom: 12 }}>
+              <Text accessibilityRole="header" style={[s.sheetTitle, { textAlign: "center" }]}>{language === "ne" ? "वासलात" : "Balance Sheet"}</Text>
+              <Text style={[s.activityTitle, { textAlign: "center" }]}>{previewData.company?.name}</Text>
+              {!!previewData.asOf && <Text style={[s.activitySubtitle, { textAlign: "center" }]}>{formatStatementAsOf(
+                previewData.asOf, language, calendar === "BS" ? NepaliDate.fromAD : undefined, devanagariDigits
+              )}</Text>}
+            </View>
+            <BalanceSheetClassificationNotice data={previewData} onChartOfAccounts={onChartOfAccounts} />
+            <UnpostedVouchersNotice integrity={previewData.integrity} onOpenVoucher={onOpenVoucher} />
             <Text style={s.activitySubtitle}>Assets {money(previewData.totals.assets)} · Liabilities {money(previewData.totals.liabilities)} · Equity including profit {money(previewData.totals.equityIncludingProfit)}</Text>
             <Text style={s.activitySubtitle}>Balance difference {money(previewData.totals.balanceDifference)} · {previewData.totals.balanced ? "Balanced" : "Out of balance"}</Text>
           </View>}
@@ -5123,6 +5439,13 @@ function reportTitle(report: ReportKind) {
   if (report === "cash-book") return "Cash Book";
   if (report === "bank-book") return "Bank Book";
   if (report === "day-book") return "Day Book";
+  if (report === "receipt-register") return "Receipt Register";
+  if (report === "payment-register") return "Payment Register";
+  if (report === "contra-register") return "Contra Register";
+  if (report === "journal-register") return "Journal Register";
+  if (report === "reversal-register") return "Reversal Register";
+  if (report === "voided-vouchers") return "Voided Vouchers";
+  if (report === "unposted-vouchers") return "Unposted Vouchers";
   if (report === "sales-register") return "Sales Register";
   if (report === "purchase-register") return "Purchase Register";
   if (report === "sales-return-register") return "Sales Return Register";

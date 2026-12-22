@@ -1,14 +1,14 @@
 {
   "parent": "F32",
-  "branch": "codex/core-reporting-continuation",
-  "checkpoint": "2026-12-18",
+  "branch": "codex/transaction-register-finalization",
+  "checkpoint": "2026-12-22",
   "status": "IN_PROGRESS",
   "continuation": {
     "baseline": "d2edb39c",
     "baselineVerification": "264/264 API, 22/22 PostgreSQL reporting and 26/26 posting and settlement tests",
     "database": "All 74 migrations, Prisma validation and client generation passed using the disposable local test database.",
     "ledgerBooks": "Server search, separate matching ledger movements and bounded multipage PDF are implemented in the continuation. See BACKEND_VERIFICATION.md for current evidence.",
-    "transactionRegisters": "Sales Register and Sales Return Register backend work is in progress. Purchase counterparts and client wiring remain open."
+    "transactionRegisters": "Sales, Purchase, Returns and Day Book endpoints are reused. Generic authorized voucher-register exports now support Receipt, Payment, Contra, Journal, Reversal, Voided and Unposted registers; unposted totals are null. API build and disposable integration verification are pending."
   },
   "tasks": {
     "B00.01": {
@@ -214,7 +214,7 @@
     "B02.06": {
       "description": "Bank Book",
       "status": "IMPLEMENTED_UNVERIFIED",
-      "evidence": "Published Revision 1 and 2 contracts. Test coverage per view in verification matrix."
+      "evidence": "Returns configured bank accounts, fiscal sessions, per-account period totals and independent running balances; supports voucher-type filtering and full-result export. Added guarded PostgreSQL acceptance coverage, not run because no disposable DB opt-in/URL was configured."
     },
     "B02.07": {
       "description": "Journal Register",

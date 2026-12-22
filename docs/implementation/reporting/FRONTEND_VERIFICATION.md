@@ -118,6 +118,15 @@ Implementation commit: `63777979`.
 - NOT_RUN - Desktop production build
 - PASS - Web Cash Flow browser regression, 1/1 with mocked API. Verified the challenge, invalid-code recovery, normal session preservation, applied date filters and CSV download.
 - NOT_RUN - Live PostgreSQL API acceptance
+
+## 2026-12-22 transaction register finalization
+
+- PASS - Web TypeScript, `pnpm exec tsc --noEmit -p apps/web/tsconfig.json`.
+- PASS - Desktop TypeScript, `pnpm exec tsc --noEmit -p apps/desktop/tsconfig.json`.
+- PASS - Mobile TypeScript and reporting contract assertions (27 report definitions, including seven voucher-register routes and exports).
+- PASS - Focused Web mocked browser test for the Unposted Voucher Register (1/1): read-only voucher link, status context, and no posted debit/credit summary.
+- FAIL - Existing Reports Center search/favorites browser test did not navigate to Dashboard after clicking its menu item. This is independent of the new register route and remains open.
+- NOT RUN - Authenticated live API and native Mobile acceptance.
 ## 2026-12-18 continuation
 
 - Ledger book and Day Book search now submits to the report API on Web and Desktop. Exports reuse the applied search, while Mobile reuses it for pagination and server PDF. Voucher reversal links are available in the report views.

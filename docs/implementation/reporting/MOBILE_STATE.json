@@ -1,10 +1,10 @@
 {
-  "branch": "codex/reporting-final-integration",
+  "branch": "codex/transaction-register-finalization",
   "base_commit": "d2edb39cdd6d718e1a849b7716fd6af02c255c2a",
   "current_status": "IMPLEMENTATION_IN_PROGRESS",
   "ownership": "apps/mobile and Mobile-specific reporting documentation only",
-  "required_reports": 20,
-  "cataloged_reports": 20,
+  "required_reports": 27,
+  "cataloged_reports": 27,
   "implementation": {
     "report_center": "implemented",
     "ad_bs_request_mapping": "implemented",
@@ -19,7 +19,7 @@
   },
   "verification": {
     "mobile_typecheck": "passed",
-    "reporting_contract_check": "passed: 20-route and AD/BS/export assertions",
+    "reporting_contract_check": "passed: 27 reports, seven voucher-register routes, party filter mapping, AD/BS and export assertions",
     "automated_test_suite": "focused helper check only",
     "android_runtime": "blocked: NDK 27.1.12297006 undefined C++ runtime symbols for arm64-v8a and x86_64",
     "ios_runtime": "blocked: Windows host"
@@ -27,7 +27,7 @@
   "documented_commit": "cf2280ec",
   "last_implemented_source_commit": "57b0a4c2",
   "uncommitted_finalization_changes": false,
-  "last_mobile_source_update": "outstanding routes and stock valuation filter corrected",
+  "last_mobile_source_update": "Bank Book now supports bank and voucher-type filters, API fiscal-year selection, grouped per-account balances and independent running balances; Mobile typecheck and reporting contract checks passed",
   "latest_mobile_source_update": "stock-summary BS export hidden until parity is verified; report titles, stock summaries and refresh added",
   "individual_report_acceptance": {
     "trading-account": "IMPLEMENTED_UNVERIFIED",
@@ -39,6 +39,13 @@
     "cash-book": "IMPLEMENTED_UNVERIFIED",
     "bank-book": "IMPLEMENTED_UNVERIFIED",
     "day-book": "IMPLEMENTED_UNVERIFIED",
+    "receipt-register": "IMPLEMENTED_UNVERIFIED",
+    "payment-register": "IMPLEMENTED_UNVERIFIED",
+    "contra-register": "IMPLEMENTED_UNVERIFIED",
+    "journal-register": "IMPLEMENTED_UNVERIFIED",
+    "reversal-register": "IMPLEMENTED_UNVERIFIED",
+    "voided-vouchers": "IMPLEMENTED_UNVERIFIED",
+    "unposted-vouchers": "IMPLEMENTED_UNVERIFIED",
     "sales-register": "IMPLEMENTED_UNVERIFIED",
     "purchase-register": "IMPLEMENTED_UNVERIFIED",
     "sales-return-register": "IMPLEMENTED_UNVERIFIED",

@@ -20,13 +20,19 @@ export const StatementIdSchema = z.uuid();
 export const ReportSearchSchema = z.string().trim().max(200).optional();
 const VoucherReportFiltersSchema = ReportingPeriodSchema.extend({
   partyId: z.uuid().optional(),
+  status: z.enum(["draft", "pending_post", "posted", "void"]).optional(),
   q: ReportSearchSchema
 });
 const LedgerReportFiltersSchema = VoucherReportFiltersSchema.extend({ accountId: z.uuid().optional() });
+const LedgerBookFiltersSchema = LedgerReportFiltersSchema.extend({
+  voucherType: z.enum(["sales_invoice", "sales_return", "purchase", "purchase_return", "receipt", "payment", "journal", "opening", "reversal", "contra"]).optional(),
+  sortBy: z.enum(["narration", "entry", "voucher"]).optional(),
+  sortDirection: z.enum(["asc", "desc"]).optional()
+});
 
 export const LedgerBookSchema = z.enum(["general", "account", "cash", "bank", "expense"]);
-export const LedgerBookQuerySchema = ReportPageSchema.extend(LedgerReportFiltersSchema.shape);
-export const LedgerBookExportSchema = LedgerReportFiltersSchema.extend({
+export const LedgerBookQuerySchema = ReportPageSchema.extend(LedgerBookFiltersSchema.shape);
+export const LedgerBookExportSchema = LedgerBookFiltersSchema.extend({
   format: z.enum(["csv", "xlsx", "pdf"])
 });
 
@@ -39,6 +45,7 @@ export const VoucherRegisterExportSchema = VoucherReportFiltersSchema.extend({
   format: z.enum(["csv", "xlsx", "pdf"])
 });
 export const AccountSummaryQuerySchema = ReportPageSchema.extend({ groupId: z.uuid().optional() });
+export const AccountSummaryExportSchema = ReportingPeriodSchema.extend({ format: z.enum(["csv", "xlsx", "pdf"]) });
 
 export type ReportingPeriodQuery = z.infer<typeof ReportingPeriodSchema>;
 export type ReportPageQuery = z.infer<typeof ReportPageSchema>;
@@ -49,6 +56,7 @@ export type VoucherRegister = z.infer<typeof RegisterSchema>;
 export type VoucherRegisterQuery = z.infer<typeof VoucherRegisterQuerySchema>;
 export type VoucherRegisterExportQuery = z.infer<typeof VoucherRegisterExportSchema>;
 export type AccountSummaryQuery = z.infer<typeof AccountSummaryQuerySchema>;
+export type AccountSummaryExportQuery = z.infer<typeof AccountSummaryExportSchema>;
 
 export const SalesReportSchema = z.enum(["register", "returns", "by-customer", "by-product", "by-category", "monthly", "discounts", "profitability"]);
 export const TransactionRegisterSchema = z.enum(["register", "returns"]);

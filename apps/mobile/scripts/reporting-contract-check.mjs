@@ -9,12 +9,13 @@ import {
 const required = [
   "trading-account", "profit-loss", "balance-sheet", "trial-balance", "cash-flow",
   "general-ledger", "cash-book", "bank-book", "day-book",
+  "receipt-register", "payment-register", "contra-register", "journal-register", "reversal-register", "voided-vouchers", "unposted-vouchers",
   "sales-register", "purchase-register", "sales-return-register", "purchase-return-register",
   "customer-outstanding", "supplier-outstanding", "party-aging",
   "stock-summary", "stock-ledger", "stock-valuation", "vat-summary"
 ];
 
-assert.equal(reportDefinitions.filter((report) => required.includes(report.key)).length, 20);
+assert.equal(reportDefinitions.filter((report) => required.includes(report.key)).length, 27);
 for (const key of required) assert(reportDefinitions.some((report) => report.key === key), `Missing report ${key}`);
 
 const ad = buildReportRequest("profit-loss", "AD", { from: "2026-01-01", to: "2026-01-31" });
@@ -29,10 +30,47 @@ assert(bs.query.toBs);
 assert(!("from" in bs.query));
 assert(!("to" in bs.query));
 
+const currentTrading = buildReportRequest("trading-account", "AD", { fiscalPeriod: "current" });
+assert.equal(currentTrading.query.fiscalPeriod, "current");
+assert.equal(currentTrading.query.compare, "true");
+const customTrading = buildReportRequest("trading-account", "AD", {
+  fiscalPeriod: "current", from: "2026-01-01", to: "2026-01-31"
+});
+assert.equal(customTrading.query.from, "2026-01-01");
+assert.equal(customTrading.query.to, "2026-01-31");
+assert(!("fiscalPeriod" in customTrading.query));
+const customTradingExport = buildReportExportRequest("trading-account", "AD", {
+  fiscalPeriod: "current", from: "2026-01-01", to: "2026-01-31"
+}, "csv");
+assert.equal(customTradingExport?.body.from, "2026-01-01");
+assert(!("fiscalPeriod" in (customTradingExport?.body ?? {})));
+
 const point = buildReportRequest("party-aging", "BS", { to: "2026-01-31" });
 assert(point.query.asOfBs);
 assert(!("from" in point.query));
 assert(!("to" in point.query));
+
+const bankBook = buildReportRequest("bank-book", "AD", {
+  from: "2026-06-01", to: "2026-06-30", accountId: "bank-1", fiscalSessionId: "fy-1",
+  voucherType: "contra", sortBy: "voucher", sortDirection: "desc", q: "transfer", page: 2, pageSize: 25
+});
+assert.equal(bankBook.path, "/reports/ledger-books/bank");
+assert.deepEqual(bankBook.query, {
+  from: "2026-06-01", to: "2026-06-30", page: "2", pageSize: "25", q: "transfer",
+  fiscalSessionId: "fy-1", voucherType: "contra", accountId: "bank-1", sortBy: "voucher", sortDirection: "desc"
+});
+
+const receiptRegister = buildReportRequest("receipt-register", "AD", {
+  from: "2026-06-01", to: "2026-06-30", partyId: "party-1", q: "receipt", page: 2, pageSize: 100
+});
+assert.equal(receiptRegister.path, "/reports/voucher-registers/receipt");
+assert.equal(receiptRegister.query.partyId, "party-1");
+assert.equal(receiptRegister.query.from, "2026-06-01");
+const unpostedExport = buildReportExportRequest("unposted-vouchers", "AD", { partyId: "party-1" }, "csv");
+assert.equal(unpostedExport?.path, "/reports/voucher-registers/unposted/export");
+assert.equal(unpostedExport?.body.partyId, "party-1");
+const statusFilteredVoucherRegister = buildReportRequest("unposted-vouchers", "AD", { status: "pending_post" });
+assert.equal(statusFilteredVoucherRegister.query.status, "pending_post");
 
 for (const report of ["customer-outstanding", "supplier-outstanding"]) {
   const outstanding = buildReportRequest(report, "AD", { to: "2026-01-31" });
@@ -50,6 +88,13 @@ const routeExpectations = {
   "cash-book": "/reports/ledger-books/cash",
   "bank-book": "/reports/ledger-books/bank",
   "day-book": "/reports/voucher-registers/day-book",
+  "receipt-register": "/reports/voucher-registers/receipt",
+  "payment-register": "/reports/voucher-registers/payment",
+  "contra-register": "/reports/voucher-registers/contra",
+  "journal-register": "/reports/voucher-registers/journal",
+  "reversal-register": "/reports/voucher-registers/reversal",
+  "voided-vouchers": "/reports/voucher-registers/voided",
+  "unposted-vouchers": "/reports/voucher-registers/unposted",
   "sales-register": "/reports/sales/register",
   "sales-return-register": "/reports/sales/returns",
   "purchase-register": "/reports/purchases/register",
@@ -72,4 +117,4 @@ assert.equal(buildReportExportRequest("stock-valuation", "AD", {}, "pdf")?.path,
 assert.deepEqual(supportedReportFormats("stock-summary", "BS"), []);
 assert(supportedReportFormats("stock-summary", "AD").includes("pdf"));
 
-console.log("Mobile reporting contract check passed: 20 required reports and AD/BS/export assertions.");
+console.log("Mobile reporting contract check passed: 27 required reports and AD/BS/export assertions.");

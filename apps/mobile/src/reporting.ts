@@ -15,12 +15,13 @@ const NepaliDate = (typeof NepaliDateExport === "function"
 export type ReportKind =
   | "trading-account" | "profit-loss" | "balance-sheet" | "trial-balance" | "cash-flow"
   | "general-ledger" | "cash-book" | "bank-book" | "day-book"
+  | "receipt-register" | "payment-register" | "contra-register" | "journal-register" | "reversal-register" | "voided-vouchers" | "unposted-vouchers"
   | "sales-register" | "purchase-register" | "sales-return-register" | "purchase-return-register"
   | "customer-outstanding" | "supplier-outstanding" | "party-aging"
   | "stock-summary" | "stock-ledger" | "stock-valuation" | "vat-summary"
   | "ledger" | "vat";
 
-export type ReportCategory = "Financial statements" | "Accounting books" | "Transaction registers" |
+export type ReportCategory = "Financial statements" | "Accounting books" | "Sales reports" | "Purchase reports" | "Voucher registers" | "Transaction registers" |
   "Party reports" | "Inventory reports" | "Tax reports" | "Additional reports";
 export type ReportFormat = "pdf" | "csv" | "xlsx";
 export type ReportCalendar = "AD" | "BS";
@@ -29,6 +30,7 @@ export type ReportFilters = {
   from?: string;
   to?: string;
   partyId?: string;
+  status?: string;
   accountId?: string;
   itemId?: string;
   warehouseId?: string;
@@ -36,6 +38,10 @@ export type ReportFilters = {
   pageSize?: number;
   q?: string;
   fiscalPeriod?: "current" | "previous";
+  fiscalSessionId?: string;
+  voucherType?: string;
+  sortBy?: "narration" | "entry" | "voucher";
+  sortDirection?: "asc" | "desc";
 };
 
 export type ReportDefinition = {
@@ -55,10 +61,17 @@ export const reportDefinitions: ReportDefinition[] = [
   { key: "cash-book", title: "Cash Book", detail: "Cash-account postings and running balances", category: "Accounting books" },
   { key: "bank-book", title: "Bank Book", detail: "Bank-account postings and running balances", category: "Accounting books" },
   { key: "day-book", title: "Day Book", detail: "Posted vouchers by accounting date", category: "Accounting books" },
-  { key: "sales-register", title: "Sales Register", detail: "Posted sales and effective reversals", category: "Transaction registers" },
-  { key: "purchase-register", title: "Purchase Register", detail: "Posted purchases, VAT and supplier details", category: "Transaction registers" },
-  { key: "sales-return-register", title: "Sales Return Register", detail: "Posted sales returns and reversals", category: "Transaction registers" },
-  { key: "purchase-return-register", title: "Purchase Return Register", detail: "Posted purchase returns, stock mode and VAT", category: "Transaction registers" },
+  { key: "sales-register", title: "Sales Register", detail: "Posted sales and effective reversals", category: "Sales reports" },
+  { key: "sales-return-register", title: "Sales Return Register", detail: "Posted sales returns and reversals", category: "Sales reports" },
+  { key: "purchase-register", title: "Purchase Register", detail: "Posted purchases, VAT and supplier details", category: "Purchase reports" },
+  { key: "purchase-return-register", title: "Purchase Return Register", detail: "Posted purchase returns, stock mode and VAT", category: "Purchase reports" },
+  { key: "receipt-register", title: "Receipt Register", detail: "Posted receipt vouchers", category: "Voucher registers" },
+  { key: "payment-register", title: "Payment Register", detail: "Posted payment vouchers", category: "Voucher registers" },
+  { key: "contra-register", title: "Contra Register", detail: "Posted cash and bank transfers", category: "Voucher registers" },
+  { key: "journal-register", title: "Journal Register", detail: "Posted journal vouchers", category: "Voucher registers" },
+  { key: "reversal-register", title: "Reversal Register", detail: "Posted reversals and source references", category: "Voucher registers" },
+  { key: "voided-vouchers", title: "Voided Vouchers", detail: "Voided voucher history", category: "Voucher registers" },
+  { key: "unposted-vouchers", title: "Unposted Vouchers", detail: "Draft and pending-post vouchers excluded from financial totals", category: "Voucher registers" },
   { key: "customer-outstanding", title: "Customer Outstanding", detail: "Gross receivables, overdue, credits and advances", category: "Party reports" },
   { key: "supplier-outstanding", title: "Supplier Outstanding", detail: "Gross payables, overdue, credits and advances", category: "Party reports" },
   { key: "party-aging", title: "Party Aging", detail: "Separate receivable and payable aging by party", category: "Party reports" },
@@ -75,6 +88,15 @@ export type MobileReportRequest = {
   query: Record<string, string>;
 };
 
+function voucherRegisterPath(report: ReportKind): string | null {
+  const paths: Partial<Record<ReportKind, string>> = {
+    "receipt-register": "receipt", "payment-register": "payment", "contra-register": "contra",
+    "journal-register": "journal", "reversal-register": "reversal", "voided-vouchers": "voided",
+    "unposted-vouchers": "unposted"
+  };
+  return paths[report] ?? null;
+}
+
 function periodQuery(calendar: ReportCalendar, filters: ReportFilters) {
   const query: Record<string, string> = {};
   const fromKey = calendar === "BS" ? "fromBs" : "from";
@@ -90,6 +112,11 @@ export function buildReportRequest(report: ReportKind, calendar: ReportCalendar,
   if (filters.page) query.page = String(filters.page);
   if (filters.pageSize) query.pageSize = String(filters.pageSize);
   if (filters.q?.trim()) query.q = filters.q.trim();
+  if (filters.fiscalSessionId) query.fiscalSessionId = filters.fiscalSessionId;
+  if (filters.status) query.status = filters.status;
+  if (filters.voucherType) query.voucherType = filters.voucherType;
+  if (filters.sortBy) query.sortBy = filters.sortBy;
+  if (filters.sortDirection) query.sortDirection = filters.sortDirection;
 
   if (report === "balance-sheet" || report === "party-aging" ||
       report === "customer-outstanding" || report === "supplier-outstanding") {
@@ -101,7 +128,10 @@ export function buildReportRequest(report: ReportKind, calendar: ReportCalendar,
       ? new NepaliDate(new Date(`${filters.to}T12:00:00.000Z`)).format("YYYY-MM-DD", "en")
       : filters.to;
   }
-  if ((report === "trading-account" || report === "profit-loss") && filters.fiscalPeriod) query.fiscalPeriod = filters.fiscalPeriod;
+  if ((report === "trading-account" || report === "profit-loss") && filters.fiscalPeriod &&
+      !query.from && !query.fromBs && !query.to && !query.toBs) {
+    query.fiscalPeriod = filters.fiscalPeriod;
+  }
   if (report === "trading-account") query.compare = "true";
 
   if (report === "customer-outstanding" || report === "supplier-outstanding") {
@@ -109,6 +139,11 @@ export function buildReportRequest(report: ReportKind, calendar: ReportCalendar,
   }
 
   if (report === "day-book") return { path: "/reports/voucher-registers/day-book", query };
+  const register = voucherRegisterPath(report);
+  if (register) {
+    if (filters.partyId) query.partyId = filters.partyId;
+    return { path: `/reports/voucher-registers/${register}`, query };
+  }
   if (report === "general-ledger" || report === "cash-book" || report === "bank-book") {
     if (filters.accountId) query.accountId = filters.accountId;
     if (filters.partyId) query.partyId = filters.partyId;
@@ -160,7 +195,7 @@ const financialExportReports = new Set<ReportKind>([
 
 export function supportedReportFormats(report: ReportKind, calendar: ReportCalendar = "AD"): ReportFormat[] {
   if (report === "stock-summary") return calendar === "AD" ? ["pdf"] : [];
-  if (["trading-account", "cash-flow", "day-book", "general-ledger", "cash-book", "bank-book"].includes(report)) {
+  if (["trading-account", "cash-flow", "day-book", "general-ledger", "cash-book", "bank-book", "receipt-register", "payment-register", "contra-register", "journal-register", "reversal-register", "voided-vouchers", "unposted-vouchers"].includes(report)) {
     return ["pdf", "csv", "xlsx"];
   }
   if ([
@@ -196,7 +231,7 @@ export function buildReportExportRequest(
     return { path: "/inventory/valuation/export", body, format };
   }
   const body: Record<string, string | boolean> = { format };
-  if (report === "cash-flow" || report === "trading-account" || report === "day-book" ||
+  if (report === "cash-flow" || report === "trading-account" || report === "day-book" || voucherRegisterPath(report) ||
       report === "general-ledger" || report === "cash-book" || report === "bank-book" ||
       report === "sales-register" || report === "purchase-register" ||
       report === "sales-return-register" || report === "purchase-return-register" ||
@@ -217,6 +252,7 @@ export function buildReportExportRequest(
   const path = report === "cash-flow" ? "/reports/cash-flow/export"
     : report === "trading-account" ? "/reports/trading-account/export"
       : report === "day-book" ? "/reports/voucher-registers/day-book/export"
+        : voucherRegisterPath(report) ? `/reports/voucher-registers/${voucherRegisterPath(report)}/export`
         : report === "general-ledger" || report === "cash-book" || report === "bank-book"
           ? `/reports/ledger-books/${report === "general-ledger" ? "general" : report === "cash-book" ? "cash" : "bank"}/export`
           : report === "sales-register" || report === "sales-return-register"

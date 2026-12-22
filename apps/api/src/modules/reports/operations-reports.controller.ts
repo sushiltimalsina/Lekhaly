@@ -5,7 +5,7 @@ import type { AuthUser } from "../../common/auth/auth.types";
 import { ZodValidationPipe } from "../../common/zod/zod.pipe";
 import { CashFlowReportService } from "./cash-flow-report.service";
 import {
-  AccountSummaryQuerySchema, AuditReportQuerySchema, ControlReportSchema,
+  AccountSummaryExportSchema, AccountSummaryQuerySchema, AuditReportQuerySchema, ControlReportSchema,
   LedgerBookExportSchema, LedgerBookQuerySchema, LedgerBookSchema, RegisterSchema, ReportPageSchema,
   PartyReportQuerySchema, PurchaseReportSchema, ReconciliationStatementQuerySchema, ReportingPeriodSchema,
   ForecastQuerySchema, SalesReportSchema, SalesReportQuerySchema,
@@ -13,7 +13,7 @@ import {
   VoucherRegisterExportSchema, VoucherRegisterQuerySchema
 } from "./dto/operations-report.schemas";
 import type {
-  AccountSummaryQuery, AuditReportQuery, ControlReport, LedgerBook, LedgerBookExportQuery, LedgerBookQuery,
+  AccountSummaryExportQuery, AccountSummaryQuery, AuditReportQuery, ControlReport, LedgerBook, LedgerBookExportQuery, LedgerBookQuery,
   PartyReportQuery, PurchaseReport, ReportPageQuery, ReportingPeriodQuery, ForecastQuery, SalesReport, SalesReportQuery,
   StockExpiryQuery, StockHealthReport, StockHealthQuery, StockReport, StockReportQuery,
   VoucherRegister, VoucherRegisterExportQuery, VoucherRegisterQuery, OperationsReportExportQuery
@@ -362,6 +362,28 @@ export class OperationsReportsController {
     return this.operations.accountSummary(user.companyId, query, "cash-bank");
   }
 
+  @Post("cash-bank-movements/export")
+  @Audit({ entityType: "report_export" })
+  @RequirePerm("reports.view", "export.pdf")
+  @RequireStep("sensitive")
+  exportCashBankMovements(
+    @CurrentUser() user: AuthUser,
+    @Body(new ZodValidationPipe(AccountSummaryExportSchema)) { format, ...query }: AccountSummaryExportQuery
+  ) {
+    return this.operations.exportCashBankMovements(user.companyId, query, format);
+  }
+
+  @Post("opening-balances/export")
+  @Audit({ entityType: "report_export" })
+  @RequirePerm("reports.view", "export.pdf")
+  @RequireStep("sensitive")
+  exportOpeningBalances(
+    @CurrentUser() user: AuthUser,
+    @Body(new ZodValidationPipe(AccountSummaryExportSchema)) { format, ...query }: AccountSummaryExportQuery
+  ) {
+    return this.operations.exportOpeningBalances(user.companyId, query, format);
+  }
+
   @Get("voucher-registers/:register")
   voucherRegister(
     @CurrentUser() user: AuthUser,
@@ -380,6 +402,18 @@ export class OperationsReportsController {
     @Body(new ZodValidationPipe(VoucherRegisterExportSchema)) { format, ...query }: VoucherRegisterExportQuery
   ) {
     return this.operations.exportDayBook(user.companyId, query, format);
+  }
+
+  @Post("voucher-registers/:register/export")
+  @Audit({ entityType: "report_export" })
+  @RequirePerm("reports.view", "export.pdf")
+  @RequireStep("sensitive")
+  exportVoucherRegister(
+    @CurrentUser() user: AuthUser,
+    @Param("register", new ZodValidationPipe(RegisterSchema)) register: VoucherRegister,
+    @Body(new ZodValidationPipe(VoucherRegisterExportSchema)) { format, ...query }: VoucherRegisterExportQuery
+  ) {
+    return this.operations.exportVoucherRegister(user.companyId, register, query, format);
   }
 
 }

@@ -4,21 +4,34 @@ import {
   AlertCircle,
   ArrowDownUp,
   BarChart3,
+  BarChart3 as ChartNoAxesCombined,
+  PieChart as ChartPie,
+  ArrowLeftRight,
   Banknote,
   BookOpen,
+  BookUser,
   Building2,
+  CalendarDays,
+  ClipboardList,
   ChevronRight,
   Clock,
   FileText,
+  History,
   Landmark,
+  LayoutDashboard,
   Package,
+  ReceiptText,
   Scale,
   Search,
   ShieldCheck,
   Star,
+  Table2,
   X,
+  Wallet,
 } from "lucide-react";
 import { REPORT_CATEGORIES, REPORT_REGISTRY, type ReportDefinition } from "../../lib/report-registry";
+import { ReportsBackButton } from "../reports-back-button";
+import { ReportPageIcon } from "../report-page-icon";
 import { Button } from "./button";
 import { Card, CardContent } from "./card";
 import { Input } from "./input";
@@ -29,6 +42,7 @@ type ReportView = "all" | "favorites" | "recent" | "frequent";
 
 type ReportsCenterProps = {
   navigate: (path: string) => void;
+  onBack: () => void;
   inventoryEnabled: boolean | null;
   inventoryError?: string;
 };
@@ -39,6 +53,15 @@ const EMPTY_PREFERENCES: Preferences = { favorites: [], usage: {} };
 const iconByKey = {
   balance: Scale,
   ledger: BookOpen,
+  generalLedger: BookOpen,
+  accountLedger: BookUser,
+  dayBook: CalendarDays,
+  cashBook: Wallet,
+  bankBook: Landmark,
+  cashBankMovements: ArrowLeftRight,
+  expenseDetails: ReceiptText,
+  openingBalance: History,
+  voucherRegister: ClipboardList,
   sales: ArrowDownUp,
   purchase: Building2,
   party: Banknote,
@@ -48,6 +71,12 @@ const iconByKey = {
   audit: ShieldCheck,
   analytics: BarChart3,
   currency: Activity,
+  profitLoss: ChartNoAxesCombined,
+  balanceSheet: Scale,
+  trialBalance: Table2,
+  tradingAccount: ArrowLeftRight,
+  cashFlowStatement: Banknote,
+  changesInEquity: ChartPie,
 } as const;
 
 function readPreferences(): { preferences: Preferences; error?: string } {
@@ -95,7 +124,7 @@ function statusStyle(report: ReportDefinition, inventoryEnabled: boolean | null)
   return "border-border bg-muted/60 text-muted-foreground";
 }
 
-export function ReportsCenter({ navigate, inventoryEnabled, inventoryError }: ReportsCenterProps) {
+export function ReportsCenter({ navigate, onBack, inventoryEnabled, inventoryError }: ReportsCenterProps) {
   const [preferences, setPreferences] = React.useState<Preferences>(EMPTY_PREFERENCES);
   const [preferencesReady, setPreferencesReady] = React.useState(false);
   const [preferencesError, setPreferencesError] = React.useState<string>();
@@ -180,12 +209,20 @@ export function ReportsCenter({ navigate, inventoryEnabled, inventoryError }: Re
 
   return (
     <div className="space-y-6">
-      <header className="space-y-1">
-        <p className="text-xs font-bold uppercase tracking-[0.18em] text-primary">Reports</p>
-        <h1 className="text-3xl font-semibold tracking-tight">Reports Center</h1>
-        <p className="max-w-3xl text-sm text-muted-foreground">
-          Find financial, operational, and compliance reports. Availability reflects current application support, not accounting approval.
-        </p>
+      <header className="space-y-3">
+        <ReportsBackButton
+          onBack={onBack}
+          onDestination={() => navigate("/dashboard")}
+          destinationLabel="Back to Dashboard"
+          destinationIcon={LayoutDashboard}
+        />
+        <div className="space-y-1">
+          <p className="text-xs font-bold uppercase tracking-[0.18em] text-primary">Reports</p>
+          <h1 className="text-3xl font-semibold tracking-tight">Reports Center</h1>
+          <p className="max-w-3xl text-sm text-muted-foreground">
+            Find financial, operational, and compliance reports. Availability reflects current application support, not accounting approval.
+          </p>
+        </div>
       </header>
 
       <div className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_auto]">
@@ -268,9 +305,7 @@ export function ReportsCenter({ navigate, inventoryEnabled, inventoryError }: Re
                   <CardContent className="flex h-full flex-col gap-4 p-4">
                     <div className="flex items-start justify-between gap-3">
                       <div className="flex min-w-0 items-start gap-3">
-                        <span className="rounded-lg bg-primary/10 p-2 text-primary">
-                          <Icon className="h-5 w-5" aria-hidden="true" />
-                        </span>
+                        <ReportPageIcon icon={Icon} size="card" />
                         <div className="min-w-0">
                           <h3 className="font-semibold">{report.title}</h3>
                           <span className={`mt-1 inline-flex rounded-full border px-2 py-0.5 text-[11px] font-medium ${statusStyle(report, inventoryEnabled)}`}>
