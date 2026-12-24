@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import { getCurrencySettings } from "@/lib/store/ui";
+import { getCompany } from "@/lib/api/auth";
 import PageHeader from "@/components/app/page-header";
 import DualDateInput from "@/components/app/dual-date-input";
 import { Input } from "@lekhaly/ui";
@@ -125,6 +126,7 @@ export default function ReceiptCreatePage() {
     const [parties, setParties] = React.useState<PartyRecord[]>([]);
     const [recentVouchers, setRecentVouchers] = React.useState<VoucherRecord[]>([]);
     const [withholdingRules, setWithholdingRules] = React.useState<WithholdingTaxRule[]>([]);
+    const [tdsEnabled, setTdsEnabled] = React.useState(false);
     const [withholdingRuleId, setWithholdingRuleId] = React.useState("");
     const [withholdingBase, setWithholdingBase] = React.useState("");
     const [showHistory, setShowHistory] = React.useState(false);
@@ -175,7 +177,16 @@ export default function ReceiptCreatePage() {
     React.useEffect(() => {
         listAccounts().then(setAccounts).catch(console.error);
         listParties().then(setParties).catch(console.error);
-        listWithholdingTaxRules({ isActive: true }).then(setWithholdingRules).catch(console.error);
+        getCompany().then((company) => {
+            const enabled = company?.tdsEnabled === true;
+            setTdsEnabled(enabled);
+            if (enabled) listWithholdingTaxRules({ isActive: true }).then(setWithholdingRules).catch(console.error);
+            else setWithholdingRules([]);
+        }).catch((loadError) => {
+            setTdsEnabled(false);
+            setWithholdingRules([]);
+            console.error(loadError);
+        });
         listVouchers({ type: "receipt", take: 5 }).then((res: any) => {
             const list = Array.isArray(res) ? res : res?.items ?? res?.data ?? [];
             setRecentVouchers(list);
@@ -597,14 +608,14 @@ export default function ReceiptCreatePage() {
                             </div>
                         </div>
 
-                        <section className="rounded-2xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900/50">
+                        {tdsEnabled && <section className="rounded-2xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900/50">
                             <div className="mb-3"><h2 className="font-bold">Withholding Tax (TDS)</h2><p className="text-sm text-muted-foreground">Optional: record TDS withheld from this receipt using an active configured rule.</p></div>
                             <div className="grid gap-3 md:grid-cols-3">
                                 <label className="space-y-1 text-sm font-medium">Rule<select className="h-10 w-full rounded-lg border bg-background px-3" value={withholdingRuleId} onChange={(event) => setWithholdingRuleId(event.target.value)}><option value="">No withholding</option>{withholdingRules.filter((rule) => (rule.direction === "withheld_from_company") && (rule.appliesTo === "receipt" || rule.appliesTo === "both")).map((rule) => <option key={rule.id} value={rule.id}>{rule.code} · {rule.name} ({rule.rate}%)</option>)}</select></label>
                                 <label className="space-y-1 text-sm font-medium">Withholding base<Input type="number" min="0" step="0.01" disabled={!selectedWithholdingRule} value={withholdingBase} onChange={(event) => setWithholdingBase(event.target.value)} placeholder="0.00" /></label>
                                 <div className="rounded-lg border bg-muted/30 px-3 py-2"><div className="text-xs text-muted-foreground">Calculated TDS</div><div className="font-bold tabular-nums"><MoneyText value={withholdingAmount} /></div>{selectedWithholdingRule ? <div className="mt-1 text-xs text-muted-foreground">{selectedWithholdingRule.rate}% · {selectedWithholdingRule.calculationBase === "gross" ? "gross" : "net before VAT"} · minimum {selectedWithholdingRule.threshold}</div> : null}</div>
                             </div>
-                        </section>
+                        </section>}
                         <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm dark:border-slate-800 dark:bg-slate-900/50 mb-12">
                             <div className="space-y-4">
                                 <div className="flex items-center justify-between mb-4">
