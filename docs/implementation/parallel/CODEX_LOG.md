@@ -172,3 +172,5 @@ Web and desktop configuration now show an enable/setup path, account mapping con
 Verified Prisma schema validation and client generation, API production build, and web/desktop TypeScript checks. Added migration `20261224140000_company_tds_configuration`; it was not applied and no database was contacted. PostgreSQL integration, browser/mobile flows, and migration application remain unverified. `lekhaly_accounting` was not accessed.
 
 TDS account mapping follow-up: Added an “Add ledger” action beside each company TDS account selector in web and desktop. It reuses the shared Chart of Accounts ledger dialog with liability or asset preselected and selects the created ledger in the matching field. Web and desktop TypeScript checks passed. No database was accessed.
+
+TDS mapping selector refinement: Replaced the liability and asset native dropdowns with the shared searchable select and restyled the adjacent Add ledger actions with the existing emerald ledger-action theme. Web and desktop TypeScript checks passed.
