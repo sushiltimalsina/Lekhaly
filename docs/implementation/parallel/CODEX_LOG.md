@@ -176,3 +176,5 @@ TDS account mapping follow-up: Added an “Add ledger” action beside each comp
 TDS mapping selector refinement: Replaced the liability and asset native dropdowns with the shared searchable select and restyled the adjacent Add ledger actions with the existing emerald ledger-action theme. Web and desktop TypeScript checks passed.
 
 TDS mapping UI correction: Removed the duplicate company receivable selector, retained one payable and one receivable control, and set both searchable menus to open directly below their triggers. Add ledger remains aligned to the right of each selector in the same row on desktop and uses the emerald ledger action style. Web and desktop TypeScript checks passed.
+
+TDS selector follow-up: Explicitly removed the remaining native duplicate receivable dropdown. Each company mapping now has one searchable selector, with its green Add ledger action integrated inside the same bordered control on the right. Search menus stay below their trigger. Web and desktop TypeScript checks passed.

@@ -81,6 +81,6 @@
                                                        "Verified statutory template library is empty; no tax rates or rules were invented",
                                                        "Credit-event timing remains blocked pending approved policy"
                                                    ],
-                                     "follow_up":  "Web and desktop show exactly one company TDS payable and one receivable mapping. Both use searchable selects whose menus open below the trigger; an emerald Add ledger button sits to the right of each selector and selects the created ledger. Web and desktop TypeScript checks passed."
+                                     "follow_up":  "Exactly one searchable company payable selector and one searchable company receivable selector remain. Each has an emerald Add ledger action inside the same bordered control at the right; the duplicate native receivable selector was removed. Search menus open below the trigger. Web and desktop TypeScript checks passed."
                                  }
 }
