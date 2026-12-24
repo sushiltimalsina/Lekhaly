@@ -81,6 +81,6 @@
                                                        "Verified statutory template library is empty; no tax rates or rules were invented",
                                                        "Credit-event timing remains blocked pending approved policy"
                                                    ],
-                                     "follow_up":  "Company payable and receivable selectors are single searchable controls. Each has its Add ledger action integrated at the right in a solid emerald pill matching the customer searchable-select action style. Web and desktop TypeScript checks passed."
+                                     "follow_up":  "Added a three-step web and desktop custom-rule wizard with applicability/direction cards, calculation settings and an illustrative preview, then effective dates, legal reference, categories, and mapped TDS account. Active and inactive rules have separate tabs; newly created rules open as inactive drafts for review. Verified templates remain empty until sourced. Credit-event selection is disabled pending approved timing policy. Web and desktop TypeScript checks pass; no database or browser workflow was run."
                                  }
 }
