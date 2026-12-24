@@ -41,6 +41,7 @@ export default function AccountingReportPage() {
       onDestination={() => navigate("/dashboard")}
       destinationLabel="Go to Dashboard"
       destinationIcon={LayoutDashboard}
+      reportCategory="Accounting Books"
     />}
   />;
 }

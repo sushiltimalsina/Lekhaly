@@ -46,7 +46,7 @@ type BalanceSheetRow = {
   calculatedKind?: "prior-profit" | "current-profit";
   isCalculated: boolean;
 };
-type PartyAgingFilters = ReportFilters & { asOf?: Date; asOfBs?: string };
+type PartyAgingFilters = ReportFilters & { asOf?: Date; asOfBs?: string; q?: string };
 type LedgerFilters = { accountId?: string; partyId?: string; from?: Date; fromBs?: string; to?: Date; toBs?: string };
 type ProfitLossSection = "income" | "other-income" | "cogs" | "expense" | "finance-costs" | "tax";
 type TrialBalanceField = "openingDebit" | "openingCredit" | "movementDebit" | "movementCredit" | "closingDebit" | "closingCredit";
@@ -1418,14 +1418,24 @@ export class ReportsService {
       || (filters.toBs ? resolveAdDate(undefined, filters.toBs).date : undefined)
       || new Date();
     const parties = await this.prisma.party.findMany({
-      where: { companyId },
+      where: {
+        companyId,
+        ...(filters.q?.trim() ? { name: { contains: filters.q.trim(), mode: "insensitive" as const } } : {})
+      },
       select: { id: true, name: true },
       orderBy: [{ name: "asc" }, { id: "asc" }]
     });
-    const results = await Promise.all(parties.map(async (party) => ({
-      party,
-      aging: await this.parties.aging({ companyId } as any, party.id, { asOf })
-    })));
+    const results: Array<{ party: { id: string; name: string }; aging: Awaited<ReturnType<PartiesService["aging"]>> }> = [];
+    // Each party aging calculation runs several database queries. Keep the number
+    // of concurrent parties bounded so a large contact list cannot exhaust the
+    // connection pool and turn the report into a 500 response.
+    for (let offset = 0; offset < parties.length; offset += 4) {
+      const batch = parties.slice(offset, offset + 4);
+      results.push(...await Promise.all(batch.map(async (party) => ({
+        party,
+        aging: await this.parties.aging({ companyId } as any, party.id, { asOf })
+      }))));
+    }
     const zero = () => new Prisma.Decimal(0);
     const sumSide = (side: "receivable" | "payable") => ({
       totals: {
@@ -1693,7 +1703,7 @@ export class ReportsService {
             presentation: input.presentation
           });
     } else if (input.report === "party-aging") {
-      data = await this.partyAging(companyId, { ...filters, asOf: input.asOf, asOfBs: input.asOfBs });
+      data = await this.partyAging(companyId, { ...filters, asOf: input.asOf, asOfBs: input.asOfBs, q: input.search });
       const agingColumns = [
         "Party", "0-30", "31-60", "61-90", "91+", "Total",
         "AR not due", "AR 1-30", "AR 31-60", "AR 61-90", "AR over 90", "AR undated", "AR unaged opening", "AR control balance", "AR unapplied credits",

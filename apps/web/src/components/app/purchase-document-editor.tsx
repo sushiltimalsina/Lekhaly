@@ -87,10 +87,10 @@ const PurchaseAccentContext = React.createContext(purchaseAccent.invoice);
 function datePart(value?: string | Date | null) {
     return typeof value === "string" ? value.split("T")[0] : value?.toISOString().slice(0, 10) ?? "";
 }
-function assertImportedGoodsHs(lines: Array<{ itemId?: string }>, items: ItemRecord[]) {
+function assertImportedGoodsHs(lines: Array<{ itemId?: string }>, items: ItemRecord[], supplyType?: "domestic" | "import") {
     const missingIndex = lines.findIndex((line) => {
         const item = items.find((candidate) => candidate.id === line.itemId);
-        return item?.type === "goods" && item.origin === "imported" && (item.hsCode?.replace(/\D/g, "").length ?? 0) < 4;
+        return item?.type === "goods" && (supplyType === "import" || item.origin === "imported") && (item.hsCode?.replace(/\D/g, "").length ?? 0) < 4;
     });
     if (missingIndex >= 0) throw new Error(`Line ${missingIndex + 1}: Imported goods require an HS code with at least four digits before posting.`);
 }
@@ -98,6 +98,8 @@ function assertImportedGoodsHs(lines: Array<{ itemId?: string }>, items: ItemRec
 type Line = {
   taxCodeId?: string;
   taxRate?: number;
+  inputVatCharged?: boolean;
+  inputVatDocumentAmount?: string;
     itemId: string;
     qty: string;
     rate: string;
@@ -515,6 +517,7 @@ function PurchaseDocumentContent({ mode }: { mode: PurchaseDocumentMode }) {
         customsDeclarationNo: "",
         customsDeclarationDate: "",
         purchaseDocumentKind: "supplier_invoice" as "supplier_invoice" | "alternative",
+        purchaseSupplyType: "domestic" as "domestic" | "import",
         purchaseEvidenceRef: "",
         inputVatRecoveryPercent: "0",
         goodsReceiptId: "",
@@ -843,6 +846,7 @@ function PurchaseDocumentContent({ mode }: { mode: PurchaseDocumentMode }) {
                             customsDeclarationNo: v.customsDeclarationNo || "",
                             customsDeclarationDate: parseDate(v.customsDeclarationDate),
                             purchaseDocumentKind: v.purchaseDocumentKind === "alternative" ? "alternative" : "supplier_invoice",
+                            purchaseSupplyType: v.purchaseSupplyType === "import" ? "import" : "domestic",
                             inputVatRecoveryPercent: String((v.lines ?? []).find((line: any) => line.inputVatRecoveryPercent != null)?.inputVatRecoveryPercent ?? 0),
                             purchaseEvidenceRef: v.purchaseDocumentKind === "alternative" ? v.referenceNo || "" : "",
                             goodsReceiptId: v.goodsReceiptId || "",
@@ -871,6 +875,7 @@ function PurchaseDocumentContent({ mode }: { mode: PurchaseDocumentMode }) {
                             expenseAccountId: l.accountId,
                             taxCodeId: v.purchaseOrderId ? l.taxCodeId ?? undefined : undefined,
                             taxRate: Number(l.debit) ? Number(l.taxAmount || 0) / Number(l.debit) : 0,
+                            inputVatCharged: l.inputVatCharged ?? Number(l.taxAmount || 0) > 0,
                             warehouseId: l.warehouseId || "",
                             binId: l.binId || "",
                             batchNo: l.batchNo || "",
@@ -971,9 +976,23 @@ function PurchaseDocumentContent({ mode }: { mode: PurchaseDocumentMode }) {
         return taxCodes.find((code) => code.id === id);
     }
     function purchaseLineTax(line: Line) {
+        if (!orderMode && !line.inputVatCharged) return { vat: 0, added: 0 };
+        if (!orderMode && form.purchaseSupplyType === "import") {
+            const amount = Math.max(0, Number(line.inputVatDocumentAmount || 0));
+            return { vat: amount, added: amount };
+        }
         const tax = selectedTax(line);
         return lineTaxes(Number(line.qty) * Number(line.rate), tax ? [tax] : []);
     }
+    const selectedSupplier = parties.find((party) => party.id === form.partyId);
+    const supplierVatInvoiceAvailable = Boolean(
+        selectedSupplier &&
+        (selectedSupplier.taxRegistrationStatus === "vat_registered" ||
+            (selectedSupplier.taxRegistrationStatus === "unknown" && selectedSupplier.vatNumber?.trim())) &&
+        form.purchaseDocumentKind === "supplier_invoice" && form.vendorInvoiceNo.trim() && form.vendorInvoiceDate.ad
+    );
+    const importVatDocumentAvailable = Boolean(form.purchaseSupplyType === "import" && form.customsDeclarationNo.trim() && form.customsDeclarationDate);
+    const inputVatEvidenceAvailable = supplierVatInvoiceAvailable || importVatDocumentAvailable;
     const itemTax = lines.reduce((sum, line) => sum + purchaseLineTax(line).vat, 0);
     const total = itemsSubtotal + billSundryComputed.net + lines.reduce((sum, line) => sum + purchaseLineTax(line).added, 0);
 
@@ -1108,6 +1127,8 @@ function PurchaseDocumentContent({ mode }: { mode: PurchaseDocumentMode }) {
                 accountId: l.expenseAccountId || item?.expenseAccountId || "",
                 debit: roundMoney(qty * rate),
                 taxCodeId: code?.id,
+                inputVatCharged: Boolean(code && l.inputVatCharged),
+                ...(form.purchaseSupplyType === "import" && l.inputVatCharged ? { inputVatDocumentAmount: Number(l.inputVatDocumentAmount || 0) } : {}),
                 inputVatRecoveryPercent: taxAmount > 0 ? Number(form.inputVatRecoveryPercent) : undefined,
                 taxAmount: taxAmount || undefined,
                 qty,
@@ -1195,6 +1216,7 @@ function PurchaseDocumentContent({ mode }: { mode: PurchaseDocumentMode }) {
             customsDeclarationDate: form.customsDeclarationDate || undefined,
             purchaseType: form.purchaseType,
             purchaseTypeId: form.purchaseTypeId || undefined,
+            purchaseSupplyType: form.purchaseSupplyType,
             paymentMethodId: form.paymentMethodId || undefined,
             paymentMethod: form.paymentMethod || undefined,
             ...(allowIncomplete && editId && payloadLines.length === 0 ? {} : { lines: payloadLines as any }),
@@ -1368,7 +1390,7 @@ function PurchaseDocumentContent({ mode }: { mode: PurchaseDocumentMode }) {
             }
             const editId = searchParams.get("id");
             const payload = buildPayload();
-            assertImportedGoodsHs(payload.lines, items);
+            assertImportedGoodsHs(payload.lines, items, form.purchaseSupplyType);
             let id = editId;
 
             if (editId) {
@@ -1632,6 +1654,17 @@ function PurchaseDocumentContent({ mode }: { mode: PurchaseDocumentMode }) {
                                         disabled={!isEditMode}
                                     />
                                 </div>
+
+                                {!orderMode && <div className="mt-4">
+                                    <div className="text-xs text-muted-foreground">Supply type</div>
+                                    <select aria-label="Purchase supply type" value={form.purchaseSupplyType} disabled={!isEditMode}
+                                        onChange={(event) => setForm((current) => ({ ...current, purchaseSupplyType: event.target.value as "domestic" | "import" }))}
+                                        className="mt-2 h-11 w-full rounded-2xl border border-slate-200 bg-white px-3 dark:border-zinc-700 dark:bg-zinc-900">
+                                        <option value="domestic">Domestic purchase</option>
+                                        <option value="import">Import purchase</option>
+                                    </select>
+                                    {form.purchaseSupplyType === "import" && <p className="mt-1 text-xs text-muted-foreground">Add the customs declaration reference and date. Import VAT and customs amounts must come from the customs documents.</p>}
+                                </div>}
 
                                 <div className="mt-4">
                                     <div className="text-xs text-muted-foreground">Purchase Type {!orderMode && <span className="text-red-500">*</span>}</div>
@@ -1944,6 +1977,20 @@ function PurchaseDocumentContent({ mode }: { mode: PurchaseDocumentMode }) {
                                                             <option value="">No VAT</option>
                                                             {taxCodes.map((code) => <option key={code.id} value={code.id}>{code.name} ({code.rate}%)</option>)}
                                                         </select>
+                                                        {!orderMode && selectedTax(line) && <span className="mt-2 flex items-start gap-2 text-xs normal-case">
+                                                            <input type="checkbox" checked={Boolean(line.inputVatCharged)} disabled={!isEditMode || !inputVatEvidenceAvailable}
+                                                                onChange={(event) => updateLine(idx, { inputVatCharged: event.target.checked })} />
+                                                            <span>
+                                                                {importVatDocumentAvailable && !supplierVatInvoiceAvailable ? "Import VAT shown on customs document" : "VAT shown on supplier invoice"}
+                                                                {!inputVatEvidenceAvailable && <span className="block text-muted-foreground">Add a valid supplier VAT invoice or import customs declaration first. The item's tax treatment remains unchanged; input VAT is zero.</span>}
+                                                            </span>
+                                                        </span>}
+                                                        {!orderMode && importVatDocumentAvailable && line.inputVatCharged && <label className="mt-2 block text-xs normal-case">
+                                                            VAT amount from customs document
+                                                            <input type="number" min="0" step="0.01" value={line.inputVatDocumentAmount ?? ""}
+                                                                onChange={(event) => updateLine(idx, { inputVatDocumentAmount: event.target.value })}
+                                                                className="mt-1 block h-9 w-full rounded border bg-background px-2" />
+                                                        </label>}
                                                     </label>}
                                                 </td>
 

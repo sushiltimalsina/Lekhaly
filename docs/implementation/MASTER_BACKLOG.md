@@ -69,3 +69,19 @@ Statuses reflect verified evidence, not presence of a UI or schema field.
 - Current task status: IN_PROGRESS. Isolated PostgreSQL, mocked routed web, and authenticated live browser-to-API acceptance now cover opening-detail reconciliation and settlement policy. PDF export, clean desktop/live transaction journeys, full credit/permission acceptance and broader F transaction requirements remain.
 - Exact next action: restore the isolated PostgreSQL engine/database, execute the guarded F18/F19/PM10 and F20 cases, then continue remaining PM18 and P0 acceptance. F14 six-document print-field coverage is VERIFIED. Keep F01 pending and all 35 F groups tracked.
 - Remaining P0 path: complete PM18 historical mapping and permission review, finish F04-F08 live/browser parity, F10-F12 field integration, F13 purchase/period reconciliation, and F01/F15 database verification.
+
+## VAT/TDS continuation (2026-12-23)
+
+On `main`, VAT tax-code treatment now distinguishes standard, zero-rated, and exempt; sales invoice payloads can record domestic/export type and export evidence; posted tax rows have rate/treatment/name snapshots; TDS rules accept legal reference and applicable category metadata and posted voucher lines snapshot the applied rule. Existing tax registration, account mapping, party eligibility, payment/receipt withholding, and web/desktop tax configuration remain in use. Remaining acceptance: TDS credit-event posting, remittance/reversal, certificate matching, tax-to-GL reconciliation, complete mobile workflows, and migration application only on a dedicated disposable database. No Nepal rates or legal eligibility rules are inferred.
+
+## VAT/TDS closeout tasks (2026-12-24)
+
+| ID | Priority | Scope | Status / evidence | Remaining gate |
+|---|---|---|---|---|
+| TAX-REM | P0 | TDS payable remittances, partial allocations, payment GL posting, history, reversal | API/schema implemented; company posting lock and outstanding-allocation checks; focused mocked posting test passes | PostgreSQL concurrency, fiscal lock, reversal and duplicate/excess cases on authorized disposable DB |
+| TAX-CERT | P1 | Supplier-issued/customer-received TDS certificates and source matching | Company-scoped API and matching status; party/direction/amount checks; no GL post | Client UI and integration acceptance |
+| TAX-REC | P0 | VAT/TDS register to mapped GL reconciliation and drill-down | TDS endpoint added; VAT reconciliation uses account snapshots and GL voucher details; signed VAT reversal rows retained | Database-backed assertions across remittance, tax-code remapping and reversals |
+| TAX-MOB | P1 | Mobile TDS configuration and settlement | Rule listing/creation; partial remittance, history/reversal, and reconciliation views; typecheck and reporting contract pass | Native-device acceptance and certificate workflow UI; mobile purchase VAT evidence and itemized costing workflow also remains incomplete |
+| TAX-TIMING | P0 | Credit-event withholding policy and invoice/payment duplication | Credit-event settlement is blocked; policy decision documented; payment workflow does not add invoice-side withholding | Authorized legal policy/reference and duplicate-reservation design before enabling credit-event calculations |
+| TAX-VAT-REG | P0 | Domestic taxable, exempt, zero-rated export, non-VAT supplier, import, mixed, return and reversal regressions | Focused transaction, invoice and voucher regression suites pass 57/57; Prisma validate/generate and API/web/desktop/mobile typechecks/builds pass | Full scenario matrix, especially database GL/register reconciliation, on an authorized disposable DB; legacy VAT-sundry draft review/conversion remains manual |
+| TAX-DB | P0 gate | Migration apply and PostgreSQL integration verification | Not run; `lekhaly_accounting` was not accessed | Resolve known migration drift/missing local migration history and authorize a disposable test DB |

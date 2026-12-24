@@ -44,3 +44,10 @@ Please approve:
 - Unrealized gain/loss accounts, rounding, and required audit/approval evidence.
 
 No period-end revaluation posting is implemented without this method and account mapping.
+
+## 5. Withholding tax point and duplicate-prevention policy
+
+- The application can currently calculate configured withholding on payment/receipt settlement lines. This is an implementation capability, not a statement that a particular payment event is the legally required Nepal tax point.
+- Credit-event rules are rejected by the settlement posting path because there is no approved invoice-credit tax workflow or company-approved legal reference in this repository. No invoice-side withholding has been added, so a withholding rule cannot be posted both at invoice and settlement through the supported workflow.
+- Before enabling credit-event withholding, an authorized policy owner must provide the applicable statutory reference, eligible party/transaction categories, tax point, calculation base, threshold aggregation period, rounding, return treatment, and correction/reversal rules. The resulting workflow must reserve a single tax obligation across invoice and payment so it cannot be withheld twice.
+- TDS remittance reduces configured payable balances; certificate records and matches are informational and do not create GL postings.

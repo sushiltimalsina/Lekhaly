@@ -1,4 +1,4 @@
-﻿import * as React from "react";
+import * as React from "react";
 import { LayoutDashboard } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { LedgerBookReportPage, ReportsBackButton } from "@lekhaly/ui";
@@ -20,8 +20,8 @@ export default function DayBookPage() {
 
   return <LedgerBookReportPage kind="day-book" getReport={getLedgerBookReport} exportReport={exportLedgerBookReport} authorizeExport={stepUp}
     formatDate={formatDate} currencySymbol={currencySymbol}
-    bankBookFilterBar={(onChange) => <AdvancedFilterBar config={{ search: { enabled: true, placeholder: "Search vouchers..." }, dateRange: { enabled: true, defaultRange: "today", allowCustom: true, allowComparison: false, rangeLabels: { this_year: "Current Fiscal Year" } }, filters: [], columns: [], theme: { accentColor: "blue", density: "comfortable", variant: "flat" } }} onChange={(state: FilterValueState) => onChange({ from: filterDate(state.dateRange?.from), to: filterDate(state.dateRange?.to), q: state.search })} className="w-full border-none bg-transparent p-0 shadow-none" />}
-    headerNavigation={<ReportsBackButton onBack={() => window.history.length > 1 ? navigate(-1) : navigate("/dashboard")} onDestination={() => navigate("/dashboard")} destinationLabel="Go to Dashboard" destinationIcon={LayoutDashboard} />}
+    bankBookFilterBar={(onChange, inlineActions) => <AdvancedFilterBar config={{ search: { enabled: true, placeholder: "Search vouchers..." }, dateRange: { enabled: true, defaultRange: "today", allowCustom: true, allowComparison: false, rangeLabels: { this_year: "Current Fiscal Year" } }, filters: [], columns: [], theme: { accentColor: "blue", density: "comfortable", variant: "flat" } }} inlineActions={inlineActions} onChange={(state: FilterValueState) => onChange({ from: filterDate(state.dateRange?.from), to: filterDate(state.dateRange?.to), q: state.search })} className="w-full border-none bg-transparent p-0 shadow-none" />}
+    headerNavigation={<ReportsBackButton onBack={() => window.history.length > 1 ? navigate(-1) : navigate("/dashboard")} onDestination={() => navigate("/dashboard")} destinationLabel="Go to Dashboard" destinationIcon={LayoutDashboard} reportCategory="Accounting Books" />}
     voucherPath={(id) => `/vouchers/view/${encodeURIComponent(id)}`} onVoucherNavigate={(id) => navigate(`/vouchers/view/${encodeURIComponent(id)}`)} />;
 }
 

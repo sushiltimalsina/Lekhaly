@@ -13,7 +13,7 @@ import { lockCompanyPosting, runSettlementTransaction } from "../../common/trans
 import { requireMatchingFulfillment } from "../../common/transactions/fulfilled-quantity";
 import { identitySnapshot, itemSnapshot } from "../../common/transactions/document-snapshot";
 import { purchaseVat } from "../../common/transactions/purchase-vat";
-import { deriveDueDate, isVatRegistered, requireImportedGoodsHsCode, requireSupplierVatEvidence, validateRegistrationIdentifiers } from "../../common/transactions/transaction-validation";
+import { deriveDueDate, isVatBillSundryName, isVatRegistered, requireImportedGoodsHsCode, requireSupplierVatEvidence, validateRegistrationIdentifiers } from "../../common/transactions/transaction-validation";
 import { CreateVoucherDraftSchema } from "./dto/voucher.schemas";
 
 type DraftInput = PurchaseReturnDetails & {
@@ -34,6 +34,7 @@ type DraftInput = PurchaseReturnDetails & {
   paymentMethodId?: string;
   purchaseType?: string;
   purchaseTypeId?: string;
+  purchaseSupplyType?: "domestic" | "import";
   memo?: string;
   additionalNote?: string;
   termsText?: string;
@@ -50,7 +51,11 @@ type DraftInput = PurchaseReturnDetails & {
     qty?: number | Prisma.Decimal;
     taxCodeId?: string;
     taxAmount?: number;
+    withholdingRuleId?: string;
+    withholdingBaseAmount?: number;
     inputVatRecoveryPercent?: number;
+    inputVatCharged?: boolean;
+    inputVatDocumentAmount?: number;
     warehouseId?: string | null;
     binId?: string | null;
     batchNo?: string | null;
@@ -512,6 +517,7 @@ export class VouchersService {
     const accountIds = new Set<string>();
     const itemIds = new Set<string>();
     const taxCodeIds = new Set<string>();
+    const withholdingRuleIds = new Set<string>();
 
     if (input.partyId) partyIds.add(input.partyId);
     for (const line of input.lines || []) {
@@ -519,9 +525,10 @@ export class VouchersService {
       if (line.partyId) partyIds.add(line.partyId);
       if (line.itemId) itemIds.add(line.itemId);
       if (line.taxCodeId) taxCodeIds.add(line.taxCodeId);
+      if (line.withholdingRuleId) withholdingRuleIds.add(line.withholdingRuleId);
     }
 
-    const [accounts, parties, items, taxCodes] = await Promise.all([
+    const [accounts, parties, items, taxCodes, withholdingRules] = await Promise.all([
       accountIds.size
         ? db.chartOfAccount.findMany({
           where: { id: { in: Array.from(accountIds) }, companyId }
@@ -535,16 +542,62 @@ export class VouchersService {
         : Promise.resolve([] as Item[]),
       taxCodeIds.size
         ? db.taxCode.findMany({ where: { id: { in: Array.from(taxCodeIds) }, companyId } })
-        : Promise.resolve([] as TaxCode[])
+        : Promise.resolve([] as TaxCode[]),
+      withholdingRuleIds.size
+        ? db.withholdingTaxRule.findMany({ where: { id: { in: Array.from(withholdingRuleIds) }, companyId, isActive: true } })
+        : Promise.resolve([])
     ]);
 
     if (accounts.length !== accountIds.size) throw new BadRequestException("Invalid account");
     if (parties.length !== partyIds.size) throw new BadRequestException("Invalid party");
     if (items.length !== itemIds.size) throw new BadRequestException("Invalid item");
     if (taxCodes.length !== taxCodeIds.size) throw new BadRequestException("Invalid tax code");
+    if (withholdingRules.length !== withholdingRuleIds.size) throw new BadRequestException("Invalid or inactive withholding tax rule");
 
     if (accounts.some((a) => !a.isActive || !a.isPostable)) {
       throw new BadRequestException("Account not postable");
+    }
+
+    if (withholdingRuleIds.size) {
+      if (voucherType !== VoucherType.payment && voucherType !== VoucherType.receipt) {
+        throw new BadRequestException("Withholding tax can only be applied to payment or receipt vouchers");
+      }
+      const withholdingPartyIds = new Set<string>([...(input.partyId ? [input.partyId] : []), ...(input.lines || []).map((line) => line.partyId).filter(Boolean) as string[]]);
+      if (withholdingPartyIds.size) {
+        const withholdingParties = new Map(parties.map((party) => [party.id, party]));
+        for (const partyId of withholdingPartyIds) {
+          if (!withholdingParties.get(partyId)?.tdsEligible) {
+            throw new BadRequestException("Mark this party as TDS eligible in the party master before applying a withholding rule.");
+          }
+        }
+      }
+      const resolvedDate = resolveAdDate(input.voucherDate, input.voucherDateBs).date;
+      const rules = new Map(withholdingRules.map((rule) => [rule.id, rule]));
+      for (const line of input.lines || []) {
+        if (!line.withholdingRuleId) continue;
+        const rule = rules.get(line.withholdingRuleId)!;
+        if ((rule as typeof rule & { triggerEvent?: string }).triggerEvent === "credit") {
+          throw new BadRequestException("This rule is configured for credit-event withholding; post it through an invoice tax workflow instead of a settlement voucher.");
+        }
+        const direction = voucherType === VoucherType.payment ? "withheld_by_company" : "withheld_from_company";
+        if (rule.direction !== direction || (rule.appliesTo !== "both" && rule.appliesTo !== voucherType)) {
+          throw new BadRequestException("This withholding rule does not apply to this voucher type");
+        }
+        if (resolvedDate < rule.effectiveFrom || (rule.effectiveTo && resolvedDate > rule.effectiveTo)) {
+          throw new BadRequestException("This withholding rule is not effective on the voucher date");
+        }
+        const mappedAccountId = direction === "withheld_by_company" ? rule.payableAccountId : rule.receivableAccountId;
+        if (!mappedAccountId || line.accountId !== mappedAccountId) throw new BadRequestException("Use the ledger account mapped to this withholding rule");
+        const isCorrectSide = direction === "withheld_by_company"
+          ? Number(line.credit) > 0 && Number(line.debit || 0) === 0
+          : Number(line.debit) > 0 && Number(line.credit || 0) === 0;
+        if (!isCorrectSide) throw new BadRequestException("Withheld TDS must be a credit in a payment or a debit in a receipt");
+        const base = new Prisma.Decimal(line.withholdingBaseAmount ?? 0);
+        if (base.lt(rule.threshold)) throw new BadRequestException("The withholding base is below the configured threshold");
+        const expected = base.mul(rule.rate).div(100).toDecimalPlaces(2);
+        const entered = new Prisma.Decimal(direction === "withheld_by_company" ? line.credit! : line.debit!);
+        if (!expected.eq(entered)) throw new BadRequestException("TDS amount must equal the configured rate applied to the withholding base");
+      }
     }
 
     if (voucherType && itemIds.size) {
@@ -621,6 +674,7 @@ export class VouchersService {
       if (!line.taxCodeId) continue;
       const taxCode = taxMap.get(line.taxCodeId);
       if (!taxCode) throw new BadRequestException("Invalid tax code");
+      if (!taxCode.isActive) throw new BadRequestException("This tax code is disabled. Select an active tax code.");
       const taxAmount = line.taxAmount ? new Prisma.Decimal(line.taxAmount) : new Prisma.Decimal(0);
       if (taxAmount.isZero()) continue;
       if (taxAmount.lt(0)) throw new BadRequestException("Tax amount cannot be negative");
@@ -705,7 +759,11 @@ export class VouchersService {
         qty: new Prisma.Decimal(Number(line.qty || 0)),
         taxCodeId: line.taxCodeId || null,
         taxAmount: new Prisma.Decimal(line.taxAmount || 0),
+        withholdingRuleId: line.withholdingRuleId || null,
+        withholdingBaseAmount: line.withholdingBaseAmount === undefined ? null : new Prisma.Decimal(line.withholdingBaseAmount),
         inputVatRecoveryPercent: line.inputVatRecoveryPercent === undefined ? null : new Prisma.Decimal(line.inputVatRecoveryPercent),
+        inputVatCharged: line.inputVatCharged ?? null,
+        inputVatDocumentAmount: line.inputVatDocumentAmount === undefined ? null : new Prisma.Decimal(line.inputVatDocumentAmount),
         warehouseId: line.warehouseId || null,
         binId: line.binId || null,
         batchNo: line.batchNo?.trim() || null,
@@ -839,6 +897,7 @@ export class VouchersService {
           purchaseOrderId: orderSource?.purchaseOrderId,
           goodsReceiptId: input.goodsReceiptId,
           purchaseDocumentKind: input.purchaseDocumentKind,
+          purchaseSupplyType: purchaseReturn?.source.purchaseSupplyType ?? input.purchaseSupplyType ?? "domestic",
           customsDeclarationNo: voucherType === VoucherType.purchase ? input.customsDeclarationNo?.trim() || null : null,
           customsDeclarationDate: voucherType === VoucherType.purchase ? input.customsDeclarationDate ?? null : null,
           status: VoucherStatus.draft,
@@ -921,6 +980,7 @@ export class VouchersService {
           paymentMethodId: voucher.paymentMethodId ?? undefined,
           purchaseType: voucher.purchaseType ?? undefined,
           purchaseTypeId: voucher.purchaseTypeId ?? undefined,
+          purchaseSupplyType: voucher.purchaseSupplyType ?? "domestic",
           partyId: voucher.partyId ?? undefined,
           memo: voucher.memo ?? undefined,
           additionalNote: voucher.additionalNote ?? undefined,
@@ -938,7 +998,9 @@ export class VouchersService {
             qty: Number(line.qty),
             taxCodeId: line.taxCodeId ?? undefined,
             taxAmount: Number(line.taxAmount),
-            inputVatRecoveryPercent: line.inputVatRecoveryPercent === null ? undefined : Number(line.inputVatRecoveryPercent),
+            inputVatRecoveryPercent: line.inputVatRecoveryPercent == null ? undefined : Number(line.inputVatRecoveryPercent),
+            inputVatCharged: line.inputVatCharged ?? undefined,
+            inputVatDocumentAmount: line.inputVatDocumentAmount == null ? undefined : Number(line.inputVatDocumentAmount),
             warehouseId: line.warehouseId ?? undefined,
             binId: line.binId ?? undefined,
             batchNo: line.batchNo ?? undefined,
@@ -1019,6 +1081,7 @@ export class VouchersService {
       if (input.paymentMethodId !== undefined) data.paymentMethodId = input.paymentMethodId;
       if (input.purchaseType !== undefined) data.purchaseType = input.purchaseType;
       if (input.purchaseTypeId !== undefined) data.purchaseTypeId = input.purchaseTypeId;
+      if (input.purchaseSupplyType !== undefined) data.purchaseSupplyType = input.purchaseSupplyType;
       if (input.memo !== undefined) data.memo = input.memo;
       if (input.additionalNote !== undefined) data.additionalNote = input.additionalNote;
       if (input.termsText !== undefined) data.termsText = input.termsText;
@@ -1037,6 +1100,7 @@ export class VouchersService {
         data.supplierCreditNoteDate = details.supplierCreditNoteDate;
         data.vendorInvoiceNo = purchaseReturn.source.vendorInvoiceNo;
         data.vendorInvoiceDate = purchaseReturn.source.vendorInvoiceDate;
+        data.purchaseSupplyType = purchaseReturn.source.purchaseSupplyType ?? "domestic";
       }
 
       const company = await this.getCompanyOrThrow(user.companyId, tx);
@@ -2051,6 +2115,24 @@ export class VouchersService {
       }
       const postingLines = isPurchaseReturn ? voucher.lines
         : await this.applyPartyControlAccount(tx, user.companyId, voucher.voucherType, voucher.partyId, voucher.lines);
+      const withholdingIds = [...new Set(postingLines.map((line) => line.withholdingRuleId).filter(Boolean))] as string[];
+      if (withholdingIds.length) {
+        const rules = await tx.withholdingTaxRule.findMany({ where: { companyId: user.companyId, id: { in: withholdingIds } } });
+        const ruleMap = new Map(rules.map((rule) => [rule.id, rule]));
+        for (const line of postingLines) {
+          const rule = line.withholdingRuleId ? ruleMap.get(line.withholdingRuleId) : undefined;
+          if (!rule) throw new BadRequestException("The TDS rule for this voucher is unavailable.");
+          await tx.voucherLine.update({ where: { id: line.id }, data: {
+            withholdingRateSnapshot: rule.rate,
+            withholdingCodeSnapshot: rule.code,
+            withholdingDirectionSnapshot: rule.direction,
+            withholdingCalculationBaseSnapshot: rule.calculationBase,
+            withholdingNameSnapshot: rule.name,
+            withholdingLegalReferenceSnapshot: rule.legalReference,
+            withholdingAccountIdSnapshot: rule.direction === "withheld_by_company" ? rule.payableAccountId : rule.receivableAccountId
+          } });
+        }
+      }
       const payableLineUpdates = postingLines.flatMap((line, index) =>
         line.accountId !== voucher.lines[index].accountId ? [{ id: voucher.lines[index].id, accountId: line.accountId }] : []
       );
@@ -2059,6 +2141,26 @@ export class VouchersService {
       }
 
       const isPurchase = voucher.voucherType === VoucherType.purchase;
+      if (isPurchase) {
+        const sundryAccountIds = [...new Set(postingLines.filter((line) => !line.itemId).map((line) => line.accountId))];
+        if (sundryAccountIds.length) {
+          const vatSundries = await tx.billSundry.findMany({
+            where: { companyId: user.companyId, accountId: { in: sundryAccountIds } },
+            select: { name: true }
+          });
+          if (vatSundries.some((sundry) => isVatBillSundryName(sundry.name))) {
+            throw new BadRequestException("VAT is calculated from purchase item lines. Remove the VAT bill sundry to avoid duplicate tax.");
+          }
+        }
+      }
+      for (const line of postingLines.filter((entry) => entry.itemId)) {
+        if (line.taxAmount.gt(0) && !line.taxCodeId) {
+          throw new BadRequestException("An item VAT amount requires a line tax code");
+        }
+        if (line.inputVatCharged === true && !line.taxCodeId) {
+          throw new BadRequestException("Select the item's tax treatment before recording VAT from a supplier invoice");
+        }
+      }
       if (isPurchase) {
         const itemTaxLines = postingLines.filter((line) => line.itemId && line.taxCodeId);
         if (itemTaxLines.length) {
@@ -2078,27 +2180,59 @@ export class VouchersService {
               status: supplier.taxRegistrationStatus, panNumber: supplier.panNumber, vatNumber: supplier.vatNumber, label: "Supplier"
             });
             const recoveryPercent = new Prisma.Decimal(line.inputVatRecoveryPercent ?? 0);
-            if (!recoveryPercent.isZero() && !supplier.address?.trim()) {
+            const hasImportTaxDocument = voucher.purchaseSupplyType === "import" &&
+              Boolean(voucher.customsDeclarationNo?.trim() && voucher.customsDeclarationDate);
+            if (!recoveryPercent.isZero() && !hasImportTaxDocument && !supplier.address?.trim()) {
               throw new BadRequestException("Recoverable input VAT requires the supplier address from its VAT invoice");
             }
             if (!recoveryPercent.isZero() && !company.address?.trim()) {
               throw new BadRequestException("Recoverable input VAT requires the purchaser address shown on the VAT invoice");
             }
-            const hasSupplierVatInvoice = Boolean(supplier.vatNumber?.trim() && voucher.vendorInvoiceNo && voucher.vendorInvoiceDate && voucher.purchaseDocumentKind !== "alternative");
-            requireSupplierVatEvidence({
-              companyStatus: company.taxRegistrationStatus,
-              companyVatNumber: company.vatNumber,
-              supplierStatus: supplier.taxRegistrationStatus,
-              supplierVatNumber: supplier.vatNumber,
-              hasSupplierInvoice: hasSupplierVatInvoice,
-              recoveryPercent
-            });
-            const breakdown = purchaseVat(line.debit, tax, recoveryPercent,
-              isVatRegistered(company.taxRegistrationStatus, company.vatNumber), hasSupplierVatInvoice);
+            const hasSupplierVatInvoice = Boolean(
+              isVatRegistered(supplier.taxRegistrationStatus, supplier.vatNumber) &&
+              voucher.vendorInvoiceNo?.trim() && voucher.vendorInvoiceDate && voucher.purchaseDocumentKind !== "alternative"
+            );
+            const hasInputVatEvidence = hasSupplierVatInvoice || hasImportTaxDocument;
+            const inputVatCharged = line.inputVatCharged ?? line.taxAmount.gt(0);
+            if (inputVatCharged && !hasInputVatEvidence) {
+              throw new BadRequestException("Input VAT needs a VAT supplier invoice or import customs declaration showing VAT");
+            }
+            if (!inputVatCharged && line.taxAmount.gt(0)) {
+              throw new BadRequestException("Remove the input VAT amount when the supplier invoice does not show VAT");
+            }
+            if (hasImportTaxDocument && !hasSupplierVatInvoice && !recoveryPercent.isZero()) {
+              if (!isVatRegistered(company.taxRegistrationStatus, company.vatNumber)) {
+                throw new BadRequestException("Recoverable import VAT requires a VAT-registered purchasing company");
+              }
+            } else {
+              requireSupplierVatEvidence({
+                companyStatus: company.taxRegistrationStatus,
+                companyVatNumber: company.vatNumber,
+                supplierStatus: supplier.taxRegistrationStatus,
+                supplierVatNumber: supplier.vatNumber,
+                hasSupplierInvoice: hasSupplierVatInvoice,
+                recoveryPercent
+              });
+            }
+            let breakdown = { net: line.debit, totalVat: new Prisma.Decimal(0), recoverable: new Prisma.Decimal(0), nonRecoverable: new Prisma.Decimal(0) };
+            if (inputVatCharged && hasImportTaxDocument && !hasSupplierVatInvoice) {
+              if (line.inputVatDocumentAmount === null) {
+                throw new BadRequestException("Enter the VAT amount shown on the import customs document.");
+              }
+              if (recoveryPercent.gt(0) && !isVatRegistered(company.taxRegistrationStatus, company.vatNumber)) {
+                throw new BadRequestException("Recoverable import VAT requires a VAT-registered purchasing company");
+              }
+              const totalVat = line.inputVatDocumentAmount;
+              const recoverable = totalVat.mul(recoveryPercent).div(100).toDecimalPlaces(2);
+              breakdown = { net: line.debit, totalVat, recoverable, nonRecoverable: totalVat.sub(recoverable) };
+            } else if (inputVatCharged) {
+              breakdown = purchaseVat(line.debit, tax, recoveryPercent,
+                isVatRegistered(company.taxRegistrationStatus, company.vatNumber), hasInputVatEvidence);
+            }
             if (!line.taxAmount.equals(breakdown.totalVat)) throw new BadRequestException("Purchase VAT no longer matches the tax code and line value");
             const debit = breakdown.net.add(breakdown.nonRecoverable);
             await tx.voucherLine.update({
-              where: { id: line.id }, data: { debit, taxAmount: breakdown.recoverable, nonRecoverableVat: breakdown.nonRecoverable }
+              where: { id: line.id }, data: { debit, taxAmount: breakdown.recoverable, nonRecoverableVat: breakdown.nonRecoverable, inputVatCharged }
             });
             line.debit = debit;
             line.taxAmount = breakdown.recoverable;
@@ -2197,7 +2331,11 @@ export class VouchersService {
 
         const settings = await this.getInventorySettings(user.companyId, tx);
         if (isPurchase) {
-          for (const item of catalog) requireImportedGoodsHsCode(item);
+          for (const item of catalog) {
+            requireImportedGoodsHsCode(voucher.purchaseSupplyType === "import" && item.type === "goods"
+              ? { ...item, origin: "imported" }
+              : item);
+          }
         }
         if (isPurchase && settings.inventoryTrackingEnabled) {
           for (const line of postingLines) {
@@ -2213,6 +2351,9 @@ export class VouchersService {
           throw new BadRequestException("Inventory tracking must be enabled before sending goods back");
         }
         if (isPurchase) {
+        if (voucher.purchaseSupplyType === "import" && (!voucher.customsDeclarationNo?.trim() || !voucher.customsDeclarationDate)) {
+          throw new BadRequestException("Import purchases need a customs declaration reference and date before posting.");
+        }
           const alternative = voucher.purchaseDocumentKind === "alternative";
           const invoiceNo = voucher.vendorInvoiceNo?.trim();
           if (alternative) {
@@ -2347,9 +2488,30 @@ export class VouchersService {
       });
 
       if (isPurchase || isPurchaseReturn) {
-        const vatRows = postingLines.filter((line) => line.itemId && line.taxCodeId).map((line) => ({
+        const purchaseTaxCodes = await tx.taxCode.findMany({
+          where: { companyId: user.companyId, id: { in: postingLines.map((line) => line.taxCodeId).filter(Boolean) as string[] } },
+          select: { id: true, name: true, rate: true, treatment: true, inputTaxAccountId: true, outputTaxAccountId: true }
+        });
+        const purchaseTaxById = new Map(purchaseTaxCodes.map((code) => [code.id, code]));
+        const vatRows = postingLines.filter((line) => line.itemId && line.taxCodeId && (isPurchaseReturn || line.inputVatCharged)).map((line) => ({
           companyId: user.companyId, voucherId: voucher.id, partyId: voucher.partyId, date: voucher.voucherDate,
           type: "purchase", taxCodeId: line.taxCodeId,
+          rateSnapshot: purchaseTaxById.get(line.taxCodeId!)?.rate ?? null,
+          treatmentSnapshot: purchaseTaxById.get(line.taxCodeId!)?.treatment ?? null,
+          taxCodeNameSnapshot: purchaseTaxById.get(line.taxCodeId!)?.name ?? null,
+          inputTaxAccountIdSnapshot: purchaseTaxById.get(line.taxCodeId!)?.inputTaxAccountId ?? null,
+          outputTaxAccountIdSnapshot: purchaseTaxById.get(line.taxCodeId!)?.outputTaxAccountId ?? null,
+          companyTaxRegistrationStatusSnapshot: company.taxRegistrationStatus,
+          partyTaxRegistrationStatusSnapshot: (postedPartySnapshot as { taxRegistrationStatus?: string | null } | undefined)?.taxRegistrationStatus ?? null,
+          companyPanNumberSnapshot: company.panNumber,
+          companyVatNumberSnapshot: company.vatNumber,
+          partyPanNumberSnapshot: (postedPartySnapshot as { panNumber?: string | null } | undefined)?.panNumber ?? null,
+          partyVatNumberSnapshot: (postedPartySnapshot as { vatNumber?: string | null } | undefined)?.vatNumber ?? null,
+          transactionTypeSnapshot: voucher.purchaseSupplyType ?? "domestic",
+          evidenceReferenceSnapshot: voucher.vendorInvoiceNo ?? voucher.customsDeclarationNo ?? null,
+          evidenceDateSnapshot: voucher.vendorInvoiceDate ?? voucher.customsDeclarationDate ?? null,
+          inputVatCharged: Boolean(line.inputVatCharged),
+          nonRecoverableVatAmount: line.nonRecoverableVat ?? new Prisma.Decimal(0),
           taxableAmount: isPurchaseReturn ? line.credit.neg() : line.debit.sub(line.nonRecoverableVat ?? 0),
           vatAmount: isPurchaseReturn ? line.taxAmount.neg() : line.taxAmount
         }));
@@ -2658,6 +2820,13 @@ export class VouchersService {
       if (linkedReturn) throw new ConflictException("Reverse the linked purchase returns before voiding the original purchase");
       const stockMovement = await tx.stockLedger.findFirst({ where: { voucherId }, select: { id: true } });
       if (stockMovement) throw new ConflictException("Voiding a voucher with stock movements requires an inventory reversal");
+      if (voucher.lines.some((line) => line.withholdingRuleId)) {
+        const activeRemittance = await tx.tdsRemittanceAllocation.findFirst({
+          where: { withholdingVoucherLineId: { in: voucher.lines.map((line) => line.id) }, remittance: { companyId: user.companyId, status: { in: ["draft", "posted"] } } },
+          select: { id: true }
+        });
+        if (activeRemittance) throw new ConflictException("Reverse or cancel the TDS remittance before reversing its withholding voucher.");
+      }
 
       const company = await tx.company.findUnique({ where: { id: user.companyId } });
       if (!company) throw new BadRequestException("Company not found");
@@ -2697,11 +2866,41 @@ export class VouchersService {
               debit: l.credit,
               credit: l.debit,
               taxCodeId: l.taxCodeId,
-              taxAmount: l.taxAmount
+              taxAmount: l.taxAmount,
+              withholdingRuleId: l.withholdingRuleId,
+              withholdingBaseAmount: l.withholdingBaseAmount,
+              withholdingRateSnapshot: l.withholdingRateSnapshot,
+              withholdingCodeSnapshot: l.withholdingCodeSnapshot,
+              withholdingDirectionSnapshot: l.withholdingDirectionSnapshot,
+              withholdingCalculationBaseSnapshot: l.withholdingCalculationBaseSnapshot,
+              withholdingNameSnapshot: l.withholdingNameSnapshot,
+              withholdingLegalReferenceSnapshot: l.withholdingLegalReferenceSnapshot,
+              withholdingAccountIdSnapshot: l.withholdingAccountIdSnapshot
             }))
           }
         }
       });
+      const originalVatRows = await tx.vatRegisterLine.findMany({ where: { companyId: user.companyId, voucherId: voucher.id } });
+      if (originalVatRows.length) {
+        await tx.vatRegisterLine.createMany({ data: originalVatRows.map((row) => ({
+          companyId: user.companyId, voucherId: reversal.id, date: reversalDate, partyId: row.partyId,
+          taxableAmount: row.taxableAmount.neg(), vatAmount: row.vatAmount.neg(), type: row.type,
+          taxCodeId: row.taxCodeId, rateSnapshot: row.rateSnapshot, treatmentSnapshot: row.treatmentSnapshot,
+          taxCodeNameSnapshot: row.taxCodeNameSnapshot, inputTaxAccountIdSnapshot: row.inputTaxAccountIdSnapshot,
+          outputTaxAccountIdSnapshot: row.outputTaxAccountIdSnapshot,
+          companyTaxRegistrationStatusSnapshot: row.companyTaxRegistrationStatusSnapshot,
+          partyTaxRegistrationStatusSnapshot: row.partyTaxRegistrationStatusSnapshot,
+          companyPanNumberSnapshot: row.companyPanNumberSnapshot,
+          companyVatNumberSnapshot: row.companyVatNumberSnapshot,
+          partyPanNumberSnapshot: row.partyPanNumberSnapshot,
+          partyVatNumberSnapshot: row.partyVatNumberSnapshot,
+          transactionTypeSnapshot: row.transactionTypeSnapshot,
+          evidenceReferenceSnapshot: row.evidenceReferenceSnapshot,
+          evidenceDateSnapshot: row.evidenceDateSnapshot,
+          inputVatCharged: row.inputVatCharged,
+          nonRecoverableVatAmount: row.nonRecoverableVatAmount?.neg() ?? null
+        })) });
+      }
       await tx.fiscalSession.update({ where: { id: session.id }, data: { nextReversalNumber: { increment: 1 } } });
 
       await tx.voucher.update({

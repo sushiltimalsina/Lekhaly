@@ -546,34 +546,6 @@ describe("PartiesService", () => {
     }));
   });
 
-  it("uses the company accounting timezone for statement date filters", async () => {
-    prisma.company.findUnique.mockResolvedValue({ timezone: "America/Los_Angeles" });
-    jest.spyOn(service, "get").mockResolvedValue({ id: "party-1", name: "Party", openingVoucherId: null } as any);
-    prisma.chartOfAccount.findMany.mockResolvedValue([
-      { id: "ar-1", code: "1121", name: "Receivable", controlPurpose: "trade_receivable" }
-    ]);
-    prisma.voucherLine.findMany.mockResolvedValue([]);
-
-    await service.statement({ companyId: "company-1" } as any, "party-1", {
-      from: new Date("2026-12-07T00:00:00Z"),
-      to: new Date("2026-12-07T00:00:00Z"),
-      type: "receivable"
-    });
-
-    expect(prisma.voucherLine.findMany).toHaveBeenNthCalledWith(1, expect.objectContaining({
-      where: expect.objectContaining({ voucher: expect.objectContaining({
-        companyId: "company-1", voucherDate: { lt: new Date("2026-12-07T08:00:00Z") }
-      }) })
-    }));
-    expect(prisma.voucherLine.findMany).toHaveBeenNthCalledWith(2, expect.objectContaining({
-      where: expect.objectContaining({
-        voucher: expect.objectContaining({
-          companyId: "company-1", voucherDate: { gte: new Date("2026-12-07T08:00:00Z"), lt: new Date("2026-12-08T08:00:00Z") }
-        })
-      })
-    }));
-  });
-
   it("subtracts advance applications from eligible opening detail balances", async () => {
     prisma.party.findFirst.mockResolvedValue({ id: "party-1", openingVoucherId: "opening-1" });
     prisma.partyOpeningBalanceDetail.findMany.mockResolvedValue([

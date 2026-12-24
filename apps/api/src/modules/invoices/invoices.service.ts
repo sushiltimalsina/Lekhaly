@@ -10,7 +10,7 @@ import {
   validateReturnSerials, type ReturnStockMode
 } from "../../common/transactions/return-allocation";
 import { lockCompanyPosting } from "../../common/transactions/posting-lock";
-import { deriveDueDate, isVatRegistered, requireImportedGoodsHsCode, validateRegistrationIdentifiers } from "../../common/transactions/transaction-validation";
+import { deriveDueDate, isVatBillSundryName, isVatRegistered, requireImportedGoodsHsCode, validateRegistrationIdentifiers } from "../../common/transactions/transaction-validation";
 import { requireMatchingFulfillment } from "../../common/transactions/fulfilled-quantity";
 import { identitySnapshot, itemSnapshot } from "../../common/transactions/document-snapshot";
 
@@ -34,6 +34,8 @@ type InvoiceLineInput = {
 
 type InvoiceDraftInput = {
   type: "sales" | "sales_return";
+  supplyType?: "domestic" | "export";
+  supplyEvidenceReference?: string;
   partyId: string;
   date?: Date;
   dateBs?: string;
@@ -369,13 +371,18 @@ export class InvoicesService {
       if (!originalTaxes.length && original.taxAmount.gt(0)) {
         throw new BadRequestException("The original line is missing its tax breakdown");
       }
-      const taxBreakdown = originalTaxes.map((tax) => ({
+      const taxBreakdown = originalTaxes.map((tax: any) => ({
         taxCodeId: tax.taxCodeId,
         taxAmount: isAmountAdjustment
           ? allocateReturnAmount(tax.taxAmount, original.amount, previousAmount, amount,
             sumDecimals(prior.flatMap((item) => item.taxes).filter((entry) => entry.taxCodeId === tax.taxCodeId), (entry) => entry.taxAmount))
           : allocateReturnAmount(tax.taxAmount, original.qty, previousQty, qty,
-            sumDecimals(prior.flatMap((item) => item.taxes).filter((entry) => entry.taxCodeId === tax.taxCodeId), (entry) => entry.taxAmount))
+            sumDecimals(prior.flatMap((item) => item.taxes).filter((entry) => entry.taxCodeId === tax.taxCodeId), (entry) => entry.taxAmount)),
+        rateSnapshot: tax.rateSnapshot ?? tax.taxCode?.rate ?? 0,
+        treatmentSnapshot: tax.treatmentSnapshot ?? tax.taxCode?.treatment ?? "standard",
+        nameSnapshot: tax.nameSnapshot ?? tax.taxCode?.name ?? null,
+        inputTaxAccountIdSnapshot: tax.inputTaxAccountIdSnapshot ?? tax.taxCode?.inputTaxAccountId ?? null,
+        outputTaxAccountIdSnapshot: tax.outputTaxAccountIdSnapshot ?? tax.taxCode?.outputTaxAccountId ?? null
       }));
       const serialNumbers = input.returnStockMode === "physical" ? this.normalizeSerialNumbers(line.serialNumbers) : [];
       validateReturnSerials(original.serialNumbers, serialNumbers, prior.flatMap((item) => item.serialNumbers));
@@ -527,12 +534,17 @@ export class InvoicesService {
 
       const taxes = chosenTaxCodes.map((tax) => {
         if (!tax?.isActive) throw new BadRequestException("Select an active tax code");
+        if (input.type === "sales" && (input.supplyType ?? "domestic") === "export" && tax.treatment !== "zero_rated") {
+          throw new BadRequestException("Export invoice lines must use a zero-rated tax treatment. Confirm the transaction qualifies and record its supporting document reference.");
+        }
         return tax;
       });
       const inclusiveRate = sumDecimals(taxes.filter((tax) => tax.isInclusive), (tax) => tax.rate);
       const net = price.mul(100).div(inclusiveRate.add(100));
       const taxBreakdown = taxes.map((tax) => ({
-        taxCodeId: tax.id, taxAmount: net.mul(tax.rate).div(100).toDecimalPlaces(2)
+        taxCodeId: tax.id, taxAmount: net.mul(tax.rate).div(100).toDecimalPlaces(2),
+        rateSnapshot: tax.rate, treatmentSnapshot: tax.treatment, nameSnapshot: tax.name,
+        inputTaxAccountIdSnapshot: tax.inputTaxAccountId, outputTaxAccountIdSnapshot: tax.outputTaxAccountId
       }));
       const inclusiveTax = taxBreakdown.reduce((sum, tax, index) => taxes[index].isInclusive ? sum.add(tax.taxAmount) : sum, new Prisma.Decimal(0));
       const amount = price.sub(inclusiveTax);
@@ -557,6 +569,19 @@ export class InvoicesService {
     const dbBillSundries = billSundryIds.length
       ? await db.billSundry.findMany({ where: { companyId: user.companyId, id: { in: billSundryIds } } })
       : [];
+
+    const requestedVatSundry = (input.sundries ?? []).some((sundry) =>
+      isVatBillSundryName(sundry.name) ||
+      Boolean(sundry.billSundryId && dbBillSundries.some((configured) =>
+        configured.id === sundry.billSundryId && isVatBillSundryName(configured.name)
+      ))
+    );
+    if (requestedVatSundry) {
+      throw new BadRequestException("VAT is calculated from invoice lines. Remove the VAT bill sundry to avoid duplicate tax.");
+    }
+    if (original?.sundries.some((sundry) => isVatBillSundryName(sundry.name))) {
+      throw new BadRequestException("The original invoice contains a legacy VAT bill sundry. Review the return before posting it.");
+    }
 
     const processedSundries = original?.sundries.map((s) => ({ ...s, rate: s.rate?.toNumber() })) ?? (input.sundries || []).map(s => {
       const amount = new Prisma.Decimal(s.amount).toDecimalPlaces(2);
@@ -763,6 +788,8 @@ export class InvoicesService {
       partySnapshot: original?.source.partySnapshot ?? identitySnapshot(party),
       originalIssuer: original?.source.issuerSnapshot,
       originalCurrency: original?.source.documentCurrency,
+      supplyTypeSnapshot: original?.source.supplyType ?? input.supplyType ?? "domestic",
+      supplyEvidenceReferenceSnapshot: original?.source.supplyEvidenceReference ?? input.supplyEvidenceReference ?? null,
       items: itemsWithTax,
       sundries: processedSundries,
       date: resolvedDate.date,
@@ -844,6 +871,8 @@ export class InvoicesService {
             termsText: input.termsText,
             paymentMethodId: input.paymentMethodId,
             saleTypeId: input.saleTypeId,
+            supplyType: input.supplyType ?? "domestic",
+            supplyEvidenceReference: input.supplyEvidenceReference?.trim() || null,
             items: {
               create: preview.items.map((item: any) => ({
                 originalLineId: item.originalLineId,
@@ -866,7 +895,12 @@ export class InvoicesService {
                   ? {
                     create: item.taxBreakdown.map((t: any) => ({
                       taxCodeId: t.taxCodeId,
-                      taxAmount: t.taxAmount
+                      taxAmount: t.taxAmount,
+                      rateSnapshot: t.rateSnapshot ?? 0,
+                      treatmentSnapshot: t.treatmentSnapshot ?? "standard",
+                      nameSnapshot: t.nameSnapshot ?? null,
+                      inputTaxAccountIdSnapshot: t.inputTaxAccountIdSnapshot ?? null,
+                      outputTaxAccountIdSnapshot: t.outputTaxAccountIdSnapshot ?? null
                     }))
                   }
                   : undefined
@@ -1183,9 +1217,34 @@ export class InvoicesService {
         }
       });
 
+      const postedParty = await tx.party.findFirst({ where: { companyId: user.companyId, id: partyId }, select: {
+        taxRegistrationStatus: true, panNumber: true, vatNumber: true
+      } });
+      const issuerTaxSnapshot = preview.originalIssuer && typeof preview.originalIssuer === "object" && !Array.isArray(preview.originalIssuer)
+        ? preview.originalIssuer as Record<string, unknown>
+        : numberingCompany;
+      const partyTaxSnapshot = preview.partySnapshot && typeof preview.partySnapshot === "object" && !Array.isArray(preview.partySnapshot)
+        ? preview.partySnapshot as Record<string, unknown>
+        : postedParty;
       const vatRows = preview.items.flatMap((item) => item.taxBreakdown.map((tax) => ({
         companyId: user.companyId, voucherId: voucher.id, partyId, date: invoice.date,
         type: "sales", taxCodeId: tax.taxCodeId,
+        rateSnapshot: tax.rateSnapshot ?? new Prisma.Decimal(0),
+        treatmentSnapshot: tax.treatmentSnapshot ?? "standard",
+        taxCodeNameSnapshot: tax.nameSnapshot ?? null,
+        inputTaxAccountIdSnapshot: tax.inputTaxAccountIdSnapshot ?? null,
+        outputTaxAccountIdSnapshot: tax.outputTaxAccountIdSnapshot ?? null,
+        companyTaxRegistrationStatusSnapshot: String(issuerTaxSnapshot.taxRegistrationStatus ?? "unknown"),
+        partyTaxRegistrationStatusSnapshot: String(partyTaxSnapshot?.taxRegistrationStatus ?? "unknown"),
+        companyPanNumberSnapshot: typeof issuerTaxSnapshot.panNumber === "string" ? issuerTaxSnapshot.panNumber : null,
+        companyVatNumberSnapshot: typeof issuerTaxSnapshot.vatNumber === "string" ? issuerTaxSnapshot.vatNumber : null,
+        partyPanNumberSnapshot: typeof partyTaxSnapshot?.panNumber === "string" ? partyTaxSnapshot.panNumber : null,
+        partyVatNumberSnapshot: typeof partyTaxSnapshot?.vatNumber === "string" ? partyTaxSnapshot.vatNumber : null,
+        transactionTypeSnapshot: preview.supplyTypeSnapshot,
+        evidenceReferenceSnapshot: preview.supplyEvidenceReferenceSnapshot,
+        evidenceDateSnapshot: null,
+        inputVatCharged: false,
+        nonRecoverableVatAmount: new Prisma.Decimal(0),
         taxableAmount: isSalesReturn ? item.amount.neg() : item.amount,
         vatAmount: isSalesReturn ? tax.taxAmount.neg() : tax.taxAmount
       })));
@@ -1713,8 +1772,9 @@ export class InvoicesService {
         hsCode: it.item?.hsCode ?? undefined,
         taxBreakdown: it.taxes?.map((t: any) => ({
           taxCodeId: t.taxCodeId,
-          name: t.taxCode?.name,
-          rate: t.taxCode?.rate,
+          name: t.nameSnapshot ?? t.taxCode?.name,
+          rate: t.rateSnapshot ?? t.taxCode?.rate,
+          treatment: t.treatmentSnapshot,
           taxAmount: t.taxAmount
         }))
       }))
@@ -1748,6 +1808,8 @@ export class InvoicesService {
         where: { id },
         data: {
           type: input.type,
+          supplyType: input.supplyType ?? "domestic",
+          supplyEvidenceReference: input.supplyEvidenceReference?.trim() || null,
           originalInvoiceId: input.originalInvoiceId ?? null,
           stockDispatchId: input.stockDispatchId ?? existing.stockDispatchId,
           returnReason: input.returnReason?.trim() ?? null,
@@ -1789,7 +1851,12 @@ export class InvoicesService {
                 ? {
                   create: item.taxBreakdown.map((t: any) => ({
                     taxCodeId: t.taxCodeId,
-                    taxAmount: t.taxAmount
+                    taxAmount: t.taxAmount,
+                    rateSnapshot: t.rateSnapshot ?? 0,
+                    treatmentSnapshot: t.treatmentSnapshot ?? "standard",
+                    nameSnapshot: t.nameSnapshot ?? null,
+                    inputTaxAccountIdSnapshot: t.inputTaxAccountIdSnapshot ?? null,
+                    outputTaxAccountIdSnapshot: t.outputTaxAccountIdSnapshot ?? null
                   }))
                 }
                 : undefined

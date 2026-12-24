@@ -26,7 +26,9 @@ export type ReportDefinition = {
   icon: "balance" | "ledger" | "sales" | "salesReturn" | "salesOrder" | "purchase" | "purchaseReturn" | "purchaseOrder" | "paymentRegister" | "party" | "inventory" | "tax" | "assets" | "audit" | "analytics" | "currency"
     | "profitLoss" | "balanceSheet" | "trialBalance" | "tradingAccount" | "cashFlowStatement" | "changesInEquity"
     | "generalLedger" | "accountLedger" | "dayBook" | "cashBook" | "bankBook" | "cashBankMovements" | "expenseDetails" | "openingBalance" | "voucherRegister"
-    | "receiptRegister" | "contraRegister" | "journalRegister" | "reversalRegister" | "voidedVouchers" | "unpostedVouchers";
+    | "receiptRegister" | "contraRegister" | "journalRegister" | "reversalRegister" | "voidedVouchers" | "unpostedVouchers"
+    | "receivableSummary" | "payableSummary" | "partyAging"
+    | "stockSummary" | "stockLedger" | "stockValuation" | "stockAging";
   availability: ReportAvailability;
   feature?: "inventory";
 };
@@ -271,7 +273,7 @@ export const REPORT_REGISTRY: ReportDefinition[] = [
     description: "Review separate receivable and payable balances by due-date age.",
     category: "Receivables and Payables",
     path: "/reports/party-aging",
-    icon: "party",
+    icon: "partyAging",
     availability: "available",
   },
   {
@@ -280,7 +282,7 @@ export const REPORT_REGISTRY: ReportDefinition[] = [
     description: "Review outstanding customer receivables.",
     category: "Receivables and Payables",
     path: "/reports/receivable-summary",
-    icon: "party",
+    icon: "receivableSummary",
     availability: "available",
   },
   {
@@ -289,24 +291,8 @@ export const REPORT_REGISTRY: ReportDefinition[] = [
     description: "Review outstanding supplier payables.",
     category: "Receivables and Payables",
     path: "/reports/payable-summary",
-    icon: "party",
+    icon: "payableSummary",
     availability: "available",
-  },
-  {
-    id: "customer-statement",
-    title: "Customer Statement",
-    description: "Review a customer's dated transactions and balances.",
-    category: "Receivables and Payables",
-    icon: "party",
-    availability: "planned",
-  },
-  {
-    id: "supplier-statement",
-    title: "Supplier Statement",
-    description: "Review a supplier's dated transactions and balances.",
-    category: "Receivables and Payables",
-    icon: "party",
-    availability: "planned",
   },
   {
     id: "stock-ledger",
@@ -314,7 +300,7 @@ export const REPORT_REGISTRY: ReportDefinition[] = [
     description: "Review item movement, quantities, and source documents.",
     category: "Inventory",
     path: "/reports/stock-ledger",
-    icon: "inventory",
+    icon: "stockLedger",
     availability: "available",
     feature: "inventory",
   },
@@ -324,7 +310,7 @@ export const REPORT_REGISTRY: ReportDefinition[] = [
     description: "Review inventory age and layer valuation buckets.",
     category: "Inventory",
     path: "/reports/stock-aging",
-    icon: "inventory",
+    icon: "stockAging",
     availability: "available",
     feature: "inventory",
   },
@@ -334,7 +320,7 @@ export const REPORT_REGISTRY: ReportDefinition[] = [
     description: "Review current stock value from supported inventory costing data.",
     category: "Inventory",
     path: "/reports/stock-valuation",
-    icon: "inventory",
+    icon: "stockValuation",
     availability: "available",
     feature: "inventory",
   },
@@ -343,8 +329,9 @@ export const REPORT_REGISTRY: ReportDefinition[] = [
     title: "Stock Summary",
     description: "Compare opening, receipt, dispatch, and closing quantities.",
     category: "Inventory",
-    icon: "inventory",
-    availability: "planned",
+    path: "/reports/stock-summary",
+    icon: "stockSummary",
+    availability: "available",
     feature: "inventory",
   },
   {

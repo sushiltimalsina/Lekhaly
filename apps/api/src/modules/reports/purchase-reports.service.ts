@@ -123,7 +123,7 @@ export class PurchaseReportsService {
             documentCurrency: source.documentCurrency, documentExchangeRate: source.documentExchangeRate,
             accountingDate: accountingDateLabel(event.voucherDate, period.timezone),
             reversalOfVoucherId: event.voucherType === "reversal" ? source.id : null,
-            ...amounts, amount: amounts.purchases.add(amounts.returns).add(amounts.recoverableVat).add(amounts.nonRecoverableVat).abs(), lines
+            ...amounts, amount: amounts.purchases.add(amounts.returns).abs(), lines
           });
         }
       }

@@ -43,6 +43,7 @@ export default function AccountingReportPage() {
       onDestination={() => router.push("/dashboard")}
       destinationLabel="Go to Dashboard"
       destinationIcon={LayoutDashboard}
+      reportCategory="Accounting Books"
     />}
   />;
 }

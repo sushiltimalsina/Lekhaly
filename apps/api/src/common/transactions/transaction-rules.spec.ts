@@ -2,7 +2,7 @@ import { Prisma } from "@prisma/client";
 import { allocateReturnAmount, requireReturnReason, returnableSerialNumbers, returnQuantity, validateReturnSerials } from "./return-allocation";
 import { requireMatchingFulfillment } from "./fulfilled-quantity";
 import { purchaseVat } from "./purchase-vat";
-import { deriveDueDate, isVatRegistered, requireImportedGoodsHsCode, requireSupplierVatEvidence, validateRegistrationIdentifiers } from "./transaction-validation";
+import { deriveDueDate, isVatBillSundryName, isVatRegistered, requireImportedGoodsHsCode, requireSupplierVatEvidence, validateRegistrationIdentifiers } from "./transaction-validation";
 import { CreateInvoiceDraftSchema } from "../../modules/invoices/dto/invoice.schemas";
 import { CreateSalesOrderSchema } from "../../modules/sales-orders/dto/sales-order.schemas";
 import { CreatePurchaseOrderSchema } from "../../modules/purchase-orders/dto/purchase-order.schemas";
@@ -79,6 +79,25 @@ describe("Purchase VAT", () => {
     expect(() => purchaseVat(decimal(100), tax, decimal(50), false, true)).toThrow("registration");
     expect(purchaseVat(decimal(100), tax, null, false, true).nonRecoverable.toFixed(2)).toBe("13.00");
   });
+
+  it("does not infer input VAT from item treatment when the supplier invoice does not show VAT", () => {
+    const result = purchaseVat(decimal(100), tax, decimal(0), true, false);
+    expect(result.totalVat.toFixed(2)).toBe("0.00");
+    expect(result.net.toFixed(2)).toBe("100.00");
+    expect(result.nonRecoverable.toFixed(2)).toBe("0.00");
+    expect(() => purchaseVat(decimal(100), tax, decimal(20), true, false)).toThrow("supplier");
+  });
+
+  it("treats documented import VAT as a separate evidence path for recovery and cost", () => {
+    const recovered = purchaseVat(decimal(100), tax, decimal(100), true, true);
+    expect(recovered.totalVat.toFixed(2)).toBe("13.00");
+    expect(recovered.recoverable.toFixed(2)).toBe("13.00");
+
+    const nonRecoverable = purchaseVat(decimal(100), tax, decimal(0), false, true);
+    expect(nonRecoverable.totalVat.toFixed(2)).toBe("13.00");
+    expect(nonRecoverable.nonRecoverable.toFixed(2)).toBe("13.00");
+    expect(() => purchaseVat(decimal(100), tax, decimal(100), false, true)).toThrow("VAT registration");
+  });
 });
 
 describe("Conditional transaction validation", () => {
@@ -117,6 +136,13 @@ describe("Conditional transaction validation", () => {
     expect(isVatRegistered("vat_registered", null)).toBe(true);
     expect(isVatRegistered("unknown", null)).toBe(false);
     expect(isVatRegistered("unknown", "123456789")).toBe(true);
+  });
+
+  it("recognizes VAT bill sundries without treating unrelated charges as tax", () => {
+    expect(isVatBillSundryName("VAT 13%" )).toBe(true);
+    expect(isVatBillSundryName("Value Added Tax" )).toBe(true);
+    expect(isVatBillSundryName("Freight" )).toBe(false);
+    expect(isVatBillSundryName("Discount" )).toBe(false);
   });
 
   it("requires the identifier that matches an explicitly selected registration status", () => {

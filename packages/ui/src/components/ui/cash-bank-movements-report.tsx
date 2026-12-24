@@ -2,6 +2,7 @@
 import { ArrowLeftRight, Download, History, Landmark, Printer, TrendingDown, TrendingUp, Wallet, ChevronDown } from "lucide-react";
 import { formatReportAmount, type ReportMetadata } from "./document-register-report";
 import { ReportPageIcon } from "../report-page-icon";
+import { getReportCategoryTheme } from "../../lib/report-category-themes";
 import { useReportDownload } from "./report-download";
 import { Button } from "./button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "./dropdown-menu";
@@ -79,6 +80,7 @@ export function AccountSummaryReport({
   const isOpeningBalance = mode === "opening";
   const [balanceView, setBalanceView] = React.useState<"both" | "opening" | "closing">("both");
   const title = isOpeningBalance ? "Opening & Closing Balance Report" : "Cash & Bank Movement Summary";
+  const reportTheme = getReportCategoryTheme(isOpeningBalance ? "opening-balances" : "cash-bank-movements");
   const currency = currencySymbol || data?.metadata.currency || "";
   const exportAction = useReportDownload<AccountSummaryExportQuery>(
     (query, token) => exportReport ? exportReport(query, token) : Promise.reject(new Error("Export Is Unavailable.")),
@@ -98,7 +100,7 @@ export function AccountSummaryReport({
     <main className="w-full min-w-0 max-w-full space-y-6 overflow-visible">
       <header className="relative z-40 flex w-full min-w-0 flex-wrap items-start gap-4 overflow-visible print:hidden">
         {headerNavigation && <div className="order-first w-full">{headerNavigation}</div>}
-        <div className="flex min-w-0 flex-1 items-center gap-3"><ReportPageIcon icon={isOpeningBalance ? History : ArrowLeftRight} size="card" /><div className="min-w-0 flex-1"><h1 className="text-2xl font-semibold text-foreground">{title}</h1><p className="mt-1 max-w-3xl text-sm text-muted-foreground">{isOpeningBalance ? "Opening General Ledger Balances By Postable Account Immediately Before The Selected Period." : "Shows Opening Balances, Posted Cash And Bank Movements During The Selected Period, And Closing Balances By Ledger. Draft And Unposted Vouchers Are Excluded."}</p></div></div>
+        <div className="flex min-w-0 flex-1 items-center gap-3"><ReportPageIcon icon={isOpeningBalance ? History : ArrowLeftRight} size="card" reportId={isOpeningBalance ? "opening-balances" : "cash-bank-movements"} /><div className="min-w-0 flex-1"><h1 className="text-2xl font-semibold text-foreground" style={reportTheme ? { color: reportTheme.background } : undefined}>{title}</h1><p className="mt-1 max-w-3xl text-sm text-muted-foreground">{isOpeningBalance ? "Opening General Ledger Balances By Postable Account Immediately Before The Selected Period." : "Shows Opening Balances, Posted Cash And Bank Movements During The Selected Period, And Closing Balances By Ledger. Draft And Unposted Vouchers Are Excluded."}</p></div></div>
         <div className="ml-auto flex shrink-0 justify-end gap-2"><Button variant="outline" disabled={!data || loading} onClick={onPrint}><Printer className="mr-2 h-4 w-4" />Print</Button>{exportReport && <DropdownMenu><DropdownMenuTrigger asChild><Button disabled={!data || loading || exportAction.busy}><Download className="mr-2 h-4 w-4" />{exportAction.busy ? "Exportingâ€¦" : "Export"}<ChevronDown className="ml-2 h-4 w-4" /></Button></DropdownMenuTrigger><DropdownMenuContent align="end" width={180}>{([ ["pdf", "PDF"], ["xlsx", "Excel"], ["csv", "CSV"] ] as const).map(([format, label]) => <DropdownMenuItem key={format} onClick={() => void exportAction.download({ from: filters.from, to: filters.to, format })}>{label}</DropdownMenuItem>)}</DropdownMenuContent></DropdownMenu>}</div>
       </header>
 

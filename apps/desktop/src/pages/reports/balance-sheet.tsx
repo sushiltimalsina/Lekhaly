@@ -252,7 +252,7 @@ export default function BalanceSheetPage() {
   };
   const handleBack = () => {
     if (typeof window !== "undefined" && window.history.length > 1) navigate(-1);
-    else navigate("/reports");
+    else navigate("/dashboard");
   };
   const onDateChange = (next: { ad: string; bs: string }) => {
     const date = normalizeAdDate(next.ad);
@@ -284,7 +284,7 @@ export default function BalanceSheetPage() {
     <div className="space-y-5">
       <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between print:hidden">
         <div className="space-y-3">
-          <ReportsBackButton onBack={handleBack} onDestination={() => navigate("/reports")} />
+          <ReportsBackButton onBack={handleBack} onDestination={() => navigate("/dashboard")} reportCategory="Financial Statements" />
           <div>
             <h1 className="flex items-center gap-2 text-3xl font-semibold tracking-tight">
               <ReportPageIcon icon={Scale} />

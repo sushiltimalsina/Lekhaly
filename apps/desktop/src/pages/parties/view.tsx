@@ -2,50 +2,20 @@ import * as React from "react";
 import { useParams } from "react-router-dom";
 import PageHeader from "@/components/app/page-header";
 import { Button, Input } from "@lekhaly/ui";
-import { getParty, getPartyAging, getPartyDuplicates, getPartyOpeningBalanceDetails, getPartyStatement, PartyDuplicateWarning, PartyOpeningBalanceDetail, PartyRecord, postPartyOpeningBalance, reconcilePartyOpeningBalanceDetails, updateParty } from "@/lib/api/parties";
+import { getParty, getPartyAging, getPartyDuplicates, getPartyOpeningBalanceDetails, PartyDuplicateWarning, PartyOpeningBalanceDetail, PartyRecord, postPartyOpeningBalance, reconcilePartyOpeningBalanceDetails, updateParty } from "@/lib/api/parties";
 import { AccountRecord, listAccounts } from "@/lib/api/accounts";
 import { MoneyText } from "@/components/app/money";
 import { OpeningBalanceSettlementPanel } from "@/components/app/settlement-allocation-panel";
 import { PartyAdvanceApplicationsPanel } from "@/components/app/party-advance-applications-panel";
-import { getCompany } from "@/lib/api/auth";
-import { getCurrencySettings } from "@/lib/store/ui";
 
-type Statement = { partyId?: string; partyName?: string; from: string | null; to: string; receivable: { openingBalance: number | string; closingBalance: number | string; unagedOpeningBalance: number | string } | null; payable: { openingBalance: number | string; closingBalance: number | string; unagedOpeningBalance: number | string } | null; movements: Array<{ date: string; voucherNumber: string | null; voucherType: string; description: string; type: string; debit: number | string; credit: number | string; balance: number | string }> };
 type Aging = { asOf: string; receivable: { totals: Record<string, number | string>; unagedOpeningBalance: number | string; controlBalance: number | string; unappliedCreditTotal: number | string }; payable: { totals: Record<string, number | string>; unagedOpeningBalance: number | string; controlBalance: number | string; unappliedCreditTotal: number | string } };
 const moneyValue = (value: number | string | null | undefined) => Number(value ?? 0);
-
-function partyStatementCsv(statement: Statement, partyName: string) {
-  const escape = (value: unknown, numeric = false) => {
-    let text = String(value ?? "");
-    if (!numeric && /^[\u0000-\u0020]*[=+\-@]/.test(text)) text = `'${text}`;
-    return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
-  };
-  const row = (values: unknown[], numericColumns: number[] = []) =>
-    values.map((value, index) => escape(value, numericColumns.includes(index))).join(",");
-  const rows = [
-    row(["Party statement", partyName]),
-    row(["From", statement.from || ""]),
-    row(["To", statement.to]),
-    "",
-    row(["Role", "Opening balance", "Unaged opening balance", "Closing balance"]),
-    row(["Trade receivable", statement.receivable?.openingBalance, statement.receivable?.unagedOpeningBalance, statement.receivable?.closingBalance], [1, 2, 3]),
-    row(["Trade payable", statement.payable?.openingBalance, statement.payable?.unagedOpeningBalance, statement.payable?.closingBalance], [1, 2, 3]),
-    "",
-    row(["Date", "Reference", "Description", "Role", "Debit", "Credit", "Balance"]),
-    ...statement.movements.map((movement) => row([
-      movement.date.slice(0, 10), movement.voucherNumber || movement.voucherType,
-      movement.description, movement.type, movement.debit, movement.credit, movement.balance
-    ], [4, 5, 6]))
-  ];
-  return rows.join("\r\n");
-}
 
 export default function PartyProfilePage() {
   const { id = "" } = useParams();
   const [party, setParty] = React.useState<PartyRecord | null>(null);
   const [duplicateWarnings, setDuplicateWarnings] = React.useState<PartyDuplicateWarning[]>([]);
   const [duplicateError, setDuplicateError] = React.useState("");
-  const [statement, setStatement] = React.useState<Statement | null>(null);
   const [aging, setAging] = React.useState<Aging | null>(null);
   const [agingAsOf, setAgingAsOf] = React.useState(new Date().toISOString().slice(0, 10));
   const [editing, setEditing] = React.useState(false);
@@ -61,8 +31,6 @@ export default function PartyProfilePage() {
   const [detailsSaving, setDetailsSaving] = React.useState(false);
   const [counterpartAccounts, setCounterpartAccounts] = React.useState<AccountRecord[]>([]);
   const [controlAccounts, setControlAccounts] = React.useState<AccountRecord[]>([]);
-  const [from, setFrom] = React.useState("");
-  const [to, setTo] = React.useState(new Date().toISOString().slice(0, 10));
   React.useEffect(() => {
     let active = true; setBusy(true);
     getParty(id).then((record) => { if (active) setParty(record); }).catch((e: unknown) => { if (active) setError(e instanceof Error ? e.message : "Could not load party."); }).finally(() => { if (active) setBusy(false); });
@@ -102,87 +70,6 @@ export default function PartyProfilePage() {
     setError("");
     try { setOpeningDetails(await getPartyOpeningBalanceDetails(id)); }
     catch (e) { setError(e instanceof Error ? e.message : "Could not load opening invoice details."); }
-  };
-  const loadStatement = async () => {
-    setError("");
-    try { setStatement(await getPartyStatement(id, { from: from || undefined, to: to || undefined })); }
-    catch (e) { setError(e instanceof Error ? e.message : "Could not load statement."); }
-  };
-  const exportStatement = async () => {
-    if (!statement || !party) return;
-    const csv = partyStatementCsv(statement, party.name);
-    const fileName = `${party.name.replace(/[^a-z0-9]+/gi, "_").replace(/^_+|_+$/g, "").toLowerCase() || "party"}_statement.csv`;
-    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
-    if (typeof window !== "undefined" && "__TAURI_INTERNALS__" in window) {
-      const { invoke } = await import("@tauri-apps/api/core");
-      const bytes = Array.from(new Uint8Array(await blob.arrayBuffer()));
-      const savedPath = await invoke<string | null>("save_export_file", { fileName, bytes });
-      if (savedPath) return;
-    }
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = fileName;
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    window.setTimeout(() => URL.revokeObjectURL(url), 0);
-  };
-  const exportStatementPdf = async () => {
-    if (!statement || !party) return;
-    setError("");
-    try {
-      const [{ default: jsPDF }, { default: autoTable }, company] = await Promise.all([
-        import("jspdf"),
-        import("jspdf-autotable"),
-        getCompany().catch(() => null),
-      ]);
-      const doc = new jsPDF({ unit: "pt", format: "a4" });
-      const ui = getCurrencySettings();
-      const companyName = company?.name || company?.companyName || "Company";
-      const companyAddress = [company?.address, company?.tole, company?.localLevel, company?.district, company?.province].filter(Boolean).join(", ");
-      const currency = company?.baseCurrency || ui.currencyCode || "NPR";
-      const partyIdentity = [party.address, party.panNumber ?? party.pan, party.vatNumber].filter(Boolean).join(" · ");
-      doc.setFontSize(16);
-      doc.text(companyName, 40, 40);
-      doc.setFontSize(9);
-      if (companyAddress) doc.text(companyAddress, 40, 54);
-      doc.setFontSize(13);
-      doc.text("Party Statement", 40, 82);
-      doc.setFontSize(9);
-      doc.text(`Party: ${party.name}`, 40, 98);
-      if (partyIdentity) doc.text(partyIdentity, 40, 112);
-      doc.text(`Period: ${statement.from ? statement.from.slice(0, 10) : "Opening"} to ${statement.to.slice(0, 10)} · Currency: ${currency}`, 40, 126);
-      autoTable(doc, {
-        startY: 142,
-        head: [["Role", "Opening balance", "Unaged opening balance", "Closing balance"]],
-        body: [
-          ["Trade receivable", Number(statement.receivable?.openingBalance ?? 0).toFixed(2), Number(statement.receivable?.unagedOpeningBalance ?? 0).toFixed(2), Number(statement.receivable?.closingBalance ?? 0).toFixed(2)],
-          ["Trade payable", Number(statement.payable?.openingBalance ?? 0).toFixed(2), Number(statement.payable?.unagedOpeningBalance ?? 0).toFixed(2), Number(statement.payable?.closingBalance ?? 0).toFixed(2)],
-        ],
-        styles: { fontSize: 8 },
-        headStyles: { fillColor: [31, 41, 55] },
-      });
-      autoTable(doc, {
-        startY: ((doc as any).lastAutoTable?.finalY || 220) + 18,
-        head: [["Date", "Reference", "Description", "Role", "Debit", "Credit", "Balance"]],
-        body: statement.movements.map((movement) => [
-          movement.date.slice(0, 10),
-          movement.voucherNumber || movement.voucherType,
-          movement.description,
-          movement.type,
-          Number(movement.debit).toFixed(2),
-          Number(movement.credit).toFixed(2),
-          Number(movement.balance).toFixed(2),
-        ]),
-        styles: { fontSize: 8 },
-        headStyles: { fillColor: [31, 41, 55] },
-      });
-      const fileName = `${party.name.replace(/[^a-z0-9]+/gi, "_").replace(/^_+|_+$/g, "").toLowerCase() || "party"}_statement.pdf`;
-      doc.save(fileName);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Could not export statement PDF.");
-    }
   };
   const loadAging = async () => {
     setError("");
@@ -238,7 +125,7 @@ export default function PartyProfilePage() {
   };
   if (busy) return <div className="p-8 text-muted-foreground">Loading party…</div>;
   if (!party) return <div role="alert" className="p-8 text-destructive">{error || "Party not found."}</div>;
-  return <div className="space-y-5"><PageHeader title={party.name} description={`${party.type ?? "Party"} · ${party.isActive === false ? "Inactive" : "Active"}`} actions={<div className="flex gap-2"><Button variant="outline" onClick={() => { setEditing((value) => !value); setStatement(null); setOpening(false); }}>{editing ? "Cancel" : "Edit"}</Button><Button variant="outline" disabled={Boolean(party.openingVoucherId)} onClick={() => { setEditing(false); setStatement(null); setOpening((value) => !value); }}>{party.openingVoucherId ? "Opening posted" : "Opening balance"}</Button>{party.openingVoucherId && <Button variant="outline" onClick={() => { const next = !openingDetailsOpen; setOpeningDetailsOpen(next); if (next) void loadOpeningDetails(); }}>Opening invoices</Button>}<Button variant="outline" onClick={() => { setEditing(false); setOpening(false); void loadAging(); }}>Aging</Button><Button onClick={() => { setEditing(false); setOpening(false); void loadStatement(); }}>Statement</Button></div>} />
+  return <div className="space-y-5"><PageHeader title={party.name} description={`${party.type ?? "Party"} · ${party.isActive === false ? "Inactive" : "Active"}`} actions={<div className="flex gap-2"><Button variant="outline" onClick={() => { setEditing((value) => !value); setOpening(false); }}>{editing ? "Cancel" : "Edit"}</Button><Button variant="outline" disabled={Boolean(party.openingVoucherId)} onClick={() => { setEditing(false); setOpening((value) => !value); }}>{party.openingVoucherId ? "Opening posted" : "Opening balance"}</Button>{party.openingVoucherId && <Button variant="outline" onClick={() => { const next = !openingDetailsOpen; setOpeningDetailsOpen(next); if (next) void loadOpeningDetails(); }}>Opening invoices</Button>}<Button variant="outline" onClick={() => { setEditing(false); setOpening(false); void loadAging(); }}>Aging</Button></div>} />
     {error && <div role="alert" className="text-destructive">{error}</div>}{notice && <div role="status" className="text-green-700">{notice}</div>}
     {duplicateError && <div role="alert" className="text-destructive">Could not check for possible duplicate parties: {duplicateError}</div>}
     {duplicateWarnings.length > 0 && <section role="status" className="rounded-xl border border-amber-500/40 bg-amber-500/5 p-4"><h2 className="font-medium">Possible duplicate records</h2><p className="mt-1 text-sm text-muted-foreground">Review these matches before creating related records. No records are merged automatically.</p><ul className="mt-2 list-inside list-disc text-sm">{duplicateWarnings.map((warning) => <li key={warning.id}>{warning.name} ({warning.type}) — matches {warning.reasons.join(", ")}</li>)}</ul></section>}
@@ -270,6 +157,5 @@ export default function PartyProfilePage() {
     </section>}
     {party.openingVoucherId && <OpeningBalanceSettlementPanel partyId={id} openingVoucherId={party.openingVoucherId} />}
     <PartyAdvanceApplicationsPanel party={party} onPartyRefresh={setParty} />
-    {statement && <section className="space-y-4 rounded-xl border bg-card p-5"><div className="flex flex-wrap items-end gap-3"><label>From<Input type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></label><label>To<Input type="date" value={to} onChange={(e) => setTo(e.target.value)} /></label><Button variant="outline" onClick={() => void loadStatement()}>Refresh</Button><Button variant="outline" onClick={() => void exportStatement().catch((e: unknown) => setError(e instanceof Error ? e.message : "Could not export statement."))}>Export CSV</Button><Button variant="outline" onClick={() => void exportStatementPdf()}>Export PDF</Button></div><div className="grid gap-3 sm:grid-cols-2"><div className="rounded-lg border p-3">Receivable: opening <MoneyText value={moneyValue(statement.receivable?.openingBalance)} /> · closing <MoneyText value={moneyValue(statement.receivable?.closingBalance)} /><div className="mt-1 text-xs text-muted-foreground">Unaged opening balance: <MoneyText value={moneyValue(statement.receivable?.unagedOpeningBalance)} /></div></div><div className="rounded-lg border p-3">Payable: opening <MoneyText value={moneyValue(statement.payable?.openingBalance)} /> · closing <MoneyText value={moneyValue(statement.payable?.closingBalance)} /><div className="mt-1 text-xs text-muted-foreground">Unaged opening balance: <MoneyText value={moneyValue(statement.payable?.unagedOpeningBalance)} /></div></div></div>{statement.movements.length === 0 ? <p className="py-6 text-center text-muted-foreground">No posted trade movements in this period.</p> : <div className="overflow-x-auto"><table className="w-full text-sm"><thead><tr className="border-b text-left"><th className="p-2">Date</th><th className="p-2">Reference</th><th className="p-2">Description</th><th className="p-2">Role</th><th className="p-2 text-right">Debit</th><th className="p-2 text-right">Credit</th><th className="p-2 text-right">Balance</th></tr></thead><tbody>{statement.movements.map((m, index) => <tr className="border-b" key={`${m.voucherNumber}-${index}`}><td className="p-2">{new Date(m.date).toLocaleDateString()}</td><td className="p-2">{m.voucherNumber || m.voucherType}</td><td className="p-2">{m.description}</td><td className="p-2 capitalize">{m.type}</td><td className="p-2 text-right"><MoneyText value={moneyValue(m.debit)} /></td><td className="p-2 text-right"><MoneyText value={moneyValue(m.credit)} /></td><td className="p-2 text-right"><MoneyText value={moneyValue(m.balance)} /></td></tr>)}</tbody></table></div>}</section>}
   </div>;
 }

@@ -127,5 +127,24 @@
       "Agree on company-controlled statutory reporting framework requirements, jurisdiction, and presentation policy before implementing framework-specific behavior."
     ],
     "instruction": "Do not change Balance Sheet backend calculations or statutory presentation until these requirements are confirmed with the user."
+  },
+  "current_checkout": {
+    "branch": "main",
+    "task": "VAT and TDS architecture continuation",
+    "status": "PARTIAL_VERIFIED",
+    "verified": [
+      "API, web, desktop, and mobile TypeScript checks passed",
+      "Focused VAT/TDS/invoice unit tests: 34 passed across 4 suites; no database suites run",
+      "Mobile report contract check passed for 29 required reports",
+      "API, web, and desktop production builds passed"
+    ],
+    "remaining": [
+      "Migration application and database-backed verification require an authorized disposable database; lekhaly_accounting was not accessed",
+      "Migration drift and missing local migration history remain unresolved",
+      "Browser and native mobile workflows were not run",
+      "Credit-event withholding remains blocked pending approved legal timing policy",
+      "TDS certificate client management UI is not implemented",
+      "Complete the VAT regression scenario matrix with database-backed assertions"
+    ]
   }
 }

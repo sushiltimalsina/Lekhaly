@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import * as React from "react";
 import { createPortal } from "react-dom";
@@ -15,7 +15,12 @@ import {
     Check,
     RotateCcw,
     SlidersHorizontal,
-    Calendar as CalendarIcon
+    Calendar as CalendarIcon,
+    CalendarDays,
+    CalendarRange,
+    Clock3,
+    History,
+    CalendarPlus
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Button, Input } from "@lekhaly/ui";
@@ -50,6 +55,8 @@ export type {
 export default function AdvancedFilterBar(props: AdvancedFilterBarProps) {
     const { dateFormat } = useDateFormat();
 
+    // 1. Resolve Config (Declarative config prop OR fallback to legacy flat props)
+    const isLegacy = !props.config;
     const legacyFilterOptions = (props.filterOptions || []) as FilterOptionDef[];
     const legacyColumnOptions = (props.columnOptions || []) as ColumnOptionDef[];
 
@@ -79,27 +86,35 @@ export default function AdvancedFilterBar(props: AdvancedFilterBarProps) {
     const defaultRangeKey = config.dateRange?.defaultRange || "this_year";
     const dateRangeLabel = (key: DateRangeKey) => config.dateRange?.rangeLabels?.[key] || DATE_RANGE_LABELS[key];
 
+    // 2. State Management
     const [internalSearch, setInternalSearch] = React.useState(props.initialSearch || "");
     const searchValue = props.searchValue !== undefined ? props.searchValue : internalSearch;
 
     const [activeDateRange, setActiveDateRange] = React.useState<DateRangeKey>(defaultRangeKey);
     const [selectedFilters, setSelectedFilters] = React.useState<Record<string, any>>(config.defaultValues || {});
+    const [optionSearch, setOptionSearch] = React.useState<Record<string, string>>({});
+    const [remoteOptions, setRemoteOptions] = React.useState<Record<string, FilterOptionDef["options"]>>({});
+    const optionSearchRequestRef = React.useRef<Record<string, number>>({});
     const [isCustomDateOpen, setIsCustomDateOpen] = React.useState(false);
     const [isFilterBackdropOpen, setIsFilterBackdropOpen] = React.useState(false);
     const [compareEnabled, setCompareEnabled] = React.useState(false);
     const customRangeOpenRef = React.useRef(false);
+    const startDateRef = React.useRef<HTMLInputElement | null>(null);
+    const endDateRef = React.useRef<HTMLInputElement | null>(null);
     const customStartInputRef = React.useRef<HTMLInputElement | null>(null);
     const customEndInputRef = React.useRef<HTMLInputElement | null>(null);
     const dateTriggerRef = React.useRef<HTMLButtonElement | null>(null);
-    const [datePanelStyle, setDatePanelStyle] = React.useState<React.CSSProperties>({});
+    const [datePanelStyle, setDatePanelStyle] = React.useState<React.CSSProperties>({
+        position: "fixed", top: -9999, left: -9999, zIndex: 99999, opacity: 0,
+    });
 
     React.useEffect(() => {
         if (!isCustomDateOpen) return;
         const btn = dateTriggerRef.current;
         if (!btn) return;
         const rect = btn.getBoundingClientRect();
-        const panelWidth = 480; // approx max width
-        const left = Math.max(8, Math.min(window.innerWidth - panelWidth - 8, rect.right - panelWidth));
+        const panelWidth = 480;
+        const left = Math.max(8, Math.min(window.innerWidth - panelWidth - 8, rect.left));
         setDatePanelStyle({
             position: "fixed",
             top: rect.bottom + 10,
@@ -108,6 +123,7 @@ export default function AdvancedFilterBar(props: AdvancedFilterBarProps) {
         });
     }, [isCustomDateOpen]);
 
+    // Initial column visibility
     const defaultColumns = React.useMemo(() => {
         const cols = config.columns || [];
         return cols.filter(c => c.defaultVisible !== false).map(c => c.key);
@@ -115,11 +131,14 @@ export default function AdvancedFilterBar(props: AdvancedFilterBarProps) {
 
     const [visibleColumns, setVisibleColumns] = React.useState<string[]>(defaultColumns);
 
+    // Temp custom range state
     const [tempCustomRange, setTempCustomRange] = React.useState<{ from: string, to: string }>({
         from: "",
         to: ""
     });
+    const customRangeInvalid = !tempCustomRange.from || !tempCustomRange.to || tempCustomRange.from > tempCustomRange.to;
 
+    // Notify parent helper
     const notifyChange = React.useCallback((
         filters: Record<string, any>,
         rangeKey: DateRangeKey,
@@ -141,7 +160,10 @@ export default function AdvancedFilterBar(props: AdvancedFilterBarProps) {
             visibleColumns: cols,
         };
 
+        // Modern API callback
         props.onChange?.(statePayload);
+
+        // Legacy API callback
         props.onFilterChange?.({
             ...filters,
             dateRange: range,
@@ -150,11 +172,14 @@ export default function AdvancedFilterBar(props: AdvancedFilterBarProps) {
         });
     }, [dateFormat, props.onChange, props.onFilterChange, tempCustomRange.from, tempCustomRange.to]);
 
+    // Initial load sync
     React.useEffect(() => {
+        setActiveDateRange(defaultRangeKey);
         notifyChange(selectedFilters, defaultRangeKey, compareEnabled, visibleColumns, searchValue);
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, []);
+    }, [defaultRangeKey]);
 
+    // Handlers
     const handleSearchChange = (val: string) => {
         setInternalSearch(val);
         props.onSearch?.(val);
@@ -226,7 +251,7 @@ export default function AdvancedFilterBar(props: AdvancedFilterBarProps) {
 
     const handleToggleColumn = (key: string) => {
         const colDef = (config.columns || []).find(c => c.key === key);
-        if (colDef?.locked) return;
+        if (colDef?.locked) return; // Cannot toggle locked columns
 
         const next = visibleColumns.includes(key)
             ? visibleColumns.filter(c => c !== key)
@@ -263,10 +288,12 @@ export default function AdvancedFilterBar(props: AdvancedFilterBarProps) {
         notifyChange(defaults, defaultRangeKey, compareEnabled, visibleColumns, "");
     };
 
+    // Filter categorization: Primary vs Secondary ("More Filters")
     const allFilters = config.filters || [];
     const primaryFilters = allFilters.filter(f => f.priority !== "secondary");
     const secondaryFilters = allFilters.filter(f => f.priority === "secondary");
 
+    // Count active filters
     const activeFilterCount = Object.entries(selectedFilters).reduce((acc, [_, val]) => {
         if (!val) return acc;
         if (Array.isArray(val)) return acc + val.length;
@@ -278,7 +305,7 @@ export default function AdvancedFilterBar(props: AdvancedFilterBarProps) {
     const isDateEnabled = config.dateRange?.enabled !== false;
 
     const formatDateLabel = React.useCallback((value: Date | null) => {
-        if (!value) return "—";
+        if (!value) return "â€”";
         const adValue = value.toISOString().slice(0, 10);
         return dateFormat === "bs" ? adToBs(adValue) : adValue;
     }, [dateFormat]);
@@ -303,7 +330,7 @@ export default function AdvancedFilterBar(props: AdvancedFilterBarProps) {
             )}
             <div className={cn("flex flex-col gap-3 p-3.5 bg-white dark:bg-slate-900 rounded-[24px] border border-slate-200/80 dark:border-slate-800 shadow-sm transition-all relative z-50", props.className)}>
             <div className="flex flex-wrap items-center gap-2.5">
-                {/* Search */}
+                {/* 1. Search Input */}
                 {isSearchEnabled && (
                     <div className={cn("group relative flex-1", props.filterPanelContent ? "min-w-[min(100%,240px)] md:max-w-lg" : "min-w-[240px] max-w-md")}>
                         <Search className="absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400 group-focus-within:text-indigo-500 transition-colors" />
@@ -329,15 +356,14 @@ export default function AdvancedFilterBar(props: AdvancedFilterBarProps) {
                     </div>
                 )}
 
-
-                {/* Date Range */}
+                {/* 2. Date Range Filter */}
                 {isDateEnabled && (() => {
-                    const QUICK_RANGES: { key: DateRangeKey; icon: string; desc: string }[] = [
-                        { key: "today",         icon: "⬤",  desc: "Just today" },
-                        { key: "this_week",     icon: "◷",  desc: "Sun – today" },
-                        { key: "this_month",    icon: "◫",  desc: "1st – today" },
-                        { key: "this_year",     icon: "◈",  desc: "Fiscal year" },
-                        { key: "previous_year", icon: "◁",  desc: "Last FY" },
+                    const QUICK_RANGES: { key: DateRangeKey; icon: React.ElementType; desc: string }[] = [
+                        { key: "today",         icon: CalendarDays,  desc: "Just today" },
+                        { key: "this_week",     icon: Clock3,        desc: "Sunday through today" },
+                        { key: "this_month",    icon: CalendarRange, desc: "First day through today" },
+                        { key: "this_year",     icon: CalendarIcon,  desc: "Fiscal year" },
+                        { key: "previous_year", icon: History,       desc: "Last fiscal year" },
                     ];
 
                     return (
@@ -364,24 +390,25 @@ export default function AdvancedFilterBar(props: AdvancedFilterBarProps) {
                             </button>
 
                             {/* Panel rendered via portal to escape stacking contexts */}
-                            {typeof document !== "undefined" && createPortal(
+                                                        {typeof document !== "undefined" && createPortal(
                                 <AnimatePresence>
                                     {isCustomDateOpen && (
                                         <>
-                                            {/* Backdrop */}
-                                            <div
-                                                className="fixed inset-0"
-                                                style={{ zIndex: 99998 }}
-                                                onClick={() => { setIsCustomDateOpen(false); setIsFilterBackdropOpen(false); }}
-                                            />
-                                            <motion.div
-                                                initial={{ opacity: 0, scale: 0.97, y: 8 }}
-                                                animate={{ opacity: 1, scale: 1, y: 0 }}
-                                                exit={{ opacity: 0, scale: 0.97, y: 8 }}
-                                                transition={{ duration: 0.15, ease: "easeOut" }}
-                                                className="flex overflow-hidden rounded-[20px] border border-slate-200/90 dark:border-slate-700/80 bg-white dark:bg-slate-900 shadow-[0_20px_60px_rgba(15,23,42,0.18)] dark:shadow-[0_20px_60px_rgba(0,0,0,0.5)] min-w-[200px]"
-                                                style={{ ...datePanelStyle, boxShadow: "0 0 0 1px rgba(99,102,241,0.08), 0 20px 60px rgba(15,23,42,0.18)" }}
-                                            >
+                                        <div
+                                            className="fixed inset-0"
+                                            style={{ zIndex: 99998 }}
+                                            onClick={() => { setIsCustomDateOpen(false); setIsFilterBackdropOpen(false); }}
+                                        />
+                                        <motion.div
+                                            initial={{ opacity: 0, scale: 0.97, y: 8 }}
+                                            animate={{ opacity: 1, scale: 1, y: 0 }}
+                                            exit={{ opacity: 0, scale: 0.97, y: 8 }}
+                                            transition={{ duration: 0.15, ease: "easeOut" }}
+                                            className="flex overflow-hidden rounded-[20px] border border-slate-200/90 dark:border-slate-700/80 bg-white dark:bg-slate-900 min-w-[200px]"
+                                            onMouseDown={(event) => event.stopPropagation()}
+                                            onClick={(event) => event.stopPropagation()}
+                                            style={{ ...datePanelStyle, boxShadow: "0 0 0 1px rgba(99,102,241,0.08), 0 20px 60px rgba(15,23,42,0.18)" }}
+                                        >
                                             {/* Left: list */}
                                             <div className="w-48 flex flex-col py-2">
                                                 <div className="px-4 pb-2 pt-1">
@@ -389,7 +416,7 @@ export default function AdvancedFilterBar(props: AdvancedFilterBarProps) {
                                                 </div>
 
                                                 <div className="flex flex-col gap-0.5 px-2">
-                                                    {QUICK_RANGES.map(({ key, icon, desc }) => {
+                                                    {QUICK_RANGES.map(({ key, icon: RangeIcon, desc }) => {
                                                         const isActive = activeDateRange === key;
                                                         return (
                                                             <button
@@ -407,7 +434,7 @@ export default function AdvancedFilterBar(props: AdvancedFilterBarProps) {
                                                                         : "text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
                                                                 )}
                                                             >
-                                                                <span className={cn("text-base leading-none w-4 text-center shrink-0", isActive ? "text-blue-200" : "text-slate-300 dark:text-slate-600 group-hover:text-blue-400")}>{icon}</span>
+                                                                <RangeIcon className={cn("h-4 w-4 shrink-0", isActive ? "text-blue-200" : "text-slate-300 dark:text-slate-600 group-hover:text-blue-400")} />
                                                                 <div className="flex flex-col items-start min-w-0">
                                                                     <span className="text-[12px] font-bold leading-tight">{dateRangeLabel(key)}</span>
                                                                     <span className={cn("text-[9px] leading-tight mt-0.5", isActive ? "text-blue-200" : "text-slate-400 dark:text-slate-500")}>{desc}</span>
@@ -431,7 +458,7 @@ export default function AdvancedFilterBar(props: AdvancedFilterBarProps) {
                                                                 : "border-dashed border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:border-blue-300 hover:bg-blue-50/50 dark:hover:bg-blue-950/20"
                                                         )}
                                                     >
-                                                        <span className={cn("text-base leading-none w-4 text-center shrink-0", activeDateRange === "custom" ? "text-blue-200" : "text-slate-300 dark:text-slate-600 group-hover:text-blue-400")}>⊞</span>
+                                                        <CalendarPlus className={cn("h-4 w-4 shrink-0", activeDateRange === "custom" ? "text-blue-200" : "text-slate-300 dark:text-slate-600 group-hover:text-blue-400")} />
                                                         <div className="flex flex-col items-start min-w-0">
                                                             <span className="text-[12px] font-bold leading-tight">Custom Range</span>
                                                             <span className={cn("text-[9px] leading-tight mt-0.5", activeDateRange === "custom" ? "text-blue-200" : "text-slate-400 dark:text-slate-500")}>Pick any dates</span>
@@ -440,7 +467,6 @@ export default function AdvancedFilterBar(props: AdvancedFilterBarProps) {
                                                     </button>
                                                 </div>
 
-                                                {/* Divider */}
                                                 <div className="mx-4 my-2 border-t border-slate-100 dark:border-slate-800" />
 
                                                 {/* Reset to Default */}
@@ -466,7 +492,7 @@ export default function AdvancedFilterBar(props: AdvancedFilterBarProps) {
                                                 <div className="h-2" />
                                             </div>
 
-                                            {/* Right: custom date inputs — only when custom is selected */}
+                                            {/* Right: custom date inputs */}
                                             {activeDateRange === "custom" && (
                                                 <div className="border-l border-slate-100 dark:border-slate-800 flex flex-col bg-slate-50/60 dark:bg-slate-800/30">
                                                     <div className="px-5 pt-4 pb-2">
@@ -506,6 +532,7 @@ export default function AdvancedFilterBar(props: AdvancedFilterBarProps) {
                                                             />
                                                         </div>
                                                     </div>
+
                                                     <div className="mt-auto px-5 pb-4 pt-2 border-t border-slate-100 dark:border-slate-800 flex items-center justify-end gap-2">
                                                         <button
                                                             type="button"
@@ -516,20 +543,21 @@ export default function AdvancedFilterBar(props: AdvancedFilterBarProps) {
                                                         </button>
                                                         <button
                                                             type="button"
+                                                            disabled={customRangeInvalid}
                                                             onClick={() => {
                                                                 handleApplyCustomRange();
                                                                 setIsCustomDateOpen(false);
                                                                 setIsFilterBackdropOpen(false);
                                                             }}
-                                                            className={cn("px-6 h-8 rounded-xl text-xs font-bold uppercase tracking-wider shadow-sm transition-all active:scale-95", theme.buttonPrimary)}
+                                                            className={cn("px-6 h-8 rounded-xl text-xs font-bold uppercase tracking-wider shadow-sm transition-all active:scale-95 disabled:cursor-not-allowed disabled:opacity-50", theme.buttonPrimary)}
                                                         >
                                                             Apply Range
                                                         </button>
                                                     </div>
                                                 </div>
                                             )}
-                                            </motion.div>
-                                        </>
+                                        </motion.div>
+                                    </>
                                     )}
                                 </AnimatePresence>,
                                 document.body
@@ -538,7 +566,7 @@ export default function AdvancedFilterBar(props: AdvancedFilterBarProps) {
                     );
                 })()}
 
-                {/* Comparison */}
+                {/* 3. Date Comparison Toggle */}
                 {config.dateRange?.allowComparison && (
                     <button
                         type="button"
@@ -555,7 +583,7 @@ export default function AdvancedFilterBar(props: AdvancedFilterBarProps) {
                     </button>
                 )}
 
-                {/* Primary Filters */}
+                {/* 4. Primary Dynamic Filters */}
                 {primaryFilters.map((filter) => (
                     <div key={filter.key} className="flex items-center gap-1.5 px-3 h-9 bg-slate-50/80 dark:bg-slate-800/50 rounded-xl border border-slate-200/80 dark:border-slate-700/80 hover:border-indigo-300 transition-all">
                         <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">{filter.label}:</span>
@@ -578,8 +606,9 @@ export default function AdvancedFilterBar(props: AdvancedFilterBarProps) {
                                     <ChevronDown className="h-3 w-3 text-slate-400" />
                                 </button>
                             </DropdownMenuTrigger>
-                            <DropdownMenuContent className="w-48 max-h-[300px] overflow-y-auto">
-                                {(filter.options || []).map((opt) => {
+                            <DropdownMenuContent className="w-64 max-h-[340px] overflow-y-auto">
+                                {filter.searchable && <div className="sticky top-0 z-10 border-b border-border bg-popover p-2"><Input autoFocus placeholder={`Search ${filter.label.toLowerCase()}...`} value={optionSearch[filter.key] ?? ""} onChange={(event) => { const query = event.target.value; setOptionSearch((current) => ({ ...current, [filter.key]: query })); if (filter.searchOptions) { const requestId = (optionSearchRequestRef.current[filter.key] ?? 0) + 1; optionSearchRequestRef.current[filter.key] = requestId; if (!query.trim()) setRemoteOptions((current) => ({ ...current, [filter.key]: filter.options ?? [] })); else void filter.searchOptions(query).then((options) => { if (optionSearchRequestRef.current[filter.key] === requestId) setRemoteOptions((current) => ({ ...current, [filter.key]: options })); }).catch(() => { if (optionSearchRequestRef.current[filter.key] === requestId) setRemoteOptions((current) => ({ ...current, [filter.key]: [] })); }); } }} className="h-8 text-xs" /></div>}
+                                {(remoteOptions[filter.key] ?? filter.options ?? []).filter((option) => !filter.searchable || Boolean(filter.searchOptions) || option.label.toLocaleLowerCase().includes((optionSearch[filter.key] ?? "").trim().toLocaleLowerCase())).map((opt) => {
                                     const isSelected = Array.isArray(selectedFilters[filter.key])
                                         ? selectedFilters[filter.key]?.includes(opt.value)
                                         : selectedFilters[filter.key] === opt.value;
@@ -590,9 +619,9 @@ export default function AdvancedFilterBar(props: AdvancedFilterBarProps) {
                                             className={cn(isSelected && "text-indigo-600 bg-indigo-50 font-bold dark:bg-indigo-950/40 dark:text-indigo-400")}
                                         >
                                             <div className="flex items-center gap-2 flex-1">
-                                                <div className={cn("h-3.5 w-3.5 rounded border flex items-center justify-center transition-all", isSelected ? "bg-indigo-600 border-indigo-600 text-white" : "border-slate-300 dark:border-slate-600")}>
+                                                {!filter.searchable && <div className={cn("h-3.5 w-3.5 rounded border flex items-center justify-center transition-all", isSelected ? "bg-indigo-600 border-indigo-600 text-white" : "border-slate-300 dark:border-slate-600")}>
                                                     {isSelected && <Check className="h-2.5 w-2.5 stroke-[3px]" />}
-                                                </div>
+                                                </div>}
                                                 <span>{opt.label}</span>
                                             </div>
                                         </DropdownMenuItem>
@@ -603,8 +632,10 @@ export default function AdvancedFilterBar(props: AdvancedFilterBarProps) {
                     </div>
                 ))}
 
-                {/* Secondary Filters */}
-                {(secondaryFilters.length > 0 || props.filterPanelContent) && (
+                {props.inlineActions}
+
+                {/* 5. Secondary / "More Filters" Popover */}
+                {(secondaryFilters.length > 0 || props.filterPanelContent || (props.columnsInFilterPanel && (config.columns || []).length > 0)) && (
                     <DropdownMenu onOpenChange={(open) => {
                         setIsFilterBackdropOpen(open && !props.filterPanelContent);
                         if (!open) setIsCustomDateOpen(false);
@@ -613,18 +644,18 @@ export default function AdvancedFilterBar(props: AdvancedFilterBarProps) {
                             <Button
                                 variant="outline"
                                 size="sm"
-                                aria-haspopup={props.filterPanelContent ? "dialog" : undefined}
+                                aria-haspopup={props.filterPanelContent || props.columnsInFilterPanel ? "dialog" : undefined}
                                 className="h-9 px-3 rounded-xl gap-1.5 font-bold text-xs border-slate-200/80 dark:border-slate-700/80 bg-white dark:bg-slate-900 hover:border-indigo-300 aria-expanded:border-primary/60 aria-expanded:bg-primary/10"
                             >
                                 <SlidersHorizontal className="h-3.5 w-3.5 text-indigo-500" />
-                                {props.filterPanelContent ? props.filterPanelLabel ?? "Filters" : "More Filters"}
+                                {props.filterPanelContent ? props.filterPanelLabel ?? "Filters" : props.columnsInFilterPanel ? props.filterPanelLabel ?? "Filter Settings" : "More Filters"}
                             </Button>
                         </DropdownMenuTrigger>
                         <DropdownMenuContent
-                            width={props.filterPanelContent ? 420 : undefined}
-                            dialogLabel={props.filterPanelContent ? "Report display" : undefined}
-                            sideOffset={props.filterPanelContent ? 8 : undefined}
-                            className={cn("space-y-4", props.filterPanelContent ? "overflow-y-auto bg-popover p-4 text-popover-foreground dark:bg-popover" : "w-64 p-3")}
+                            width={props.filterPanelContent ? props.filterPanelWidth ?? 420 : undefined}
+                            dialogLabel={props.filterPanelContent || props.columnsInFilterPanel ? "Filter Settings" : undefined}
+                            sideOffset={props.filterPanelContent || props.columnsInFilterPanel ? 8 : undefined}
+                            className={cn("space-y-4", props.filterPanelContent || props.columnsInFilterPanel ? "max-h-[min(75vh,680px)] overflow-y-auto bg-popover p-4 text-popover-foreground dark:bg-popover" : "w-64 p-3")}
                         >
                             {secondaryFilters.length > 0 && (
                                 <div className="text-[11px] font-bold text-slate-400 uppercase tracking-wider pb-1 border-b">
@@ -679,23 +710,30 @@ export default function AdvancedFilterBar(props: AdvancedFilterBarProps) {
                                     )}
                                 </div>
                             ))}
-                            {props.filterPanelContent && (
+                            {(props.filterPanelContent || props.columnsInFilterPanel) && (
                                 <div className={cn(secondaryFilters.length > 0 && "border-t border-border pt-4")}>
                                     <div className="mb-4 flex items-center justify-between gap-3">
-                                        <h2 className="text-sm font-semibold text-foreground">Report display</h2>
+                                        <h2 className="text-sm font-semibold text-foreground">Filter Settings</h2>
                                         <DropdownMenuItem asChild className="h-8 w-8 justify-center rounded-lg p-0 text-muted-foreground hover:text-foreground">
                                             <button type="button" aria-label="Close report display"><X className="h-4 w-4" /></button>
                                         </DropdownMenuItem>
                                     </div>
                                     {props.filterPanelContent}
+                                    {props.columnsInFilterPanel && (config.columns || []).length > 0 && <div className="mt-4 border-t border-border pt-4">
+                                        <div className="mb-2 flex items-center justify-between"><div><h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Columns &amp; Display</h3><p className="mt-1 text-[10px] text-muted-foreground">Choose which report fields are visible.</p></div><button type="button" onClick={handleResetColumns} className="flex items-center gap-1 text-xs font-semibold text-primary"><RotateCcw className="h-3 w-3" />Reset</button></div>
+                                        <div className="max-h-56 space-y-1 overflow-y-auto">{(config.columns || []).map((col) => {
+                                            const isVisible = visibleColumns.includes(col.key);
+                                            return <button key={col.key} type="button" disabled={col.locked} onClick={() => handleToggleColumn(col.key)} className={cn("flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-left text-xs hover:bg-muted/60", col.locked && "opacity-60")}><span className="flex items-center gap-2">{isVisible ? <Eye className="h-3.5 w-3.5 text-indigo-600" /> : <EyeOff className="h-3.5 w-3.5 text-muted-foreground" />}{col.label}</span>{col.locked ? <span className="text-[9px] font-bold uppercase text-muted-foreground">Required</span> : isVisible ? <Check className="h-3.5 w-3.5 text-indigo-600" /> : null}</button>;
+                                        })}</div>
+                                    </div>}
                                 </div>
                             )}
                         </DropdownMenuContent>
                     </DropdownMenu>
                 )}
 
-                {/* Column Visibility */}
-                {(config.columns || []).length > 0 && (
+                {/* 6. Column Visibility Menu */}
+                {(config.columns || []).length > 0 && !props.columnsInFilterPanel && (
                     <DropdownMenu onOpenChange={(open) => {
                         setIsFilterBackdropOpen(open);
                         if (!open) setIsCustomDateOpen(false);
@@ -760,7 +798,7 @@ export default function AdvancedFilterBar(props: AdvancedFilterBarProps) {
                     </DropdownMenu>
                 )}
 
-                {/* Custom Actions Slot */}
+                {/* 7. Optional Page-Specific Custom Actions Slot */}
                 {props.actions ? (
                     <div className="flex items-center gap-2 ml-auto">
                         {props.actions}
@@ -768,13 +806,13 @@ export default function AdvancedFilterBar(props: AdvancedFilterBarProps) {
                 ) : null}
             </div>
 
-            {/* Active Filter Tags */}
+            {/* 8. Active Filter Tags & Clear All */}
             {(activeFilterCount > 0 || searchValue) && (
-                <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-slate-100 dark:border-slate-800/80">
-                    <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider mr-1">Active:</span>
+                <div className="flex w-full min-w-0 flex-wrap items-center gap-2 border-t border-border/70 pt-3">
+                    <span className="mr-1 text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Active Filters</span>
 
                     {searchValue && (
-                        <div className="flex items-center gap-1 px-2 py-0.5 rounded-md bg-indigo-50 border border-indigo-100 dark:bg-indigo-950/40 text-xs font-semibold text-indigo-700 dark:text-indigo-300">
+                        <div className="flex max-w-full items-center gap-1 rounded-full border border-indigo-200 bg-indigo-50 px-3 py-1 text-xs font-semibold text-indigo-700 dark:border-indigo-800 dark:bg-indigo-950/40 dark:text-indigo-300">
                             <span>Search: "{searchValue}"</span>
                             <button onClick={() => handleSearchChange("")} className="hover:text-indigo-900">
                                 <X className="h-3 w-3" />
@@ -791,7 +829,7 @@ export default function AdvancedFilterBar(props: AdvancedFilterBarProps) {
                             return val.map((v) => {
                                 const opt = filterDef?.options?.find(o => o.value === v);
                                 return (
-                                    <div key={key + v} className="flex items-center gap-1 px-2 py-0.5 rounded-md bg-indigo-50 border border-indigo-100 dark:bg-indigo-950/40 text-xs font-semibold text-indigo-700 dark:text-indigo-300">
+                                    <div key={key + v} className="flex max-w-full items-center gap-1 rounded-full border border-indigo-200 bg-indigo-50 px-3 py-1 text-xs font-semibold text-indigo-700 dark:border-indigo-800 dark:bg-indigo-950/40 dark:text-indigo-300">
                                         <span>{label}: {opt ? opt.label : v}</span>
                                         <button onClick={() => removeFilterItem(key, v)} className="hover:text-indigo-900">
                                             <X className="h-3 w-3" />
@@ -803,8 +841,8 @@ export default function AdvancedFilterBar(props: AdvancedFilterBarProps) {
 
                         if (typeof val === "object" && (val.min || val.max)) {
                             return (
-                                <div key={key} className="flex items-center gap-1 px-2 py-0.5 rounded-md bg-indigo-50 border border-indigo-100 dark:bg-indigo-950/40 text-xs font-semibold text-indigo-700 dark:text-indigo-300">
-                                    <span>{label}: {val.min || "0"} - {val.max || "∞"}</span>
+                                <div key={key} className="flex max-w-full items-center gap-1 rounded-full border border-indigo-200 bg-indigo-50 px-3 py-1 text-xs font-semibold text-indigo-700 dark:border-indigo-800 dark:bg-indigo-950/40 dark:text-indigo-300">
+                                    <span>{label}: {val.min || "0"} - {val.max || "No limit"}</span>
                                     <button onClick={() => removeFilterItem(key)} className="hover:text-indigo-900">
                                         <X className="h-3 w-3" />
                                     </button>
@@ -814,7 +852,7 @@ export default function AdvancedFilterBar(props: AdvancedFilterBarProps) {
 
                         const opt = filterDef?.options?.find(o => o.value === val);
                         return (
-                            <div key={key} className="flex items-center gap-1 px-2 py-0.5 rounded-md bg-indigo-50 border border-indigo-100 dark:bg-indigo-950/40 text-xs font-semibold text-indigo-700 dark:text-indigo-300">
+                            <div key={key} className="flex max-w-full items-center gap-1 rounded-full border border-indigo-200 bg-indigo-50 px-3 py-1 text-xs font-semibold text-indigo-700 dark:border-indigo-800 dark:bg-indigo-950/40 dark:text-indigo-300">
                                 <span>{label}: {opt ? opt.label : String(val)}</span>
                                 <button onClick={() => removeFilterItem(key)} className="hover:text-indigo-900">
                                     <X className="h-3 w-3" />

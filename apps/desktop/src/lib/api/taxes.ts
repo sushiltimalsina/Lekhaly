@@ -1,16 +1,55 @@
-// apps/web/src/lib/api/taxes.ts
+﻿// apps/web/src/lib/api/taxes.ts
 import { apiRequest } from "./client";
 import type { VatRegisterRow, VatRegisterSummary } from "@lekhaly/ui";
 
 export type TaxCodeInput = {
   name: string;
   rate: number;
+  treatment?: "standard" | "zero_rated" | "exempt";
+  legalReference?: string | null;
   isInclusive?: boolean;
+  isActive?: boolean;
   inputTaxAccountId?: string;
   outputTaxAccountId?: string;
 };
 
-export async function listTaxes(params?: { skip?: number; take?: number }) {
+export type WithholdingTaxRule = {
+  id: string;
+  code: string;
+  name: string;
+  appliesTo: "payment" | "receipt" | "both";
+  direction: "withheld_by_company" | "withheld_from_company";
+  calculationBase: "net_before_vat" | "gross";
+  triggerEvent?: "payment" | "credit";
+  legalReference?: string | null;
+  applicableCategories?: string[];
+  rate: number;
+  threshold: number;
+  effectiveFrom: string;
+  effectiveTo?: string | null;
+  payableAccountId?: string | null;
+  receivableAccountId?: string | null;
+  payableAccount?: { id: string; code: string; name: string } | null;
+  receivableAccount?: { id: string; code: string; name: string } | null;
+  isActive: boolean;
+};
+
+export type WithholdingTaxRuleInput = Omit<WithholdingTaxRule, "id" | "payableAccount" | "receivableAccount">;
+
+export async function listWithholdingTaxRules(params?: { isActive?: boolean; q?: string }) {
+  return apiRequest<WithholdingTaxRule[]>({ method: "GET", path: "/taxes/withholding-rules", query: params });
+}
+export async function createWithholdingTaxRule(input: WithholdingTaxRuleInput) {
+  return apiRequest<WithholdingTaxRule>({ method: "POST", path: "/taxes/withholding-rules", body: input });
+}
+export async function updateWithholdingTaxRule(id: string, input: WithholdingTaxRuleInput) {
+  return apiRequest<WithholdingTaxRule>({ method: "PUT", path: `/taxes/withholding-rules/${id}`, body: input });
+}
+export async function archiveWithholdingTaxRule(id: string) {
+  return apiRequest<WithholdingTaxRule>({ method: "DELETE", path: `/taxes/withholding-rules/${id}` });
+}
+
+export async function listTaxes(params?: { isActive?: boolean; q?: string; skip?: number; take?: number }) {
   return apiRequest<any>({
     method: "GET",
     path: "/taxes",
@@ -33,7 +72,7 @@ export async function getTax(id: string) {
   });
 }
 
-export async function updateTax(id: string, input: TaxCodeInput) {
+export async function updateTax(id: string, input: Partial<TaxCodeInput>) {
   return apiRequest<any>({
     method: "PUT",
     path: `/taxes/${id}`,
@@ -62,4 +101,14 @@ export async function getVatSummary(params?: Record<string, any>) {
     path: "/taxes/reports/vat/summary",
     query: params,
   });
+}
+
+export async function getWithholdingSummary(params?: Record<string, any>) {
+  return apiRequest<{ payable: string; receivable: string; netPayable: string; entries: number }>({
+    method: "GET", path: "/taxes/reports/withholding/summary", query: params,
+  });
+}
+
+export async function getWithholdingRegister(params?: Record<string, any>) {
+  return apiRequest<Array<{ id: string; voucherId: string; voucherNumber: string | null; voucherType: string; date: string; dateBs?: string | null; party?: { id: string; name: string } | null; account: { id: string; code: string; name: string }; rule: { id: string; code: string; name: string; rate: string; direction: string } | null; base: string; amount: string; direction: string | null }>>({ method: "GET", path: "/taxes/reports/withholding/register", query: params });
 }

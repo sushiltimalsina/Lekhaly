@@ -21,6 +21,8 @@ export const InvoiceItemSchema = z.object({
 
 export const CreateInvoiceDraftSchema = z.object({
   type: z.enum(["sales", "sales_return"]),
+  supplyType: z.enum(["domestic", "export"]).default("domestic"),
+  supplyEvidenceReference: z.string().trim().max(240).optional(),
   partyId: z.string().uuid(),
   date: z.coerce.date().optional(),
   dateBs: z.string().trim().max(20).optional(),
@@ -50,6 +52,9 @@ export const CreateInvoiceDraftSchema = z.object({
     ctx.addIssue({ code: "custom", message: "date or dateBs is required", path: ["date"] });
   }
   if (data.type === "sales") {
+    if (data.supplyType === "export" && !data.supplyEvidenceReference?.trim()) {
+      ctx.addIssue({ code: "custom", message: "Record the export evidence reference before saving an export invoice.", path: ["supplyEvidenceReference"] });
+    }
     data.items.forEach((item, index) => {
       if (item.qty <= 0 || item.adjustmentAmount !== undefined) {
         ctx.addIssue({ code: "custom", message: "Sales invoice quantities must be positive", path: ["items", index, "qty"] });
@@ -59,6 +64,7 @@ export const CreateInvoiceDraftSchema = z.object({
       }
     });
   } else {
+    if (data.supplyType !== "domestic") ctx.addIssue({ code: "custom", message: "Sales returns must reference the original supply type", path: ["supplyType"] });
     data.items.forEach((item, index) => {
       if (item.adjustmentAmount !== undefined) {
         if (data.returnStockMode !== "financial_only") {
@@ -76,6 +82,8 @@ export const CreateInvoiceDraftSchema = z.object({
 
 const InvoiceDraftFields = z.object({
   type: z.enum(["sales", "sales_return"]),
+  supplyType: z.enum(["domestic", "export"]).default("domestic"),
+  supplyEvidenceReference: z.string().trim().max(240).optional(),
   date: z.coerce.date().optional(),
   dateBs: z.string().max(20).optional()
 }).passthrough();

@@ -116,47 +116,10 @@ async function createDemoCompany(permAll: string[]) {
       name: "VAT 13%",
       rate: 13.0,
       isInclusive: false,
+      isActive: false,
       inputTaxAccountId: vatReceivable.id,
       outputTaxAccountId: vatPayable.id
     }
-  });
-
-  await prisma.taxCode.createMany({
-    data: [
-      {
-        companyId: company.id,
-        name: "Digital Service Tax (DST) 2%",
-        rate: 2.0,
-        isInclusive: false,
-        inputTaxAccountId: vatReceivable.id,
-        outputTaxAccountId: vatPayable.id
-      },
-      {
-        companyId: company.id,
-        name: "Excise Duty",
-        rate: 0.0,
-        isInclusive: false,
-        inputTaxAccountId: vatReceivable.id,
-        outputTaxAccountId: vatPayable.id
-      },
-      {
-        companyId: company.id,
-        name: "Customs Duty (Import/Export Duties)",
-        rate: 0.0,
-        isInclusive: false,
-        inputTaxAccountId: vatReceivable.id,
-        outputTaxAccountId: vatPayable.id
-      },
-      {
-        companyId: company.id,
-        name: "Other Indirect Taxes/Fees",
-        rate: 0.0,
-        isInclusive: false,
-        inputTaxAccountId: vatReceivable.id,
-        outputTaxAccountId: vatPayable.id
-      }
-    ],
-    skipDuplicates: true
   });
 
   // Create Bill Sundries (Discount, Shipping, etc.)

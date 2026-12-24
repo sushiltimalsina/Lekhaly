@@ -9,12 +9,18 @@ import {
   Banknote,
   BookOpen,
   BookUser,
+  BookCheck,
+  Boxes,
+  Calculator,
   CalendarDays,
   ClipboardList,
   ChevronRight,
   Clock,
+  Coins,
   FileText,
   History,
+  Hourglass,
+  HandCoins,
   Landmark,
   LayoutDashboard,
   Package,
@@ -26,8 +32,12 @@ import {
   Table2,
   X,
   Wallet,
+  WalletCards,
+  CalendarClock,
+  UsersRound,
 } from "lucide-react";
 import { REPORT_CATEGORIES, REPORT_REGISTRY, type ReportCategory, type ReportDefinition } from "../../lib/report-registry";
+import { reportCategoryThemes } from "../../lib/report-category-themes";
 import { transactionReportIcons, voucherRegisterIcons } from "../../lib/transaction-report-icons";
 import { ReportsBackButton } from "../reports-back-button";
 import { ReportPageIcon } from "../report-page-icon";
@@ -87,8 +97,15 @@ const iconByKey = {
   purchaseReturn: transactionReportIcons.purchaseReturn,
   purchaseOrder: transactionReportIcons.purchaseOrder,
   paymentRegister: transactionReportIcons.paymentRegister,
-  party: Banknote,
+  party: UsersRound,
+  receivableSummary: HandCoins,
+  payableSummary: WalletCards,
+  partyAging: CalendarClock,
   inventory: Package,
+  stockSummary: Boxes,
+  stockLedger: BookCheck,
+  stockValuation: Calculator,
+  stockAging: Hourglass,
   tax: FileText,
   assets: Landmark,
   audit: ShieldCheck,
@@ -240,7 +257,7 @@ export function ReportsCenter({ navigate, onBack, inventoryEnabled, inventoryErr
         <ReportsBackButton
           onBack={onBack}
           onDestination={() => navigate("/dashboard")}
-          destinationLabel="Back to Dashboard"
+          destinationLabel="Go to Dashboard"
           destinationIcon={LayoutDashboard}
         />
         <div className="space-y-1">
@@ -291,15 +308,24 @@ export function ReportsCenter({ navigate, onBack, inventoryEnabled, inventoryErr
           All categories
         </Button>
         {REPORT_CATEGORIES.map((category) => (
-          <Button
-            key={category}
-            type="button"
-            variant={activeCategory === category ? "default" : "outline"}
-            className="shrink-0"
-            onClick={() => setActiveCategory(category)}
-          >
-            {category}
-          </Button>
+          (() => {
+            const theme = reportCategoryThemes[category];
+            const Icon = theme.icon;
+            return (
+              <Button
+                key={category}
+                type="button"
+                variant={activeCategory === category ? "default" : "outline"}
+                className="shrink-0"
+                onClick={() => setActiveCategory(category)}
+              >
+                <span className="mr-2 flex h-5 w-5 items-center justify-center rounded" style={{ color: theme.foreground, backgroundColor: theme.background }}>
+                  <Icon className="h-3.5 w-3.5" aria-hidden="true" />
+                </span>
+                {category}
+              </Button>
+            );
+          })()
         ))}
       </nav>
 
@@ -318,8 +344,11 @@ export function ReportsCenter({ navigate, onBack, inventoryEnabled, inventoryErr
         <section key={group.category} aria-labelledby={`report-category-${group.category.replace(/[^a-z0-9]+/gi, "-").toLowerCase()}`} className="space-y-3">
           <h2
             id={`report-category-${group.category.replace(/[^a-z0-9]+/gi, "-").toLowerCase()}`}
-            className="text-xs font-semibold uppercase tracking-[0.16em] text-muted-foreground"
+            className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.16em] text-muted-foreground"
           >
+            <span className="flex h-8 w-8 items-center justify-center rounded-lg" style={{ color: reportCategoryThemes[group.category].foreground, backgroundColor: reportCategoryThemes[group.category].background }}>
+              {React.createElement(reportCategoryThemes[group.category].icon, { className: "h-4 w-4", "aria-hidden": true })}
+            </span>
             {group.category}
           </h2>
           <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
@@ -332,7 +361,7 @@ export function ReportsCenter({ navigate, onBack, inventoryEnabled, inventoryErr
                   <CardContent className="flex h-full flex-col gap-4 p-4">
                     <div className="flex items-start justify-between gap-3">
                       <div className="flex min-w-0 items-start gap-3">
-                        <ReportPageIcon icon={Icon} size="card" />
+                        <ReportPageIcon icon={Icon} size="card" category={report.category} />
                         <div className="min-w-0">
                           <h3 className="font-semibold">{report.title}</h3>
                           <span className={`mt-1 inline-flex rounded-full border px-2 py-0.5 text-[11px] font-medium ${statusStyle(report, inventoryEnabled)}`}>

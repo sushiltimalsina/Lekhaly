@@ -1,22 +1,27 @@
 "use client";
 
 import * as React from "react";
-import { ArrowLeft, ChevronDown, FileText, type LucideIcon } from "lucide-react";
+import { ArrowLeft, ChevronDown, LayoutDashboard, type LucideIcon } from "lucide-react";
 import { cn } from "../lib/utils";
+import { getReportCategoryTheme } from "../lib/report-category-themes";
+import type { ReportCategory } from "../lib/report-registry";
 
 export function ReportsBackButton({
   onBack,
   onDestination,
-  destinationLabel = "Back to Reports",
-  destinationIcon: DestinationIcon = FileText,
+  destinationLabel = "Go to Dashboard",
+  destinationIcon: DestinationIcon = LayoutDashboard,
+  reportCategory,
 }: {
   onBack: () => void;
   onDestination: () => void;
   destinationLabel?: string;
   destinationIcon?: LucideIcon;
+  reportCategory?: ReportCategory;
 }) {
   const [open, setOpen] = React.useState(false);
   const ref = React.useRef<HTMLDivElement>(null);
+  const reportTheme = reportCategory ? getReportCategoryTheme(reportCategory) : undefined;
 
   React.useEffect(() => {
     function handleOutsideClick(event: MouseEvent) {
@@ -33,11 +38,14 @@ export function ReportsBackButton({
       onMouseEnter={() => setOpen(true)}
       onMouseLeave={() => setOpen(false)}
     >
-      <div className="inline-flex h-9 overflow-hidden rounded-full border border-slate-200 bg-white text-xs font-bold text-slate-800 shadow-sm transition-all hover:border-blue-500 dark:border-zinc-700 dark:bg-zinc-900 dark:text-slate-200">
-        <button type="button" onClick={onBack} className="inline-flex items-center gap-2 pl-3.5 pr-2 hover:bg-blue-50 hover:text-blue-700 dark:hover:bg-blue-950/40 dark:hover:text-blue-400">
+      <div
+        className="inline-flex h-9 overflow-hidden rounded-full border border-slate-200 bg-white text-xs font-bold text-slate-800 shadow-sm transition-all dark:border-zinc-700 dark:bg-zinc-900 dark:text-slate-200"
+        style={reportTheme ? { borderColor: reportTheme.background } : undefined}
+      >
+        <button type="button" onClick={onBack} className={cn("inline-flex items-center gap-2 pl-3.5 pr-2 hover:bg-muted", reportTheme ? "" : "hover:bg-blue-50 hover:text-blue-700 dark:hover:bg-blue-950/40 dark:hover:text-blue-400")} style={reportTheme ? { color: reportTheme.background } : undefined}>
           <ArrowLeft className="h-3.5 w-3.5" />Back
         </button>
-        <button type="button" aria-label="Show Back Options" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((value) => !value)} className="inline-flex items-center border-l border-slate-200 px-2.5 hover:bg-blue-50 hover:text-blue-700 dark:border-zinc-700 dark:hover:bg-blue-950/40 dark:hover:text-blue-400">
+        <button type="button" aria-label="Show Back Options" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((value) => !value)} className={cn("inline-flex items-center border-l border-slate-200 px-2.5 hover:bg-muted dark:border-zinc-700", reportTheme ? "" : "hover:bg-blue-50 hover:text-blue-700 dark:hover:bg-blue-950/40 dark:hover:text-blue-400")} style={reportTheme ? { color: reportTheme.background, borderColor: reportTheme.background } : undefined}>
           <ChevronDown className={`h-3.5 w-3.5 transition-transform ${open ? "rotate-180" : ""}`} />
         </button>
       </div>
@@ -54,9 +62,10 @@ export function ReportsBackButton({
               type="button"
               role="menuitem"
               onClick={() => { setOpen(false); onDestination(); }}
-              className="flex w-full items-center gap-2.5 rounded-xl px-3.5 py-2 text-left text-xs font-bold text-slate-700 transition-colors hover:bg-blue-50 hover:text-blue-700 dark:text-slate-200 dark:hover:bg-blue-950/40 dark:hover:text-blue-400"
+              className={cn("flex w-full items-center gap-2.5 rounded-xl px-3.5 py-2 text-left text-xs font-bold transition-colors hover:bg-muted", reportTheme ? "" : "text-slate-700 hover:bg-blue-50 hover:text-blue-700 dark:text-slate-200 dark:hover:bg-blue-950/40 dark:hover:text-blue-400")}
+              style={reportTheme ? { color: reportTheme.background } : undefined}
             >
-              <DestinationIcon className="h-4 w-4 shrink-0 text-blue-600 dark:text-blue-400" />
+              <DestinationIcon className="h-4 w-4 shrink-0" />
               <span>{destinationLabel}</span>
             </button>
           </div>

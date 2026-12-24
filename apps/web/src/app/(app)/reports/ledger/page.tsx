@@ -13,9 +13,9 @@ import { listAccounts } from "@/lib/api/accounts";
 import { listParties } from "@/lib/api/parties";
 import { useDateFormat } from "@/lib/date-format";
 import { getDateDisplay } from "@/lib/dates/display";
-import { Card, CardContent, Input, ReportPageIcon } from "@lekhaly/ui";
+import { Card, CardContent, Input, ReportPageIcon, getReportCategoryTheme } from "@lekhaly/ui";
 import { Button } from "@lekhaly/ui";
-import { Printer, FileDown, AlertCircle, BookOpen, BookUser, Building2, Search, ArrowDownUp, TrendingUp, TrendingDown, Scale, ArrowLeft, FileText, Settings2, X } from "lucide-react";
+import { Printer, FileDown, AlertCircle, BookOpen, BookUser, Building2, Search, ArrowDownUp, TrendingUp, TrendingDown, Scale, ArrowLeft, LayoutDashboard, Settings2, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import SearchableSelect from "@/components/app/searchable-select";
 import { getDateRange } from "@/lib/dates/ranges";
@@ -86,6 +86,7 @@ function getLedgerRowPath(row: Row) {
 }
 
 function LedgerBackButton({ router, onOpenChange }: { router: ReturnType<typeof import("next/navigation").useRouter>; onOpenChange?: (open: boolean) => void }) {
+  const reportTheme = getReportCategoryTheme("account-ledger");
   const [open, setOpen] = React.useState(false);
   const ref = React.useRef<HTMLDivElement>(null);
 
@@ -108,7 +109,7 @@ function LedgerBackButton({ router, onOpenChange }: { router: ReturnType<typeof 
       if (typeof window !== "undefined" && window.history.length > 1) {
         router.back();
       } else {
-        router.push("/reports");
+        router.push("/dashboard");
       }
     };
     const g = guard();
@@ -116,8 +117,8 @@ function LedgerBackButton({ router, onOpenChange }: { router: ReturnType<typeof 
     go();
   };
 
-  const handleRegistry = () => {
-    const go = () => router.push("/reports");
+  const handleDashboard = () => {
+    const go = () => router.push("/dashboard");
     const g = guard();
     if (g && !g.requestNavigation(go)) return;
     go();
@@ -133,7 +134,8 @@ function LedgerBackButton({ router, onOpenChange }: { router: ReturnType<typeof 
       <button
         type="button"
         onClick={handleBack}
-        className="inline-flex h-9 items-center gap-2 rounded-full border border-slate-200 bg-white pl-3.5 pr-4 text-xs font-bold text-slate-800 shadow-sm transition-all hover:border-blue-500 hover:bg-blue-50 hover:text-blue-700 dark:border-zinc-700 dark:bg-zinc-900 dark:text-slate-200 dark:hover:border-blue-500 dark:hover:bg-blue-950/40 dark:hover:text-blue-400"
+        className="inline-flex h-9 items-center gap-2 rounded-full border border-slate-200 bg-white pl-3.5 pr-4 text-xs font-bold text-slate-800 shadow-sm transition-all hover:bg-muted dark:border-zinc-700 dark:bg-zinc-900 dark:text-slate-200"
+        style={reportTheme ? { color: reportTheme.background, borderColor: reportTheme.background } : undefined}
       >
         <ArrowLeft className="h-3.5 w-3.5" />
         Back
@@ -148,11 +150,12 @@ function LedgerBackButton({ router, onOpenChange }: { router: ReturnType<typeof 
         <div className="overflow-hidden rounded-2xl border border-slate-200/90 bg-white p-1 shadow-2xl shadow-slate-900/10 dark:border-zinc-800 dark:bg-zinc-900">
           <button
             type="button"
-            onClick={() => { setOpen(false); handleRegistry(); }}
-            className="flex w-full items-center gap-2.5 rounded-xl px-3.5 py-2 text-left text-xs font-bold text-slate-700 transition-colors hover:bg-blue-50 hover:text-blue-700 dark:text-slate-200 dark:hover:bg-blue-950/40 dark:hover:text-blue-400"
+            onClick={() => { setOpen(false); handleDashboard(); }}
+            className="flex w-full items-center gap-2.5 rounded-xl px-3.5 py-2 text-left text-xs font-bold transition-colors hover:bg-muted"
+            style={reportTheme ? { color: reportTheme.background } : undefined}
           >
-            <FileText className="h-4 w-4 shrink-0 text-blue-600 dark:text-blue-400" />
-            <span>Back to Reports</span>
+            <LayoutDashboard className="h-4 w-4 shrink-0" />
+            <span>Go to Dashboard</span>
           </button>
         </div>
       </div>
@@ -161,6 +164,7 @@ function LedgerBackButton({ router, onOpenChange }: { router: ReturnType<typeof 
 }
 
 export default function LedgerPage() {
+  const reportTheme = getReportCategoryTheme("account-ledger");
   const { dateFormat } = useDateFormat();
   const searchParams = useSearchParams();
   const router = useRouter();
@@ -602,10 +606,10 @@ export default function LedgerPage() {
           <div className="flex items-center justify-between gap-4">
             <div className={cn("flex items-center gap-4 transition-all duration-200", isBackMenuOpen && "pt-6")}>
               <div className={cn("transition-all duration-200", isBackMenuOpen && "translate-y-4")}>
-                <ReportPageIcon icon={BookUser} />
+                <ReportPageIcon icon={BookUser} reportId="account-ledger" />
               </div>
               <div className={cn("transition-all duration-200", isBackMenuOpen && "translate-y-4")}>
-                <h1 className="text-2xl font-bold italic tracking-tight text-slate-900 dark:text-slate-100">
+                <h1 className="text-2xl font-bold italic tracking-tight text-slate-900 dark:text-slate-100" style={reportTheme ? { color: reportTheme.background } : undefined}>
                   {partyId ? "Party Ledger" : accountId ? "Account Ledger" : "Account & Party Ledgers"}
                 </h1>
                 <p className="mt-1 text-xs font-medium text-muted-foreground">

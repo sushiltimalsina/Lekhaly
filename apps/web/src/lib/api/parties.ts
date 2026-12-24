@@ -15,6 +15,7 @@ export type PartyRecord = {
   panNumber?: string | null;
   vatNumber?: string | null;
   taxRegistrationStatus?: "unknown" | "vat_registered" | "pan_registered" | "unregistered_business" | "unregistered_individual" | "foreign";
+  tdsEligible?: boolean;
   creditDays?: number | null;
   creditLimit?: number | string | null;
   relatedPartyType?: "none" | "subsidiary" | "associate" | "joint_venture" | "key_management" | "close_family" | "other";
@@ -99,6 +100,7 @@ export async function createParty(input: {
   panNumber?: string;
   vatNumber?: string;
   taxRegistrationStatus?: PartyRecord["taxRegistrationStatus"];
+  tdsEligible?: boolean;
   creditDays?: number;
   creditLimit?: number;
   relatedPartyType?: PartyRecord["relatedPartyType"];
@@ -120,10 +122,6 @@ export async function getParty(id: string) {
 
 export async function updateParty(id: string, input: Partial<Parameters<typeof createParty>[0]>) {
   return apiRequest<PartyRecord>({ method: "PUT", path: `/parties/${id}`, body: input });
-}
-
-export async function getPartyStatement(id: string, params?: { from?: string; to?: string; type?: "receivable" | "payable" }) {
-  return apiRequest<any>({ method: "GET", path: `/parties/${id}/statement`, query: params });
 }
 
 export async function postPartyOpeningBalance(id: string, input: {

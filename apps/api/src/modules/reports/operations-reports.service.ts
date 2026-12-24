@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable, NotFoundException } from "@nestjs/common";
+import { BadRequestException, Injectable, NotFoundException, UnprocessableEntityException } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
 import type { VoucherType } from "@prisma/client";
 import { PrismaService } from "../../common/prisma/prisma.service";
@@ -550,6 +550,7 @@ export class OperationsReportsService {
       const history: Prisma.VoucherWhereInput = register === "unposted"
         ? { status: { in: ["draft", "pending_post"] }, postedAt: null }
         : postedVoucherWhere(companyId);
+      const fixedPostedRegister = ["receipt", "payment", "contra", "journal", "reversal"].includes(register);
       const foreignSource: Prisma.VoucherWhereInput = {
         companyId, voucherType: { not: "reversal" },
         documentCurrency: { not: period.currency }
@@ -563,7 +564,7 @@ export class OperationsReportsService {
       ] } : {};
       let where: Prisma.VoucherWhereInput = {
         companyId, partyId: query.partyId, voucherType,
-        status: register === "voided" ? "void" : query.status,
+        status: register === "voided" ? "void" : fixedPostedRegister ? "posted" : register === "unposted" ? query.status : undefined,
         AND: [history, accountingDateWhere(period), search, ...foreign]
       };
       if (query.minAmount !== undefined && query.maxAmount !== undefined && query.minAmount > query.maxAmount) {
@@ -708,20 +709,14 @@ export class OperationsReportsService {
         { party: { name: { contains: query.q, mode: "insensitive" as const } } }
       ] } : {};
       const where = { companyId, partyId: query.partyId, status: query.status, ...date, ...search };
-      if (query.minAmount !== undefined || query.maxAmount !== undefined) {
-        const amount: Prisma.DecimalFilter = {};
-        if (query.minAmount !== undefined) amount.gte = new Prisma.Decimal(query.minAmount);
-        if (query.maxAmount !== undefined) amount.lte = new Prisma.Decimal(query.maxAmount);
-        if (register === "sales") (where as Prisma.SalesOrderWhereInput).total = amount;
-        else (where as Prisma.PurchaseOrderWhereInput).total = amount;
-      }
+      const filterByNetAmount = query.minAmount !== undefined || query.maxAmount !== undefined;
       const skip = allRows ? 0 : (query.page - 1) * query.pageSize;
-      const take = allRows ? reportExportRowLimit + 1 : query.pageSize;
+      const take = allRows || filterByNetAmount ? reportExportRowLimit + 1 : query.pageSize;
       const [rows, total, amount, openOrders, completedOrders, cancelledOrders] = register === "sales"
         ? await Promise.all([
-          db.salesOrder.findMany({ where: where as Prisma.SalesOrderWhereInput, orderBy: [{ date: "desc" }, { createdAt: "desc" }, { id: "desc" }], skip, take,
+          db.salesOrder.findMany({ where: where as Prisma.SalesOrderWhereInput, orderBy: [{ date: "desc" }, { createdAt: "desc" }, { id: "desc" }], skip: filterByNetAmount ? 0 : skip, take,
             include: { party: { select: { id: true, name: true } }, invoice: { select: { id: true, status: true, invoiceNo: true } },
-              items: { include: { item: { select: { name: true, unit: true } } } } } }),
+              items: { include: { item: { select: { name: true, unit: true } } } }, sundries: { select: { type: true, amount: true } } } }),
           db.salesOrder.count({ where: where as Prisma.SalesOrderWhereInput }),
           db.salesOrder.aggregate({ where: where as Prisma.SalesOrderWhereInput, _sum: { total: true } }),
           db.salesOrder.count({ where: { ...where as Prisma.SalesOrderWhereInput, status: "open" } }),
@@ -729,9 +724,9 @@ export class OperationsReportsService {
           db.salesOrder.count({ where: { ...where as Prisma.SalesOrderWhereInput, status: "cancelled" } })
         ])
         : await Promise.all([
-          db.purchaseOrder.findMany({ where: where as Prisma.PurchaseOrderWhereInput, orderBy: [{ date: "desc" }, { createdAt: "desc" }, { id: "desc" }], skip, take,
+          db.purchaseOrder.findMany({ where: where as Prisma.PurchaseOrderWhereInput, orderBy: [{ date: "desc" }, { createdAt: "desc" }, { id: "desc" }], skip: filterByNetAmount ? 0 : skip, take,
             include: { party: { select: { id: true, name: true } }, invoice: { select: { id: true, status: true, voucherNumber: true, vendorInvoiceNo: true } },
-              items: { include: { item: { select: { name: true, unit: true } } } } } }),
+              items: { include: { item: { select: { name: true, unit: true } } } }, sundries: { select: { type: true, amount: true } } } }),
           db.purchaseOrder.count({ where: where as Prisma.PurchaseOrderWhereInput }),
           db.purchaseOrder.aggregate({ where: where as Prisma.PurchaseOrderWhereInput, _sum: { total: true } }),
           db.purchaseOrder.count({ where: { ...where as Prisma.PurchaseOrderWhereInput, status: "open" } }),
@@ -739,7 +734,25 @@ export class OperationsReportsService {
           db.purchaseOrder.count({ where: { ...where as Prisma.PurchaseOrderWhereInput, status: "cancelled" } })
         ]);
       if (allRows) assertReportExportRowLimit(total);
-      const normalized = rows.map((order) => ({
+      if (filterByNetAmount && total > reportExportRowLimit) {
+        throw new UnprocessableEntityException("Net amount filtering exceeds 10,000 orders. Select a shorter period.");
+      }
+      const netAmount = (order: (typeof rows)[number]) => order.sundries.reduce((value, sundry) =>
+        sundry.type === "add" ? value.add(sundry.amount) : value.sub(sundry.amount), order.subtotal ?? zero).abs();
+      const boundedRows = filterByNetAmount ? rows.filter((order) => {
+        const value = netAmount(order);
+        return (query.minAmount === undefined || value.gte(query.minAmount)) &&
+          (query.maxAmount === undefined || value.lte(query.maxAmount));
+      }) : rows;
+      const filteredTotal = filterByNetAmount ? boundedRows.length : total;
+      const pageRows = filterByNetAmount && !allRows ? boundedRows.slice(skip, skip + query.pageSize) : boundedRows;
+      const filteredAmount = filterByNetAmount
+        ? boundedRows.reduce((sum, order) => sum.add(order.total ?? zero), zero)
+        : amount._sum.total ?? zero;
+      const filteredOpen = filterByNetAmount ? boundedRows.filter((order) => order.status === "open").length : openOrders;
+      const filteredCompleted = filterByNetAmount ? boundedRows.filter((order) => order.status === (register === "sales" ? "fulfilled" : "received")).length : completedOrders;
+      const filteredCancelled = filterByNetAmount ? boundedRows.filter((order) => order.status === "cancelled").length : cancelledOrders;
+      const normalized = pageRows.map((order) => ({
         id: order.id, voucherId: order.id, orderNumber: order.orderNo ?? (order.id.slice(0, 8)), voucherNumber: order.orderNo ?? order.id.slice(0, 8),
         date: order.date, accountingDate: order.date, dateBs: order.dateBs,
         status: order.status, party: order.party ? { id: order.party.id, name: order.party.name } : null,
@@ -756,8 +769,8 @@ export class OperationsReportsService {
       }));
       return {
         metadata: reportingMetadata(period), register, rows: normalized,
-        pagination: paginate(query, total),
-        totals: { orders: total, orderValue: amount._sum.total ?? zero, openOrders, completedOrders, cancelledOrders }
+        pagination: paginate(query, filteredTotal),
+        totals: { orders: filteredTotal, orderValue: filteredAmount, openOrders: filteredOpen, completedOrders: filteredCompleted, cancelledOrders: filteredCancelled }
       };
     }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead, timeout: allRows ? 120_000 : 20_000 });
   }

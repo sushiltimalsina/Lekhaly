@@ -14,6 +14,7 @@ import { createVoucherDraft, updateVoucherDraft, postVoucher, listVouchers, getV
 import { isOfflineQueuedResponse } from "@/lib/api/client";
 import { listAccounts, type AccountRecord } from "@/lib/api/accounts";
 import { listParties, type PartyRecord } from "@/lib/api/parties";
+import { listWithholdingTaxRules, type WithholdingTaxRule } from "@/lib/api/taxes";
 import {
     Plus,
     Trash2,
@@ -128,6 +129,9 @@ export default function ReceiptCreatePage() {
     const [accounts, setAccounts] = React.useState<AccountRecord[]>([]);
     const [parties, setParties] = React.useState<PartyRecord[]>([]);
     const [recentVouchers, setRecentVouchers] = React.useState<VoucherRecord[]>([]);
+    const [withholdingRules, setWithholdingRules] = React.useState<WithholdingTaxRule[]>([]);
+    const [withholdingRuleId, setWithholdingRuleId] = React.useState("");
+    const [withholdingBase, setWithholdingBase] = React.useState("");
     const [showHistory, setShowHistory] = React.useState(false);
 
     const [form, setForm] = React.useState({
@@ -176,6 +180,7 @@ export default function ReceiptCreatePage() {
     React.useEffect(() => {
         listAccounts().then(setAccounts).catch(console.error);
         listParties().then(setParties).catch(console.error);
+        listWithholdingTaxRules({ isActive: true }).then(setWithholdingRules).catch(console.error);
         listVouchers({ type: "receipt", take: 5 }).then((res: any) => {
             const list = Array.isArray(res) ? res : res?.items ?? res?.data ?? [];
             setRecentVouchers(list);
@@ -205,8 +210,11 @@ export default function ReceiptCreatePage() {
                 referenceNo: v.referenceNo || "",
                 voucherNo: v.voucherNo || "NEW",
             }));
+            const tdsLine = v.lines?.find((line: any) => line.withholdingRuleId);
+            setWithholdingRuleId(tdsLine?.withholdingRuleId ?? "");
+            setWithholdingBase(tdsLine?.withholdingBaseAmount == null ? "" : String(tdsLine.withholdingBaseAmount));
             if (Array.isArray(v.lines) && v.lines.length) {
-                setLines(v.lines.map((l: any) => ({
+                setLines(v.lines.filter((line: any) => !line.withholdingRuleId).map((l: any) => ({
                     id: Math.random().toString(),
                     type: (l.debit ?? 0) > 0 ? "dr" : "cr",
                     accountId: l.accountId || "",
@@ -235,8 +243,12 @@ export default function ReceiptCreatePage() {
         return [...accs, ...pts];
     }, [accounts, parties]);
 
+    const selectedWithholdingRule = withholdingRules.find((rule) => rule.id === withholdingRuleId);
+    const withholdingBaseAmount = Number(withholdingBase) || 0;
+    const withholdingAmount = selectedWithholdingRule ? Math.round(withholdingBaseAmount * Number(selectedWithholdingRule.rate) * 100) / 10000 : 0;
+
     const totals = React.useMemo(() => {
-        const dr = lines.filter(l => l.type === "dr").reduce((sum, l) => sum + (parseFloat(l.amount) || 0), 0);
+        const dr = lines.filter(l => l.type === "dr").reduce((sum, l) => sum + (parseFloat(l.amount) || 0), 0) + withholdingAmount;
         const cr = lines.filter(l => l.type === "cr").reduce((sum, l) => sum + (parseFloat(l.amount) || 0), 0);
         return {
             dr,
@@ -244,7 +256,7 @@ export default function ReceiptCreatePage() {
             diff: Math.abs(dr - cr),
             balanced: Math.abs(dr - cr) < 0.01 && dr > 0
         };
-    }, [lines]);
+    }, [lines, withholdingAmount]);
 
     const addLine = () => {
         window.lekhalyUnsavedChanges?.markDirty();
@@ -291,7 +303,7 @@ export default function ReceiptCreatePage() {
         voucherDateBs: form.date.bs,
         memo: form.memo,
         referenceNo: form.referenceNo,
-        lines: lines
+        lines: [...lines
             .filter(l => allowIncompleteDraft
                 ? Boolean(l.accountId || l.partyId || l.description || l.amount.trim())
                 : Boolean((l.accountId || l.partyId) && parseFloat(l.amount)))
@@ -304,7 +316,7 @@ export default function ReceiptCreatePage() {
                     ...(l.description ? { description: l.description } : {}),
                     ...(amount != null ? { debit: l.type === "dr" ? amount : 0, credit: l.type === "cr" ? amount : 0 } : {}),
                 };
-            })
+            }), ...(selectedWithholdingRule ? [{ accountId: selectedWithholdingRule.receivableAccountId || "", description: `TDS · ${selectedWithholdingRule.code}`, debit: withholdingAmount, credit: 0, withholdingRuleId: selectedWithholdingRule.id, withholdingBaseAmount } as any] : [])]
     });
 
     const onSave = async (): Promise<boolean> => {
@@ -332,7 +344,7 @@ export default function ReceiptCreatePage() {
     useRegisterSaveDraftBeforeLeave(onSave);
 
     const onPost = async () => {
-        const validationError = validateBalancedVoucherDraft(form.date, lines, "Receipt");
+        const validationError = validateBalancedVoucherDraft(form.date, [...lines, ...(selectedWithholdingRule ? [{ id: "tds", type: "dr" as const, accountId: selectedWithholdingRule.receivableAccountId || "", partyId: "", description: "TDS", amount: String(withholdingAmount) }] : [])], "Receipt");
         if (validationError) { setError(validationError); return; }
         setSending(true); setError(null); setSuccess(null);
         try {
@@ -656,6 +668,10 @@ export default function ReceiptCreatePage() {
                             </div>
                         </div>
 
+                        <section className="rounded-2xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900/50">
+                            <div className="mb-3"><h2 className="font-bold">Withholding Tax (TDS)</h2><p className="text-sm text-muted-foreground">Optional: record TDS withheld from this receipt using an active configured rule.</p></div>
+                            <div className="grid gap-3 md:grid-cols-3"><label className="space-y-1 text-sm font-medium">Rule<select className="h-10 w-full rounded-lg border bg-background px-3" value={withholdingRuleId} onChange={(event) => setWithholdingRuleId(event.target.value)}><option value="">No withholding</option>{withholdingRules.filter((rule) => rule.direction === "withheld_from_company" && (rule.appliesTo === "receipt" || rule.appliesTo === "both")).map((rule) => <option key={rule.id} value={rule.id}>{rule.code} · {rule.name} ({rule.rate}%)</option>)}</select></label><label className="space-y-1 text-sm font-medium">Withholding base<Input type="number" min="0" step="0.01" disabled={!selectedWithholdingRule} value={withholdingBase} onChange={(event) => setWithholdingBase(event.target.value)} placeholder="0.00" /></label><div className="rounded-lg border bg-muted/30 px-3 py-2"><div className="text-xs text-muted-foreground">Calculated TDS</div><div className="font-bold tabular-nums"><MoneyText value={withholdingAmount} /></div>{selectedWithholdingRule ? <div className="mt-1 text-xs text-muted-foreground">{selectedWithholdingRule.rate}% · minimum {selectedWithholdingRule.threshold}</div> : null}</div></div>
+                        </section>
                         <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm dark:border-slate-800 dark:bg-slate-900/50 mb-12">
                             <div className="space-y-4">
                                 <div className="flex items-center justify-between mb-4">

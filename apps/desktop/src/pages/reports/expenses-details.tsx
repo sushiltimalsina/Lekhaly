@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import { ChevronDown, Download, LayoutDashboard, Printer, ReceiptText, TrendingDown, TrendingUp, Scale } from "lucide-react";
-import { Button, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, ReportsBackButton, useReportDownload } from "@lekhaly/ui";
+import { Button, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, ReportPageIcon, ReportsBackButton, getReportCategoryTheme, useReportDownload } from "@lekhaly/ui";
 import { useNavigate } from "react-router-dom";
 import AdvancedFilterBar, { type FilterValueState } from "@/components/app/advanced-filter-bar";
 import { exportExpenseDetails, getProfitLoss } from "@/lib/api/reports";
@@ -17,6 +17,7 @@ const money = (value: number, symbol: string) => `${symbol ? `${symbol} ` : ""}$
 
 export default function ExpensesDetailsPage() {
   const router = useNavigate();
+  const reportTheme = getReportCategoryTheme("expenses-details");
   const { dateFormat } = useDateFormat();
   const [currency, setCurrency] = React.useState(() => getCurrencySettings().currencySymbol);
   const [range, setRange] = React.useState<{ from?: string; to?: string }>({});
@@ -79,7 +80,25 @@ export default function ExpensesDetailsPage() {
       : [{ label: "Total Income", value: totalIncome, tone: "emerald", icon: TrendingUp }, { label: "Total Expenses", value: total, tone: "red", icon: TrendingDown }, { label: "Net Profit / (Loss)", value: netResult, tone: "violet", icon: Scale }];
 
   return <main className="w-full min-w-0 space-y-6 overflow-visible">
-    <header className="relative z-40 flex flex-wrap items-start gap-4 print:hidden"><div className="order-first w-full"><ReportsBackButton onBack={() => window.history.length > 1 ? router(-1) : router("/dashboard")} onDestination={() => router("/dashboard")} destinationLabel="Go to Dashboard" destinationIcon={LayoutDashboard} /></div><div className="flex min-w-0 flex-1 items-center gap-3"><span className="grid h-12 w-12 shrink-0 place-items-center rounded-2xl bg-primary text-primary-foreground"><ReceiptText className="h-5 w-5" /></span><div><h1 className="text-2xl font-semibold">{reportTitle}</h1><p className="mt-1 text-sm text-muted-foreground">Posted Income, Cost Of Sales, And Operating Expenses By Account.</p></div></div><div className="flex gap-2"><Button variant="outline" onClick={() => window.print()}><Printer className="mr-2 h-4 w-4" />Print</Button><DropdownMenu><DropdownMenuTrigger asChild><Button disabled={loading || exportAction.busy}><Download className="mr-2 h-4 w-4" />{exportAction.busy ? "Exporting…" : "Export"}<ChevronDown className="ml-2 h-4 w-4" /></Button></DropdownMenuTrigger><DropdownMenuContent align="end" width={180}>{([["pdf", "PDF"], ["xlsx", "Excel"], ["csv", "CSV"]] as const).map(([format, label]) => <DropdownMenuItem key={format} onClick={() => void exportAction.download({ ...range, view: show, format })}>{label}</DropdownMenuItem>)}</DropdownMenuContent></DropdownMenu></div></header>
+    <header className="relative z-40 flex flex-wrap items-start gap-4 print:hidden">
+      <div className="order-first w-full">
+        <ReportsBackButton onBack={() => window.history.length > 1 ? router(-1) : router("/dashboard")} onDestination={() => router("/dashboard")} destinationLabel="Go to Dashboard" destinationIcon={LayoutDashboard} reportCategory="Accounting and Ledgers" />
+      </div>
+      <div className="flex min-w-0 flex-1 items-center gap-3">
+        <ReportPageIcon icon={ReceiptText} reportId="expenses-details" />
+        <div>
+          <h1 className="text-2xl font-semibold" style={reportTheme ? { color: reportTheme.background } : undefined}>{reportTitle}</h1>
+          <p className="mt-1 text-sm text-muted-foreground">Posted Income, Cost Of Sales, And Operating Expenses By Account.</p>
+        </div>
+      </div>
+      <div className="flex gap-2">
+        <Button variant="outline" onClick={() => window.print()}><Printer className="mr-2 h-4 w-4" />Print</Button>
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild><Button disabled={loading || exportAction.busy}><Download className="mr-2 h-4 w-4" />{exportAction.busy ? "Exporting…" : "Export"}<ChevronDown className="ml-2 h-4 w-4" /></Button></DropdownMenuTrigger>
+          <DropdownMenuContent align="end" width={180}>{([["pdf", "PDF"], ["xlsx", "Excel"], ["csv", "CSV"]] as const).map(([format, label]) => <DropdownMenuItem key={format} onClick={() => void exportAction.download({ ...range, view: show, format })}>{label}</DropdownMenuItem>)}</DropdownMenuContent>
+        </DropdownMenu>
+      </div>
+    </header>
     <section className="flex flex-wrap items-center gap-4 rounded-2xl border border-border bg-card p-3 print:hidden"><div className="min-w-0 flex-1"><AdvancedFilterBar config={{ dateRange: { enabled: true, defaultRange: "this_year", allowCustom: true, allowComparison: false, rangeLabels: { this_year: "Current Fiscal Year" } }, search: { enabled: false }, filters: [], columns: [], theme: { accentColor: "blue", density: "comfortable", variant: "flat" } }} onChange={(state: FilterValueState) => { const next = { from: filterDate(state.dateRange?.from), to: filterDate(state.dateRange?.to) }; if (next.from !== range.from || next.to !== range.to) setRange(next); }} className="w-full border-none bg-transparent p-0 shadow-none" /></div><div role="group" aria-label="Show income or expenses" className="grid min-w-[290px] grid-cols-3 gap-1 rounded-xl border border-border bg-muted/50 p-1">{([{ value: "both", label: "Both" }, { value: "income", label: "Income" }, { value: "expense", label: "Expenses" }] as const).map((option) => <button key={option.value} type="button" aria-pressed={show === option.value} onClick={() => setShow(option.value)} className={`rounded-lg px-3 py-2 text-sm font-semibold transition-colors ${show === option.value ? "bg-primary text-primary-foreground shadow-sm" : "text-muted-foreground hover:bg-background hover:text-foreground"}`}>{option.label}</button>)}</div></section>
     {error && <section role="alert" className="flex items-center justify-between rounded-xl border border-destructive/30 bg-destructive/5 p-4 text-sm text-destructive"><span>{error}</span><button onClick={() => void load()} className="rounded-lg border border-current px-3 py-1.5">Retry</button></section>}
     <section aria-label="Income and expense totals" className="grid gap-3 sm:grid-cols-3">{summaryCards.map(({ label, value, tone, icon: Icon }) => <article key={label} className={`rounded-2xl border p-4 ${tone === "emerald" ? "border-emerald-500/30 bg-emerald-500/5 text-emerald-700 dark:text-emerald-400" : tone === "blue" ? "border-blue-500/30 bg-blue-500/5 text-blue-700 dark:text-blue-400" : tone === "violet" ? "border-violet-500/30 bg-violet-500/5 text-violet-700 dark:text-violet-400" : tone === "amber" ? "border-amber-500/30 bg-amber-500/5 text-amber-700 dark:text-amber-400" : tone === "rose" ? "border-rose-500/30 bg-rose-500/5 text-rose-700 dark:text-rose-400" : "border-red-500/30 bg-red-500/5 text-red-700 dark:text-red-400"}`}><div className="flex items-center justify-between text-sm font-semibold">{label}<Icon className="h-4 w-4" /></div><div className="mt-3 text-xl font-semibold tabular-nums">{money(value, currency)}</div></article>)}</section>

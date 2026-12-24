@@ -10,7 +10,7 @@ import { listBillSundries, type BillSundryRecord, deleteBillSundry, reorderBillS
 import { listPaymentMethods, deletePaymentMethod, reorderPaymentMethods } from "@/lib/api/payment-methods";
 import { listSaleTypes, deleteSaleType, reorderSaleTypes } from "@/lib/api/sale-types";
 import { listPurchaseTypes, deletePurchaseType, reorderPurchaseTypes } from "@/lib/api/purchase-types";
-import { AlertCircle, Building2, ChevronDown, ChevronRight, Printer, ArrowUpRight } from "lucide-react";
+import { AlertCircle, Building2, ChevronDown, ChevronRight, Printer, ArrowUpRight, Settings2 } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { cn } from "@/lib/utils";
 import DualDateInput from "@/components/app/dual-date-input";
@@ -54,6 +54,7 @@ import { VoucherNumbering } from "./components/VoucherNumbering";
 import { CreditManagementPanel } from "./components/SecurityCreditPanels";
 import { FiscalSessionsPanel } from "./components/FiscalSessionsPanel";
 import { InventoryConfigurationPanel } from "./components/InventoryConfigurationPanel";
+import { TaxConfigurationPanel } from "./components/TaxConfigurationPanel";
 
 function getFiscalYearEndDate(startBs: string) {
   if (!startBs) return { ad: "", bs: "" };
@@ -601,38 +602,60 @@ function ConfigurationContent() {
   ].every((value) => typeof value === "string" && value.trim().length > 0);
   const fiscalYearDatesComplete = Boolean(fiscalYearStartDate.bs && fiscalYearEndDate.bs && fiscalYearStartDate.ad <= fiscalYearEndDate.ad);
   const taxStatusClassified = ["vat_registered", "pan_registered", "pending", "unregistered_business"].includes(companyForm.taxRegistrationStatus);
+  const companyTaxFieldsComplete = companyForm.taxRegistrationStatus === "vat_registered"
+    ? Boolean(/^\d{9}$/.test(String(companyForm.panNumber || companyForm.vatNumber || "").trim()) && companyForm.panRegistrationDate && companyForm.vatEffectiveDate)
+    : companyForm.taxRegistrationStatus === "pan_registered"
+      ? Boolean(/^\d{9}$/.test(String(companyForm.panNumber || companyForm.panVatNumber || "").trim()) && companyForm.panRegistrationDate)
+      : true;
   const fiscalYearInvoiceSuffix = fiscalYearDatesComplete
     ? `${fiscalYearStartDate.bs.slice(2, 4)}/${fiscalYearEndDate.bs.slice(2, 4)}`
     : "--";
   const invoiceNumberExample = fiscalYearDatesComplete
     ? formatVoucherNumber(companyForm.invoicePrefix || "SI", companyForm.nextInvoiceNumber ?? 1, fiscalYearInvoiceSuffix)
     : "--";
-  const companyAddressComplete = companySetupFieldsComplete && taxStatusClassified && Number.isInteger(companyForm.ward) && companyForm.ward > 0 && fiscalYearDatesComplete;
+  const companyAddressComplete = companySetupFieldsComplete && taxStatusClassified && companyTaxFieldsComplete && Number.isInteger(companyForm.ward) && companyForm.ward > 0 && fiscalYearDatesComplete;
   const selectedProvince = NEPAL_ADDRESS_DATA.find((province) => province.name === companyForm.province);
   const selectedDistrict = selectedProvince?.districts.find((district) => district.name === companyForm.district);
   const selectedLocalLevel = selectedDistrict?.localLevels.find((localLevel) => localLevel.name === companyForm.localLevel);
 
   return (
-    <div className="space-y-6">
+    <div className="flex flex-col gap-6">
       <PageHeader
+        className="order-[-60]"
         title="Configuration"
         description={onboarding ? "Finish your company details before using your workspace." : "Manage company details and operating defaults."}
+        showBack
+        backHref="/dashboard"
+        icon={Settings2}
+        iconContainerClassName="bg-primary shadow-lg shadow-primary/20"
       />
-      {company && !onboarding && <CompanyAccountingSettings
+      <div className="order-[-30]">{company && !onboarding && <CompanyAccountingSettings
         framework={company.reportingFramework ?? null}
         canConfigure={company.canConfigureReporting === true}
         onSave={async (framework) => {
           const result = await setCompanyReportingFramework(framework);
           setCompany((current: any) => ({ ...current, ...result }));
         }}
-      />}
+      />}</div>
+      <div className="order-[-40]">{!onboarding && <TaxConfigurationPanel taxRegistrationStatus={companyForm.taxRegistrationStatus} />}</div>
+
+      {!onboarding && <div className="order-[-20]"><InventoryConfigurationPanel
+        settings={inventorySettings}
+        warehouses={warehouses}
+        loading={loading}
+        busy={busy}
+        expanded={expandedSection === "inventory"}
+        onToggle={() => setExpandedSection(expandedSection === "inventory" ? null : "inventory")}
+        onRefresh={refreshInventoryConfiguration}
+        onSave={saveInventorySettings}
+      /></div>}
 
 
-      <button type="button" onClick={() => router.push("/print-studio")} className="flex w-full items-center justify-between gap-4 rounded-xl border bg-card p-4 text-left transition hover:border-primary/40 hover:bg-muted/20 sm:p-5">
+      <button type="button" onClick={() => router.push("/print-studio")} className="order-[-10] glass-card flex w-full items-center justify-between gap-4 rounded-xl p-4 text-left transition hover:border-primary/40 hover:bg-muted/20 sm:p-5">
         <span className="flex items-center gap-3"><span className="grid h-10 w-10 place-items-center rounded-lg bg-primary/10 text-primary"><Printer size={19}/></span><span><span className="block font-semibold">Print Studio</span><span className="mt-0.5 block text-sm text-muted-foreground">Configure document templates, assignments, and printing preferences.</span></span></span><ArrowUpRight size={17} className="shrink-0 text-muted-foreground"/>
       </button>
 
-      <section className="border border-border bg-card">
+      <section className="order-[-50] glass-card overflow-hidden">
         <div className="flex items-center justify-between gap-4 p-5 sm:p-6">
         <button
           type="button"
@@ -707,15 +730,15 @@ function ConfigurationContent() {
               {!company?.onboardingCompleted && !taxStatusClassified && <p className="text-xs text-amber-700 sm:col-span-2">Choose a tax registration status before completing company setup.</p>}
               {companyForm.legalStructure?.includes("Foreign") && <p className="text-xs text-muted-foreground">Foreign legal structure is independent of local tax registration status.</p>}
             </div>
-            {companyForm.taxRegistrationStatus === "vat_registered" ? <div className="space-y-2 sm:col-span-2"><label htmlFor="company-pan-vat" className="text-sm font-medium">PAN / VAT Number</label><Input id="company-pan-vat" className="h-11" placeholder="PAN / VAT number" value={companyForm.vatNumber ?? companyForm.panNumber ?? ""} onChange={(event) => setCompanyForm({ ...companyForm, panNumber: event.target.value, vatNumber: event.target.value })} /></div> : companyForm.taxRegistrationStatus === "pan_registered" || companyForm.taxRegistrationStatus === "pending" ? <div className="space-y-2 sm:col-span-2"><label htmlFor="company-pan" className="text-sm font-medium">{companyForm.taxRegistrationStatus === "pending" ? "Existing Business PAN (optional)" : "PAN Number"}</label><Input id="company-pan" className="h-11" placeholder="PAN number" value={companyForm.panNumber ?? ""} onChange={(event) => setCompanyForm({ ...companyForm, panNumber: event.target.value, ...(companyForm.taxRegistrationStatus === "pan_registered" ? { vatNumber: "" } : {}) })} /></div> : null}
+            {companyForm.taxRegistrationStatus === "vat_registered" ? <div className="space-y-2 sm:col-span-2"><label htmlFor="company-pan-vat" className="text-sm font-medium">PAN / VAT Number <span className="text-destructive">*</span></label><Input id="company-pan-vat" required pattern="[0-9]{9}" minLength={9} maxLength={9} inputMode="numeric" title="Enter the 9-digit Nepal PAN / VAT number" className="h-11" placeholder="Enter the company’s single PAN / VAT number" value={companyForm.panNumber ?? companyForm.panVatNumber ?? companyForm.vatNumber ?? ""} onChange={(event) => setCompanyForm((current: any) => ({ ...current, panNumber: event.target.value, vatNumber: event.target.value, panVatNumber: event.target.value }))} /><p className="text-xs text-muted-foreground">Nepal uses the same number for PAN and VAT; VAT registration is a separate status.</p></div> : companyForm.taxRegistrationStatus === "pan_registered" ? <div className="space-y-2 sm:col-span-2"><label htmlFor="company-pan" className="text-sm font-medium">PAN Number <span className="text-destructive">*</span></label><Input id="company-pan" required pattern="[0-9]{9}" minLength={9} maxLength={9} inputMode="numeric" title="Enter the 9-digit Nepal PAN number" className="h-11" placeholder="Enter PAN number" value={companyForm.panNumber ?? companyForm.panVatNumber ?? ""} onChange={(event) => setCompanyForm((current: any) => ({ ...current, panNumber: event.target.value, vatNumber: "", panVatNumber: event.target.value }))} /></div> : null}
             <div className="sm:col-span-2 rounded-xl border">
               <button type="button" className="flex w-full items-center justify-between px-4 py-3 text-left" onClick={() => setAdditionalTaxExpanded((open) => !open)} aria-expanded={additionalTaxExpanded}>
                 <span className="text-sm font-semibold">Additional Tax Details</span>
                 {additionalTaxExpanded ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
               </button>
               {additionalTaxExpanded && <div className="grid gap-3 border-t p-4 sm:grid-cols-2">
-                <div className="space-y-2"><label className="text-xs font-medium">PAN Registration Date</label><Input type="date" value={companyForm.panRegistrationDate?.slice(0,10) ?? ""} onChange={(event) => setCompanyForm((current: any) => ({ ...current, panRegistrationDate: event.target.value || null }))} /></div>
-                <div className="space-y-2"><label className="text-xs font-medium">VAT Effective Date</label><Input type="date" value={companyForm.vatEffectiveDate?.slice(0,10) ?? ""} onChange={(event) => setCompanyForm((current: any) => ({ ...current, vatEffectiveDate: event.target.value || null }))} /></div>
+                {(companyForm.taxRegistrationStatus === "pan_registered" || companyForm.taxRegistrationStatus === "vat_registered") && <DualDateInput label="PAN Registration Date" required value={{ ad: companyForm.panRegistrationDate?.slice(0, 10) ?? "", bs: "" }} onChange={(value) => setCompanyForm((current: any) => ({ ...current, panRegistrationDate: value.ad || null }))} />}
+                {companyForm.taxRegistrationStatus === "vat_registered" && <DualDateInput label="VAT Registration Effective Date" required value={{ ad: companyForm.vatEffectiveDate?.slice(0, 10) ?? "", bs: "" }} onChange={(value) => setCompanyForm((current: any) => ({ ...current, vatEffectiveDate: value.ad || null }))} />}
                 <div className="space-y-2"><label className="text-xs font-medium">Tax Office Name / Metadata</label><Input value={companyForm.taxOfficeName ?? ""} placeholder="Manual entry" onChange={(event) => setCompanyForm((current: any) => ({ ...current, taxOfficeName: event.target.value }))} /></div>
                 <div className="space-y-2"><label className="text-xs font-medium">Tax Office Code</label><Input value={companyForm.taxOfficeCode ?? ""} placeholder="Manual entry" onChange={(event) => setCompanyForm((current: any) => ({ ...current, taxOfficeCode: event.target.value }))} /></div>
                 <div className="space-y-2 sm:col-span-2"><label className="text-xs font-medium">Registration Application Reference</label><Input value={companyForm.taxApplicationReference ?? ""} onChange={(event) => setCompanyForm((current: any) => ({ ...current, taxApplicationReference: event.target.value }))} /></div>
@@ -728,7 +751,7 @@ function ConfigurationContent() {
               <summary className="cursor-pointer px-4 py-3 text-sm font-semibold">Business Registration</summary>
               <div className="grid gap-3 border-t p-4 sm:grid-cols-2">
                 <label className="space-y-1 text-xs font-medium">Company / Business Registration Number<Input value={companyForm.companyRegistrationNumber ?? ""} onChange={(event) => setCompanyForm((current: any) => ({ ...current, companyRegistrationNumber: event.target.value }))} /></label>
-                <label className="space-y-1 text-xs font-medium">Registration Date<Input type="date" value={companyForm.businessRegistrationDate?.slice(0, 10) ?? ""} onChange={(event) => setCompanyForm((current: any) => ({ ...current, businessRegistrationDate: event.target.value || null }))} /></label>
+                <DualDateInput label="Business Registration Date" value={{ ad: companyForm.businessRegistrationDate?.slice(0, 10) ?? "", bs: "" }} onChange={(value) => setCompanyForm((current: any) => ({ ...current, businessRegistrationDate: value.ad || null }))} />
                 <label className="space-y-1 text-xs font-medium">Registration Authority<Input value={companyForm.registrationAuthority ?? ""} onChange={(event) => setCompanyForm((current: any) => ({ ...current, registrationAuthority: event.target.value }))} /></label>
                 {companyForm.legalStructure?.includes("Foreign") && <>
                   <label className="space-y-1 text-xs font-medium">Country of Incorporation<Input value={companyForm.foreignCountryOfIncorp ?? ""} onChange={(event) => setCompanyForm((current: any) => ({ ...current, foreignCountryOfIncorp: event.target.value }))} /></label>
@@ -896,7 +919,7 @@ function ConfigurationContent() {
               localLevel: companyForm.localLevel,
               ward: companyForm.ward,
               tole: companyForm.tole,
-            })} disabled={busy || loading}>
+            })} disabled={busy || loading || !companyTaxFieldsComplete}>
               Save Company Information
             </Button>
           )}
@@ -1024,7 +1047,7 @@ function ConfigurationContent() {
           }}
         />
 
-        <InventoryConfigurationPanel
+        <div className="hidden"><InventoryConfigurationPanel
           settings={inventorySettings}
           warehouses={warehouses}
           loading={loading}
@@ -1033,7 +1056,7 @@ function ConfigurationContent() {
           onToggle={() => setExpandedSection(expandedSection === "inventory" ? null : "inventory")}
           onRefresh={refreshInventoryConfiguration}
           onSave={saveInventorySettings}
-        />
+        /></div>
 
         <RegionalPreferences
           expanded={expandedSection === "regional"}

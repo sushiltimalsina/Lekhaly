@@ -10,7 +10,8 @@ export const ReportQuerySchema = z.object({
 
 export const PartyAgingQuerySchema = ReportQuerySchema.extend({
   asOf: z.coerce.date().optional(),
-  asOfBs: z.string().trim().max(20).optional()
+  asOfBs: z.string().trim().max(20).optional(),
+  q: z.string().trim().max(200).optional()
 });
 
 export const ProfitLossQuerySchema = ReportQuerySchema.extend({

@@ -1809,11 +1809,51 @@ export class InventoryService {
 
   async getStockValuationReport(
     user: AuthUser,
-    filters: { itemId?: string; warehouseId?: string; binId?: string; groupId?: string; q?: string; includeZero?: boolean }
+    filters: { asOf?: Date; asOfBs?: string; itemId?: string; warehouseId?: string; binId?: string; groupId?: string; q?: string; includeZero?: boolean }
   ) {
     const settings = await this.getOrCreateSettings(user.companyId);
     if (!settings.inventoryTrackingEnabled) {
       return { meta: { valuationSource: "disabled", costingMethod: settings.costingMethod }, rows: [] };
+    }
+
+    // Historical valuation must be reconstructed from stock ledger movements. The open
+    // InventoryLayer table represents today's remaining stock and cannot answer an as-of query.
+    if (filters.asOf) {
+      const historical = await this.getStockAgingReport(user, {
+        asOf: filters.asOf,
+        asOfBs: filters.asOfBs,
+        includeZero: filters.includeZero
+      });
+      const rows = historical.rows.map((row) => {
+        const layers = row.layers.map((layer) => ({
+          receivedDate: layer.date,
+          warehouseId: null,
+          warehouseName: layer.warehouseName,
+          binId: null,
+          binName: layer.binName,
+          batchNo: layer.batchNo,
+          lotNo: layer.lotNo,
+          expiryDate: layer.expiryDate,
+          expiryDateBs: layer.expiryDateBs,
+          qty: layer.qty,
+          unitCost: layer.rate,
+          value: layer.value
+        }));
+        const totalQty = layers.reduce((sum, layer) => sum + layer.qty, 0);
+        const totalValue = layers.reduce((sum, layer) => sum + layer.value, 0);
+        return { ...row, totalQty, totalValue, avgCost: totalQty ? totalValue / totalQty : 0, layers };
+      });
+      return {
+        meta: {
+          valuationSource: "ledger" as const,
+          costingMethod: settings.costingMethod,
+          generatedAt: historical.meta.asOf,
+          asOf: historical.meta.asOf,
+          asOfBs: historical.meta.asOfBs,
+          historical: true
+        },
+        rows
+      };
     }
 
     const itemWhere: Prisma.ItemWhereInput = {

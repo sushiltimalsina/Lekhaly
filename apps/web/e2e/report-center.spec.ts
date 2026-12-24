@@ -18,7 +18,7 @@ test("Reports Center searches reports and persists favorites", async ({ page }) 
   const backButton = page.getByRole("button", { name: "Back", exact: true });
   await expect(backButton).toBeVisible();
   await backButton.hover();
-  const dashboardItem = page.getByRole("menuitem", { name: "Back to Dashboard" });
+  const dashboardItem = page.getByRole("menuitem", { name: "Go to Dashboard" });
   await expect(dashboardItem).toBeVisible();
   await dashboardItem.click();
   await expect(page).toHaveURL(/\/dashboard$/);

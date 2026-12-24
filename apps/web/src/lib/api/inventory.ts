@@ -42,7 +42,7 @@ export type StockReportRow = {
   closingAmt: number;
 };
 
-export async function getStockReport(query?: { from?: string; to?: string }) {
+export async function getStockReport(query?: { from?: string; to?: string; warehouseId?: string }) {
   return apiRequest<StockReportRow[]>({
     path: "/inventory/report",
     query,
@@ -156,7 +156,7 @@ export type TrackedStockOptions = {
   serials: Array<{ id: string; serialNo: string; warehouseId?: string | null; binId?: string | null }>;
 };
 
-export async function getStockValuationReport(query?: { itemId?: string; warehouseId?: string; binId?: string; groupId?: string; q?: string; includeZero?: boolean }) {
+export async function getStockValuationReport(query?: { asOf?: string; asOfBs?: string; itemId?: string; warehouseId?: string; binId?: string; groupId?: string; q?: string; includeZero?: boolean }) {
   return apiRequest<StockValuationReport>({
     path: "/inventory/valuation",
     query,

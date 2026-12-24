@@ -18,6 +18,10 @@ export function isVatRegistered(status: RegistrationStatus, vatNumber?: string |
   return Boolean(vatNumber?.trim());
 }
 
+export function isVatBillSundryName(name: string | null | undefined) {
+  return /\bvat\b|value\s+added\s+tax/i.test(name ?? "");
+}
+
 export function validateRegistrationIdentifiers(args: {
   status: RegistrationStatus;
   panNumber?: string | null;

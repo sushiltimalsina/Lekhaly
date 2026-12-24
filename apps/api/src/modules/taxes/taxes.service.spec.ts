@@ -44,6 +44,48 @@ describe("TaxesService", () => {
     expect(summary.netVat.toString()).toBe("3");
   });
 
+  it("reserves a partial TDS remittance and posts it through the voucher engine", async () => {
+    const source = {
+      id: "withholding-line", companyId: "company-1", accountId: "tds-payable", debit: new Prisma.Decimal(0), credit: new Prisma.Decimal(100),
+      withholdingDirectionSnapshot: "withheld_by_company", withholdingRule: { direction: "withheld_by_company", payableAccountId: "tds-payable" }
+    };
+    const tx: any = {
+      $queryRaw: jest.fn(),
+      bankAccount: { findFirst: jest.fn().mockResolvedValue({ id: "bank-account", accountId: "bank-ledger", account: { id: "bank-ledger", isActive: true, isPostable: true, type: "asset", controlPurpose: "bank" } }) },
+      voucherLine: { findMany: jest.fn().mockResolvedValue([source]) },
+      tdsRemittanceAllocation: { aggregate: jest.fn().mockResolvedValue({ _sum: { amount: null } }) },
+      tdsRemittance: { create: jest.fn().mockResolvedValue({ id: "remittance-1", amount: new Prisma.Decimal(40), allocations: [
+        { withholdingVoucherLineId: "withholding-line", amount: new Prisma.Decimal(40) }
+      ] }) }
+    };
+    prisma.$transaction = jest.fn(async (callback: (db: any) => Promise<any>) => callback(tx));
+    prisma.tdsRemittance = { findFirst: jest.fn().mockResolvedValueOnce(null).mockResolvedValue({
+      id: "remittance-1", status: "draft", amount: new Prisma.Decimal(40), bankAccountId: "bank-account",
+      remittanceDate: new Date("2026-12-20"), remittanceDateBs: null,
+      allocations: [{ withholdingVoucherLineId: "withholding-line", amount: new Prisma.Decimal(40) }]
+    }) };
+    prisma.bankAccount = { findFirst: jest.fn().mockResolvedValue({ accountId: "bank-ledger" }) };
+    prisma.voucherLine.findMany.mockResolvedValue([source]);
+    prisma.tdsRemittance.update = jest.fn().mockResolvedValue({ id: "remittance-1", status: "posted" });
+    const vouchers: any = {
+      createDraft: jest.fn().mockResolvedValue({ id: "voucher-1" }),
+      post: jest.fn().mockResolvedValue({ id: "voucher-1", status: "posted" })
+    };
+    service = new TaxesService(prisma, vouchers);
+    await service.createTdsRemittance(user, {
+      reference: "BANK-001", remittanceDate: new Date("2026-12-20"), bankAccountId: "bank-account",
+      allocations: [{ withholdingVoucherLineId: "withholding-line", amount: 40 }]
+    });
+    expect(vouchers.createDraft).toHaveBeenCalledWith(user, expect.objectContaining({
+      voucherType: "payment", lines: [
+        expect.objectContaining({ accountId: "tds-payable", debit: 40 }),
+        expect.objectContaining({ accountId: "bank-ledger", credit: 40 })
+      ]
+    }), "tds-remittance:remittance-1:draft");
+    expect(vouchers.post).toHaveBeenCalledWith(user, "voucher-1", "tds-remittance:remittance-1:post");
+    expect(prisma.tdsRemittance.update).toHaveBeenCalledWith(expect.objectContaining({ data: { status: "posted" } }));
+  });
+
   it("combines recorded VAT and signed legacy returns without including generated VAT posting lines", async () => {
     const date = new Date();
     const vat = new Prisma.Decimal(13);

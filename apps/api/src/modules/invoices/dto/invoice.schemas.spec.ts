@@ -33,4 +33,13 @@ describe("amount-based sales return schema", () => {
       items: [{ itemId: "33333333-3333-4333-8333-333333333333", qty: 0, rate: 0 }]
     }).success).toBe(false);
   });
+
+  it("requires an evidence reference for an export invoice", () => {
+    const sale = {
+      type: "sales", supplyType: "export", date: "2026-12-09T00:00:00.000Z", ...ids,
+      items: [{ itemId: "33333333-3333-4333-8333-333333333333", qty: 1, rate: 100 }]
+    };
+    expect(CreateInvoiceDraftSchema.safeParse(sale).success).toBe(false);
+    expect(CreateInvoiceDraftSchema.safeParse({ ...sale, supplyEvidenceReference: "DOC-1" }).success).toBe(true);
+  });
 });

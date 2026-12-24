@@ -19,7 +19,7 @@ export type ReportKind =
   | "sales-register" | "purchase-register" | "sales-return-register" | "purchase-return-register"
   | "sales-order-register" | "purchase-order-register"
   | "customer-outstanding" | "supplier-outstanding" | "party-aging"
-  | "stock-summary" | "stock-ledger" | "stock-valuation" | "vat-summary"
+  | "stock-summary" | "stock-ledger" | "stock-valuation" | "vat-summary" | "tds-register" | "tds-reconciliation"
   | "ledger" | "vat";
 
 export type ReportCategory = "Financial statements" | "Accounting books" | "Sales reports" | "Purchase reports" | "Voucher registers" | "Transaction registers" |
@@ -84,6 +84,8 @@ export const reportDefinitions: ReportDefinition[] = [
   { key: "stock-ledger", title: "Stock Ledger", detail: "Item movement history from the stock ledger", category: "Inventory reports" },
   { key: "stock-valuation", title: "Stock Valuation", detail: "Current server-valued on-hand quantities and costs", category: "Inventory reports" },
   { key: "vat-summary", title: "VAT Summary", detail: "Recorded sales VAT, purchase VAT and net VAT", category: "Tax reports" },
+  { key: "tds-register", title: "TDS Register", detail: "Posted withholding entries, parties, bases and mapped ledgers", category: "Tax reports" },
+  { key: "tds-reconciliation", title: "TDS Reconciliation", detail: "Withholding and remittance registers compared with mapped GL accounts", category: "Tax reports" },
   { key: "ledger", title: "Party or Account Ledger", detail: "Transactions for one party or account", category: "Additional reports" },
   { key: "vat", title: "VAT Register", detail: "Posted taxable activity and recorded VAT", category: "Additional reports" }
 ];
@@ -185,6 +187,8 @@ export function buildReportRequest(report: ReportKind, calendar: ReportCalendar,
   }
   if (report === "vat") return { path: "/taxes/reports/vat", query };
   if (report === "vat-summary") return { path: "/taxes/reports/vat/summary", query };
+  if (report === "tds-register") return { path: "/taxes/reports/withholding/register", query };
+  if (report === "tds-reconciliation") return { path: "/taxes/reports/withholding/reconciliation", query };
   if (report === "ledger") {
     if (filters.partyId) query.partyId = filters.partyId;
     if (filters.accountId) query.accountId = filters.accountId;

@@ -208,6 +208,10 @@ export async function getPartyAging(params?: Record<string, any>) {
   });
 }
 
+export async function getInventoryReconciliation() {
+  return apiRequest<any>({ method: "GET", path: "/reports/inventory-reconciliation", query: { page: 1, pageSize: 1 } });
+}
+
 export async function getLedger(params?: Record<string, any>) {
   return apiRequest<any>({
     method: "GET",

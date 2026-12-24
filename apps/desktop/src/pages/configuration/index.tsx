@@ -1,4 +1,6 @@
 import { CompanyAccountingSettings } from "@lekhaly/ui";
+import { TaxConfigurationPanel } from "./TaxConfigurationPanel";
+import { InventoryConfigurationPanel } from "@/components/app/inventory-configuration-panel";
 import * as React from "react";
 import PageHeader from "@/components/app/page-header";
 import { Button, Card, CardHeader, CardTitle, CardDescription, CardContent, Input, Switch, NEPAL_ADDRESS_DATA } from "@lekhaly/ui";
@@ -9,7 +11,7 @@ import { listPaymentMethods, deletePaymentMethod, reorderPaymentMethods } from "
 import { listSaleTypes, deleteSaleType, reorderSaleTypes } from "@/lib/api/sale-types";
 import { listPurchaseTypes, deletePurchaseType, reorderPurchaseTypes } from "@/lib/api/purchase-types";
 import { SortableList } from "@/components/app/sortable-list";
-import { Trash2, Ruler, Layers, Calculator, Plus, AlertCircle, ChevronDown, ChevronRight, Search, Pencil, Monitor, Hash, Shield, CreditCard, Calendar, Tag, ShoppingBag, PackageCheck, Save, Check, Loader2, Building2, Printer, ArrowUpRight } from "lucide-react";
+import { Trash2, Ruler, Layers, Calculator, Plus, AlertCircle, ChevronDown, ChevronRight, Search, Pencil, Monitor, Hash, Shield, CreditCard, Calendar, Tag, ShoppingBag, PackageCheck, Save, Check, Loader2, Building2, Printer, ArrowUpRight, Settings2 } from "lucide-react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { cn } from "@/lib/utils";
 import AddUnitDialog from "@/components/app/add-unit-dialog";
@@ -734,13 +736,18 @@ export default function ConfigurationPage() {
   ].every((value) => typeof value === "string" && value.trim().length > 0);
   const fiscalYearDatesComplete = Boolean(fiscalYearStartDate.bs && fiscalYearEndDate.bs && fiscalYearStartDate.ad <= fiscalYearEndDate.ad);
   const taxStatusClassified = ["vat_registered", "pan_registered", "pending", "unregistered_business"].includes(companyForm.taxRegistrationStatus);
+  const companyTaxFieldsComplete = companyForm.taxRegistrationStatus === "vat_registered"
+    ? Boolean(/^\d{9}$/.test(String(companyForm.panNumber || companyForm.panVatNumber || companyForm.vatNumber || "").trim()) && companyForm.panRegistrationDate && companyForm.vatEffectiveDate)
+    : companyForm.taxRegistrationStatus === "pan_registered"
+      ? Boolean(/^\d{9}$/.test(String(companyForm.panNumber || companyForm.panVatNumber || "").trim()) && companyForm.panRegistrationDate)
+      : true;
   const fiscalYearInvoiceSuffix = fiscalYearDatesComplete
     ? `${fiscalYearStartDate.bs.slice(2, 4)}/${fiscalYearEndDate.bs.slice(2, 4)}`
     : "--";
   const invoiceNumberExample = fiscalYearDatesComplete
     ? formatVoucherNumber(companyForm.invoicePrefix || "SI", companyForm.nextInvoiceNumber ?? 1, fiscalYearInvoiceSuffix)
     : "--";
-  const companyAddressComplete = companySetupFieldsComplete && taxStatusClassified && Number.isInteger(companyForm.ward) && companyForm.ward > 0 && fiscalYearDatesComplete;
+  const companyAddressComplete = companySetupFieldsComplete && taxStatusClassified && companyTaxFieldsComplete && Number.isInteger(companyForm.ward) && companyForm.ward > 0 && fiscalYearDatesComplete;
   const selectedProvince = NEPAL_ADDRESS_DATA.find((province) => province.name === companyForm.province);
   const selectedDistrict = selectedProvince?.districts.find((district) => district.name === companyForm.district);
   const selectedLocalLevel = selectedDistrict?.localLevels.find((localLevel) => localLevel.name === companyForm.localLevel);
@@ -813,26 +820,43 @@ export default function ConfigurationPage() {
   const filteredPurchaseTypes = purchaseTypes.filter(pt => pt.name.toLowerCase().includes(qPurchaseTypes.toLowerCase()));
 
   return (
-    <div className="space-y-6">
+    <div className="flex flex-col gap-6">
       <PageHeader
+        className="order-[-60]"
         title="Configuration"
         description={onboarding ? "Finish your company details before using your workspace." : "Manage company details and operating defaults."}
+        showBack
+        backHref="/dashboard"
+        icon={Settings2}
+        iconContainerClassName="bg-primary shadow-lg shadow-primary/20"
       />
-      {company && !onboarding && <CompanyAccountingSettings
+      <div className="order-[-30]">{company && !onboarding && <CompanyAccountingSettings
         framework={company.reportingFramework ?? null}
         canConfigure={company.canConfigureReporting === true}
         onSave={async (framework) => {
           const result = await setCompanyReportingFramework(framework);
           setCompany((current: any) => ({ ...current, ...result }));
         }}
-      />}
+      />}</div>
+      <div className="order-[-40]">{!onboarding && <TaxConfigurationPanel taxRegistrationStatus={companyForm.taxRegistrationStatus} />}</div>
+
+      {!onboarding && <div className="order-[-20]"><InventoryConfigurationPanel
+        settings={inventorySettings}
+        warehouses={warehouses}
+        loading={loading}
+        busy={busy}
+        expanded={expandedSection === "inventory"}
+        onToggle={() => setExpandedSection(expandedSection === "inventory" ? null : "inventory")}
+        onRefresh={refreshInventoryConfiguration}
+        onSave={saveInventorySettings}
+      /></div>}
 
 
-      <button type="button" onClick={() => navigate("/print-studio")} className="flex w-full items-center justify-between gap-4 rounded-xl border bg-card p-4 text-left transition hover:border-primary/40 hover:bg-muted/20 sm:p-5">
+      <button type="button" onClick={() => navigate("/print-studio")} className="order-[-10] glass-card flex w-full items-center justify-between gap-4 rounded-xl p-4 text-left transition hover:border-primary/40 hover:bg-muted/20 sm:p-5">
         <span className="flex items-center gap-3"><span className="grid h-10 w-10 place-items-center rounded-lg bg-primary/10 text-primary"><Printer size={19}/></span><span><span className="block font-semibold">Print Studio</span><span className="mt-0.5 block text-sm text-muted-foreground">Configure document templates, assignments, and printing preferences.</span></span></span><ArrowUpRight size={17} className="shrink-0 text-muted-foreground"/>
       </button>
 
-      <section className="border border-border bg-card">
+      <section className="order-[-50] glass-card overflow-hidden">
         <div className="flex items-center justify-between gap-4 p-5 sm:p-6">
         <button
           type="button"
@@ -894,14 +918,14 @@ export default function ConfigurationPage() {
               </div>
               {companyForm.legalStructure?.includes("Foreign") && <p className="text-xs text-muted-foreground">Foreign legal structure is independent of local tax registration status.</p>}
             </div>
-            {companyForm.taxRegistrationStatus === "vat_registered" ? <div className="space-y-2 sm:col-span-2"><label htmlFor="company-pan-vat" className="text-sm font-medium">PAN / VAT Number</label><Input id="company-pan-vat" className="h-11" placeholder="PAN / VAT number" value={companyForm.vatNumber ?? companyForm.panVatNumber ?? companyForm.panNumber ?? ""} onChange={(event) => setCompanyForm({ ...companyForm, panVatNumber: event.target.value, panNumber: event.target.value, vatNumber: event.target.value })} /></div> : companyForm.taxRegistrationStatus === "pan_registered" || companyForm.taxRegistrationStatus === "pending" ? <div className="space-y-2 sm:col-span-2"><label htmlFor="company-pan" className="text-sm font-medium">{companyForm.taxRegistrationStatus === "pending" ? "Existing Business PAN (optional)" : "PAN Number"}</label><Input id="company-pan" className="h-11" placeholder="PAN number" value={companyForm.panVatNumber ?? companyForm.panNumber ?? ""} onChange={(event) => setCompanyForm({ ...companyForm, panVatNumber: event.target.value, panNumber: event.target.value, ...(companyForm.taxRegistrationStatus === "pan_registered" ? { vatNumber: "" } : {}) })} /></div> : null}
+            {companyForm.taxRegistrationStatus === "vat_registered" ? <div className="space-y-2 sm:col-span-2"><label htmlFor="company-pan-vat" className="text-sm font-medium">PAN / VAT Number <span className="text-destructive">*</span></label><Input id="company-pan-vat" required pattern="[0-9]{9}" minLength={9} maxLength={9} inputMode="numeric" title="Enter the 9-digit Nepal PAN / VAT number" className="h-11" placeholder="Enter the company’s single PAN / VAT number" value={companyForm.panNumber ?? companyForm.panVatNumber ?? companyForm.vatNumber ?? ""} onChange={(event) => setCompanyForm((current: any) => ({ ...current, panVatNumber: event.target.value, panNumber: event.target.value, vatNumber: event.target.value }))} /><p className="text-xs text-muted-foreground">Nepal uses the same number for PAN and VAT; VAT registration is a separate status.</p></div> : companyForm.taxRegistrationStatus === "pan_registered" ? <div className="space-y-2 sm:col-span-2"><label htmlFor="company-pan" className="text-sm font-medium">PAN Number <span className="text-destructive">*</span></label><Input id="company-pan" required pattern="[0-9]{9}" minLength={9} maxLength={9} inputMode="numeric" title="Enter the 9-digit Nepal PAN number" className="h-11" placeholder="Enter PAN number" value={companyForm.panVatNumber ?? companyForm.panNumber ?? ""} onChange={(event) => setCompanyForm((current: any) => ({ ...current, panVatNumber: event.target.value, panNumber: event.target.value, vatNumber: "" }))} /></div> : null}
             <div className="sm:col-span-2 rounded-xl border">
               <button type="button" className="flex w-full items-center justify-between px-4 py-3 text-left" onClick={() => setAdditionalTaxExpanded((open) => !open)} aria-expanded={additionalTaxExpanded}>
                 <span className="text-sm font-semibold">Additional Tax Details</span>{additionalTaxExpanded ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
               </button>
               {additionalTaxExpanded && <div className="grid gap-3 border-t p-4 sm:grid-cols-2">
-                <label className="space-y-1 text-xs font-medium">PAN Registration Date<Input type="date" value={companyForm.panRegistrationDate?.slice(0,10) ?? ""} onChange={(event) => setCompanyForm((current: any) => ({ ...current, panRegistrationDate: event.target.value || null }))} /></label>
-                <label className="space-y-1 text-xs font-medium">VAT Effective Date<Input type="date" value={companyForm.vatEffectiveDate?.slice(0,10) ?? ""} onChange={(event) => setCompanyForm((current: any) => ({ ...current, vatEffectiveDate: event.target.value || null }))} /></label>
+                {(companyForm.taxRegistrationStatus === "pan_registered" || companyForm.taxRegistrationStatus === "vat_registered") && <DualDateInput label="PAN Registration Date" required value={{ ad: companyForm.panRegistrationDate?.slice(0, 10) ?? "", bs: "" }} onChange={(value) => setCompanyForm((current: any) => ({ ...current, panRegistrationDate: value.ad || null }))} />}
+                {companyForm.taxRegistrationStatus === "vat_registered" && <DualDateInput label="VAT Registration Effective Date" required value={{ ad: companyForm.vatEffectiveDate?.slice(0, 10) ?? "", bs: "" }} onChange={(value) => setCompanyForm((current: any) => ({ ...current, vatEffectiveDate: value.ad || null }))} />}
                 <label className="space-y-1 text-xs font-medium">Tax Office Name / Metadata<Input value={companyForm.taxOfficeName ?? ""} placeholder="Manual entry" onChange={(event) => setCompanyForm((current: any) => ({ ...current, taxOfficeName: event.target.value }))} /></label>
                 <label className="space-y-1 text-xs font-medium">Tax Office Code<Input value={companyForm.taxOfficeCode ?? ""} placeholder="Manual entry" onChange={(event) => setCompanyForm((current: any) => ({ ...current, taxOfficeCode: event.target.value }))} /></label>
                 <label className="space-y-1 text-xs font-medium sm:col-span-2">Registration Application Reference<Input value={companyForm.taxApplicationReference ?? ""} onChange={(event) => setCompanyForm((current: any) => ({ ...current, taxApplicationReference: event.target.value }))} /></label>
@@ -914,7 +938,7 @@ export default function ConfigurationPage() {
               <summary className="cursor-pointer px-4 py-3 text-sm font-semibold">Business Registration</summary>
               <div className="grid gap-3 border-t p-4 sm:grid-cols-2">
                 <label className="space-y-1 text-xs font-medium">Company / Business Registration Number<Input value={companyForm.companyRegistrationNumber ?? ""} onChange={(event) => setCompanyForm((current: any) => ({ ...current, companyRegistrationNumber: event.target.value }))} /></label>
-                <label className="space-y-1 text-xs font-medium">Registration Date<Input type="date" value={companyForm.businessRegistrationDate?.slice(0, 10) ?? ""} onChange={(event) => setCompanyForm((current: any) => ({ ...current, businessRegistrationDate: event.target.value || null }))} /></label>
+                <DualDateInput label="Business Registration Date" value={{ ad: companyForm.businessRegistrationDate?.slice(0, 10) ?? "", bs: "" }} onChange={(value) => setCompanyForm((current: any) => ({ ...current, businessRegistrationDate: value.ad || null }))} />
                 <label className="space-y-1 text-xs font-medium">Registration Authority<Input value={companyForm.registrationAuthority ?? ""} onChange={(event) => setCompanyForm((current: any) => ({ ...current, registrationAuthority: event.target.value }))} /></label>
                 {companyForm.legalStructure?.includes("Foreign") && <>
                   <label className="space-y-1 text-xs font-medium">Country of Incorporation<Input value={companyForm.foreignCountryOfIncorp ?? ""} onChange={(event) => setCompanyForm((current: any) => ({ ...current, foreignCountryOfIncorp: event.target.value }))} /></label>
@@ -1038,7 +1062,7 @@ export default function ConfigurationPage() {
             </div>
           </div>
           <div className="flex justify-end gap-3">
-          {company?.onboardingCompleted && <Button type="button" variant="outline" onClick={() => saveCompanySettings({ name: companyForm.name, address: companyForm.address, phone: companyForm.phone, mobileNumber: companyForm.mobileNumber, email: companyForm.email?.trim() || null, ownerName: companyForm.ownerName, tradeName: companyForm.tradeName, legalStructure: companyForm.legalStructure, businessActivity: companyForm.businessActivity, website: companyForm.website || null, country: companyForm.country || null, panVatNumber: companyForm.panVatNumber, vatNumber: companyForm.vatNumber, taxRegistrationStatus: companyForm.taxRegistrationStatus, panRegistrationDate: apiDateTime(companyForm.panRegistrationDate), vatEffectiveDate: apiDateTime(companyForm.vatEffectiveDate), taxOfficeName: companyForm.taxOfficeName || null, taxOfficeCode: companyForm.taxOfficeCode || null, taxApplicationReference: companyForm.taxApplicationReference || null, companyRegistrationNumber: companyForm.companyRegistrationNumber || null, businessRegistrationDate: apiDateTime(companyForm.businessRegistrationDate), registrationAuthority: companyForm.registrationAuthority || null, foreignCountryOfIncorp: companyForm.foreignCountryOfIncorp || null, foreignRegistrationNumber: companyForm.foreignRegistrationNumber || null, foreignTaxIdentifier: companyForm.foreignTaxIdentifier || null, province: companyForm.province, district: companyForm.district, localLevel: companyForm.localLevel, ward: companyForm.ward, tole: companyForm.tole })} disabled={busy || loading}>Save Company Information</Button>}
+          {company?.onboardingCompleted && <Button type="button" variant="outline" onClick={() => saveCompanySettings({ name: companyForm.name, address: companyForm.address, phone: companyForm.phone, mobileNumber: companyForm.mobileNumber, email: companyForm.email?.trim() || null, ownerName: companyForm.ownerName, tradeName: companyForm.tradeName, legalStructure: companyForm.legalStructure, businessActivity: companyForm.businessActivity, website: companyForm.website || null, country: companyForm.country || null, panVatNumber: companyForm.panVatNumber, panNumber: companyForm.panNumber, vatNumber: companyForm.vatNumber, taxRegistrationStatus: companyForm.taxRegistrationStatus, panRegistrationDate: apiDateTime(companyForm.panRegistrationDate), vatEffectiveDate: apiDateTime(companyForm.vatEffectiveDate), taxOfficeName: companyForm.taxOfficeName || null, taxOfficeCode: companyForm.taxOfficeCode || null, taxApplicationReference: companyForm.taxApplicationReference || null, companyRegistrationNumber: companyForm.companyRegistrationNumber || null, businessRegistrationDate: apiDateTime(companyForm.businessRegistrationDate), registrationAuthority: companyForm.registrationAuthority || null, foreignCountryOfIncorp: companyForm.foreignCountryOfIncorp || null, foreignRegistrationNumber: companyForm.foreignRegistrationNumber || null, foreignTaxIdentifier: companyForm.foreignTaxIdentifier || null, province: companyForm.province, district: companyForm.district, localLevel: companyForm.localLevel, ward: companyForm.ward, tole: companyForm.tole })} disabled={busy || loading || !companyTaxFieldsComplete}>Save Company Information</Button>}
           </div>
         </div>}
       </section>
@@ -1585,6 +1609,7 @@ export default function ConfigurationPage() {
         />}
 
         {/* Inventory Configuration Section */}
+        <div className="hidden">
         <Card className={cn("glass-card overflow-hidden lg:col-span-2", expandedSection === "inventory" && "ring-2 ring-emerald-500/50")}>
           <CardHeader
             className="cursor-pointer hover:bg-muted/50 transition-colors select-none"
@@ -1676,6 +1701,7 @@ export default function ConfigurationPage() {
             </CardContent>
           )}
         </Card>
+        </div>
 
         {/* System & Regional Preferences Section */}
         <Card className={cn("glass-card overflow-hidden lg:col-span-2")}>

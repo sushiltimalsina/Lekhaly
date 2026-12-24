@@ -32,8 +32,36 @@
                      "PM18 historical audit and remaining executable task groups are still in progress; no group is marked verified solely from code presence."
                  ],
     "remaining_task_groups":  [
-                                   "F01", "F04-F08", "F10-F13", "F16-F17", "F20-F35",
-                                   "PM01-PM09", "PM11-PM18"
-                               ],
-    "next_executable_task":  "Extend the disposable PostgreSQL reversal matrix across inventory batches/serials, linked settlements, fiscal locks, reports-as-of, and Purchase Invoice/Sales Return/Purchase Return/Cash Payment/Bank Payment/Cash Receipt/Bank Receipt/Contra/Journal workflows. Keep valuation and FX treatments blocked pending decisions."
+                                  "F01",
+                                  "F04-F08",
+                                  "F10-F13",
+                                  "F16-F17",
+                                  "F20-F35",
+                                  "PM01-PM09",
+                                  "PM11-PM18"
+                              ],
+    "next_executable_task":  "Extend the disposable PostgreSQL reversal matrix across inventory batches/serials, linked settlements, fiscal locks, reports-as-of, and Purchase Invoice/Sales Return/Purchase Return/Cash Payment/Bank Payment/Cash Receipt/Bank Receipt/Contra/Journal workflows. Keep valuation and FX treatments blocked pending decisions.",
+    "current_checkout":  {
+                             "branch":  "main",
+                             "head_at_task_start":  "0fa6c460",
+                             "task":  "VAT and TDS architecture continuation",
+                             "status":  "IMPLEMENTED_UNVERIFIED_DATABASE",
+                             "verified":  [
+                                              "Prisma schema validate and client generate passed without connecting to a database",
+                                              "API, web, desktop, and mobile TypeScript checks passed",
+                                              "Focused VAT/TDS/invoice regression tests: 57 passed across 3 suites (transaction rules, invoice service, voucher service); no database suites run",
+                                              "Mobile report contract check passed for 29 required reports with AD/BS/export assertions",
+                                              "API, web, and desktop production builds passed; desktop bundle-size warnings remain"
+                                          ],
+                             "remaining":  [
+                                               "Migration application and PostgreSQL/API integration tests require an explicitly authorized disposable database; configured lekhaly_accounting was not accessed",
+                                               "Repository migration history has the previously identified drift and missing local migrations; resolve and verify only against an authorized disposable database",
+                                               "Browser and native mobile workflow tests were not run",
+                                               "Credit-event withholding remains blocked until an approved legal timing and duplicate-prevention policy is supplied",
+                                               "TDS certificates have API tracking and matching but no dedicated web/desktop/mobile management screen yet",
+                                               "Mobile purchase creation remains a single account-level voucher and does not yet capture item tax treatment, supplier VAT evidence, customs evidence, or non-recoverable VAT cost allocation",
+                                               "Complete the domestic/exempt/export/non-VAT supplier/import/mixed-tax/return/reversal VAT scenario matrix with database-backed assertions",
+                                               "Legacy VAT sundries on existing drafts are blocked at posting but have not been automatically converted; drafts need explicit review"
+                                           ]
+                         }
 }

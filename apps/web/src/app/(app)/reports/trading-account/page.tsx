@@ -87,9 +87,9 @@ export default function TradingAccountPage() {
       }}
       onBack={() => {
         if (window.history.length > 1) router.back();
-        else router.push("/reports");
+        else router.push("/dashboard");
       }}
-      onReports={() => router.push("/reports")}
+      onDashboard={() => router.push("/dashboard")}
     />
   );
 }

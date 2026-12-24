@@ -157,52 +157,59 @@ enum PdfJobStatus {
 }
 
 model Company {
-  id                  String  @id @default(uuid())
-  code                String? @unique
+  id                  String              @id @default(uuid())
+  code                String?             @unique
   name                String
-  onboardingCompleted Boolean @default(true)
-  baseCurrency        String  @default("NPR")
-  timezone            String  @default("Asia/Kathmandu")
+  onboardingCompleted Boolean             @default(true)
+  baseCurrency        String              @default("NPR")
+  timezone            String              @default("Asia/Kathmandu")
   reportingFramework  ReportingFramework?
   industry            String?
 
   fiscalYearStartMonth Int @default(4) // Nepal common FY start is mid-April; UI can configure.
 
   // Profile Information
-  address                   String?
-  phone                     String?
-  mobileNumber              String?
-  email                     String?
-  ownerName                 String?
-  tradeName                 String?
-  website                   String?
-  country                   String?
-  legalStructure            String?
-  businessActivity          String?
-  businessRegistrationDate  DateTime?
-  registrationAuthority     String?
-  foreignCountryOfIncorp    String?
-  foreignRegistrationNumber String?
-  foreignTaxIdentifier      String?
-  panRegistrationDate       DateTime?
-  vatEffectiveDate          DateTime?
-  taxApplicationReference   String?
-  taxOfficeCode             String?
-  taxOfficeCategory         String?
-  taxOfficeName             String?
-  panNumber                 String?
-  vatNumber                 String?
-  taxRegistrationStatus     TaxRegistrationStatus @default(unknown)
-  panVatNumber              String?
-  companyRegistrationNumber String?
-  localRegistrationNumber   String?
-  dftqcNumber               String?
-  registrations             CompanyRegistration[]
-  tole                      String?
-  province                  String?
-  district                  String?
-  localLevel                String?
-  ward                      Int?
+  address                          String?
+  phone                            String?
+  mobileNumber                     String?
+  email                            String?
+  ownerName                        String?
+  tradeName                        String?
+  website                          String?
+  country                          String?               @default("Nepal")
+  legalStructure                   String?
+  registrationDate                 DateTime?
+  businessActivity                 String?
+  businessRegistrationDate         DateTime?
+  registrationAuthority            String?
+  stateRegion                      String?
+  city                             String?
+  postalCode                       String?
+  taxOffice                        String?
+  registrationApplicationReference String?
+  additionalRegistrations          Json?                 @db.JsonB
+  foreignCountryOfIncorp           String?
+  foreignRegistrationNumber        String?
+  foreignTaxIdentifier             String?
+  panRegistrationDate              DateTime?
+  vatEffectiveDate                 DateTime?
+  taxApplicationReference          String?
+  taxOfficeCode                    String?
+  taxOfficeCategory                String?
+  taxOfficeName                    String?
+  panNumber                        String?
+  vatNumber                        String?
+  taxRegistrationStatus            TaxRegistrationStatus @default(unknown)
+  panVatNumber                     String?
+  companyRegistrationNumber        String?
+  localRegistrationNumber          String?
+  dftqcNumber                      String?
+  registrations                    CompanyRegistration[]
+  tole                             String?
+  province                         String?
+  district                         String?
+  localLevel                       String?
+  ward                             Int?
 
   // numbering + lock settings
   invoicePrefix        String @default("SI")
@@ -229,20 +236,20 @@ model Company {
   journalSuffix        String @default("80/81")
   contraSuffix         String @default("80/81")
 
-  nextInvoiceNumber        Int @default(1)
-  nextPurchaseNumber       Int @default(1)
-  nextSalesReturnNumber    Int @default(1)
-  nextPurchaseReturnNumber Int @default(1)
-  nextOrderNumber          Int @default(1)
-  nextQuotationNumber      Int @default(1)
-  nextPurchaseOrderNumber  Int @default(1)
-  nextReceiptNumber        Int @default(1)
-  nextPaymentNumber        Int @default(1)
-  nextJournalNumber        Int @default(1)
-  nextContraNumber         Int @default(1)
+  nextInvoiceNumber        Int    @default(1)
+  nextPurchaseNumber       Int    @default(1)
+  nextSalesReturnNumber    Int    @default(1)
+  nextPurchaseReturnNumber Int    @default(1)
+  nextOrderNumber          Int    @default(1)
+  nextQuotationNumber      Int    @default(1)
+  nextPurchaseOrderNumber  Int    @default(1)
+  nextReceiptNumber        Int    @default(1)
+  nextPaymentNumber        Int    @default(1)
+  nextJournalNumber        Int    @default(1)
+  nextContraNumber         Int    @default(1)
   reversalPrefix           String @default("REV")
   reversalSuffix           String @default("80/81")
-  nextReversalNumber       Int @default(1)
+  nextReversalNumber       Int    @default(1)
 
   lockDate            DateTime?
   creditLimitAmount   Decimal   @default(0) @db.Decimal(14, 2)
@@ -266,6 +273,9 @@ model Company {
   warehouses                 Warehouse[]
   bins                       WarehouseBin[]
   taxCodes                   TaxCode[]
+  withholdingTaxRules        WithholdingTaxRule[]
+  tdsRemittances             TdsRemittance[]
+  tdsCertificates            TdsCertificate[]
   invoices                   Invoice[]
   stockLedger                StockLedger[]
   itemComponents             ItemComponent[]
@@ -315,7 +325,7 @@ model Company {
 }
 
 model BalanceSheetRevision {
-  companyId String @id
+  companyId String  @id
   revision  String
   company   Company @relation(fields: [companyId], references: [id], onDelete: Cascade, onUpdate: NoAction)
 }
@@ -461,6 +471,7 @@ model Party {
   panNumber             String?
   vatNumber             String?
   taxRegistrationStatus TaxRegistrationStatus @default(unknown)
+  tdsEligible           Boolean               @default(false)
   creditDays            Int?
   creditLimit           Decimal?              @db.Decimal(14, 2)
   relatedPartyType      String?
@@ -504,17 +515,17 @@ model ChartOfAccount {
   companyId String
   company   Company @relation(fields: [companyId], references: [id])
 
-  code            String
-  name            String
-  type            CoaType
+  code              String
+  name              String
+  type              CoaType
   balanceSheetClass BalanceSheetClass?
-  controlPurpose  CoaControlPurpose @default(general)
-  purposeOverride Boolean           @default(false)
-  level           Int               @default(0)
-  isGroup         Boolean           @default(false)
-  parentId        String?
-  parent          ChartOfAccount?   @relation("CoaTree", fields: [parentId], references: [id])
-  children        ChartOfAccount[]  @relation("CoaTree")
+  controlPurpose    CoaControlPurpose  @default(general)
+  purposeOverride   Boolean            @default(false)
+  level             Int                @default(0)
+  isGroup           Boolean            @default(false)
+  parentId          String?
+  parent            ChartOfAccount?    @relation("CoaTree", fields: [parentId], references: [id])
+  children          ChartOfAccount[]   @relation("CoaTree")
 
   partyReceivables Party[] @relation("PartyReceivableAccount")
   partyPayables    Party[] @relation("PartyPayableAccount")
@@ -536,6 +547,8 @@ model ChartOfAccount {
   // Back-relations for Tax codes
   inputTaxCodes              TaxCode[]                     @relation("TaxInputAccount")
   outputTaxCodes             TaxCode[]                     @relation("TaxOutputAccount")
+  withholdingPayableRules    WithholdingTaxRule[]          @relation("WithholdingPayableAccount")
+  withholdingReceivableRules WithholdingTaxRule[]          @relation("WithholdingReceivableAccount")
   bankAccounts               BankAccount[]
   invoices                   Invoice[]                     @relation("InvoiceReceivableAccount")
   billSundries               BillSundry[]
@@ -556,6 +569,8 @@ model TaxCode {
   name        String
   rate        Decimal @db.Decimal(10, 2) // e.g. 13.00
   isInclusive Boolean @default(false)
+  treatment   String  @default("standard") // standard | zero_rated | exempt
+  legalReference String?
 
   inputTaxAccountId String?
   inputTaxAccount   ChartOfAccount? @relation("TaxInputAccount", fields: [inputTaxAccountId], references: [id])
@@ -580,6 +595,103 @@ model TaxCode {
   vatRegisterLines   VatRegisterLine[]
 
   @@index([companyId, isActive])
+}
+
+model WithholdingTaxRule {
+  id        String  @id @default(uuid())
+  companyId String
+  company   Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  code            String
+  name            String
+  appliesTo       String    @default("payment") // payment | receipt | both
+  direction       String    @default("withheld_by_company") // withheld_by_company | withheld_from_company
+  calculationBase String    @default("net_before_vat") // net_before_vat | gross
+  triggerEvent    String    @default("payment") // payment | credit (configured legal tax point)
+  legalReference  String?
+  applicableCategories Json?
+  rate            Decimal   @db.Decimal(10, 4)
+  threshold       Decimal   @default(0) @db.Decimal(14, 2)
+  effectiveFrom   DateTime
+  effectiveTo     DateTime?
+
+  payableAccountId    String?
+  payableAccount      ChartOfAccount? @relation("WithholdingPayableAccount", fields: [payableAccountId], references: [id], onDelete: Restrict)
+  receivableAccountId String?
+  receivableAccount   ChartOfAccount? @relation("WithholdingReceivableAccount", fields: [receivableAccountId], references: [id], onDelete: Restrict)
+
+  isActive     Boolean       @default(true)
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+  voucherLines VoucherLine[]
+
+  @@unique([companyId, code])
+  @@index([companyId, isActive, effectiveFrom, effectiveTo])
+}
+
+model TdsRemittance {
+  id                String   @id @default(uuid())
+  companyId         String
+  company           Company  @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  reference         String
+  remittanceDate    DateTime
+  remittanceDateBs  String?
+  bankAccountId     String
+  postingVoucherId  String?  @unique
+  reversalVoucherId String?  @unique
+  status            String   @default("draft") // draft | posted | reversed
+  amount            Decimal  @db.Decimal(14, 2)
+  createdByUserId   String?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+  allocations       TdsRemittanceAllocation[]
+
+  @@unique([companyId, reference])
+  @@index([companyId, remittanceDate, status])
+}
+
+model TdsRemittanceAllocation {
+  id                    String        @id @default(uuid())
+  remittanceId          String
+  remittance            TdsRemittance @relation(fields: [remittanceId], references: [id], onDelete: Cascade)
+  withholdingVoucherLineId String
+  amount                Decimal       @db.Decimal(14, 2)
+  createdAt             DateTime      @default(now())
+
+  @@unique([remittanceId, withholdingVoucherLineId])
+  @@index([withholdingVoucherLineId])
+}
+
+model TdsCertificate {
+  id                  String   @id @default(uuid())
+  companyId           String
+  company             Company  @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  partyId             String
+  reference           String
+  certificateDate     DateTime
+  certificateDateBs   String?
+  direction           String // issued_to_supplier | received_from_customer
+  amount              Decimal  @db.Decimal(14, 2)
+  matchingStatus      String   @default("unmatched") // unmatched | partial | matched
+  createdByUserId     String?
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+  matches             TdsCertificateMatch[]
+
+  @@unique([companyId, direction, reference])
+  @@index([companyId, partyId, certificateDate])
+}
+
+model TdsCertificateMatch {
+  id                    String         @id @default(uuid())
+  certificateId         String
+  certificate           TdsCertificate @relation(fields: [certificateId], references: [id], onDelete: Cascade)
+  withholdingVoucherLineId String
+  amount                Decimal        @db.Decimal(14, 2)
+  createdAt             DateTime       @default(now())
+
+  @@unique([certificateId, withholdingVoucherLineId])
+  @@index([withholdingVoucherLineId])
 }
 
 model BillSundry {
@@ -770,7 +882,6 @@ model Item {
   serialNumbers SerialNumber[]
 
   @@unique([companyId, name])
-  @@unique([companyId, sku])
   @@index([companyId, origin])
 }
 
@@ -925,6 +1036,7 @@ model Voucher {
   paymentMethodId        String?
   purchaseType           String?
   purchaseTypeId         String?
+  purchaseSupplyType     String   @default("domestic") // domestic | import
 
   partyId           String?
   party             Party?  @relation(fields: [partyId], references: [id])
@@ -1099,6 +1211,8 @@ model Invoice {
   salesReturns      Invoice[] @relation("SalesReturns")
   returnReason      String?   @db.Text
   returnStockMode   String?
+  supplyType        String    @default("domestic") // domestic | export
+  supplyEvidenceReference String?
 
   invoiceNo   String?
   proformaId  String? @unique
@@ -1122,8 +1236,8 @@ model Invoice {
   draftData      Json?
   status         String
   memo           String?
-  additionalNote String? @db.Text
-  termsText      String? @db.Text
+  additionalNote String?  @db.Text
+  termsText      String?  @db.Text
 
   partySnapshot    Json?
   issuerSnapshot   Json?
@@ -1196,6 +1310,11 @@ model InvoiceItemTax {
   taxCodeId     String
   taxCode       TaxCode     @relation(fields: [taxCodeId], references: [id])
   taxAmount     Decimal     @db.Decimal(14, 2)
+  rateSnapshot  Decimal     @default(0) @db.Decimal(10, 4)
+  treatmentSnapshot String  @default("standard")
+  nameSnapshot  String?
+  inputTaxAccountIdSnapshot  String?
+  outputTaxAccountIdSnapshot String?
 
   @@unique([invoiceItemId, taxCodeId])
 }
@@ -1254,7 +1373,6 @@ model StockLedger {
   @@index([companyId, itemId, date])
   @@index([companyId, warehouseId, binId, date])
   @@index([companyId, sourceDocumentType, sourceDocumentId])
-  @@index([companyId, expiryDate])
 }
 
 model InventoryLayer {
@@ -1608,8 +1726,21 @@ model VoucherLine {
   taxCodeId String?
   taxCode   TaxCode? @relation(fields: [taxCodeId], references: [id])
 
+  withholdingRuleId     String?
+  withholdingRule       WithholdingTaxRule? @relation(fields: [withholdingRuleId], references: [id], onDelete: Restrict)
+  withholdingBaseAmount Decimal?            @db.Decimal(14, 2)
+  withholdingRateSnapshot Decimal?           @db.Decimal(10, 4)
+  withholdingCodeSnapshot String?
+  withholdingDirectionSnapshot String?
+  withholdingCalculationBaseSnapshot String?
+  withholdingNameSnapshot String?
+  withholdingLegalReferenceSnapshot String?
+  withholdingAccountIdSnapshot String?
+
   taxAmount               Decimal  @default(0) @db.Decimal(14, 2)
   inputVatRecoveryPercent Decimal? @db.Decimal(5, 2)
+  inputVatCharged         Boolean?
+  inputVatDocumentAmount  Decimal? @db.Decimal(14, 2)
   nonRecoverableVat       Decimal? @db.Decimal(14, 2)
 
   warehouseId   String?
@@ -1701,6 +1832,22 @@ model VatRegisterLine {
 
   taxCodeId String?
   taxCode   TaxCode? @relation(fields: [taxCodeId], references: [id])
+  rateSnapshot Decimal? @db.Decimal(10, 4)
+  treatmentSnapshot String?
+  taxCodeNameSnapshot String?
+  inputTaxAccountIdSnapshot  String?
+  outputTaxAccountIdSnapshot String?
+  companyTaxRegistrationStatusSnapshot String?
+  partyTaxRegistrationStatusSnapshot String?
+  companyPanNumberSnapshot String?
+  companyVatNumberSnapshot String?
+  partyPanNumberSnapshot String?
+  partyVatNumberSnapshot String?
+  transactionTypeSnapshot String?
+  evidenceReferenceSnapshot String?
+  evidenceDateSnapshot DateTime?
+  inputVatCharged Boolean?
+  nonRecoverableVatAmount Decimal? @db.Decimal(14, 2)
 
   createdAt DateTime @default(now())
 
@@ -2231,20 +2378,20 @@ model FiscalSession {
   journalSuffix        String @default("80/81")
   contraSuffix         String @default("80/81")
 
-  nextInvoiceNumber        Int @default(1)
-  nextPurchaseNumber       Int @default(1)
-  nextSalesReturnNumber    Int @default(1)
-  nextPurchaseReturnNumber Int @default(1)
-  nextOrderNumber          Int @default(1)
-  nextQuotationNumber      Int @default(1)
-  nextPurchaseOrderNumber  Int @default(1)
-  nextReceiptNumber        Int @default(1)
-  nextPaymentNumber        Int @default(1)
-  nextJournalNumber        Int @default(1)
-  nextContraNumber         Int @default(1)
+  nextInvoiceNumber        Int    @default(1)
+  nextPurchaseNumber       Int    @default(1)
+  nextSalesReturnNumber    Int    @default(1)
+  nextPurchaseReturnNumber Int    @default(1)
+  nextOrderNumber          Int    @default(1)
+  nextQuotationNumber      Int    @default(1)
+  nextPurchaseOrderNumber  Int    @default(1)
+  nextReceiptNumber        Int    @default(1)
+  nextPaymentNumber        Int    @default(1)
+  nextJournalNumber        Int    @default(1)
+  nextContraNumber         Int    @default(1)
   reversalPrefix           String @default("REV")
   reversalSuffix           String @default("80/81")
-  nextReversalNumber       Int @default(1)
+  nextReversalNumber       Int    @default(1)
 
   vouchers Voucher[]
 

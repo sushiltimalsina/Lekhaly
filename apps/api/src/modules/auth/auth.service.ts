@@ -665,31 +665,10 @@ export class AuthService {
         name: "VAT 13%",
         rate: 13.0,
         isInclusive: false,
+        isActive: false,
         inputTaxAccountId: vatReceivable.id,
         outputTaxAccountId: vatPayable.id
       }
-    });
-
-    await tx.taxCode.createMany({
-      data: [
-        {
-          companyId,
-          name: "Digital Service Tax (DST) 2%",
-          rate: 2.0,
-          isInclusive: false,
-          inputTaxAccountId: vatReceivable.id,
-          outputTaxAccountId: vatPayable.id
-        },
-        {
-          companyId,
-          name: "Excise Duty",
-          rate: 0.0,
-          isInclusive: false,
-          inputTaxAccountId: vatReceivable.id,
-          outputTaxAccountId: vatPayable.id
-        }
-      ],
-      skipDuplicates: true
     });
 
     // Create default Bill Sundries (Discount, Shipping, etc.)
@@ -1187,6 +1166,12 @@ export class AuthService {
 
     const company = await this.prisma.company.findUnique({ where: { id: user.companyId } });
     if (!company) throw new UnauthorizedException();
+    const companyCountry = (dto.country ?? company.country ?? "Nepal").trim().toLowerCase();
+    const companyPan = dto.panNumber === undefined ? company.panNumber : dto.panNumber;
+    const companyVat = dto.vatNumber === undefined ? company.vatNumber : dto.vatNumber;
+    if (companyCountry === "nepal" && [companyPan, companyVat].some((number) => number?.trim() && !/^\d{9}$/.test(number.trim()))) {
+      throw new BadRequestException("Nepal PAN/VAT number must contain exactly 9 digits");
+    }
     validateRegistrationIdentifiers({
       status: dto.taxRegistrationStatus ?? company.taxRegistrationStatus,
       panNumber: dto.panNumber === undefined ? company.panNumber : dto.panNumber,

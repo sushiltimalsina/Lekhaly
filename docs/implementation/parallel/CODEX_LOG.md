@@ -136,3 +136,29 @@ Keys are scoped by company and endpoint action using the existing `ApiIdempotenc
 - Web and desktop numbering controls disable issued series and label them “locked”; backend enforcement remains authoritative for direct API callers.
 - API, web, and desktop TypeScript checks passed.
 - Follow-up correction: configuration now uses the active fiscal session's effective sequence (`max(company counter, session counter)`), so a payment or other voucher posted through the session locks its series even when the legacy company counter remains at 1.
+
+## 2026-12-23 — VAT/TDS continuation on main
+
+Continued in the existing `C:\Lekhaly` checkout on `main` at task start HEAD `0fa6c460`. Added explicit standard/zero-rated/exempt tax-code treatment and legal-reference metadata, export supply type/evidence fields on sales invoices, historical invoice/VAT/TDS snapshots, configurable TDS legal references/categories, and a mobile TDS register preview. Fixed ledger theme references and nullable PostgreSQL test totals.
+
+Verification: Prisma validate/generate, API/web/desktop/mobile TypeScript checks, focused VAT/export/TDS unit tests, and API build passed. Final web/desktop builds and a final check pass are pending. No migration was applied and no database was contacted. Full remittance, certificate, GL reconciliation, and mobile tax-configuration work remain open; no legal rates or eligibility rules were invented.
+
+Final verification update: API/web/desktop/mobile TypeScript checks passed. Prisma validate/generate passed. Focused VAT/export/TDS schema and service tests passed (9/9). API, web, and desktop production builds passed. The migration remains unapplied because no approved disposable test database was provided. Full TDS remittance/certificate and reconciliation acceptance is still open.
+
+## VAT/TDS continuation checkpoint (2026-12-24)
+
+Continued on existing `main` at task-start HEAD `0fa6c460`; no branch or directory was created. Added company-scoped TDS remittance and allocation records, certificate and match records, API routes, and accounting operations. Remittance creation serializes company-level allocation checks, supports partial amounts, reserves allocations against available TDS payable, and posts Dr TDS Payable / Cr Bank through `VouchersService`. Reversal uses the existing voucher reversal path; active remittance allocations block reversal of their source withholding vouchers. Certificate matching validates party, direction, posted payment/receipt source, and both certificate/source amount caps; it writes no GL entries.
+
+Added a TDS-to-GL reconciliation endpoint with mapped-account differences and voucher drill-down. The existing VAT reconciliation now considers posted tax-account snapshots and lists GL drill-down rows. Added VAT input/output account snapshots to invoice tax/register rows and signed VAT register rows on voucher reversals. New migrations are additive. Historical mappings are not backfilled from current settings.
+
+Mobile now exposes TDS rule listing/creation, payment-event rule configuration with explicit user-entered parameters, partial remittance from a posted withholding entry, remittance history/reversal, and TDS-to-GL reconciliation. The rule form does not select a statutory rate or legal timing by default. Credit-event withholding remains blocked pending the documented legal policy decision in `CODEX_ACCOUNTING_POLICY_DECISIONS.md`.
+
+Verified: Prisma validate/generate; API/web/desktop/mobile TypeScript; focused VAT/TDS/invoice tests 34/34 across 4 suites; mobile reporting contract check 29 required reports; API, web, and desktop production builds. The desktop build emitted existing chunk-size warnings. No database was accessed. Migration apply, PostgreSQL-backed accounting/integration tests, browser workflows, and native-device workflows remain unverified. The configured database is `lekhaly_accounting` and was not accessed; only an authorized disposable database may be used for migration/integration work. TDS certificate management has API support but no dedicated client UI yet.
+
+## VAT and purchase-cost continuation follow-up (2026-12-24)
+
+- Rechecked the current `main` worktree at HEAD `0fa6c460` and preserved its existing mixed report/configuration work. No branch was created, no database was accessed, and no migration was applied.
+- Re-ran the focused transaction-rules, invoice-service, and voucher-service suites: 3 suites / 57 tests passed. This replaces the earlier 34-test focused count above for those suites.
+- Confirmed the mobile purchase action still creates a single account-level supplier voucher. It cannot yet enter item VAT treatment, supplier VAT evidence, customs-document VAT, or non-recoverable VAT capitalization. This is recorded as an open cross-platform gap rather than treating mobile purchase VAT as complete.
+- Remaining acceptance gaps: disposable PostgreSQL migration/integration run after resolving migration history drift; the complete VAT scenario matrix including GL/register agreement and returns/reversals; browser and native-device workflow acceptance; mobile itemized purchase VAT workflow; client UI for TDS certificates; and manual review of legacy drafts containing VAT sundries. Credit-event TDS timing remains blocked pending an approved policy.
+- No commit was created because the worktree contains broad existing unrelated changes and untracked archives; isolating a reliable intended-only commit is not currently possible without risking other work.

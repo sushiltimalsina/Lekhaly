@@ -1,0 +1,1 @@
+ALTER TABLE "Party" ADD COLUMN "tdsEligible" BOOLEAN NOT NULL DEFAULT false;

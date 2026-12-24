@@ -7,8 +7,8 @@ import { MoneyText } from "@/components/app/money";
 import AdvancedFilterBar, { type FilterValueState } from "@/components/app/advanced-filter-bar";
 import { exportReport, getProfitLoss } from "@/lib/api/reports";
 import { useDateFormat } from "@/lib/date-format";
-import { Card, ReportPageIcon, type ProfitLossReportResponse, type ProfitLossReportRow } from "@lekhaly/ui";
-import { ArrowLeft, BarChart3 as ChartNoAxesCombined, Calculator, ChevronDown, ChevronRight, Download, FileText, Landmark, Printer, RefreshCw, TrendingDown, TrendingUp } from "lucide-react";
+import { Card, ReportPageIcon, ReportsBackButton, type ProfitLossReportResponse, type ProfitLossReportRow } from "@lekhaly/ui";
+import { BarChart3 as ChartNoAxesCombined, Calculator, ChevronDown, ChevronRight, Download, Landmark, Printer, RefreshCw, TrendingDown, TrendingUp } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { DateRangeKey } from "@/lib/dates/ranges";
 import { adToBs } from "@/lib/dates/convert";
@@ -319,20 +319,21 @@ export default function ProfitLossPage() {
   };
   const handleBack = () => {
     if (typeof window !== "undefined" && window.history.length > 1) navigate(-1);
-    else navigate("/reports");
+    else navigate("/dashboard");
   };
   return (
     <ReportCurrency.Provider value={currency}>
     <div className="min-h-full space-y-5 bg-background pb-10 text-foreground">
       <header className="flex flex-col gap-4 xl:flex-row xl:items-end xl:justify-between">
         <div className="space-y-3">
-          <ProfitLossBackButton
+          <ReportsBackButton
             onBack={handleBack}
-            onReports={() => navigate("/reports")}
+            onDestination={() => navigate("/dashboard")}
+            reportCategory="Financial Statements"
           />
           <div>
-            <h1 className="flex items-center gap-2 text-3xl font-semibold tracking-tight">
-              <ReportPageIcon icon={ChartNoAxesCombined} />
+            <h1 className="flex items-center gap-2 text-3xl font-semibold tracking-tight text-blue-700 dark:text-blue-400">
+              <ReportPageIcon icon={ChartNoAxesCombined} category="Financial Statements" />
               Profit &amp; Loss
             </h1>
             <p className="mt-1 text-sm text-muted-foreground">Statement of financial performance</p>
@@ -520,60 +521,6 @@ export default function ProfitLossPage() {
 }
 
 type ReportSectionData = { key: string; title: string; items: Row[]; total: number; previous: number };
-
-function ProfitLossBackButton({ onBack, onReports }: { onBack: () => void; onReports: () => void }) {
-  const [open, setOpen] = React.useState(false);
-  const ref = React.useRef<HTMLDivElement>(null);
-
-  React.useEffect(() => {
-    function handleOutsideClick(event: MouseEvent) {
-      if (ref.current && !ref.current.contains(event.target as Node)) setOpen(false);
-    }
-    document.addEventListener("mousedown", handleOutsideClick);
-    return () => document.removeEventListener("mousedown", handleOutsideClick);
-  }, []);
-
-  return (
-    <div
-      ref={ref}
-      className="relative inline-flex flex-col items-start"
-      onMouseEnter={() => setOpen(true)}
-      onMouseLeave={() => setOpen(false)}
-    >
-      <button
-        type="button"
-        aria-haspopup="menu"
-        aria-expanded={open}
-        onClick={onBack}
-        className="inline-flex h-9 items-center gap-2 rounded-full border border-slate-200 bg-white pl-3.5 pr-4 text-xs font-bold text-slate-800 shadow-sm transition-all hover:border-blue-500 hover:bg-blue-50 hover:text-blue-700 dark:border-zinc-700 dark:bg-zinc-900 dark:text-slate-200 dark:hover:border-blue-500 dark:hover:bg-blue-950/40 dark:hover:text-blue-400"
-      >
-        <ArrowLeft className="h-3.5 w-3.5" />
-        Back
-      </button>
-
-      <div
-        className={cn(
-          "w-[220px] overflow-hidden transition-[max-height,opacity,transform] duration-300 ease-out",
-          open ? "max-h-20 translate-y-0 opacity-100" : "pointer-events-none max-h-0 -translate-y-2 opacity-0"
-        )}
-      >
-        <div className="pt-1.5">
-          <div role="menu" className="overflow-hidden rounded-2xl border border-slate-200/90 bg-white p-1 shadow-2xl shadow-slate-900/10 dark:border-zinc-800 dark:bg-zinc-900">
-            <button
-              type="button"
-              role="menuitem"
-              onClick={() => { setOpen(false); onReports(); }}
-              className="flex w-full items-center gap-2.5 rounded-xl px-3.5 py-2 text-left text-xs font-bold text-slate-700 transition-colors hover:bg-blue-50 hover:text-blue-700 dark:text-slate-200 dark:hover:bg-blue-950/40 dark:hover:text-blue-400"
-            >
-              <FileText className="h-4 w-4 shrink-0 text-blue-600 dark:text-blue-400" />
-              <span>Back to Reports</span>
-            </button>
-          </div>
-        </div>
-      </div>
-    </div>
-  );
-}
 
 function SummaryCard({ title, value, previous, compare, detail, icon: Icon, color, showValue }: {
   title: string;

@@ -48,12 +48,17 @@ import AddPaymentMethodDialog from "@/components/app/add-payment-method-dialog";
 import AddPurchaseTypeDialog from "../../components/app/add-purchase-type-dialog"; // New Dialog
 import { getInventorySettings, type InventorySettings } from "@/lib/api/inventory";
 import { listWarehouses, type Warehouse } from "@/lib/api/warehouses";
+import { listTaxes } from "@/lib/api/taxes";
+import { getCompany } from "@/lib/api/auth";
+import { lineTaxes, type DocumentTaxCode } from "@/lib/transaction-tax";
 
 const PURCHASE_INVOICE_DRAFT_KEY = "lekhaly.purchaseInvoiceSourceDraft";
 
 type Line = {
   taxCodeId?: string;
   taxRate?: number;
+  inputVatCharged?: boolean;
+  inputVatDocumentAmount?: string;
     itemId: string;
     qty: string;
     rate: string;
@@ -368,10 +373,10 @@ const isoAddDays = (iso: string, days: number) => {
     return d.toISOString().slice(0, 10);
 };
 
-function assertImportedGoodsHs(lines: Array<{ itemId?: string }>, items: ItemRecord[]) {
+function assertImportedGoodsHs(lines: Array<{ itemId?: string }>, items: ItemRecord[], supplyType?: "domestic" | "import") {
     const missingIndex = lines.findIndex((line) => {
         const item = items.find((candidate) => candidate.id === line.itemId);
-        return item?.type === "goods" && item.origin === "imported" && (item.hsCode?.replace(/\D/g, "").length ?? 0) < 4;
+        return item?.type === "goods" && (supplyType === "import" || item.origin === "imported") && (item.hsCode?.replace(/\D/g, "").length ?? 0) < 4;
     });
     if (missingIndex >= 0) throw new Error(`Line ${missingIndex + 1}: Imported goods require an HS code with at least four digits before posting.`);
 }
@@ -422,6 +427,9 @@ export default function PurchaseCreatePage() {
     const [sundryOptions, setSundryOptions] = React.useState<BillSundryRecord[]>([]);
     const [paymentMethods, setPaymentMethods] = React.useState<any[]>([]);
     const [purchaseTypes, setPurchaseTypes] = React.useState<any[]>([]);
+    const [taxCodes, setTaxCodes] = React.useState<DocumentTaxCode[]>([]);
+    const [companyTaxStatus, setCompanyTaxStatus] = React.useState("unknown");
+    const [companyVatNumber, setCompanyVatNumber] = React.useState("");
     const [inventorySettings, setInventorySettings] = React.useState<InventorySettings | null>(null);
     const [warehouses, setWarehouses] = React.useState<Warehouse[]>([]);
 
@@ -446,14 +454,18 @@ export default function PurchaseCreatePage() {
         payableAccountId: "",
         purchaseDate: { bs: "", ad: "" },
         vendorInvoiceDate: { bs: "", ad: "" },
+        customsDeclarationNo: "",
+        customsDeclarationDate: { bs: "", ad: "" },
         referenceNo: "",
         vendorInvoiceNo: "",
         purchaseDocumentKind: "supplier_invoice" as "supplier_invoice" | "alternative",
+        purchaseSupplyType: "domestic" as "domestic" | "import",
         purchaseEvidenceRef: "",
         paymentMethod: "" as any,
         paymentMethodId: "",
         purchaseType: "vat_13" as any,
         purchaseTypeId: "",
+        inputVatRecoveryPercent: "0",
         memo: "",
         notes: "",
         termsText: "",
@@ -503,7 +515,6 @@ export default function PurchaseCreatePage() {
 
     const [billSundries, setBillSundries] = React.useState<BillSundryRow[]>([
         { id: "discount", name: "Discount", type: "less", ratePct: "0" },
-        { id: "vat", name: "VAT", type: "add", ratePct: "13" },
     ]);
 
     const defaultPayable = React.useMemo(() => accounts[0]?.id ?? "", [accounts]);
@@ -553,10 +564,12 @@ export default function PurchaseCreatePage() {
             listBillSundries({ take: 100 }),
             listPaymentMethods({ isActive: true }),
             listPurchaseTypes({ isActive: true }),
+            listTaxes({ isActive: true, take: 100 }),
+            getCompany(),
             getInventorySettings(),
             listWarehouses({ isActive: true })
         ])
-            .then(([p, a, i, s, pm, pt, inv, wh]) => {
+            .then(([p, a, i, s, pm, pt, taxes, company, inv, wh]) => {
                 if (!alive) return;
                 setParties(normalizeList<PartyRecord>(p));
                 setAccounts(normalizeList<AccountRecord>(a));
@@ -565,6 +578,9 @@ export default function PurchaseCreatePage() {
                 setSundryOptions(opts);
                 setPaymentMethods(normalizeList<any>(pm));
                 setPurchaseTypes(normalizeList<any>(pt));
+                setTaxCodes(normalizeList<DocumentTaxCode>(taxes));
+                setCompanyTaxStatus(company?.taxRegistrationStatus ?? "unknown");
+                setCompanyVatNumber(String(company?.vatNumber ?? ""));
                 setInventorySettings(inv as InventorySettings);
                 setWarehouses(normalizeList<Warehouse>(wh));
 
@@ -669,6 +685,12 @@ export default function PurchaseCreatePage() {
                             purchaseDate: { ad: parseDate(v.voucherDate), bs: v.voucherDateBs || "" },
                             vendorInvoiceNo: v.vendorInvoiceNo || "",
                             purchaseDocumentKind: v.purchaseDocumentKind === "alternative" ? "alternative" : "supplier_invoice",
+                            purchaseSupplyType: v.purchaseSupplyType === "import" ? "import" : "domestic",
+                            customsDeclarationNo: v.customsDeclarationNo || "",
+                            customsDeclarationDate: {
+                                ad: parseDate(v.customsDeclarationDate),
+                                bs: v.customsDeclarationDate ? toBs(parseDate(v.customsDeclarationDate)) : ""
+                            },
                             purchaseEvidenceRef: v.purchaseDocumentKind === "alternative" ? v.referenceNo || "" : "",
                             vendorInvoiceDate: {
                                 ad: parseDate(v.vendorInvoiceDate),
@@ -694,6 +716,7 @@ export default function PurchaseCreatePage() {
                             expenseAccountId: l.accountId,
                             taxCodeId: v.purchaseOrderId ? l.taxCodeId ?? undefined : undefined,
                             taxRate: Number(l.debit) ? Number(l.taxAmount || 0) / Number(l.debit) : 0,
+                            inputVatCharged: l.inputVatCharged ?? Number(l.taxAmount || 0) > 0,
                             warehouseId: l.warehouseId || "",
                             binId: l.binId || "",
                             batchNo: l.batchNo || "",
@@ -743,7 +766,7 @@ export default function PurchaseCreatePage() {
 
     const billSundryComputed = React.useMemo(() => {
         const filteredRows = billSundries.filter(r => {
-            if (r.id === "vat" && (form.purchaseType !== "vat_13" || form.purchaseDocumentKind === "alternative")) return false;
+            if (r.id === "vat" || /^vat$/i.test(r.name.trim())) return false;
             return true;
         });
 
@@ -755,7 +778,7 @@ export default function PurchaseCreatePage() {
         const add = rows.filter((r) => r.type === "add").reduce((s, r) => s + r.amount, 0);
         const less = rows.filter((r) => r.type === "less").reduce((s, r) => s + r.amount, 0);
         return { rows, net: add - less };
-    }, [billSundries, itemsSubtotal, form.purchaseType]);
+    }, [billSundries, itemsSubtotal]);
 
     const totalQty = React.useMemo(() => {
         return lines.reduce((sum, l) => sum + Number(l.qty || 0), 0);
@@ -787,7 +810,31 @@ export default function PurchaseCreatePage() {
             .reduce((sum, r) => sum + (r.type === "add" ? r.amount : -r.amount), 0);
     }, [billSundryComputed, fromOrder]);
 
-    const itemTax = fromOrder ? lines.reduce((sum, line) => sum + Math.round(Number(line.qty || 0) * Number(line.rate || 0) * (line.taxRate ?? 0) * 100) / 100, 0) : 0;
+    function selectedTax(line: Line) {
+        if (!fromOrder && form.purchaseDocumentKind === "alternative") return undefined;
+        const item = items.find((entry) => entry.id === line.itemId);
+        const id = line.taxCodeId ?? item?.taxCodeId ?? item?.taxCodeIds?.[0];
+        return taxCodes.find((code) => code.id === id);
+    }
+    function purchaseLineTax(line: Line) {
+        if (!line.inputVatCharged) return { vat: 0, added: 0 };
+        if (form.purchaseSupplyType === "import") {
+            const amount = Math.max(0, Number(line.inputVatDocumentAmount || 0));
+            return { vat: amount, added: amount };
+        }
+        const tax = selectedTax(line);
+        return lineTaxes(Number(line.qty || 0) * Number(line.rate || 0), tax ? [tax] : []);
+    }
+    const selectedSupplier = parties.find((party) => party.id === form.partyId);
+    const supplierVatInvoiceAvailable = Boolean(
+        selectedSupplier &&
+        (selectedSupplier.taxRegistrationStatus === "vat_registered" ||
+            (selectedSupplier.taxRegistrationStatus === "unknown" && selectedSupplier.vatNumber?.trim())) &&
+        form.purchaseDocumentKind === "supplier_invoice" && form.vendorInvoiceNo.trim() && form.vendorInvoiceDate.ad
+    );
+    const importVatDocumentAvailable = Boolean(form.purchaseSupplyType === "import" && form.customsDeclarationNo.trim() && form.customsDeclarationDate.ad);
+    const inputVatEvidenceAvailable = supplierVatInvoiceAvailable || importVatDocumentAvailable;
+    const itemTax = lines.reduce((sum, line) => sum + purchaseLineTax(line).vat, 0);
     const total = itemsSubtotal + billSundryComputed.net + itemTax;
 
     const updateLine = (idx: number, patch: Partial<Line>) => {
@@ -805,6 +852,7 @@ export default function PurchaseCreatePage() {
                 patch.expiryDate = "";
                 patch.expiryDateBs = "";
                 patch.serialText = "";
+                patch.inputVatCharged = false;
                 patch.taxCodeId = undefined;
                 patch.taxRate = undefined;
             }
@@ -905,15 +953,14 @@ export default function PurchaseCreatePage() {
                 const qty = l.qty.trim() && Number.isFinite(Number(l.qty)) ? Number(l.qty) : undefined;
                 const rate = l.rate.trim() && Number.isFinite(Number(l.rate)) ? Number(l.rate) : undefined;
                 const accountId = l.expenseAccountId || item?.expenseAccountId;
-                const taxAmount = fromOrder && qty != null && rate != null && l.taxCodeId
-                    ? Math.round(qty * rate * (l.taxRate ?? 0) * 100) / 100
-                    : 0;
+                const taxAmount = qty != null && rate != null ? purchaseLineTax(l).vat : 0;
                 return {
                     ...(l.itemId ? { itemId: l.itemId } : {}),
                     ...(accountId ? { accountId } : {}),
                     ...(qty != null ? { qty } : {}),
                     ...(qty != null && rate != null ? { debit: fromOrder ? Math.round(qty * rate * 100) / 100 : qty * rate } : {}),
-                    ...(taxAmount > 0 ? { taxCodeId: l.taxCodeId, taxAmount } : {}),
+                    ...(selectedTax(l) ? { taxCodeId: selectedTax(l)?.id, inputVatCharged: Boolean(l.inputVatCharged) } : {}),
+                    ...(taxAmount > 0 ? { taxAmount, inputVatRecoveryPercent: Number(form.inputVatRecoveryPercent) } : {}),
                     ...(l.description ? { description: l.description } : {}),
                     ...(l.unit ? { unit: l.unit } : {}),
                     ...(l.warehouseId ? { warehouseId: l.warehouseId } : {}),
@@ -929,12 +976,15 @@ export default function PurchaseCreatePage() {
             const qty = Number(l.qty);
             const rate = Number(l.rate);
             const item = items.find(it => it.id === l.itemId);
-            const taxAmount = fromOrder && l.taxCodeId ? Math.round(qty * rate * (l.taxRate ?? 0) * 100) / 100 : 0;
+            const taxAmount = purchaseLineTax(l).vat;
             return {
                 itemId: l.itemId,
                 accountId: l.expenseAccountId || item?.expenseAccountId || "",
                 debit: fromOrder ? Math.round(qty * rate * 100) / 100 : qty * rate,
-                taxCodeId: taxAmount > 0 ? l.taxCodeId : undefined,
+                taxCodeId: selectedTax(l)?.id,
+                inputVatCharged: Boolean(selectedTax(l) && l.inputVatCharged),
+                ...(form.purchaseSupplyType === "import" && l.inputVatCharged ? { inputVatDocumentAmount: Number(l.inputVatDocumentAmount || 0) } : {}),
+                inputVatRecoveryPercent: taxAmount > 0 ? Number(form.inputVatRecoveryPercent) : undefined,
                 taxAmount: taxAmount || undefined,
                 qty,
                 description: l.description || "Purchase",
@@ -1018,6 +1068,9 @@ export default function PurchaseCreatePage() {
             purchaseDocumentKind: form.purchaseDocumentKind,
             purchaseType: form.purchaseType,
             purchaseTypeId: form.purchaseTypeId || undefined,
+            purchaseSupplyType: form.purchaseSupplyType,
+            customsDeclarationNo: form.customsDeclarationNo.trim() || undefined,
+            customsDeclarationDate: form.customsDeclarationDate.ad || undefined,
             paymentMethodId: form.paymentMethodId || undefined,
             paymentMethod: form.paymentMethod || undefined,
             lines: payloadLines as any,
@@ -1068,7 +1121,7 @@ export default function PurchaseCreatePage() {
             }
             const editId = searchParams.get("id");
             const payload = buildPayload();
-            assertImportedGoodsHs(payload.lines, items);
+            assertImportedGoodsHs(payload.lines, items, form.purchaseSupplyType);
             let id = editId;
 
             if (editId) {
@@ -1273,6 +1326,27 @@ export default function PurchaseCreatePage() {
                                         disabled={!isEditMode}
                                     />
                                 </div>
+
+                                <div className="mt-4">
+                                    <div className="text-xs text-muted-foreground">Supply type</div>
+                                    <select aria-label="Purchase supply type" value={form.purchaseSupplyType} disabled={!isEditMode}
+                                        onChange={(event) => setForm((current) => ({ ...current, purchaseSupplyType: event.target.value as "domestic" | "import" }))}
+                                        className="mt-2 h-11 w-full rounded-2xl border border-slate-200 bg-white px-3 dark:border-zinc-700 dark:bg-zinc-900">
+                                        <option value="domestic">Domestic purchase</option>
+                                        <option value="import">Import purchase</option>
+                                    </select>
+                                    {form.purchaseSupplyType === "import" && <p className="mt-1 text-xs text-muted-foreground">Add the customs declaration reference and date. Import VAT and customs amounts must come from the customs documents.</p>}
+                                </div>
+
+                                {form.purchaseSupplyType === "import" && <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                                    <label className="space-y-1 text-sm">
+                                        <span className="text-xs text-muted-foreground">Customs declaration reference</span>
+                                        <Input maxLength={100} value={form.customsDeclarationNo} disabled={!isEditMode}
+                                            onChange={(event) => setForm((current) => ({ ...current, customsDeclarationNo: event.target.value }))} />
+                                    </label>
+                                    <DualDateInput label="Customs declaration date" value={form.customsDeclarationDate} accentColor="bg-orange-600"
+                                        disabled={!isEditMode} onChange={(next) => setForm((current) => ({ ...current, customsDeclarationDate: next }))} />
+                                </div>}
 
                                 <div className="mt-4">
                                     <div className="text-xs text-muted-foreground">Purchase Type <span className="text-red-500">*</span></div>
@@ -1667,6 +1741,30 @@ export default function PurchaseCreatePage() {
 
                                                 <td className="px-4 py-3 text-right font-semibold">
                                                     <MoneyText value={amt} />
+                                                    {line.itemId && <div className="mt-2 min-w-44 text-left text-xs font-normal text-muted-foreground">
+                                                        <label className="block">Item tax treatment
+                                                            <select className="mt-1 block w-full rounded border bg-background p-1" aria-label={`Tax treatment for line ${idx + 1}`}
+                                                                disabled={!isEditMode || form.purchaseDocumentKind === "alternative"}
+                                                                value={selectedTax(line)?.id ?? ""}
+                                                                onChange={(event) => updateLine(idx, { taxCodeId: event.target.value, inputVatCharged: false })}>
+                                                                <option value="">No tax code</option>
+                                                                {taxCodes.map((code) => <option key={code.id} value={code.id}>{code.name} ({code.rate}%)</option>)}
+                                                            </select>
+                                                        </label>
+                                                        {selectedTax(line) && <label className="mt-2 flex items-start gap-2">
+                                                            <input type="checkbox" checked={Boolean(line.inputVatCharged)} disabled={!isEditMode || !inputVatEvidenceAvailable}
+                                                                onChange={(event) => updateLine(idx, { inputVatCharged: event.target.checked })} />
+                                                            <span>{importVatDocumentAvailable && !supplierVatInvoiceAvailable ? "Import VAT shown on customs document" : "VAT shown on supplier invoice"}
+                                                                {!inputVatEvidenceAvailable && <span className="block">Add a valid supplier VAT invoice or import customs declaration first. Item treatment remains unchanged; input VAT is zero.</span>}
+                                                            </span>
+                                                        </label>}
+                                                        {importVatDocumentAvailable && line.inputVatCharged && <label className="mt-2 block text-xs">
+                                                            VAT amount from customs document
+                                                            <input type="number" min="0" step="0.01" value={line.inputVatDocumentAmount ?? ""}
+                                                                onChange={(event) => updateLine(idx, { inputVatDocumentAmount: event.target.value })}
+                                                                className="mt-1 block h-9 w-full rounded border bg-background px-2" />
+                                                        </label>}
+                                                    </div>}
                                                 </td>
 
                                                 <td className="px-4 py-3 text-right">
@@ -1817,7 +1915,7 @@ export default function PurchaseCreatePage() {
                                                             }
                                                         }}
                                                         onEnterNext={() => safeFocus(sundryRefs.current.rate[i])}
-                                                        options={sundryOptions}
+                                                        options={sundryOptions.filter((option) => !/^vat$/i.test(option.name.trim()))}
                                                         getLabel={(s) => s.name}
                                                         buttonClassName="h-10 rounded-xl pr-[110px]"
                                                         emptyText="No sundries found"

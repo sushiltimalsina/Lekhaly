@@ -13,6 +13,7 @@ const zero = new Prisma.Decimal(0);
 const invoiceSelect = {
   id: true, companyId: true, invoiceNo: true, originalInvoiceId: true, subtotal: true, vatAmount: true, total: true,
   documentCurrency: true, returnStockMode: true,
+  originalInvoice: { select: { companyId: true, invoiceNo: true, subtotal: true, vatAmount: true, total: true, sundries: { select: { amount: true } } } },
   sundries: { select: {
     type: true, amount: true, account: { select: { companyId: true, isContra: true, type: true } }
   } },
@@ -91,11 +92,8 @@ export class SalesReportsService {
       if (query.minAmount !== undefined && query.maxAmount !== undefined && query.minAmount > query.maxAmount) {
         throw new BadRequestException("Minimum amount must not exceed maximum amount");
       }
-      const invoiceTotal: Prisma.DecimalFilter = {};
-      if (query.minAmount !== undefined) invoiceTotal.gte = new Prisma.Decimal(query.minAmount);
-      if (query.maxAmount !== undefined) invoiceTotal.lte = new Prisma.Decimal(query.maxAmount);
       const document: Prisma.VoucherWhereInput = {
-        companyId, voucherType: { in: types }, partyId: query.partyId, invoice: { companyId, ...(Object.keys(invoiceTotal).length ? { total: invoiceTotal } : {}) }
+        companyId, voucherType: { in: types }, partyId: query.partyId, invoice: { companyId }
       };
       const where: Prisma.VoucherWhereInput = { AND: [
         postedVoucherWhere(companyId), accountingDateWhere(period), transactionRegisterSearch(companyId, query.q),
@@ -154,6 +152,10 @@ export class SalesReportsService {
         amount.netSales = invoice.total.sub(invoice.vatAmount).mul(direction);
         amount.tax = invoice.vatAmount.mul(direction);
         amount.billed = invoice.total.mul(direction);
+        const netAmountForFilter = invoice.subtotal.mul(direction)
+          .sub(amount.discounts).sub(amount.otherDeductions).add(amount.additions).abs();
+        if ((query.minAmount !== undefined && netAmountForFilter.lt(query.minAmount)) ||
+            (query.maxAmount !== undefined && netAmountForFilter.gt(query.maxAmount))) continue;
         for (const line of event.lines) {
           if (line.account.type === "income") amount.postedRevenue = amount.postedRevenue.add(line.credit).sub(line.debit);
           else amount.postedCostOfSales = amount.postedCostOfSales.add(line.debit).sub(line.credit);
@@ -190,9 +192,15 @@ export class SalesReportsService {
           const key = JSON.stringify([id, currency]);
           grouped.set(key, { id, name, currency, totals: addAmounts(grouped.get(key)?.totals ?? emptyTotals(), amount) });
         } else {
+          const originalInvoice = invoice.originalInvoice?.companyId === companyId ? invoice.originalInvoice : null;
           documents.push({
             voucherId: event.id, voucherNumber: event.voucherNumber, invoiceId: invoice.id, invoiceNumber: invoice.invoiceNo,
             reversalOfVoucherId: event.reversalOfVoucherId, originalInvoiceId: invoice.originalInvoiceId,
+            originalInvoiceNumber: originalInvoice?.invoiceNo ?? null,
+            originalInvoiceAmount: originalInvoice?.total?.toString() ?? null,
+            originalInvoiceTaxableAmount: originalInvoice?.subtotal?.toString() ?? null,
+            originalInvoiceTaxAmount: originalInvoice?.vatAmount?.toString() ?? null,
+            originalInvoiceSundries: originalInvoice?.sundries.reduce((sum, line) => sum.add(line.amount), zero).toString() ?? null,
             accountingDate: day, status: event.status, kind: source.voucherType, party, currency, ...withProfit(amount)
           });
         }

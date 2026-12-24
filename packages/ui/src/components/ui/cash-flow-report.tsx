@@ -2,6 +2,7 @@ import * as React from "react";
 import { Banknote } from "lucide-react";
 import { ReportPageIcon } from "../report-page-icon";
 import { useReportDownload } from "./report-download";
+import { getReportCategoryTheme } from "../../lib/report-category-themes";
 
 export type CashFlowQuery = {
   from?: string;
@@ -133,6 +134,7 @@ function SummaryCard({ label, value, currency, tone }: { label: string; value: s
 
 export function CashFlowReport({ data, filters, loading, error, onFilterChange, onApply, onRetry, onPageChange, onPrint, onExport, exporting }: Props) {
   const currency = data?.metadata.currency ?? "";
+  const reportTheme = getReportCategoryTheme("cash-flow");
   const updateFilter = (key: keyof CashFlowQuery, value: string) => {
     onFilterChange({ ...filters, [key]: value || undefined, page: 1 });
   };
@@ -141,8 +143,8 @@ export function CashFlowReport({ data, filters, loading, error, onFilterChange, 
     <main className="space-y-6">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div>
-          <h1 className="flex items-center gap-2 text-2xl font-semibold text-foreground">
-            <ReportPageIcon icon={Banknote} />
+          <h1 className="flex items-center gap-2 text-2xl font-semibold text-foreground" style={reportTheme ? { color: reportTheme.background } : undefined}>
+            <ReportPageIcon icon={Banknote} reportId="cash-flow" />
             Cash Flow Statement
           </h1>
           <p className="mt-1 text-sm text-muted-foreground">Direct cash movements from posted ledger activity. Unclassified movements are shown separately.</p>

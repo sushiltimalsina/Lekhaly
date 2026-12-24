@@ -6,6 +6,7 @@ import { Button } from "./button";
 import { Card, CardContent } from "./card";
 import { Input } from "./input";
 import { useReportDownload } from "./report-download";
+import { getReportCategoryTheme } from "../../lib/report-category-themes";
 
 export type TradingDateValue = { ad: string; bs: string };
 export type TradingDateInputProps = {
@@ -93,7 +94,7 @@ export function TradingAccountReport({
   FilterBar,
   onAccountClick,
   onBack,
-  onReports
+  onDashboard
 }: {
   getReport: (query: TradingQuery) => Promise<TradingReport>;
   exportReport: (query: TradingExportQuery, stepUpToken?: string) => Promise<TradingExportFile>;
@@ -104,7 +105,7 @@ export function TradingAccountReport({
   FilterBar?: React.ComponentType<TradingFilterBarProps>;
   onAccountClick?: (accountId: string, from: string | null, to: string | null) => void;
   onBack: () => void;
-  onReports: () => void;
+  onDashboard: () => void;
 }) {
   const [periodMode, setPeriodMode] = React.useState<PeriodMode>("current");
   const [from, setFrom] = React.useState<TradingDateValue>(EMPTY_DATE);
@@ -119,6 +120,7 @@ export function TradingAccountReport({
   const [expandedLines, setExpandedLines] = React.useState<Set<string>>(() => new Set(["costOfSales"]));
   const requestId = React.useRef(0);
   const download = useReportDownload(exportReport, authorizeExport);
+  const reportTheme = getReportCategoryTheme("trading-account");
 
   const load = React.useCallback(async (query: TradingQuery, background = false) => {
     const id = ++requestId.current;
@@ -213,10 +215,10 @@ export function TradingAccountReport({
     <main className="space-y-5 text-foreground">
       <header className="flex flex-wrap items-end justify-between gap-4">
         <div className="space-y-3">
-          <ReportsBackButton onBack={onBack} onDestination={onReports} />
+          <ReportsBackButton onBack={onBack} onDestination={onDashboard} reportCategory="Financial Statements" />
           <div>
-            <h1 className="flex items-center gap-2 text-3xl font-semibold tracking-tight">
-              <ReportPageIcon icon={ArrowLeftRight} />
+            <h1 className="flex items-center gap-2 text-3xl font-semibold tracking-tight" style={reportTheme ? { color: reportTheme.background } : undefined}>
+              <ReportPageIcon icon={ArrowLeftRight} reportId="trading-account" />
               Trading Account
             </h1>
             <p className="mt-1 text-sm text-muted-foreground">

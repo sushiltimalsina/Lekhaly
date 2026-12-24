@@ -41,6 +41,9 @@ export type VoucherLineInput = {
   qty?: number;
   taxCodeId?: string;
   taxAmount?: number;
+  inputVatCharged?: boolean;
+  inputVatDocumentAmount?: number;
+  inputVatRecoveryPercent?: number;
   warehouseId?: string | null;
   binId?: string | null;
   batchNo?: string | null;
@@ -67,6 +70,7 @@ export type VoucherDraftInput = {
   supplierCreditNoteNo?: string;
   supplierCreditNoteDate?: string;
   purchaseDocumentKind?: "supplier_invoice" | "alternative";
+  purchaseSupplyType?: "domestic" | "import";
   customsDeclarationNo?: string | null;
   customsDeclarationDate?: string | null;
   goodsReceiptId?: string | null;

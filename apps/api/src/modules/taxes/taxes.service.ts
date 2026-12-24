@@ -1,12 +1,342 @@
-import { BadRequestException, Injectable, NotFoundException } from "@nestjs/common";
+import { BadRequestException, ConflictException, Injectable, NotFoundException } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
 import { PrismaService } from "../../common/prisma/prisma.service";
 import type { AuthUser } from "../../common/auth/auth.types";
 import { resolveAdDate } from "../../common/date/nepali-date";
+import { VouchersService } from "../vouchers/vouchers.service";
+import { lockCompanyPosting } from "../../common/transactions/posting-lock";
 
 @Injectable()
 export class TaxesService {
-  constructor(private prisma: PrismaService) {}
+  constructor(private prisma: PrismaService, private vouchers?: VouchersService) {}
+
+  async listTdsRemittances(user: AuthUser) {
+    return this.prisma.tdsRemittance.findMany({
+      where: { companyId: user.companyId }, include: { allocations: true },
+      orderBy: [{ remittanceDate: "desc" }, { createdAt: "desc" }]
+    });
+  }
+
+  async createTdsRemittance(user: AuthUser, input: {
+    reference: string; remittanceDate: Date; remittanceDateBs?: string; bankAccountId: string;
+    allocations: Array<{ withholdingVoucherLineId: string; amount: number }>;
+  }) {
+    const reference = input.reference.trim();
+    const existing = await this.prisma.tdsRemittance.findFirst({ where: { companyId: user.companyId, reference } });
+    if (existing) throw new ConflictException("A TDS remittance with this reference already exists.");
+    const amount = input.allocations.reduce((sum, row) => sum.add(new Prisma.Decimal(row.amount)), new Prisma.Decimal(0));
+    const remittance = await this.prisma.$transaction(async (tx) => {
+      await lockCompanyPosting(tx, user.companyId);
+      const bank = await tx.bankAccount.findFirst({ where: { companyId: user.companyId, OR: [{ id: input.bankAccountId }, { accountId: input.bankAccountId }] }, include: { account: { select: { id: true, isActive: true, isPostable: true, type: true, controlPurpose: true } } } });
+      const directAccount = bank ? null : await tx.chartOfAccount.findFirst({ where: { id: input.bankAccountId, companyId: user.companyId }, select: { id: true, isActive: true, isPostable: true, type: true, controlPurpose: true } });
+      const bankLedger = bank?.account ?? directAccount;
+      if (!bankLedger || !bankLedger.isActive || !bankLedger.isPostable || bankLedger.type !== "asset" || bankLedger.controlPurpose !== "bank") {
+        throw new BadRequestException("Choose an active bank account mapped to an asset ledger.");
+      }
+      const ids = input.allocations.map((row) => row.withholdingVoucherLineId);
+      const sourceLines = await tx.voucherLine.findMany({
+        where: { id: { in: ids }, companyId: user.companyId, withholdingRuleId: { not: null }, voucher: { companyId: user.companyId, status: "posted", voucherType: "payment" } },
+        include: { withholdingRule: { select: { direction: true, payableAccountId: true } }, voucher: { select: { voucherNumber: true } } }
+      });
+      if (sourceLines.length !== ids.length) throw new BadRequestException("Every allocation must reference a posted payment withholding entry in this company.");
+      const byId = new Map(sourceLines.map((row) => [row.id, row]));
+      for (const allocation of input.allocations) {
+        const source = byId.get(allocation.withholdingVoucherLineId)!;
+        if ((source.withholdingDirectionSnapshot ?? source.withholdingRule?.direction) !== "withheld_by_company" ||
+          !(source.withholdingAccountIdSnapshot ?? source.withholdingRule?.payableAccountId) ||
+          source.accountId !== (source.withholdingAccountIdSnapshot ?? source.withholdingRule?.payableAccountId) ||
+          !source.credit.gt(source.debit)) {
+          throw new BadRequestException("Remittances can only settle credit balances on mapped TDS payable entries.");
+        }
+        const allocated = await tx.tdsRemittanceAllocation.aggregate({
+          where: { withholdingVoucherLineId: source.id, remittance: { companyId: user.companyId, status: { in: ["draft", "posted"] } } },
+          _sum: { amount: true }
+        });
+        const outstanding = source.credit.sub(source.debit).sub(allocated._sum.amount ?? new Prisma.Decimal(0));
+        if (new Prisma.Decimal(allocation.amount).gt(outstanding)) {
+          throw new BadRequestException(`Remittance exceeds outstanding TDS for withholding entry ${source.id}.`);
+        }
+      }
+      return tx.tdsRemittance.create({ data: {
+        companyId: user.companyId, reference, remittanceDate: input.remittanceDate,
+        remittanceDateBs: input.remittanceDateBs || null, bankAccountId: bank?.id ?? bankLedger.id,
+        amount, createdByUserId: user.sub,
+        allocations: { create: input.allocations.map((row) => ({ withholdingVoucherLineId: row.withholdingVoucherLineId, amount: new Prisma.Decimal(row.amount) })) }
+      }, include: { allocations: true } });
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    return this.postTdsRemittance(user, remittance.id);
+  }
+
+  async postTdsRemittance(user: AuthUser, id: string) {
+    const remittance = await this.prisma.tdsRemittance.findFirst({ where: { id, companyId: user.companyId }, include: { allocations: true } });
+    if (!remittance) throw new NotFoundException("TDS remittance not found.");
+    if (remittance.status === "posted") return remittance;
+    if (remittance.status !== "draft") throw new ConflictException("Only a draft TDS remittance can be posted.");
+    const sourceIds = remittance.allocations.map((row) => row.withholdingVoucherLineId);
+    const sourceLines = await this.prisma.voucherLine.findMany({ where: { id: { in: sourceIds }, companyId: user.companyId }, include: { withholdingRule: { select: { payableAccountId: true } } } });
+    const totals = new Map<string, Prisma.Decimal>();
+    for (const source of sourceLines) {
+      const accountId = source.withholdingAccountIdSnapshot ?? source.withholdingRule?.payableAccountId;
+      if (!accountId) throw new BadRequestException("The TDS payable mapping is missing for a remittance allocation.");
+      const allocated = remittance.allocations.find((row) => row.withholdingVoucherLineId === source.id)!;
+      totals.set(accountId, (totals.get(accountId) ?? new Prisma.Decimal(0)).add(allocated.amount));
+    }
+    const bank = await this.prisma.bankAccount.findFirst({ where: { companyId: user.companyId, OR: [{ id: remittance.bankAccountId }, { accountId: remittance.bankAccountId }] }, select: { accountId: true } });
+    const bankAccountId = bank?.accountId ?? remittance.bankAccountId;
+    const memo = `TDS remittance ${remittance.reference}`;
+    if (!this.vouchers) throw new BadRequestException("Voucher posting is unavailable.");
+    const draft = await this.vouchers.createDraft(user, {
+      voucherType: "payment", voucherDate: remittance.remittanceDate, voucherDateBs: remittance.remittanceDateBs ?? undefined,
+      referenceNo: remittance.reference, memo,
+      lines: [
+        ...[...totals].map(([accountId, value]) => ({ accountId, debit: value.toNumber(), credit: 0, description: memo })),
+        { accountId: bankAccountId, debit: 0, credit: remittance.amount.toNumber(), description: memo }
+      ]
+    }, `tds-remittance:${remittance.id}:draft`);
+    const voucherId = (draft as { id: string }).id;
+    await this.prisma.tdsRemittance.update({ where: { id: remittance.id }, data: { postingVoucherId: voucherId } });
+    await this.vouchers.post(user, voucherId, `tds-remittance:${remittance.id}:post`);
+    return this.prisma.tdsRemittance.update({ where: { id: remittance.id }, data: { status: "posted" }, include: { allocations: true } });
+  }
+
+  async reverseTdsRemittance(user: AuthUser, id: string, idempotencyKey?: string) {
+    const row = await this.prisma.tdsRemittance.findFirst({ where: { id, companyId: user.companyId } });
+    if (!row) throw new NotFoundException("TDS remittance not found.");
+    if (row.status === "reversed") return row;
+    if (row.status !== "posted" || !row.postingVoucherId) throw new ConflictException("Only a posted TDS remittance can be reversed.");
+    if (!this.vouchers) throw new BadRequestException("Voucher reversal is unavailable.");
+    const result = await this.vouchers.void(user, row.postingVoucherId, idempotencyKey ?? `tds-remittance:${id}:reverse`);
+    const reversalVoucherId = (result as { reversalVoucherId: string }).reversalVoucherId;
+    return this.prisma.tdsRemittance.update({ where: { id }, data: { status: "reversed", reversalVoucherId } });
+  }
+
+  async listTdsCertificates(user: AuthUser) {
+    return this.prisma.tdsCertificate.findMany({ where: { companyId: user.companyId }, include: { matches: true }, orderBy: [{ certificateDate: "desc" }, { createdAt: "desc" }] });
+  }
+
+  async createTdsCertificate(user: AuthUser, input: { partyId: string; reference: string; certificateDate: Date; certificateDateBs?: string; direction: string; amount: number }) {
+    const party = await this.prisma.party.findFirst({ where: { id: input.partyId, companyId: user.companyId }, select: { id: true } });
+    if (!party) throw new NotFoundException("Party not found.");
+    return this.prisma.tdsCertificate.create({ data: {
+      companyId: user.companyId, partyId: input.partyId, reference: input.reference.trim(), certificateDate: input.certificateDate,
+      certificateDateBs: input.certificateDateBs || null, direction: input.direction, amount: new Prisma.Decimal(input.amount)
+    } });
+  }
+
+  async matchTdsCertificate(user: AuthUser, certificateId: string, input: { withholdingVoucherLineId: string; amount: number }) {
+    return this.prisma.$transaction(async (tx) => {
+      await lockCompanyPosting(tx, user.companyId);
+      const certificate = await tx.tdsCertificate.findFirst({ where: { id: certificateId, companyId: user.companyId }, include: { matches: true } });
+      if (!certificate) throw new NotFoundException("TDS certificate not found.");
+      const source = await tx.voucherLine.findFirst({ where: { id: input.withholdingVoucherLineId, companyId: user.companyId, withholdingRuleId: { not: null }, voucher: { companyId: user.companyId, status: "posted", voucherType: { in: ["payment", "receipt"] } } }, include: { withholdingRule: { select: { direction: true } }, voucher: { select: { partyId: true, status: true } } } });
+      if (!source || (source.partyId ?? source.voucher.partyId) !== certificate.partyId || source.voucher.status !== "posted") throw new BadRequestException("Select a posted withholding entry for the same party.");
+      const direction = source.withholdingDirectionSnapshot ?? source.withholdingRule?.direction;
+      const expected = certificate.direction === "issued_to_supplier" ? "withheld_by_company" : "withheld_from_company";
+      if (direction !== expected) throw new BadRequestException("Certificate direction does not match the withholding entry.");
+      const certMatched = certificate.matches.reduce((sum, row) => sum.add(row.amount), new Prisma.Decimal(0));
+      const entryMatches = await tx.tdsCertificateMatch.aggregate({ where: { withholdingVoucherLineId: source.id }, _sum: { amount: true } });
+      const entryAmount = source.debit.gt(0) ? source.debit : source.credit;
+      if (certMatched.add(input.amount).gt(certificate.amount) || (entryMatches._sum.amount ?? new Prisma.Decimal(0)).add(input.amount).gt(entryAmount)) {
+        throw new BadRequestException("Certificate match exceeds the certificate or withholding entry amount.");
+      }
+      const match = await tx.tdsCertificateMatch.create({ data: { certificateId, withholdingVoucherLineId: source.id, amount: new Prisma.Decimal(input.amount) } });
+      const matched = certMatched.add(input.amount);
+      await tx.tdsCertificate.update({ where: { id: certificateId }, data: { matchingStatus: matched.eq(certificate.amount) ? "matched" : "partial" } });
+      return match;
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+  }
+
+  private async validateTaxMappings(companyId: string, input: { name?: string; rate?: number; treatment?: string; isActive?: boolean; inputTaxAccountId?: string | null; outputTaxAccountId?: string | null }, existing?: { name: string; rate: Prisma.Decimal; treatment: string; isActive: boolean; inputTaxAccountId: string | null; outputTaxAccountId: string | null }) {
+    const name = input.name ?? existing?.name ?? "";
+    const active = input.isActive ?? existing?.isActive ?? false;
+    const rate = input.rate ?? existing?.rate.toNumber() ?? 0;
+    const treatment = input.treatment ?? existing?.treatment ?? "standard";
+    const inputId = input.inputTaxAccountId === undefined ? existing?.inputTaxAccountId : input.inputTaxAccountId;
+    const outputId = input.outputTaxAccountId === undefined ? existing?.outputTaxAccountId : input.outputTaxAccountId;
+    const mappings = [inputId, outputId].filter(Boolean) as string[];
+    if (mappings.length) {
+      const accounts = await this.prisma.chartOfAccount.findMany({ where: { companyId, id: { in: mappings }, isActive: true, isPostable: true }, select: { id: true, type: true } });
+      if (accounts.length !== new Set(mappings).size) throw new BadRequestException("Select active, postable tax ledger accounts belonging to this company.");
+      if (inputId && accounts.find((account) => account.id === inputId)?.type !== "asset") throw new BadRequestException("The input tax account must be an asset account.");
+      if (outputId && accounts.find((account) => account.id === outputId)?.type !== "liability") throw new BadRequestException("The output tax account must be a liability account.");
+    }
+    if (active && treatment === "standard" && rate > 0 && (!inputId || !outputId)) {
+      throw new BadRequestException("Standard-rated tax codes require mapped input (asset) and output (liability) accounts before they can be enabled.");
+    }
+    if (treatment !== "standard" && rate !== 0) throw new BadRequestException("Zero-rated and exempt tax treatments must have a 0% rate.");
+  }
+
+  async withholdingSummary(user: AuthUser, from?: Date, to?: Date) {
+    const rows = await this.prisma.voucherLine.findMany({
+      where: {
+        companyId: user.companyId,
+        withholdingRuleId: { not: null },
+        voucher: { status: "posted", ...(from || to ? { voucherDate: { ...(from ? { gte: from } : {}), ...(to ? { lte: to } : {}) } } : {}) }
+      },
+      select: { debit: true, credit: true, withholdingDirectionSnapshot: true, withholdingRule: { select: { direction: true, code: true, name: true } } }
+    });
+    let payable = new Prisma.Decimal(0);
+    let receivable = new Prisma.Decimal(0);
+    for (const row of rows) {
+      const direction = row.withholdingDirectionSnapshot ?? row.withholdingRule?.direction;
+      if (direction === "withheld_by_company") payable = payable.add(row.credit).sub(row.debit);
+      if (direction === "withheld_from_company") receivable = receivable.add(row.debit).sub(row.credit);
+    }
+    return { payable: payable.toFixed(2), receivable: receivable.toFixed(2), netPayable: payable.sub(receivable).toFixed(2), entries: rows.length };
+  }
+
+  async withholdingReconciliation(user: AuthUser, from?: Date, to?: Date) {
+    const dateWhere = from || to ? { gte: from, lte: to } : undefined;
+    const lines = await this.prisma.voucherLine.findMany({
+      where: { companyId: user.companyId, withholdingRuleId: { not: null }, voucher: { companyId: user.companyId, status: "posted", ...(dateWhere ? { voucherDate: dateWhere } : {}) } },
+      include: { voucher: { select: { id: true, voucherNumber: true, voucherDate: true } }, withholdingRule: { select: { direction: true, payableAccountId: true, receivableAccountId: true } } }
+    });
+    const remittances = await this.prisma.tdsRemittance.findMany({
+      where: { companyId: user.companyId, status: "posted", ...(dateWhere ? { remittanceDate: dateWhere } : {}) },
+      include: { allocations: true }
+    });
+    const accountIds = new Set<string>();
+    const register = new Map<string, Prisma.Decimal>();
+    const sourceDetails: Array<{ accountId: string; voucherId: string; voucherNumber: string | null; amount: string; kind: "withholding" | "remittance" }> = [];
+    const sourceByLine = new Map(lines.map((line) => [line.id, line]));
+    for (const line of lines) {
+      const direction = line.withholdingDirectionSnapshot ?? line.withholdingRule?.direction;
+      const accountId = line.withholdingAccountIdSnapshot ?? (direction === "withheld_by_company"
+        ? line.withholdingRule?.payableAccountId : line.withholdingRule?.receivableAccountId);
+      if (!accountId) continue;
+      accountIds.add(accountId);
+      const signed = line.credit.sub(line.debit);
+      register.set(accountId, (register.get(accountId) ?? new Prisma.Decimal(0)).add(signed));
+      sourceDetails.push({ accountId, voucherId: line.voucherId, voucherNumber: line.voucher.voucherNumber, amount: signed.toFixed(2), kind: "withholding" });
+    }
+    for (const remittance of remittances) {
+      for (const allocation of remittance.allocations) {
+        const source = sourceByLine.get(allocation.withholdingVoucherLineId) ?? await this.prisma.voucherLine.findFirst({
+          where: { id: allocation.withholdingVoucherLineId, companyId: user.companyId },
+          include: { voucher: { select: { id: true, voucherNumber: true, voucherDate: true } }, withholdingRule: { select: { payableAccountId: true } } }
+        });
+        const accountId = source?.withholdingAccountIdSnapshot ?? source?.withholdingRule?.payableAccountId;
+        if (!accountId) continue;
+        accountIds.add(accountId);
+        register.set(accountId, (register.get(accountId) ?? new Prisma.Decimal(0)).sub(allocation.amount));
+        sourceDetails.push({ accountId, voucherId: remittance.postingVoucherId ?? remittance.id, voucherNumber: remittance.reference, amount: allocation.amount.neg().toFixed(2), kind: "remittance" });
+      }
+    }
+    const ids = [...accountIds];
+    const [accounts, glLines] = await Promise.all([
+      ids.length ? this.prisma.chartOfAccount.findMany({ where: { companyId: user.companyId, id: { in: ids } }, select: { id: true, code: true, name: true } }) : Promise.resolve([] as Array<{ id: string; code: string; name: string }>),
+      ids.length ? this.prisma.voucherLine.findMany({ where: { companyId: user.companyId, accountId: { in: ids }, voucher: { companyId: user.companyId, status: "posted", ...(dateWhere ? { voucherDate: dateWhere } : {}) } }, select: { accountId: true, debit: true, credit: true, voucherId: true, voucher: { select: { voucherNumber: true } } } }) : Promise.resolve([] as Array<{ accountId: string; debit: Prisma.Decimal; credit: Prisma.Decimal; voucherId: string; voucher: { voucherNumber: string | null } }>)
+    ]);
+    const ledger = new Map<string, Prisma.Decimal>();
+    for (const line of glLines) ledger.set(line.accountId, (ledger.get(line.accountId) ?? new Prisma.Decimal(0)).add(line.credit).sub(line.debit));
+    const rows = accounts.map((account) => {
+      const registerMovement = register.get(account.id) ?? new Prisma.Decimal(0);
+      const ledgerMovement = ledger.get(account.id) ?? new Prisma.Decimal(0);
+      const details = glLines.filter((line) => line.accountId === account.id).map((line) => ({
+        voucherId: line.voucherId, voucherNumber: line.voucher.voucherNumber,
+        amount: line.credit.sub(line.debit).toFixed(2), kind: "ledger" as const
+      }));
+      return { account, registerMovement: registerMovement.toFixed(2), ledgerMovement: ledgerMovement.toFixed(2), difference: ledgerMovement.sub(registerMovement).toFixed(2), sourceDetails: sourceDetails.filter((line) => line.accountId === account.id), ledgerDetails: details };
+    }).sort((a, b) => a.account.code.localeCompare(b.account.code));
+    return { from: from?.toISOString() ?? null, to: to?.toISOString() ?? null, rows, reconciled: rows.every((row) => new Prisma.Decimal(row.difference).isZero()) };
+  }
+
+  async withholdingRegister(user: AuthUser, from?: Date, to?: Date) {
+    const rows = await this.prisma.voucherLine.findMany({
+      where: {
+        companyId: user.companyId,
+        withholdingRuleId: { not: null },
+        voucher: { status: "posted", ...(from || to ? { voucherDate: { ...(from ? { gte: from } : {}), ...(to ? { lte: to } : {}) } } : {}) }
+      },
+      include: {
+        voucher: { select: { id: true, voucherNumber: true, voucherType: true, voucherDate: true, voucherDateBs: true, party: { select: { id: true, name: true } } } },
+        party: { select: { id: true, name: true } },
+        account: { select: { id: true, code: true, name: true } },
+        withholdingRule: { select: { id: true, code: true, name: true, direction: true, rate: true, calculationBase: true, legalReference: true } }
+      },
+      orderBy: [{ voucher: { voucherDate: "asc" } }, { lineNo: "asc" }]
+    });
+    const allocated = rows.length ? await this.prisma.tdsRemittanceAllocation.groupBy({
+      by: ["withholdingVoucherLineId"],
+      where: { withholdingVoucherLineId: { in: rows.map((row) => row.id) }, remittance: { companyId: user.companyId, status: { in: ["draft", "posted"] } } },
+      _sum: { amount: true }
+    }) : [];
+    const allocatedByLine = new Map(allocated.map((row) => [row.withholdingVoucherLineId, row._sum.amount ?? new Prisma.Decimal(0)]));
+    return rows.map((row) => ({
+      id: row.id,
+      voucherId: row.voucherId,
+      voucherNumber: row.voucher.voucherNumber,
+      voucherType: row.voucher.voucherType,
+      date: row.voucher.voucherDate,
+      dateBs: row.voucher.voucherDateBs,
+      party: row.party ?? row.voucher.party,
+      account: row.account,
+      rule: row.withholdingRule ? {
+        id: row.withholdingRule.id,
+        code: row.withholdingCodeSnapshot ?? row.withholdingRule.code,
+        name: row.withholdingNameSnapshot ?? row.withholdingRule.name,
+        direction: row.withholdingDirectionSnapshot ?? row.withholdingRule.direction,
+        rate: row.withholdingRateSnapshot ?? row.withholdingRule.rate,
+        calculationBase: row.withholdingCalculationBaseSnapshot ?? row.withholdingRule.calculationBase,
+        legalReference: row.withholdingLegalReferenceSnapshot ?? row.withholdingRule.legalReference
+      } : null,
+      base: row.withholdingBaseAmount?.toFixed(2) ?? "0.00",
+      amount: row.credit.gt(0) ? row.credit.toFixed(2) : row.debit.toFixed(2),
+      outstandingAmount: (row.credit.sub(row.debit).sub(allocatedByLine.get(row.id) ?? new Prisma.Decimal(0))).toFixed(2),
+      direction: row.withholdingDirectionSnapshot ?? row.withholdingRule?.direction ?? null
+    }));
+  }
+
+  async listWithholdingRules(user: AuthUser, filters: { isActive?: boolean; q?: string }) {
+    return this.prisma.withholdingTaxRule.findMany({
+      where: { companyId: user.companyId, ...(filters.isActive === undefined ? {} : { isActive: filters.isActive }), ...(filters.q ? { OR: [{ code: { contains: filters.q, mode: "insensitive" } }, { name: { contains: filters.q, mode: "insensitive" } }] } : {}) },
+      include: { payableAccount: { select: { id: true, code: true, name: true } }, receivableAccount: { select: { id: true, code: true, name: true } } },
+      orderBy: [{ isActive: "desc" }, { effectiveFrom: "desc" }, { code: "asc" }]
+    });
+  }
+
+  async saveWithholdingRule(user: AuthUser, input: any, id?: string) {
+    if (input.isActive !== false && input.direction === "withheld_by_company" && !input.payableAccountId) {
+      throw new BadRequestException("An active TDS rule withheld by the company requires a TDS payable ledger account.");
+    }
+    if (input.isActive !== false && input.direction === "withheld_from_company" && !input.receivableAccountId) {
+      throw new BadRequestException("An active TDS rule withheld from the company requires a TDS receivable ledger account.");
+    }
+    const accountIds = [input.payableAccountId, input.receivableAccountId].filter(Boolean) as string[];
+    if (accountIds.length) {
+      const accounts = await this.prisma.chartOfAccount.findMany({ where: { companyId: user.companyId, id: { in: accountIds }, isActive: true, isPostable: true }, select: { id: true, type: true } });
+      if (accounts.length !== accountIds.length) throw new BadRequestException("Select active, postable ledger accounts belonging to this company.");
+      if (input.payableAccountId && accounts.find((account) => account.id === input.payableAccountId)?.type !== "liability") throw new BadRequestException("The TDS payable mapping must be a liability account.");
+      if (input.receivableAccountId && accounts.find((account) => account.id === input.receivableAccountId)?.type !== "asset") throw new BadRequestException("The TDS receivable mapping must be an asset account.");
+    }
+    const data = {
+      code: input.code,
+      name: input.name,
+      appliesTo: input.appliesTo,
+      direction: input.direction,
+      calculationBase: input.calculationBase,
+      triggerEvent: input.triggerEvent ?? "payment",
+      legalReference: input.legalReference?.trim() || null,
+      applicableCategories: input.applicableCategories ?? [],
+      rate: new Prisma.Decimal(input.rate),
+      threshold: new Prisma.Decimal(input.threshold ?? 0),
+      effectiveFrom: input.effectiveFrom,
+      effectiveTo: input.effectiveTo ?? null,
+      payableAccountId: input.payableAccountId ?? null,
+      receivableAccountId: input.receivableAccountId ?? null,
+      ...(input.isActive === undefined ? {} : { isActive: input.isActive })
+    };
+    if (!id) return this.prisma.withholdingTaxRule.create({ data: { companyId: user.companyId, ...data } });
+    const existing = await this.prisma.withholdingTaxRule.findFirst({ where: { id, companyId: user.companyId } });
+    if (!existing) throw new NotFoundException("Withholding tax rule not found");
+    return this.prisma.withholdingTaxRule.update({ where: { id }, data });
+  }
+
+  async archiveWithholdingRule(user: AuthUser, id: string) {
+    const existing = await this.prisma.withholdingTaxRule.findFirst({ where: { id, companyId: user.companyId } });
+    if (!existing) throw new NotFoundException("Withholding tax rule not found");
+    return this.prisma.withholdingTaxRule.update({ where: { id }, data: { isActive: false } });
+  }
 
   async list(user: AuthUser, filters: { isActive?: boolean; q?: string }) {
     const where: Prisma.TaxCodeWhereInput = { companyId: user.companyId };
@@ -37,12 +367,16 @@ export class TaxesService {
   }
 
   async create(user: AuthUser, input: any) {
+    await this.validateTaxMappings(user.companyId, input);
     return this.prisma.taxCode.create({
       data: {
         companyId: user.companyId,
         name: input.name,
         rate: new Prisma.Decimal(input.rate),
+        treatment: input.treatment ?? "standard",
+        legalReference: input.legalReference?.trim() || null,
         isInclusive: Boolean(input.isInclusive),
+        isActive: input.isActive ?? false,
         inputTaxAccountId: input.inputTaxAccountId,
         outputTaxAccountId: input.outputTaxAccountId
       }
@@ -52,13 +386,17 @@ export class TaxesService {
   async update(user: AuthUser, id: string, input: any) {
     const tax = await this.prisma.taxCode.findFirst({ where: { id, companyId: user.companyId } });
     if (!tax) throw new NotFoundException("Tax code not found");
+    await this.validateTaxMappings(user.companyId, input, tax);
 
     return this.prisma.taxCode.update({
       where: { id: tax.id },
       data: {
         name: input.name ?? tax.name,
         rate: input.rate !== undefined ? new Prisma.Decimal(input.rate) : tax.rate,
+        treatment: input.treatment ?? tax.treatment,
+        legalReference: input.legalReference === undefined ? tax.legalReference : input.legalReference?.trim() || null,
         isInclusive: input.isInclusive ?? tax.isInclusive,
+        isActive: input.isActive ?? tax.isActive,
         inputTaxAccountId: input.inputTaxAccountId ?? tax.inputTaxAccountId,
         outputTaxAccountId: input.outputTaxAccountId ?? tax.outputTaxAccountId
       }

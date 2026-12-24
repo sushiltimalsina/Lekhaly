@@ -8,6 +8,7 @@ const DropdownMenuContext = React.createContext<{
     open: boolean
     setOpen: (open: boolean) => void
     containerRef: React.RefObject<HTMLDivElement | null>
+    contentRef: React.RefObject<HTMLDivElement | null>
 } | null>(null)
 
 export function DropdownMenu({
@@ -19,14 +20,21 @@ export function DropdownMenu({
 }) {
     const [open, setOpen] = React.useState(false)
     const containerRef = React.useRef<HTMLDivElement>(null)
+    const contentRef = React.useRef<HTMLDivElement>(null)
+    const onOpenChangeRef = React.useRef(onOpenChange)
 
     React.useEffect(() => {
-        onOpenChange?.(open)
-    }, [open, onOpenChange])
+        onOpenChangeRef.current = onOpenChange
+    }, [onOpenChange])
+
+    React.useEffect(() => {
+        onOpenChangeRef.current?.(open)
+    }, [open])
 
     React.useEffect(() => {
         const handleClickOutside = (event: MouseEvent) => {
-            if (containerRef.current && !containerRef.current.contains(event.target as Node)) {
+            const target = event.target as Node;
+            if (containerRef.current && !containerRef.current.contains(target) && !contentRef.current?.contains(target)) {
                 setOpen(false)
             }
         }
@@ -37,7 +45,7 @@ export function DropdownMenu({
     }, [open])
 
     return (
-        <DropdownMenuContext.Provider value={{ open, setOpen, containerRef }}>
+            <DropdownMenuContext.Provider value={{ open, setOpen, containerRef, contentRef }}>
             <div className="relative inline-block" ref={containerRef} data-dropdown-container>
                 {children}
             </div>
@@ -95,7 +103,7 @@ export function DropdownMenuContent({
     if (!context) throw new Error("DropdownMenuContent must be used within DropdownMenu")
 
     const [position, setPosition] = React.useState<React.CSSProperties | null>(null)
-    const contentRef = React.useRef<HTMLDivElement>(null)
+    const contentRef = context.contentRef
     const mounted = position !== null
 
     React.useEffect(() => {

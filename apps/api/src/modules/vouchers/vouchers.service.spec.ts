@@ -77,6 +77,9 @@ describe("VouchersService", () => {
       taxCode: {
         findMany: jest.fn()
       },
+      billSundry: {
+        findMany: jest.fn().mockResolvedValue([])
+      },
       paymentMethod: {
         findFirst: jest.fn().mockResolvedValue({ id: "method-1" })
       },
@@ -102,6 +105,7 @@ describe("VouchersService", () => {
       inventorySettings: prisma.inventorySettings,
       item: prisma.item,
       taxCode: prisma.taxCode,
+      billSundry: prisma.billSundry,
       paymentMethod: prisma.paymentMethod
     };
     tx.party = prisma.party;
@@ -114,6 +118,7 @@ describe("VouchersService", () => {
     prisma.partyAdvanceApplication.groupBy.mockResolvedValue([]);
     prisma.voucherSettlementAllocation.groupBy.mockResolvedValue([]);
     prisma.voucherSettlementAllocation.aggregate.mockResolvedValue({ _sum: { amount: new Prisma.Decimal(0) } });
+    prisma.taxCode.findMany.mockResolvedValue([]);
 
     prisma.$transaction.mockImplementation((callback: (client: typeof tx) => any) => callback(tx));
 
@@ -665,6 +670,7 @@ describe("VouchersService", () => {
     prisma.taxCode.findMany.mockResolvedValue([
       {
         id: "tax-1",
+        isActive: true,
         outputTaxAccountId: "acc-tax-output",
         inputTaxAccountId: null
       }

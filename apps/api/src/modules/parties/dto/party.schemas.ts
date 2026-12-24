@@ -9,6 +9,7 @@ export const CreatePartySchema = z.object({
   panNumber: z.string().trim().max(40).optional(),
   vatNumber: z.string().trim().max(40).optional(),
   taxRegistrationStatus: z.enum(["unknown", "vat_registered", "pan_registered", "unregistered_business", "unregistered_individual", "foreign"]).optional(),
+  tdsEligible: z.boolean().optional(),
   creditDays: z.number().int().min(0).max(3650).optional().nullable(),
   creditLimit: z.number().finite().nonnegative().max(999999999999.99).optional().nullable(),
   relatedPartyType: z.enum(["none", "subsidiary", "associate", "joint_venture", "key_management", "close_family", "other"]).optional().nullable(),
@@ -31,14 +32,6 @@ export const ListPartyQuerySchema = z.object({
   includeBalance: z.coerce.boolean().optional(),
   financialPosition: z.enum(["net_debit", "net_credit", "net_zero"]).optional(),
   asOf: z.coerce.date().optional()
-});
-
-export const PartyStatementQuerySchema = z.object({
-  from: z.coerce.date().optional(),
-  to: z.coerce.date().optional(),
-  type: z.enum(["receivable", "payable"]).optional()
-}).refine((value) => !value.from || !value.to || value.from <= value.to, {
-  message: "Statement start date must be on or before end date."
 });
 
 export const PartyOpeningBalanceSchema = z.object({

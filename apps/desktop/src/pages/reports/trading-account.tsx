@@ -81,9 +81,9 @@ export default function TradingAccountPage() {
       }}
       onBack={() => {
         if (window.history.length > 1) navigate(-1);
-        else navigate("/reports");
+        else navigate("/dashboard");
       }}
-      onReports={() => navigate("/reports")}
+      onDashboard={() => navigate("/dashboard")}
     />
   );
 }

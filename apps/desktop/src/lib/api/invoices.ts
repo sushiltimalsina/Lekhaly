@@ -21,6 +21,8 @@ export type InvoiceItemInput = {
 
 export type InvoiceDraftInput = {
   type: "sales" | "sales_return";
+  supplyType?: "domestic" | "export";
+  supplyEvidenceReference?: string;
   partyId: string;
   originalInvoiceId?: string;
   stockDispatchId?: string;

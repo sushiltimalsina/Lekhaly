@@ -863,7 +863,8 @@ export default function App() {
       ...(pagedReports.includes(report) ? { page: filters?.page ?? 1, pageSize: 50 } : {})
     });
     const query = new URLSearchParams(request.query);
-    return api<RecordRow>(`${request.path}${query.size ? `?${query.toString()}` : ""}`, {}, token);
+    const result = await api<any>(`${request.path}${query.size ? `?${query.toString()}` : ""}`, {}, token);
+    return report === "tds-register" ? { rows: Array.isArray(result) ? result : result?.rows ?? [] } as RecordRow : result;
   };
 
   const exportReport = async (
@@ -2982,6 +2983,24 @@ function ReportsSheet({ token, visible, calendar, language, devanagariDigits, pa
   const [bankSortBy, setBankSortBy] = useState<"" | "narration" | "entry" | "voucher">("");
   const [bankSortDirection, setBankSortDirection] = useState<"asc" | "desc">("asc");
   const [collapsedSections, setCollapsedSections] = useState<Record<string, boolean>>({});
+  const [tdsBankAccountId, setTdsBankAccountId] = useState("");
+  const [tdsReference, setTdsReference] = useState("");
+  const [tdsAmounts, setTdsAmounts] = useState<Record<string, string>>({});
+  const [tdsActionBusy, setTdsActionBusy] = useState("");
+  const [tdsRules, setTdsRules] = useState<RecordRow[]>([]);
+  const [tdsRulesOpen, setTdsRulesOpen] = useState(false);
+  const [tdsRemittances, setTdsRemittances] = useState<RecordRow[]>([]);
+  const [tdsHistoryOpen, setTdsHistoryOpen] = useState(false);
+  const [tdsRuleCode, setTdsRuleCode] = useState("");
+  const [tdsRuleName, setTdsRuleName] = useState("");
+  const [tdsRuleRate, setTdsRuleRate] = useState("");
+  const [tdsRuleThreshold, setTdsRuleThreshold] = useState("0");
+  const [tdsRuleDirection, setTdsRuleDirection] = useState<"withheld_by_company" | "withheld_from_company" | "">("");
+  const [tdsRuleAppliesTo, setTdsRuleAppliesTo] = useState<"payment" | "receipt" | "both" | "">("");
+  const [tdsRuleCalculationBase, setTdsRuleCalculationBase] = useState<"net_before_vat" | "gross" | "">("");
+  const [tdsRuleLegalReference, setTdsRuleLegalReference] = useState("");
+  const [tdsRuleAccountId, setTdsRuleAccountId] = useState("");
+  const [tdsRuleEffectiveFrom, setTdsRuleEffectiveFrom] = useState(localIsoDate());
 
   useEffect(() => {
     void SecureStore.getItemAsync("lekhaly.mobile.report-shortcuts")
@@ -3061,6 +3080,17 @@ function ReportsSheet({ token, visible, calendar, language, devanagariDigits, pa
       { section: "VAT summary", name: "Purchase VAT", value: reportAmount(previewData.totalPurchaseVat, currencyCode) },
       { section: "VAT summary", name: "Net VAT", value: reportAmount(previewData.netVat, currencyCode) }
     ];
+    if (report === "tds-register") return (previewData.rows || []).map((row: RecordRow) => ({
+      section: `${row.rule?.code || "TDS"} · ${row.party?.name || "No party"}`,
+      name: `${String(row.dateBs || row.date || "").slice(0, 10)} ${row.voucherNumber || row.voucherType || "Voucher"}`,
+      value: `Base ${reportAmount(row.base, currencyCode)} · TDS ${reportAmount(row.amount, currencyCode)}`,
+      recordId: row.voucherId
+    }));
+    if (report === "tds-reconciliation") return (previewData.rows || []).map((row: RecordRow) => ({
+      section: row.account?.code || "TDS account",
+      name: row.account?.name || "Mapped account",
+      value: `Register ${reportAmount(row.registerMovement, currencyCode)} · Ledger ${reportAmount(row.ledgerMovement, currencyCode)} · Difference ${reportAmount(row.difference, currencyCode)}`
+    }));
     if (report === "cash-flow") return (previewData.rows || []).map((row: RecordRow) => ({
       section: [row.accountingDate, row.exception].filter(Boolean).join(" · "),
       name: row.voucherNumber || "Voucher",
@@ -3304,6 +3334,15 @@ function ReportsSheet({ token, visible, calendar, language, devanagariDigits, pa
         { label: "Purchase VAT", value: reportAmount(previewData.totalPurchaseVat, currencyCode) },
         { label: "Net VAT", value: reportAmount(previewData.netVat, currencyCode) }
       );
+    } else if (report === "tds-register") {
+      const rows = Array.isArray(previewData.rows) ? previewData.rows : [];
+      const total = rows.reduce((sum: number, row: RecordRow) => sum + Number(row.amount ?? 0), 0);
+      summaryCards.push(
+        { label: "Withholding entries", value: String(rows.length) },
+        { label: "TDS recorded", value: reportAmount(total, currencyCode) }
+      );
+    } else if (report === "tds-reconciliation") {
+      summaryCards.push({ label: "Reconciliation", value: previewData.reconciled ? "Matched" : "Review differences" });
     } else if (report === "stock-summary" && previewData.totals) {
       summaryCards.push(
         { label: "Closing quantity", value: String(previewData.totals.closingQty ?? 0) },
@@ -3399,6 +3438,85 @@ function ReportsSheet({ token, visible, calendar, language, devanagariDigits, pa
       return false;
     } finally {
       if (request === previewRequest.current) setPreviewBusy(false);
+    }
+  };
+  const createMobileTdsRemittance = async (row: RecordRow) => {
+    const amount = Number(tdsAmounts[row.id] ?? row.amount);
+    if (!tdsBankAccountId || !Number.isFinite(amount) || amount <= 0) {
+      setPreviewError("Choose a bank account and enter a positive remittance amount.");
+      return;
+    }
+    const reference = tdsReference.trim() || `MOB-TDS-${Date.now()}`;
+    setTdsActionBusy(row.id);
+    setPreviewError("");
+    try {
+      await api("/taxes/withholding/remittances", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({
+        reference, remittanceDate: localIsoDate(), bankAccountId: tdsBankAccountId,
+        allocations: [{ withholdingVoucherLineId: row.id, amount }]
+      }) }, token);
+      setTdsReference("");
+      await showPreview(1, appliedSearch);
+    } catch (failure) {
+      setPreviewError(`TDS remittance failed: ${apiMessage(failure)}`);
+    } finally {
+      setTdsActionBusy("");
+    }
+  };
+  const loadMobileTdsRules = async () => {
+    setTdsActionBusy("rules");
+    try {
+      const result = await api<RecordRow[]>("/taxes/withholding-rules", {}, token);
+      setTdsRules(Array.isArray(result) ? result : []);
+      setTdsRulesOpen(true);
+    } catch (failure) {
+      setPreviewError(`Could not load TDS rules: ${apiMessage(failure)}`);
+    } finally {
+      setTdsActionBusy("");
+    }
+  };
+  const loadMobileTdsRemittances = async () => {
+    setTdsActionBusy("history");
+    try {
+      const result = await api<RecordRow[]>("/taxes/withholding/remittances", {}, token);
+      setTdsRemittances(Array.isArray(result) ? result : []);
+      setTdsHistoryOpen(true);
+    } catch (failure) {
+      setPreviewError(`Could not load remittance history: ${apiMessage(failure)}`);
+    } finally {
+      setTdsActionBusy("");
+    }
+  };
+  const reverseMobileTdsRemittance = async (id: string) => {
+    setTdsActionBusy(id);
+    try {
+      await api(`/taxes/withholding/remittances/${id}/reverse`, { method: "POST" }, token);
+      await loadMobileTdsRemittances();
+    } catch (failure) {
+      setPreviewError(`Could not reverse TDS remittance: ${apiMessage(failure)}`);
+    } finally {
+      setTdsActionBusy("");
+    }
+  };
+  const createMobileTdsRule = async () => {
+    const rate = Number(tdsRuleRate);
+    const threshold = Number(tdsRuleThreshold);
+    if (!tdsRuleCode.trim() || !tdsRuleName.trim() || !Number.isFinite(rate) || rate <= 0 || !Number.isFinite(threshold) || threshold < 0 || !tdsRuleAccountId || !tdsRuleDirection || !tdsRuleAppliesTo || !tdsRuleCalculationBase) {
+      setPreviewError("Enter the rule details, applicability, calculation basis, direction and mapped account.");
+      return;
+    }
+    setTdsActionBusy("save-rule");
+    try {
+      await api("/taxes/withholding-rules", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({
+        code: tdsRuleCode, name: tdsRuleName, appliesTo: tdsRuleAppliesTo, direction: tdsRuleDirection, calculationBase: tdsRuleCalculationBase,
+        triggerEvent: "payment", legalReference: tdsRuleLegalReference.trim() || null, applicableCategories: [], rate, threshold, effectiveFrom: tdsRuleEffectiveFrom,
+        ...(tdsRuleDirection === "withheld_by_company" ? { payableAccountId: tdsRuleAccountId } : { receivableAccountId: tdsRuleAccountId })
+      }) }, token);
+      setTdsRuleCode(""); setTdsRuleName(""); setTdsRuleRate(""); setTdsRuleThreshold("0"); setTdsRuleAccountId(""); setTdsRuleLegalReference("");
+      await loadMobileTdsRules();
+    } catch (failure) {
+      setPreviewError(`Could not save TDS rule: ${apiMessage(failure)}`);
+    } finally {
+      setTdsActionBusy("");
     }
   };
   const livePreview = useRef(showPreview);
@@ -3555,6 +3673,68 @@ function ReportsSheet({ token, visible, calendar, language, devanagariDigits, pa
             {summaryCards.map((card) => <View key={card.label} style={[s.totalPreview, { width: "48%", minHeight: 66, marginTop: 0, paddingVertical: 9 }]}>
               <Text style={s.totalLabel}>{card.label.toLocaleUpperCase()}</Text><Text style={[s.totalAmount, { fontSize: 15 }]}>{card.value}</Text>
             </View>)}
+          </View>}
+          {report === "tds-reconciliation" && <View style={{ marginBottom: 12, padding: 12, borderRadius: 12, backgroundColor: C.pale, gap: 8 }}>
+            <Text style={s.itemChoiceName}>TDS to GL reconciliation</Text>
+            <Text style={s.activitySubtitle}>{previewData.reconciled ? "Mapped TDS accounts reconcile for this period." : "Differences are listed by mapped account below."}</Text>
+            {(previewData.rows || []).map((row: RecordRow) => <View key={row.account.id} style={s.documentLine}>
+              <View style={s.documentLineCopy}><Text style={s.itemChoiceName}>{row.account.code} · {row.account.name}</Text><Text style={s.activitySubtitle}>Register {reportAmount(row.registerMovement, currencyCode)} · Ledger {reportAmount(row.ledgerMovement, currencyCode)}</Text></View>
+              <Text style={s.activityValue}>{reportAmount(row.difference, currencyCode)}</Text>
+            </View>)}
+          </View>}
+          {report === "tds-register" && <View style={{ marginBottom: 12, padding: 12, borderRadius: 12, backgroundColor: C.pale, gap: 8 }}>
+            <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
+              <View style={s.documentLineCopy}><Text style={s.itemChoiceName}>TDS configuration</Text><Text style={s.activitySubtitle}>Rates and account mappings entered by your company</Text></View>
+              <Pressable onPress={() => void loadMobileTdsRules()} disabled={!online || tdsActionBusy === "rules"} style={s.secondaryButtonSmall}>
+                {tdsActionBusy === "rules" ? <ActivityIndicator size="small" color={C.blue} /> : <Text style={s.secondaryActionText}>{tdsRulesOpen ? "Reload" : "Open"}</Text>}
+              </Pressable>
+            </View>
+            {tdsRulesOpen && <>
+              {tdsRules.map((rule) => <View key={rule.id} style={s.documentLine}><View style={s.documentLineCopy}><Text style={s.itemChoiceName}>{rule.code} · {rule.name}</Text><Text style={s.activitySubtitle}>{rule.direction === "withheld_by_company" ? "Payable" : "Receivable"} · {rule.rate}% · {rule.isActive ? "Active" : "Disabled"}</Text></View></View>)}
+              <Text style={s.formSection}>ADD RULE</Text>
+              <TextInput value={tdsRuleCode} onChangeText={setTdsRuleCode} placeholder="Rule code" placeholderTextColor={C.muted} style={s.searchInput} />
+              <TextInput value={tdsRuleName} onChangeText={setTdsRuleName} placeholder="Rule name" placeholderTextColor={C.muted} style={s.searchInput} />
+              <View style={{ flexDirection: "row", gap: 8 }}>
+                <TextInput keyboardType="decimal-pad" value={tdsRuleRate} onChangeText={setTdsRuleRate} placeholder="Rate %" placeholderTextColor={C.muted} style={[s.searchInput, { flex: 1 }]} />
+                <TextInput keyboardType="decimal-pad" value={tdsRuleThreshold} onChangeText={setTdsRuleThreshold} placeholder="Threshold" placeholderTextColor={C.muted} style={[s.searchInput, { flex: 1 }]} />
+              </View>
+              <Text style={s.fieldLabel}>APPLIES TO</Text>
+              <View style={s.choiceRail}>{(["payment", "receipt", "both"] as const).map((appliesTo) => <Pressable key={appliesTo} onPress={() => setTdsRuleAppliesTo(appliesTo)} style={[s.choiceChip, tdsRuleAppliesTo === appliesTo && s.choiceChipActive]}><Text style={[s.choiceText, tdsRuleAppliesTo === appliesTo && s.choiceTextActive]}>{appliesTo === "both" ? "Both" : appliesTo}</Text></Pressable>)}</View>
+              <Text style={s.fieldLabel}>CALCULATION BASIS</Text>
+              <View style={s.choiceRail}>{(["net_before_vat", "gross"] as const).map((base) => <Pressable key={base} onPress={() => setTdsRuleCalculationBase(base)} style={[s.choiceChip, tdsRuleCalculationBase === base && s.choiceChipActive]}><Text style={[s.choiceText, tdsRuleCalculationBase === base && s.choiceTextActive]}>{base === "gross" ? "Gross" : "Net before VAT"}</Text></Pressable>)}</View>
+              <View style={s.choiceRail}>{(["withheld_by_company", "withheld_from_company"] as const).map((direction) => <Pressable key={direction} onPress={() => { setTdsRuleDirection(direction); setTdsRuleAccountId(""); }} style={[s.choiceChip, tdsRuleDirection === direction && s.choiceChipActive]}><Text style={[s.choiceText, tdsRuleDirection === direction && s.choiceTextActive]}>{direction === "withheld_by_company" ? "TDS payable" : "TDS receivable"}</Text></Pressable>)}</View>
+              <Text style={s.fieldLabel}>{tdsRuleDirection === "withheld_by_company" ? "PAYABLE LIABILITY ACCOUNT" : "RECEIVABLE ASSET ACCOUNT"}</Text>
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.choiceRail}>{accounts.filter((account) => account.type === (tdsRuleDirection === "withheld_by_company" ? "liability" : "asset") && account.isActive !== false && account.isPostable !== false).map((account) => <Pressable key={account.id} onPress={() => setTdsRuleAccountId(account.id)} style={[s.choiceChip, tdsRuleAccountId === account.id && s.choiceChipActive]}><Text style={[s.choiceText, tdsRuleAccountId === account.id && s.choiceChipActive && s.choiceTextActive]}>{account.code} · {account.name}</Text></Pressable>)}</ScrollView>
+              <TextInput value={tdsRuleLegalReference} onChangeText={setTdsRuleLegalReference} placeholder="Legal reference (optional)" placeholderTextColor={C.muted} style={s.searchInput} />
+              <CalendarDatePicker value={tdsRuleEffectiveFrom} calendar={calendar} language={language} devanagariDigits={devanagariDigits} palette={palette} label="Effective from" onChange={setTdsRuleEffectiveFrom} />
+              <Text style={s.activitySubtitle}>This mobile form creates a payment-event rule. Credit-event timing remains unavailable until your approved policy is configured.</Text>
+              <Pressable onPress={() => void createMobileTdsRule()} disabled={!online || tdsActionBusy === "save-rule"} style={[s.primaryWide, (!online || tdsActionBusy === "save-rule") && { opacity: 0.5 }]}>{tdsActionBusy === "save-rule" ? <ActivityIndicator color={C.white} /> : <Text style={s.primaryWideText}>Save TDS rule</Text>}</Pressable>
+            </>}
+          </View>}
+          {report === "tds-register" && <View style={{ marginBottom: 12, padding: 12, borderRadius: 12, backgroundColor: C.pale, gap: 8 }}>
+            <Text style={s.itemChoiceName}>TDS remittance</Text>
+            <Text style={s.activitySubtitle}>Pay outstanding company-withheld TDS from a registered bank account. Partial amounts are allowed.</Text>
+            <Pressable onPress={() => void loadMobileTdsRemittances()} disabled={!online || tdsActionBusy === "history"} style={s.secondaryAction}>
+              {tdsActionBusy === "history" ? <ActivityIndicator size="small" color={C.blue} /> : <Ionicons name="time-outline" size={16} color={C.blue} />}<Text style={s.secondaryActionText}>{tdsHistoryOpen ? "Refresh remittance history" : "View remittance history"}</Text>
+            </Pressable>
+            {tdsHistoryOpen && tdsRemittances.map((entry) => <View key={entry.id} style={s.documentLine}>
+              <View style={s.documentLineCopy}><Text style={s.itemChoiceName}>{entry.reference} · {reportAmount(entry.amount, currencyCode)}</Text><Text style={s.activitySubtitle}>{String(entry.remittanceDateBs || entry.remittanceDate || "").slice(0, 10)} · {entry.status}</Text></View>
+              {entry.status === "posted" && <Pressable onPress={() => void reverseMobileTdsRemittance(entry.id)} disabled={!online || Boolean(tdsActionBusy)} style={s.secondaryButtonSmall}>{tdsActionBusy === entry.id ? <ActivityIndicator size="small" color={C.red} /> : <Text style={[s.secondaryActionText, { color: C.red }]}>Reverse</Text>}</Pressable>}
+            </View>)}
+            <View style={s.choiceRail}>{accounts.filter((account) => account.controlPurpose === "bank" && account.isActive !== false && account.isPostable !== false).map((account) =>
+              <Pressable key={account.id} onPress={() => setTdsBankAccountId(account.id)} style={[s.choiceChip, tdsBankAccountId === account.id && s.choiceChipActive]}>
+                <Text style={[s.choiceText, tdsBankAccountId === account.id && s.choiceTextActive]}>{account.code ? `${account.code} · ` : ""}{account.name}</Text>
+              </Pressable>)}
+            </View>
+            <TextInput value={tdsReference} onChangeText={setTdsReference} placeholder="Bank or remittance reference (optional)" placeholderTextColor={C.muted} style={s.searchInput} />
+            {(previewData.rows || []).filter((row: RecordRow) => row.direction === "withheld_by_company" && row.voucherType === "payment" && Number(row.outstandingAmount) > 0).map((row: RecordRow) => <View key={row.id} style={[s.documentLine, { alignItems: "center" }]}>
+              <View style={s.documentLineCopy}><Text style={s.itemChoiceName}>{row.voucherNumber} · {row.party?.name || "Supplier"}</Text><Text style={s.activitySubtitle}>Outstanding {reportAmount(row.outstandingAmount, currencyCode)}</Text></View>
+              <TextInput keyboardType="decimal-pad" accessibilityLabel={`Remittance amount for ${row.voucherNumber}`} value={tdsAmounts[row.id] ?? String(row.outstandingAmount)} onChangeText={(value) => setTdsAmounts((current) => ({ ...current, [row.id]: value }))} style={[s.searchInput, { width: 88, minHeight: 40, paddingHorizontal: 8 }]} />
+              <Pressable accessibilityRole="button" onPress={() => void createMobileTdsRemittance(row)} disabled={!online || !tdsBankAccountId || Boolean(tdsActionBusy)} style={[s.secondaryButtonSmall, { minHeight: 40 }, (!online || !tdsBankAccountId || Boolean(tdsActionBusy)) && { opacity: 0.5 }]}>
+                {tdsActionBusy === row.id ? <ActivityIndicator size="small" color={C.blue} /> : <Text style={s.secondaryActionText}>Pay</Text>}
+              </Pressable>
+            </View>)}
+            {!accounts.some((account) => account.controlPurpose === "bank" && account.isActive !== false && account.isPostable !== false) && <Text style={s.activitySubtitle}>No active bank ledger is available. Configure a bank account first.</Text>}
           </View>}
           <Text style={s.formSection}>REPORT PREVIEW · {serverSearch ? previewData.pagination?.total ?? 0 : filteredPreviewRows.length} ROWS</Text>
           <View style={{ flexDirection: "row", gap: 8 }}>
@@ -5482,6 +5662,8 @@ function reportTitle(report: ReportKind) {
   if (report === "stock-valuation") return "Inventory valuation";
   if (report === "vat") return "VAT register";
   if (report === "vat-summary") return "VAT summary";
+  if (report === "tds-register") return "TDS register";
+  if (report === "tds-reconciliation") return "TDS reconciliation";
   if (report === "ledger") return "Ledger";
   return "Report";
 }

@@ -148,3 +148,13 @@
 - Added desktop browser contract coverage for quotation, sales-order and purchase-order create keys, including missing-key 400, uncertain-outcome stable-key retry, changed-payload 409 and new-operation key rotation.
 - Live accounting acceptance, actual mobile runtime and emulator journeys remain separate and unreported until executed.
 - Desktop idempotency acceptance commit: `c1845c44`.
+
+## 2026-12-23 — VAT/TDS continuation handoff
+
+Current checkout is `C:\Lekhaly` on `main`, starting at `0fa6c460`. VAT treatment options, sales export evidence, historical tax snapshots, TDS rule legal/category metadata, and mobile TDS register preview are in progress. Full remittance and certificate workflows, register-to-GL reconciliation, mobile TDS configuration/settlement, final build verification, and disposable-database migration acceptance remain unverified.
+
+Verification update: API/web/desktop/mobile TypeScript checks, Prisma validate/generate, focused tax tests (9/9), and API/web/desktop production builds passed. Migration application, remittance/certificate workflows, and tax-to-GL reconciliation remain unverified/open.
+
+## 2026-12-24 â€” VAT/TDS frontend continuation
+
+Mobile TDS report UI now includes configuration rule listing/creation using explicit user-entered values, partial remittance from eligible posted withholding entries, remittance history/reversal, and TDS-to-GL reconciliation. Rule form uses payment-event timing only; no rates/legal standards are prefilled. Web, desktop, and mobile TypeScript checks pass, the mobile 29-report contract check passes, and web/desktop production builds pass. No browser/native-device tests or database-backed accounting workflows were run. TDS certificate client UI remains open; API support is tracked in CODEX_STATE.

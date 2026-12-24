@@ -18,6 +18,7 @@ import { createItem, listItems } from "@/lib/api/items";
 import { assembleItem, disassembleItem } from "@/lib/api/items";
 import { createItemGroup, listItemGroups } from "@/lib/api/item-groups";
 import { createUnit, listUnits } from "@/lib/api/units";
+import { listTaxes } from "@/lib/api/taxes";
 import {
   adjustInventoryStock,
   getInventoryAlerts,
@@ -162,6 +163,7 @@ const IMPORT_FIELDS: Array<{ key: ImportFieldKey; label: string; required?: bool
   { key: "unit", label: "Unit" },
   { key: "group", label: "Group" },
   { key: "type", label: "Type (goods/services)" },
+  { key: "taxCodes", label: "Tax Codes (comma-separated names)" },
   { key: "salesPrice", label: "Sales Price" },
   { key: "purchasePrice", label: "Purchase Price" },
   { key: "reorderLevel", label: "Reorder Level" },
@@ -179,6 +181,7 @@ type ImportFieldKey =
   | "unit"
   | "group"
   | "type"
+  | "taxCodes"
   | "salesPrice"
   | "purchasePrice"
   | "reorderLevel"
@@ -1450,6 +1453,7 @@ export default function ItemsPage() {
       unit: idx(["unit"]),
       group: idx(["group", "groupname", "itemgroup"]),
       type: idx(["type"]),
+      taxCodes: idx(["taxcodes", "taxcode", "tax"]),
       salesPrice: idx(["salesprice", "saleprice"]),
       purchasePrice: idx(["purchaseprice", "buyprice"]),
       reorderLevel: idx(["reorderlevel", "reorder"]),
@@ -1555,11 +1559,17 @@ export default function ItemsPage() {
         return out;
       };
 
-      const [existingItems, existingGroups, existingUnits] = await Promise.all([
+      const [existingItems, existingGroups, existingUnits, configuredTaxes] = await Promise.all([
         fetchAllItems(),
         listItemGroups({ take: 1000 }),
         listUnits({ take: 1000 }),
+        listTaxes({ isActive: true }),
       ]);
+      const taxCodes = Array.isArray(configuredTaxes) ? configuredTaxes : [];
+      const taxCodeMap = new Map<string, string>();
+      for (const taxCode of taxCodes) {
+        taxCodeMap.set(String(taxCode.name).trim().toLowerCase(), taxCode.id);
+      }
       const existingSkuMap = new Map(
         (Array.isArray(existingItems) ? existingItems : [])
           .map((i) => [String(i.sku || "").trim().toLowerCase(), i] as const)
@@ -1635,6 +1645,13 @@ export default function ItemsPage() {
         }
 
         try {
+          const rawTaxCodes = fieldMapping.taxCodes !== undefined && fieldMapping.taxCodes >= 0
+            ? (row[fieldMapping.taxCodes] || "").trim()
+            : "";
+          const taxCodeNames = rawTaxCodes ? rawTaxCodes.split(/[,;|]/).map((value) => value.trim()).filter(Boolean) : [];
+          const taxCodeIds = taxCodeNames.map((taxName) => taxCodeMap.get(taxName.toLowerCase()));
+          const unknownTaxCode = taxCodeNames.find((taxName) => !taxCodeMap.has(taxName.toLowerCase()));
+          if (unknownTaxCode) throw new Error(`Unknown or inactive tax code '${unknownTaxCode}'. Use an active tax code name from Configuration.`);
           let groupId: string | undefined;
           if (fieldMapping.group !== undefined && fieldMapping.group >= 0) {
             const groupName = (row[fieldMapping.group] || "").trim();
@@ -1662,6 +1679,7 @@ export default function ItemsPage() {
             unit: unit || undefined,
             groupId,
             type: fieldMapping.type !== undefined && fieldMapping.type >= 0 && (row[fieldMapping.type] || "").trim().toLowerCase() === "services" ? "services" : "goods",
+            taxCodeIds: taxCodeIds as string[],
             salesPrice: fieldMapping.salesPrice !== undefined && fieldMapping.salesPrice >= 0 ? toNum((row[fieldMapping.salesPrice] || "").trim()) : undefined,
             purchasePrice: fieldMapping.purchasePrice !== undefined && fieldMapping.purchasePrice >= 0 ? toNum((row[fieldMapping.purchasePrice] || "").trim()) : undefined,
             reorderLevel: fieldMapping.reorderLevel !== undefined && fieldMapping.reorderLevel >= 0 ? toNum((row[fieldMapping.reorderLevel] || "").trim()) : undefined,
@@ -1732,6 +1750,7 @@ export default function ItemsPage() {
       "HS Code",
       "Unit",
       "Type",
+      "Tax Codes",
       "Sales Price",
       "Purchase Price",
       "Reorder Level",
@@ -1740,8 +1759,8 @@ export default function ItemsPage() {
       "Opening Price"
     ];
     const sampleRows = [
-      ["Premium Rice 25kg", "RICE-25", "100630", "Bag", "goods", "2300", "2100", "15", "10", "120", "2050"],
-      ["Consulting Service", "SERV-CONSULT", "", "Hour", "services", "1500", "0", "0", "0", "0", "0"]
+      ["Premium Rice 25kg", "RICE-25", "100630", "Bag", "goods", "VAT 13%", "2300", "2100", "15", "10", "120", "2050"],
+      ["Consulting Service", "SERV-CONSULT", "", "Hour", "services", "", "1500", "0", "0", "0", "0", "0"]
     ];
     const csv = [header, ...sampleRows].map((row) => row.map(csvEscape).join(",")).join("\n");
     const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });

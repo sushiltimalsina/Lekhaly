@@ -165,6 +165,8 @@ export const StockAgingQuerySchema = z.object({
 });
 
 export const StockValuationQuerySchema = z.object({
+  asOf: z.coerce.date().optional(),
+  asOfBs: z.string().trim().max(20).optional(),
   itemId: z.string().uuid().optional(),
   warehouseId: z.string().uuid().optional(),
   binId: z.string().uuid().optional(),

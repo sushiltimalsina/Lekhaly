@@ -611,6 +611,8 @@ function SalesDocumentContent({ mode }: { mode: DocumentMode }) {
 
     paymentMethod: "" as any,
     paymentMethodId: "",
+    supplyType: "domestic" as "domestic" | "export",
+    supplyEvidenceReference: "",
     salesType: "vat_13" as any,
     saleTypeId: "",
     memo: "",
@@ -945,6 +947,8 @@ function SalesDocumentContent({ mode }: { mode: DocumentMode }) {
               invoiceNoDisplay: inv.invoiceNo || "System generated",
               invoiceNo: inv.invoiceNo || "",
               referenceNo: inv.referenceNo || "",
+              supplyType: inv.supplyType === "export" ? "export" : "domestic",
+              supplyEvidenceReference: inv.supplyEvidenceReference || "",
               stockDispatchId: inv.stockDispatchId || "",
               memo: inv.memo || "",
               notes: inv.additionalNote || "",
@@ -1237,6 +1241,8 @@ function SalesDocumentContent({ mode }: { mode: DocumentMode }) {
       ...(form.receivableAccountId ? { receivableAccountId: form.receivableAccountId } : {}),
       paymentMethodId: form.paymentMethodId || undefined,
       saleTypeId: form.saleTypeId || undefined,
+      supplyType: form.supplyType,
+      supplyEvidenceReference: form.supplyType === "export" ? form.supplyEvidenceReference.trim() : undefined,
       salesType: form.salesType,
       memo: form.memo || undefined,
       additionalNote: form.notes || undefined,
@@ -1720,6 +1726,14 @@ function SalesDocumentContent({ mode }: { mode: DocumentMode }) {
                     )}
                   </div>
                 </div>
+                {!quotationMode && !orderMode ? <div className="mt-4 space-y-3">
+                  <label className="block space-y-1 text-xs text-muted-foreground">Supply type
+                    <select value={form.supplyType} disabled={!isEditMode} onChange={(event) => setForm((current) => ({ ...current, supplyType: event.target.value as "domestic" | "export", supplyEvidenceReference: event.target.value === "export" ? current.supplyEvidenceReference : "" }))} className="h-11 w-full rounded-2xl border border-slate-200 bg-white px-3 text-sm text-foreground dark:border-zinc-700 dark:bg-zinc-900">
+                      <option value="domestic">Domestic supply</option><option value="export">Export supply</option>
+                    </select>
+                  </label>
+                  {form.supplyType === "export" ? <label className="block space-y-1 text-xs text-muted-foreground">Export evidence reference <Input required value={form.supplyEvidenceReference} disabled={!isEditMode} onChange={(event) => setForm((current) => ({ ...current, supplyEvidenceReference: event.target.value }))} placeholder="Customs/export document reference" /></label> : null}
+                </div> : null}
               </div>
             </div>
 

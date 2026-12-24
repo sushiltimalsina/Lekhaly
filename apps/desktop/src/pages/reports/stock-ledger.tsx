@@ -3,15 +3,17 @@
 import * as React from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import PageHeader from "@/components/app/page-header";
-import ReportFilterBar, { type ReportFilterField } from "@/components/app/report-filter-bar";
+import AdvancedFilterBar, { type FilterValueState } from "@/components/app/advanced-filter-bar";
 import DataTable, { Column } from "@/components/app/data-table";
 import { MoneyText } from "@/components/app/money";
 import { getInventorySettings, getItemStockLedger, getStockReport, StockReportRow, type InventorySettings, type StockLedgerEntry } from "@/lib/api/inventory";
 import { inventoryFeatures } from "@/lib/inventory-features";
-import { Button, Card, CardContent, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@lekhaly/ui";
-import { RefreshCw, Package, ArrowUp, ArrowDown, FileDown, ExternalLink, FileSpreadsheet, FileText } from "lucide-react";
+import { Button, Card, CardContent, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, ReportsBackButton } from "@lekhaly/ui";
+import { RefreshCw, BookCheck, Package, ArrowUp, ArrowDown, FileDown, ExternalLink, FileSpreadsheet, FileText, Printer, Download, ChevronDown } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { getDateRange, type DateRangeKey } from "@/lib/dates/ranges";
+import { getDateRange } from "@/lib/dates/ranges";
+import { adToBs } from "@/lib/dates/convert";
+import { useDateFormat } from "@/lib/date-format";
 
 function PolicyBadge({ enabled, label, offLabel = "Not required" }: { enabled: boolean; label: string; offLabel?: string }) {
     return (
@@ -57,6 +59,12 @@ function safeFileName(value: string) {
 function csvEscape(value: unknown) {
     const text = String(value ?? "");
     return /[",\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+}
+
+function formatStockDate(date: Date, dateFormat: string) {
+    return dateFormat === "bs"
+        ? adToBs(`${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`).replace(/-/g, "/")
+        : date.toLocaleDateString("en-GB", { day: "2-digit", month: "long", year: "numeric" });
 }
 
 async function saveBlob(blob: Blob, fileName: string) {
@@ -114,9 +122,9 @@ async function saveBlob(blob: Blob, fileName: string) {
 export default function StockLedgerPage() {
     const navigate = useNavigate();
     const [searchParams] = useSearchParams();
+    const { dateFormat } = useDateFormat();
     const selectedItemId = searchParams.get("itemId");
     const initialRange = getDateRange("this_year");
-    const [dateRange, setDateRange] = React.useState<DateRangeKey>("this_year");
     const [from, setFrom] = React.useState<Date | null>(initialRange.from);
     const [to, setTo] = React.useState<Date | null>(initialRange.to);
     const [loading, setLoading] = React.useState(false);
@@ -215,12 +223,10 @@ export default function StockLedgerPage() {
         }
         return [{ value: "all", label: "All Locations" }, ...Array.from(values, ([value, label]) => ({ value, label }))];
     }, [features.bins, itemLedger]);
-    const stockLedgerFilterFields: ReportFilterField[] = selectedItemId ? [
+    const stockLedgerFilterFields = selectedItemId ? [
         {
             key: "movement",
             label: "Movement",
-            value: movementFilter,
-            onChange: (value) => setMovementFilter(value as "all" | "inward" | "outward"),
             options: [
                 { value: "all", label: "All Movements" },
                 { value: "inward", label: "Debit / Inward" },
@@ -230,15 +236,11 @@ export default function StockLedgerPage() {
         {
             key: "source",
             label: "Source",
-            value: sourceFilter,
-            onChange: setSourceFilter,
             options: sourceOptions
         },
         {
             key: "location",
             label: features.bins ? "Warehouse / Bin" : "Warehouse",
-            value: locationFilter,
-            onChange: setLocationFilter,
             hidden: !features.warehouses,
             options: locationOptions
         }
@@ -265,9 +267,11 @@ export default function StockLedgerPage() {
         });
     }, [features.bins, itemLedger, locationFilter, movementFilter, searchQuery, sourceFilter]);
     const buildExportRows = () => {
+        const period = from && to ? `${formatStockDate(from, dateFormat)} to ${formatStockDate(to, dateFormat)}` : from ? `${formatStockDate(from, dateFormat)} onward` : to ? `up to ${formatStockDate(to, dateFormat)}` : "All dates";
         if (selectedItemId && itemLedger) {
-            const title = `${itemLedger.item?.name || "Selected Stock"} Stock Ledger`;
+            const title = `${itemLedger.item?.name || "Selected Stock"} Stock Ledger · ${period}`;
             const summaryRows = [
+                ["Period", period],
                 ["Item", itemLedger.item?.name || ""],
                 ["SKU", itemLedger.item?.sku || ""],
                 ["Unit", itemLedger.item?.unit || ""],
@@ -279,7 +283,7 @@ export default function StockLedgerPage() {
             ];
             const header = ["Date", "Source", "Location", "Debit Qty", "Debit Amount", "Credit Qty", "Credit Amount", "Closing Qty", "Closing Amount", "Tracking"];
             const rows = filteredItemLedgerEntries.map((entry) => [
-                new Date(entry.date).toLocaleDateString(),
+                formatStockDate(new Date(entry.date), dateFormat),
                 entry.voucherNumber || formatSourceType(entry.voucherType) || "Opening / manual",
                 [entry.warehouseName, features.bins ? entry.binName : null].filter(Boolean).join(" / "),
                 entry.qtyIn || "",
@@ -288,13 +292,13 @@ export default function StockLedgerPage() {
                 entry.creditAmt ?? 0,
                 entry.runningQty ?? 0,
                 entry.runningAmt ?? 0,
-                [entry.batchNo && `Batch ${entry.batchNo}`, entry.lotNo && `Lot ${entry.lotNo}`, entry.expiryDate && `Exp ${new Date(entry.expiryDate).toLocaleDateString()}`].filter(Boolean).join(" / "),
+                [entry.batchNo && `Batch ${entry.batchNo}`, entry.lotNo && `Lot ${entry.lotNo}`, entry.expiryDate && `Exp ${formatStockDate(new Date(entry.expiryDate), dateFormat)}`].filter(Boolean).join(" / "),
             ]);
             return { title, fileBase: safeFileName(itemLedger.item?.name || "stock_ledger"), summaryRows, header, rows };
         }
 
-        const title = "Stock Ledger";
-        const summaryRows = [["Total Inventory Value", totalValue]];
+        const title = `Stock Ledger · ${period}`;
+        const summaryRows = [["Period", period], ["Total Inventory Value", totalValue]];
         const header = ["Item", "SKU", "Unit", "Opening", "Inward", "Outward", "Closing Qty", "Value"];
         const exportRows = rows.map((row) => [
             row.name,
@@ -346,8 +350,15 @@ export default function StockLedgerPage() {
             window.alert(error?.message ? `Export failed: ${error.message}` : "Export failed. Please try again.");
         }
     };
+    const selectedPeriod = from && to
+        ? `${formatStockDate(from, dateFormat)} to ${formatStockDate(to, dateFormat)}`
+        : from ? `${formatStockDate(from, dateFormat)} onward` : to ? `up to ${formatStockDate(to, dateFormat)}` : "All dates";
+    const filterSelection = (state: FilterValueState, key: string) => {
+        const value = state.filters[key];
+        return Array.isArray(value) ? value[0] ?? "" : value ?? "";
+    };
     const itemLedgerColumns: Column<StockLedgerEntry>[] = [
-        { key: "date", header: "Date", width: 130, cell: (r) => <div className="text-xs font-medium">{new Date(r.date).toLocaleDateString()}</div> },
+        { key: "date", header: "Date", width: 130, cell: (r) => <div className="text-xs font-medium">{formatStockDate(new Date(r.date), dateFormat)}</div> },
         {
             key: "voucher",
             header: "Source",
@@ -395,7 +406,7 @@ export default function StockLedgerPage() {
             cell: (r: StockLedgerEntry) => <span className="text-xs text-muted-foreground">{[
                 features.batch && selectedItem?.tracksBatch && r.batchNo && `Batch ${r.batchNo}`,
                 features.lot && selectedItem?.tracksLot && r.lotNo && `Lot ${r.lotNo}`,
-                features.expiry && selectedItem?.tracksExpiry && r.expiryDate && `Exp ${new Date(r.expiryDate).toLocaleDateString()}`
+                features.expiry && selectedItem?.tracksExpiry && r.expiryDate && `Exp ${formatStockDate(new Date(r.expiryDate), dateFormat)}`
             ].filter(Boolean).join(" / ") || "-"}</span>
         } as Column<StockLedgerEntry>] : []),
     ];
@@ -486,19 +497,20 @@ export default function StockLedgerPage() {
 
     return (
         <div className="space-y-6 pb-20 text-foreground">
+            <ReportsBackButton onBack={() => navigate(-1)} onDestination={() => navigate("/dashboard")} destinationLabel="Go to Dashboard" reportCategory="Inventory" />
             <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between print:hidden">
                 <PageHeader
                     title="Stock Ledger"
                     description="Real-time movement and valuation of inventory items."
-                    showBack={Boolean(selectedItemId)}
-                    backHref="/reports/stock-ledger"
-                    backLabel="Back to all stocks"
+                    icon={BookCheck}
+                    iconContainerClassName="bg-blue-600 shadow-lg shadow-blue-500/20"
                 />
                 <div className="flex items-center gap-2">
+                    <Button variant="outline" size="sm" onClick={() => window.print()} className="rounded-xl h-10"><Printer className="mr-2 h-4 w-4" /> Print</Button>
                     <Button variant="outline" size="sm" onClick={run} disabled={loading} className="rounded-xl h-10"><RefreshCw className={cn("mr-2 h-4 w-4", loading && "animate-spin")} /> Refresh</Button>
                     <DropdownMenu>
                         <DropdownMenuTrigger asChild>
-                            <Button size="sm" className="rounded-xl h-10 shadow-lg shadow-emerald-500/10 bg-emerald-600 hover:bg-emerald-700 text-white border-none"><FileDown className="mr-2 h-4 w-4" /> Export Report</Button>
+                            <Button size="sm" className="rounded-xl h-10"><Download className="mr-2 h-4 w-4" /> Export <ChevronDown className="ml-2 h-4 w-4" /></Button>
                         </DropdownMenuTrigger>
                         <DropdownMenuContent align="end" className="min-w-[180px] rounded-2xl p-2">
                             <DropdownMenuItem onClick={() => void runExport("pdf")} className="rounded-xl cursor-pointer"><FileText className="mr-2 h-4 w-4" /> PDF</DropdownMenuItem>
@@ -517,19 +529,31 @@ export default function StockLedgerPage() {
                 </Card>
             ) : (
                 <>
-            <ReportFilterBar
-                className="print:hidden"
-                searchValue={searchQuery}
-                onSearch={setSearchQuery}
-                searchPlaceholder={selectedItemId ? "Search source, warehouse, batch..." : "Search item or SKU..."}
-                dateRange={dateRange}
-                onDateRangeChange={(range, dates) => {
-                    setDateRange(range);
-                    setFrom(dates.from);
-                    setTo(dates.to);
+            <AdvancedFilterBar
+                config={{
+                    search: { enabled: true, placeholder: selectedItemId ? "Search source, warehouse, batch..." : "Search item or SKU..." },
+                    dateRange: { enabled: true, defaultRange: "this_year", allowCustom: true, allowComparison: false, rangeLabels: { this_year: "Current Fiscal Year" } },
+                    filters: stockLedgerFilterFields.filter((field) => !field.hidden).map((field) => ({ key: field.key, label: field.label, type: "select" as const, priority: "secondary" as const, options: field.options })),
+                    columns: [],
+                    theme: { accentColor: "blue", density: "comfortable", variant: "flat" },
                 }}
-                fields={stockLedgerFilterFields}
+                className="print:hidden"
+                onChange={(state: FilterValueState) => {
+                    setSearchQuery(state.search ?? "");
+                    setFrom(state.dateRange?.from ?? null);
+                    setTo(state.dateRange?.to ?? null);
+                    if (selectedItemId) {
+                        setMovementFilter((filterSelection(state, "movement") || "all") as "all" | "inward" | "outward");
+                        setSourceFilter(filterSelection(state, "source") || "all");
+                        setLocationFilter(filterSelection(state, "location") || "all");
+                    }
+                }}
             />
+            <div className="rounded-2xl border border-border/60 bg-card px-5 py-5 text-center">
+                <h2 className="text-xl font-semibold">Stock Ledger</h2>
+                <p className="mt-1 text-sm text-muted-foreground">For the period of {selectedPeriod}</p>
+                <p className="mt-1 text-xs text-muted-foreground">{dateFormat === "bs" ? "Dates shown in Bikram Sambat" : "Dates shown in Gregorian calendar"}</p>
+            </div>
 
             {selectedItemId && itemLedger ? (
                 <>

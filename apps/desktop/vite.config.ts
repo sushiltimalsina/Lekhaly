@@ -10,10 +10,16 @@ export default defineConfig({
   plugins: [react()],
 
   resolve: {
+    // Workspace-linked UI packages must share the renderer's React dispatcher.
+    dedupe: ["react", "react-dom"],
     alias: {
       "@": path.resolve(__dirname, "./src"),
       "@lekhaly/core": path.resolve(__dirname, "../../packages/core/src/index.ts"),
     },
+  },
+
+  optimizeDeps: {
+    include: ["react", "react-dom", "react/jsx-runtime", "react/jsx-dev-runtime"],
   },
 
   // Vite options tailored for Tauri development

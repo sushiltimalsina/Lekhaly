@@ -24,6 +24,7 @@ export * from "./components/account-classification-settings";
 export * from "./components/ui/cash-flow-report";
 export * from "./lib/utils";
 export * from "./lib/report-registry";
+export * from "./lib/report-category-themes";
 export * from "./lib/transaction-report-icons";
 export * from "./components/ui/reports-center";
 export * from "./components/ui/cash-flow-report";

@@ -2,7 +2,7 @@ import { Body, Controller, Delete, Get, Headers, Param, Post, Put, Query } from 
 import { CurrentUser, RequirePerm } from "../../common/auth/auth.decorator";
 import { ZodValidationPipe } from "../../common/zod/zod.pipe";
 import type { AuthUser } from "../../common/auth/auth.types";
-import { CreatePartySchema, ListPartyQuerySchema, PartyAgingQuerySchema, PartyOpeningBalanceDetailsSchema, PartyOpeningBalanceSchema, PartyStatementQuerySchema, UpdatePartySchema } from "./dto/party.schemas";
+import { CreatePartySchema, ListPartyQuerySchema, PartyAgingQuerySchema, PartyOpeningBalanceDetailsSchema, PartyOpeningBalanceSchema, UpdatePartySchema } from "./dto/party.schemas";
 import { PartiesService } from "./parties.service";
 
 @Controller("parties")
@@ -72,16 +72,6 @@ export class PartiesController {
   @RequirePerm("masters.read")
   duplicates(@CurrentUser() user: AuthUser, @Param("id") id: string) {
     return this.parties.findDuplicates(user, id);
-  }
-
-  @Get(":id/statement")
-  @RequirePerm("reports.view")
-  statement(
-    @CurrentUser() user: AuthUser,
-    @Param("id") id: string,
-    @Query(new ZodValidationPipe(PartyStatementQuerySchema)) query: any
-  ) {
-    return this.parties.statement(user, id, query);
   }
 
   @Get()

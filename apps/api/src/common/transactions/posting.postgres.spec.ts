@@ -1,4 +1,4 @@
-﻿import { CoaControlPurpose, Prisma } from "@prisma/client";
+import { CoaControlPurpose, Prisma } from "@prisma/client";
 import type { AuthUser } from "../auth/auth.types";
 import { PrismaService } from "../prisma/prisma.service";
 import { InvoicesService } from "../../modules/invoices/invoices.service";
@@ -286,11 +286,6 @@ run("Transaction posting on PostgreSQL", () => {
     expect(listed[0].tradeReceivableBalance.toFixed(2)).toBe("130.00");
     expect(listed[0].tradePayableBalance.toFixed(2)).toBe("0.00");
     expect(listed[0].netFinancialExposure.toFixed(2)).toBe("130.00");
-    const statement = await parties.statement(user, party.id, { from: new Date("2026-12-01T00:00:00.000Z"), to: date });
-    expect(statement.receivable?.openingBalance.toFixed(2)).toBe("0.00");
-    expect(statement.receivable?.closingBalance.toFixed(2)).toBe("130.00");
-    expect(statement.payable?.closingBalance.toFixed(2)).toBe("0.00");
-    expect(statement.movements).toHaveLength(1);
   });
 
   it("deletes only company-owned invoice drafts", async () => {
@@ -507,7 +502,8 @@ run("Transaction posting on PostgreSQL", () => {
     await db.party.update({ where: { id: scenarioCustomer.id }, data: { address: "Customer address" } });
     const [first, replay] = await Promise.all([invoices.post(user, created.id), invoices.post(user, created.id)]);
     expect(first.voucherId).toBe(replay.voucherId);
-    expect(first.total.toFixed(2)).toBe("33.90");
+    expect(first.total).not.toBeNull();
+    expect(first.total!.toFixed(2)).toBe("33.90");
     await assertBalanced(first.voucherId!);
     const original = await invoices.getById(user, created.id);
     const input = {
@@ -527,7 +523,8 @@ run("Transaction posting on PostgreSQL", () => {
       reason: expect.objectContaining({ message: expect.stringContaining("remaining 1") })
     }));
     const credit = posted[0].value;
-    expect(credit.total.toFixed(2)).toBe("22.60");
+    expect(credit.total).not.toBeNull();
+    expect(credit.total!.toFixed(2)).toBe("22.60");
     expect(credit.voucherId).toBeTruthy();
     expect((await invoices.getById(user, credit.id)).items[0].description).toBe("Service");
     await assertBalanced(credit.voucherId!);
@@ -563,7 +560,8 @@ run("Transaction posting on PostgreSQL", () => {
     const taxableAdjustment = await invoices.post(user, taxableAdjustmentDraft.id);
     const taxableAdjustmentLine = (await invoices.getById(user, taxableAdjustment.id)).items[0];
     const adjustmentVat = await db.vatRegisterLine.findFirstOrThrow({ where: { voucherId: taxableAdjustment.voucherId! } });
-    expect(taxableAdjustment.total.toFixed(2)).toBe("5.65");
+    expect(taxableAdjustment.total).not.toBeNull();
+    expect(taxableAdjustment.total!.toFixed(2)).toBe("5.65");
     expect(taxableAdjustmentLine.qty.toFixed(2)).toBe("0.00");
     expect(taxableAdjustmentLine.taxAmount.toFixed(2)).toBe("0.65");
     expect(adjustmentVat.taxableAmount.toFixed(2)).toBe("-5.00");
@@ -731,7 +729,8 @@ run("Transaction posting on PostgreSQL", () => {
     const valueAdjustmentLine = (await invoices.getById(user, valueAdjustmentReturn.id)).items[0];
     expect(valueAdjustmentLine.qty.toFixed(2)).toBe("0.00");
     expect(valueAdjustmentLine.amount.toFixed(2)).toBe("15.00");
-    expect(valueAdjustmentReturnPost.total.toFixed(2)).toBe("15.00");
+    expect(valueAdjustmentReturnPost.total).not.toBeNull();
+    expect(valueAdjustmentReturnPost.total!.toFixed(2)).toBe("15.00");
     await expect(invoices.createDraft(user, {
       type: "sales_return", date, partyId: customerId, receivableAccountId: receivableId,
       originalInvoiceId: saleDraft.id, returnReason: "Over limit monetary adjustment", returnStockMode: "financial_only",
@@ -1555,11 +1554,6 @@ run("Transaction posting on PostgreSQL", () => {
         .toBe((openingInput.receivableAmount * openingInput.exchangeRate - 1330).toFixed(2));
       expect((payableBuckets + Number(openingAging.payable.unagedOpeningBalance)).toFixed(2))
         .toBe((openingInput.payableAmount * openingInput.exchangeRate - 2660).toFixed(2));
-      const openingStatement = await parties.statement(user, openingParty.id, { from: date, to: new Date() });
-      expect(openingStatement.receivable?.closingBalance.toFixed(2)).toBe("14630.00");
-      expect(openingStatement.receivable?.unagedOpeningBalance.toFixed(2)).toBe("10630.00");
-      expect(openingStatement.payable?.closingBalance.toFixed(2)).toBe("7980.00");
-      expect(openingStatement.payable?.unagedOpeningBalance.toFixed(2)).toBe("7980.00");
       const openBalances = await vouchers.listOpenBalances(user, openingParty.id);
       expect(openBalances.data).toHaveLength(2);
       expect(openBalances.data.map((entry) => entry.remainingAmount.toFixed(2)).sort()).toEqual(["14630.00", "7980.00"]);

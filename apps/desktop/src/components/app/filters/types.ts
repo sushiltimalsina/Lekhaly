@@ -30,6 +30,8 @@ export interface FilterOptionDef {
     unit?: string;
     placeholder?: string;
     defaultValue?: any;
+    searchable?: boolean;
+    searchOptions?: (query: string) => Promise<FilterOptionItem[]>;
 }
 
 export interface ColumnOptionDef {
@@ -109,8 +111,11 @@ export interface AdvancedFilterBarProps {
     value?: Partial<FilterValueState>;
     onChange?: (state: FilterValueState) => void;
     actions?: React.ReactNode;
+    inlineActions?: React.ReactNode;
     filterPanelContent?: React.ReactNode;
     filterPanelLabel?: string;
+    filterPanelWidth?: number;
+    columnsInFilterPanel?: boolean;
 
     onSearch?: (value: string) => void;
     onFilterChange?: (filters: any) => void;

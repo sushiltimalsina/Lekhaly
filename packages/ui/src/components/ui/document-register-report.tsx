@@ -1,6 +1,7 @@
 import * as React from "react";
 import type { LucideIcon } from "lucide-react";
 import { ReportPageIcon } from "../report-page-icon";
+import { getReportCategoryTheme } from "../../lib/report-category-themes";
 
 export type ReportMetadata = {
   companyName: string;
@@ -16,6 +17,11 @@ export type SalesRegisterRow = {
   invoiceId: string;
   invoiceNumber: string;
   reversalOfVoucherId: string | null;
+  originalInvoiceNumber?: string | null;
+  originalInvoiceAmount?: string | null;
+  originalInvoiceTaxableAmount?: string | null;
+  originalInvoiceTaxAmount?: string | null;
+  originalInvoiceSundries?: string | null;
   accountingDate: string;
   status: string;
   kind: string;
@@ -138,6 +144,7 @@ type Props<Row extends {
   hideApplyButton?: boolean;
   searchAlignRight?: boolean;
   currencySymbol?: string;
+  amountDisplay?: "brackets" | "drcr";
   metadataLabel?: string;
   reportHeading?: React.ReactNode;
   dataContent?: React.ReactNode;
@@ -169,14 +176,16 @@ type Props<Row extends {
   amountMax?: string;
   onAmountRangeChange?: (min: string, max: string) => void;
   defaultColumnKeys?: string[];
+  visibleColumnKeys?: string[];
+  externalFilterSettings?: boolean;
 };
 
-function formatAmount(value: string, currency: string) {
+function formatAmount(value: string, currency: string, display: "brackets" | "drcr" = "brackets") {
   const match = /^(-?)(\d+)(?:\.(\d+))?$/.exec(value);
   if (!match) return `${currency} ${value}`;
   const [, sign, whole, fraction = ""] = match;
   const amount = `${currency} ${BigInt(whole).toLocaleString("en-IN")}${fraction ? `.${fraction}` : ""}`;
-  return sign ? `(${amount})` : amount;
+  return sign ? (display === "drcr" ? `${currency} ${BigInt(whole).toLocaleString("en-IN")}${fraction ? `.${fraction}` : ""} Cr` : `(${amount})`) : display === "drcr" && Number(value) !== 0 ? `${amount} Dr` : amount;
 }
 
 export function DocumentRegisterReport<Row extends {
@@ -198,6 +207,7 @@ export function DocumentRegisterReport<Row extends {
   hideApplyButton = false,
   searchAlignRight = false,
   currencySymbol,
+  amountDisplay = "brackets",
   metadataLabel,
   reportHeading,
   dataContent,
@@ -229,19 +239,22 @@ export function DocumentRegisterReport<Row extends {
   amountMax = "",
   onAmountRangeChange,
   defaultColumnKeys,
+  visibleColumnKeys,
+  externalFilterSettings = false,
 }: Props<Row>) {
   const [columnSettingsOpen, setColumnSettingsOpen] = React.useState(false);
   const [visibleColumns, setVisibleColumns] = React.useState<string[]>(() => defaultColumnKeys ?? columns.map((column) => column.key));
-  const displayColumns = columns.filter((column) => visibleColumns.includes(column.key));
+  const displayColumns = columns.filter((column) => (visibleColumnKeys ?? visibleColumns).includes(column.key));
+  const reportTheme = getReportCategoryTheme(title);
   return (
     <main className="space-y-6">
       <header className="flex w-full min-w-0 flex-wrap items-start gap-4">
         <div className="min-w-0 flex-1">
           {headerNavigation ? <div className="mb-3">{headerNavigation}</div> : null}
           <div className="flex min-w-0 items-center gap-3">
-            {titleIcon ? <ReportPageIcon icon={titleIcon} size={titleIconSize} /> : null}
+            {titleIcon ? <ReportPageIcon icon={titleIcon} size={titleIconSize} reportTitle={title} /> : null}
             <div>
-              <h1 className="text-2xl font-semibold text-foreground">{title}</h1>
+              <h1 className="text-2xl font-semibold text-foreground" style={reportTheme ? { color: reportTheme.background } : undefined}>{title}</h1>
               <p className="mt-1 text-sm text-muted-foreground">{description}</p>
             </div>
           </div>
@@ -249,7 +262,7 @@ export function DocumentRegisterReport<Row extends {
         {actions ? <div className="ml-auto flex shrink-0 justify-end">{actions}</div> : null}
       </header>
 
-      <form
+      {externalFilterSettings ? <div className="print:hidden">{filterControls}</div> : <form
         className="flex flex-col gap-3 rounded-xl border border-border bg-card p-4 sm:flex-row sm:items-end print:hidden"
         onSubmit={(event) => {
           event.preventDefault();
@@ -265,24 +278,24 @@ export function DocumentRegisterReport<Row extends {
           </label>
         ) : null}
         {filterControls}
-        {onAmountRangeChange ? <div className="flex flex-wrap items-end gap-2 rounded-lg border border-border bg-background/50 p-2">
+        {!externalFilterSettings && onAmountRangeChange ? <div className="flex flex-wrap items-end gap-2 rounded-lg border border-border bg-background/50 p-2">
           <span className="w-full text-xs font-semibold uppercase tracking-wide text-muted-foreground">Amount Range · {metadata?.currency ?? "Currency"}</span>
           <label className="text-xs text-muted-foreground">Minimum<input aria-label="Minimum amount" type="number" min="0" step="0.01" value={amountMin} onChange={(event) => onAmountRangeChange(event.target.value, amountMax)} placeholder="Any" className="mt-1 block w-28 rounded-lg border border-border bg-background px-2 py-2 text-foreground" /></label>
           <label className="text-xs text-muted-foreground">Maximum<input aria-label="Maximum amount" type="number" min="0" step="0.01" value={amountMax} onChange={(event) => onAmountRangeChange(amountMin, event.target.value)} placeholder="Any" className="mt-1 block w-28 rounded-lg border border-border bg-background px-2 py-2 text-foreground" /></label>
         </div> : null}
-        <div className="relative">
+        {!externalFilterSettings && <div className="relative">
           <button type="button" aria-expanded={columnSettingsOpen} onClick={() => setColumnSettingsOpen((open) => !open)} className="rounded-lg border border-border px-3 py-2 text-sm font-medium">Columns &amp; Display</button>
           {columnSettingsOpen ? <div className="absolute right-0 z-30 mt-2 max-h-80 w-72 overflow-y-auto rounded-xl border border-border bg-card p-3 shadow-xl">
             <div className="mb-2 flex items-center justify-between"><strong className="text-sm">Visible Columns</strong><div className="flex gap-3"><button type="button" className="text-xs text-muted-foreground" onClick={() => setVisibleColumns(defaultColumnKeys ?? columns.map((column) => column.key))}>Reset</button><button type="button" className="text-xs text-primary" onClick={() => setVisibleColumns(columns.map((column) => column.key))}>Show all</button></div></div>
             {columns.map((column) => <label key={column.key} className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-2 text-sm hover:bg-muted/50"><input type="checkbox" checked={visibleColumns.includes(column.key)} onChange={(event) => setVisibleColumns((current) => event.target.checked ? [...current, column.key] : current.filter((key) => key !== column.key))} />{column.title}</label>)}
           </div> : null}
-        </div>
+        </div>}
         {!hideApplyButton && <button type="submit" disabled={loading} className="rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground disabled:opacity-60">
           {loading ? "Loading…" : "Apply filters"}
         </button>}
         {printLabel ? <button type="button" disabled={!metadata || loading} onClick={() => window.print()}
           className="rounded-lg border border-border px-4 py-2 text-sm disabled:opacity-60">{printLabel}</button> : null}
-      </form>
+      </form>}
 
       {error ? (
         <section role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-destructive/30 bg-destructive/5 p-4 text-sm text-destructive">
@@ -300,7 +313,7 @@ export function DocumentRegisterReport<Row extends {
                 <div key={`${item.label}-${item.currency}`} className={`rounded-xl border p-4 ${item.tone === "green" ? "border-emerald-500/30 bg-emerald-500/5" : item.tone === "red" ? "border-rose-500/30 bg-rose-500/5" : item.tone === "violet" ? "border-violet-500/30 bg-violet-500/5" : item.tone === "blue" ? "border-blue-500/30 bg-blue-500/5" : "border-border bg-card"}`}>
                   <div className="flex items-center gap-2 text-xs font-medium text-muted-foreground">{item.icon}<span>{item.label}{item.currency ? ` · ${item.currency}` : ""}</span></div>
                   <div className="mt-2 text-lg font-semibold text-foreground">
-                    {item.value === null ? "Unavailable from source data" : item.display === "count" ? Number(item.value).toLocaleString("en-IN") : formatAmount(item.value, currencySymbol ?? item.currency)}
+                    {item.value === null ? "Unavailable from source data" : item.display === "count" ? Number(item.value).toLocaleString("en-IN") : formatAmount(item.value, currencySymbol ?? item.currency, amountDisplay)}
                   </div>
                 </div>
               ))}
@@ -316,8 +329,11 @@ export function DocumentRegisterReport<Row extends {
           ) : null}
 
           <section aria-label={`${title} data`} className="overflow-hidden rounded-xl border border-border bg-card">
-            {!reportHeading ? <div className="border-b border-border p-4 text-sm font-medium">
-              {metadataLabel ?? metadata.companyName} · {metadata.from ? formatDate(metadata.from) : "Open"} – {metadata.to ? formatDate(metadata.to) : "Current"}
+            {!reportHeading ? <div className="border-b border-border px-5 py-5 text-center">
+              <div className="text-base font-semibold">{metadata.companyName}</div>
+              <div className="mt-1 text-lg font-semibold">{title}</div>
+              <div className="mt-1 text-sm text-muted-foreground">For the period of {metadata.from ? formatDate(metadata.from) : "the beginning"} to {metadata.to ? formatDate(metadata.to) : "the current date"}</div>
+              <div className="mt-2 text-xs text-muted-foreground">{metadataLabel ?? `Posted ${title.toLowerCase()} activity · Amounts in ${currencySymbol ?? metadata.currency}`}</div>
             </div> : null}
             {dataContent ?? (rows.length === 0 ? (
               <p className="p-6 text-sm text-muted-foreground">
@@ -374,6 +390,6 @@ export function DocumentRegisterReport<Row extends {
   );
 }
 
-export function formatReportAmount(value: string, currency: string) {
-  return formatAmount(value, currency);
+export function formatReportAmount(value: string, currency: string, display: "brackets" | "drcr" = "brackets") {
+  return formatAmount(value, currency, display);
 }

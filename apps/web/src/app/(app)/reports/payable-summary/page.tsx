@@ -1,184 +1,79 @@
 "use client";
 
 import * as React from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
 import PageHeader from "@/components/app/page-header";
 import AdvancedFilterBar from "@/components/app/advanced-filter-bar";
 import DataTable, { Column } from "@/components/app/data-table";
 import { MoneyText } from "@/components/app/money";
 import { getPartyAging } from "@/lib/api/reports";
-import { Card, CardContent } from "@lekhaly/ui";
-import { Button } from "@lekhaly/ui";
-import { Progress } from "@lekhaly/ui";
-import { ArrowUpRight, Phone, ChevronRight, RefreshCw } from "lucide-react";
-import Link from "next/link";
-import { cn } from "@/lib/utils";
+import { ReportsBackButton, Card, CardContent, Button, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@lekhaly/ui";
+import { CalendarClock, ChevronDown, Download, FileDown, WalletCards, Printer } from "lucide-react";
 
-type PartySummary = {
-    partyId: string;
-    partyName: string;
-    email?: string;
-    phone?: string;
-    supplierAdvanceBalance: number | string;
-    payable: {
-        totals: Record<string, number | string>;
-        grossOutstanding: number | string;
-        overdue: number | string;
-        unagedOpeningBalance: number | string;
-        controlBalance: number | string;
-        unappliedCreditTotal: number | string;
-    };
-};
-type PartyAgingReport = {
-    rows: PartySummary[];
-    payable: Omit<PartySummary["payable"], "totals"> & { totals: Record<string, number | string> };
-    advances: { customer: number | string; supplier: number | string };
-};
+type Aging = { totals: Record<string, number | string>; grossOutstanding: number | string; overdue: number | string; unagedOpeningBalance: number | string };
+type Party = { partyId: string; partyName: string; payable: Aging; supplierAdvanceBalance?: number | string };
+type Report = { rows: Party[]; payable: Aging; advances?: { supplier?: number | string } };
+type DisplayRow = Party & { isTotal?: boolean };
+const n = (v: unknown) => Number(v ?? 0);
+const buckets = [{ key: "current", label: "Current", color: "bg-emerald-500" }, { key: "1_30", label: "1-30 Days", color: "bg-blue-500" }, { key: "31_60", label: "31-60 Days", color: "bg-amber-500" }, { key: "61_90", label: "61-90 Days", color: "bg-orange-500" }, { key: "over_90", label: "90+ Days", color: "bg-rose-500" }] as const;
 
 export default function PayableSummaryPage() {
-    const [loading, setLoading] = React.useState(false);
-    const [rows, setRows] = React.useState<PartySummary[]>([]);
-    const [report, setReport] = React.useState<PartyAgingReport | null>(null);
-    const [error, setError] = React.useState<string | null>(null);
-    const [searchQuery, setSearchQuery] = React.useState("");
-    const [asOf, setAsOf] = React.useState("");
+  const router = useRouter();
+  const [report, setReport] = React.useState<Report | null>(null);
+  const [loading, setLoading] = React.useState(false);
+  const [error, setError] = React.useState<string | null>(null);
+  const [asOf, setAsOf] = React.useState<Date | null>(null);
+  const [partyId, setPartyId] = React.useState("");
+  const [bucketKey, setBucketKey] = React.useState("");
+  const [searchQuery, setSearchQuery] = React.useState("");
+  const [visible, setVisible] = React.useState(["current", "overdue", "total"]);
 
-    const run = React.useCallback(async () => {
-        setLoading(true);
-        setError(null);
-        try {
-            const res = await getPartyAging({ asOf: asOf ? `${asOf}T00:00:00.000Z` : undefined }) as PartyAgingReport;
-            setReport(res);
-            setRows(res.rows ?? []);
-        } catch (e: any) {
-            setError(e?.message ?? "Failed to load payables");
-            setRows([]);
-            setReport(null);
-        } finally {
-            setLoading(false);
-        }
-    }, [asOf]);
+  React.useEffect(() => {
+    let active = true; setLoading(true); setError(null);
+    void getPartyAging({ asOf: asOf?.toISOString() }).then((value) => { if (active) setReport(value as Report); })
+      .catch((cause: any) => { if (active) { setError(cause?.message ?? "Failed to load payable summary."); setReport(null); } })
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, [asOf]);
 
-    React.useEffect(() => { void run(); }, [run]);
+  const allRows = (report?.rows ?? []).filter((row) => n(row.payable?.grossOutstanding) !== 0);
+  const filtered = allRows.filter((row) => (!partyId || row.partyId === partyId) && (!searchQuery.trim() || row.partyName.toLocaleLowerCase().includes(searchQuery.trim().toLocaleLowerCase())) && (!bucketKey || n(row.payable.totals[bucketKey]) > 0));
+  const totals = filtered.reduce((sum, row) => ({ current: sum.current + n(row.payable.totals.current), overdue: sum.overdue + n(row.payable.overdue), total: sum.total + n(row.payable.grossOutstanding), advances: sum.advances + n(row.supplierAdvanceBalance), ...Object.fromEntries(buckets.map(({ key }) => [key, sum[key] + n(row.payable.totals[key])])) }), { current: 0, overdue: 0, total: 0, advances: 0, "1_30": 0, "31_60": 0, "61_90": 0, over_90: 0 } as Record<string, number>);
+  const denominator = buckets.reduce((sum, bucket) => sum + totals[bucket.key], 0) || 1;
+  const displayRows: DisplayRow[] = [...filtered, ...(filtered.length ? [{ partyId: "__total__", partyName: "Total", payable: { totals: {}, grossOutstanding: totals.total, overdue: totals.overdue, unagedOpeningBalance: 0 }, isTotal: true } as DisplayRow] : [])];
+  const columns: Column<DisplayRow>[] = [
+    { key: "party", header: "Supplier", width: 250, cell: (row) => row.isTotal ? <span className="font-black">Total</span> : <Link href={`/vendors/${row.partyId}`} className="font-semibold text-primary hover:underline">{row.partyName}</Link> },
+    ...(visible.includes("current") ? [{ key: "current", header: "Current", align: "right" as const, cell: (row: DisplayRow) => <MoneyText value={row.isTotal ? totals.current : n(row.payable.totals.current)} /> }] : []),
+    ...(visible.includes("overdue") ? [{ key: "overdue", header: "Overdue", align: "right" as const, cell: (row: DisplayRow) => <MoneyText value={row.isTotal ? totals.overdue : n(row.payable.overdue)} className="text-rose-600 dark:text-rose-400" /> }] : []),
+    ...(visible.includes("total") ? [{ key: "total", header: <span className="font-bold">Total Payable</span>, align: "right" as const, width: 190, cell: (row: DisplayRow) => <MoneyText value={row.isTotal ? totals.total : n(row.payable.grossOutstanding)} className="whitespace-nowrap font-black" /> }] : []),
+    { key: "details", header: "Details", align: "right", width: 100, cell: (row) => row.isTotal ? null : <Link href={`/vendors/${row.partyId}`} aria-label={`View ${row.partyName}`} className="inline-flex items-center gap-1 font-semibold text-primary hover:underline">View <span aria-hidden>→</span></Link> },
+  ];
 
-    const filteredRows = rows.filter(r => r.partyName.toLowerCase().includes(searchQuery.toLowerCase()));
-    const totalPayables = Number(report?.payable.grossOutstanding ?? 0);
-    const totalOverdue = Number(report?.payable.overdue ?? 0);
+  const handleFilters = (state: any) => {
+    setAsOf(state.dateRange?.to ?? state.dateRange?.from ?? null);
+    const selectedParty = state.filters?.partyId;
+    const selectedBucket = state.filters?.agingBucket;
+    setPartyId(Array.isArray(selectedParty) ? selectedParty[0] ?? "" : selectedParty ?? "");
+    setBucketKey(Array.isArray(selectedBucket) ? selectedBucket[0] ?? "" : selectedBucket ?? "");
+  };
+  const exportFile = async (format: "csv" | "xlsx" | "pdf") => {
+    const headings = ["Supplier", "Current", "Overdue", "Total Payable"];
+    const data = [...filtered.map((row) => [row.partyName, n(row.payable.totals.current), n(row.payable.overdue), n(row.payable.grossOutstanding)]), ["Total", totals.current, totals.overdue, totals.total]];
+    if (format === "csv") { const csv = [headings, ...data].map((line) => line.map((cell) => `"${String(cell).replace(/"/g, '""')}"`).join(",")).join("\n"); const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" })); const link = document.createElement("a"); link.href = url; link.download = "payable-summary.csv"; link.click(); URL.revokeObjectURL(url); return; }
+    if (format === "xlsx") { const XLSX = await import("xlsx"); const book = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet([headings, ...data]), "Payables"); XLSX.writeFile(book, "payable-summary.xlsx"); return; }
+    const [{ default: jsPDF }, { default: autoTable }] = await Promise.all([import("jspdf"), import("jspdf-autotable")]); const doc = new jsPDF({ orientation: "landscape" }); doc.text("Supplier Payable Summary", 14, 16); autoTable(doc, { head: [headings], body: data, startY: 22 }); doc.save("payable-summary.pdf");
+  };
+  const print = () => window.print();
 
-    const columns: Column<PartySummary>[] = [
-        {
-            key: "party", header: "Supplier", cell: (r) => (
-                <Link href={`/vendors/${r.partyId}`} className="group block">
-                    <div className="flex items-center gap-3">
-                        <div className="h-10 w-10 rounded-full bg-red-100 dark:bg-red-900/30 flex items-center justify-center text-red-600 font-black">
-                            {r.partyName.charAt(0)}
-                        </div>
-                        <div className="flex flex-col">
-                            <span className="font-bold group-hover:text-primary transition-colors">{r.partyName}</span>
-                            <div className="flex gap-3 text-[10px] text-muted-foreground">
-                                {r.phone && <span className="flex items-center gap-1"><Phone className="h-2 w-2" /> {r.phone}</span>}
-                            </div>
-                        </div>
-                    </div>
-                </Link>
-            )
-        },
-        {
-            key: "aging", header: "Liability Age", width: 200, cell: (r) => {
-                const overdue = Number(r.payable.overdue ?? 0);
-                const total = Number(r.payable.grossOutstanding ?? 0);
-                const percent = total ? (overdue / total) * 100 : 0;
-                return (
-                    <div className="space-y-1.5 pt-1">
-                        <div className="flex justify-between text-[10px] uppercase font-bold text-muted-foreground">
-                            <span>Overdue</span>
-                            <span className="text-red-500">{Math.round(percent)}%</span>
-                        </div>
-                        <Progress value={percent} className="h-1.5" indicatorClassName="bg-red-500" />
-                    </div>
-                )
-            }
-        },
-        {
-            key: "total",
-            header: <span className="w-full block text-right font-black">Total Payable</span>,
-            align: "right", width: 180,
-            cell: (r) => (
-                <div className="flex flex-col items-end">
-                    <MoneyText value={Number(r.payable.grossOutstanding ?? 0)} className="font-black text-lg text-red-600 dark:text-red-400" />
-                    <span className="text-[10px] text-red-500 font-bold uppercase">Overdue: <MoneyText value={Number(r.payable.overdue ?? 0)} /></span>
-                    <span className="text-[10px] text-muted-foreground">Unapplied credits: <MoneyText value={Number(r.payable.unappliedCreditTotal ?? 0)} /></span>
-                    <span className="text-[10px] text-muted-foreground">Supplier advances: <MoneyText value={Number(r.supplierAdvanceBalance ?? 0)} /></span>
-                    <span className="text-[10px] text-muted-foreground">Unaged opening: <MoneyText value={Number(r.payable.unagedOpeningBalance ?? 0)} /></span>
-                    <span className="text-[10px] text-muted-foreground">Control balance: <MoneyText value={Number(r.payable.controlBalance ?? 0)} /></span>
-                </div>
-            )
-        },
-        {
-            key: "action",
-            header: "",
-            width: 50,
-            cell: (r) => <ChevronRight className="h-4 w-4 text-muted-foreground" />
-        }
-    ];
-
-    return (
-        <div className="space-y-6 pb-20 text-foreground">
-            <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
-                <PageHeader title="Payable Summary" description="Tracking total amounts you owe to suppliers." />
-                <div className="flex items-center gap-2">
-                    <label className="text-sm text-muted-foreground">As of <input aria-label="As of date" type="date" value={asOf} onChange={(event) => setAsOf(event.target.value)} className="ml-2 rounded-lg border border-border bg-background px-2 py-2 text-foreground" /></label>
-                    <Button variant="outline" className="rounded-xl h-10 border-border/50" onClick={() => void run()} disabled={loading}><RefreshCw className={cn("mr-2 h-4 w-4", loading && "animate-spin")} /> Refresh</Button>
-                </div>
-            </div>
-
-            <AdvancedFilterBar onSearch={setSearchQuery} />
-
-            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-                <Card className="border-border/50 bg-red-600/5 shadow-none overflow-hidden text-foreground">
-                    <CardContent className="pt-6">
-                        <div className="text-[10px] uppercase font-bold tracking-widest text-red-600 flex items-center gap-2">
-                            <ArrowUpRight className="h-3 w-3" /> Total Owed (Accounts Payable)
-                        </div>
-                        <div className="mt-2 text-2xl font-black"><MoneyText value={totalPayables} /></div>
-                    </CardContent>
-                </Card>
-                <Card className="border-border/50 bg-red-600/5 shadow-none overflow-hidden text-foreground">
-                    <CardContent className="pt-6">
-                        <div className="text-[10px] uppercase font-bold tracking-widest text-red-600">Total Overdue</div>
-                        <div className="mt-2 text-2xl font-black"><MoneyText value={totalOverdue} /></div>
-                    </CardContent>
-                </Card>
-                <Card className="border-border/50 shadow-none overflow-hidden text-foreground">
-                    <CardContent className="pt-6">
-                        <div className="text-[10px] uppercase font-bold tracking-widest text-muted-foreground">Unapplied Credits</div>
-                        <div className="mt-2 text-2xl font-black"><MoneyText value={Number(report?.payable.unappliedCreditTotal ?? 0)} /></div>
-                    </CardContent>
-                </Card>
-                <Card className="border-border/50 shadow-none overflow-hidden text-foreground">
-                    <CardContent className="pt-6">
-                        <div className="text-[10px] uppercase font-bold tracking-widest text-muted-foreground">Supplier Advances</div>
-                        <div className="mt-2 text-2xl font-black"><MoneyText value={Number(report?.advances.supplier ?? 0)} /></div>
-                    </CardContent>
-                </Card>
-                <Card className="border-border/50 shadow-none overflow-hidden text-foreground">
-                    <CardContent className="pt-6">
-                        <div className="text-[10px] uppercase font-bold tracking-widest text-muted-foreground">Trade Payable Control</div>
-                        <div className="mt-2 text-2xl font-black"><MoneyText value={Number(report?.payable.controlBalance ?? 0)} /></div>
-                    </CardContent>
-                </Card>
-                <Card className="border-border/50 shadow-none overflow-hidden text-foreground">
-                    <CardContent className="pt-6">
-                        <div className="text-[10px] uppercase font-bold tracking-widest text-muted-foreground">Unaged Opening</div>
-                        <div className="mt-2 text-2xl font-black"><MoneyText value={Number(report?.payable.unagedOpeningBalance ?? 0)} /></div>
-                    </CardContent>
-                </Card>
-            </div>
-            {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
-            <p className="text-xs text-muted-foreground">Summary totals cover all suppliers; search filters the displayed rows only. Gross payables, credits, and advances are shown separately.</p>
-
-            <Card className="border-border/50 glass-card overflow-hidden shadow-xl min-h-[400px]">
-                <DataTable rows={filteredRows} columns={columns} loading={loading} emptyText="No outstanding payables found" className="border-none" rowClassName="hover:bg-red-50/50 dark:hover:bg-red-900/10 cursor-pointer" />
-            </Card>
-        </div>
-    );
+  return <div className="space-y-6 pb-10 text-foreground">
+    <ReportsBackButton onBack={() => router.back()} onDestination={() => router.push("/dashboard")} destinationLabel="Go to Dashboard" reportCategory="Receivables and Payables" />
+    <PageHeader title="Supplier Payable Summary" description="Monitor supplier outstanding balances and payment obligations." icon={WalletCards} iconContainerClassName="bg-blue-600 shadow-lg shadow-blue-500/20" actions={<div className="flex gap-2 print:hidden"><Button variant="outline" onClick={print}><Printer className="mr-2 h-4 w-4" />Print</Button><DropdownMenu><DropdownMenuTrigger asChild><Button><Download className="mr-2 h-4 w-4" />Export <ChevronDown className="ml-2 h-4 w-4" /></Button></DropdownMenuTrigger><DropdownMenuContent align="end">{(["pdf", "xlsx", "csv"] as const).map((format) => <DropdownMenuItem key={format} onClick={() => void exportFile(format)}><FileDown className="mr-2 h-4 w-4" />Export {format.toUpperCase()}</DropdownMenuItem>)}</DropdownMenuContent></DropdownMenu></div>} />
+    <AdvancedFilterBar config={{ search: { enabled: true, placeholder: "Search suppliers..." }, dateRange: { enabled: true, defaultRange: "today", allowCustom: true, allowComparison: false }, filters: [{ key: "partyId", label: "Supplier", type: "select", priority: "primary", searchable: true, placeholder: "All Suppliers", options: [{ value: "", label: "All Suppliers" }, ...allRows.map((row) => ({ value: row.partyId, label: row.partyName }))] }, { key: "agingBucket", label: "Aging Bucket", type: "select", priority: "primary", options: [{ value: "", label: "All Aging Buckets" }, ...buckets.map((bucket) => ({ value: bucket.key, label: bucket.label }))] }], columns: [{ key: "current", label: "Current", defaultVisible: true }, { key: "overdue", label: "Overdue", defaultVisible: true }, { key: "total", label: "Total Payable", defaultVisible: true }], theme: { accentColor: "blue", density: "comfortable", variant: "flat" } }} columnsInFilterPanel filterPanelLabel="Filter Settings" className="print:hidden" onChange={(state) => { handleFilters(state); setSearchQuery(state.search ?? ""); }} onVisibleColumnsChange={setVisible} />
+    {error && <p role="alert" className="rounded-xl border border-destructive/20 bg-destructive/5 p-4 text-sm text-destructive">{error}</p>}
+    <div className="grid gap-4 sm:grid-cols-3 print:hidden"><Metric title="Total Payable" value={totals.total} tone="blue" /><Metric title="Overdue" value={totals.overdue} tone="red" /><Metric title="Supplier Advance" value={totals.advances} tone="violet" /></div>
+    <Card className="border-border/50 shadow-sm"><CardContent className="p-5"><div className="mb-5 flex items-center justify-between"><div><h2 className="font-semibold">Payable Aging</h2><p className="mt-1 text-sm text-muted-foreground">Open balances distributed by invoice due date.</p></div><CalendarClock className="h-5 w-5 text-primary" /></div><div className="space-y-4">{buckets.map((bucket) => { const value = totals[bucket.key]; const width = Math.max(value > 0 ? 2 : 0, value / denominator * 100); return <div key={bucket.key} className="grid grid-cols-[88px_minmax(0,1fr)_120px] items-center gap-3 text-sm"><span className="text-muted-foreground">{bucket.label}</span><div className="h-2 overflow-hidden rounded-full bg-muted"><div className={`h-full rounded-full ${bucket.color}`} style={{ width: `${width}%` }} /></div><MoneyText value={value} className="text-right font-semibold" /></div>; })}</div></CardContent></Card>
+    <Card className="overflow-hidden border-border/50 shadow-xl shadow-foreground/5"><div className="border-b border-border/60 px-5 py-4"><h2 className="font-semibold">Supplier Outstanding</h2><p className="mt-1 text-sm text-muted-foreground">Balances reflect the selected date and filters.</p></div><DataTable rows={displayRows} columns={columns} loading={loading} emptyText="No outstanding payables found" className="rounded-none border-none shadow-none" /></Card>
+  </div>;
 }
+function Metric({ title, value, tone }: { title: string; value: number; tone: "blue" | "red" | "violet" }) { const toneClass = { blue: "border-blue-500/25 bg-blue-500/5 text-blue-600 dark:text-blue-400", red: "border-rose-500/25 bg-rose-500/5 text-rose-600 dark:text-rose-400", violet: "border-violet-500/25 bg-violet-500/5 text-violet-600 dark:text-violet-400" }[tone]; return <Card className={`shadow-none ${toneClass}`}><CardContent className="p-5"><div className="text-xs font-bold uppercase tracking-wide">{title}</div><div className="mt-3 text-xl font-black text-foreground"><MoneyText value={value} /></div></CardContent></Card>; }
