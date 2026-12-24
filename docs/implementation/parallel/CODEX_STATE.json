@@ -63,5 +63,23 @@
                                                "Complete the domestic/exempt/export/non-VAT supplier/import/mixed-tax/return/reversal VAT scenario matrix with database-backed assertions",
                                                "Legacy VAT sundries on existing drafts are blocked at posting but have not been automatically converted; drafts need explicit review"
                                            ]
-                         }
+                         },
+    "latest_tds_configuration":  {
+                                     "branch":  "main",
+                                     "migration":  "20261224140000_company_tds_configuration",
+                                     "implementation":  "Company TDS switch and payable/receivable mappings are exposed through company profile API. Disabled companies cannot list or post new withholding; posted records remain intact. Custom rules are server-enforced inactive on creation and require a legal reference; active rule application requires company TDS enabled.",
+                                     "verification":  [
+                                                          "Prisma validate passed",
+                                                          "Prisma generate passed",
+                                                          "API production build passed",
+                                                          "Web TypeScript check passed",
+                                                          "Desktop TypeScript check passed"
+                                                      ],
+                                     "remaining":  [
+                                                       "Migration not applied; no disposable database was authorized or used",
+                                                       "Browser, mobile, and PostgreSQL workflow acceptance remains pending",
+                                                       "Verified statutory template library is empty; no tax rates or rules were invented",
+                                                       "Credit-event timing remains blocked pending approved policy"
+                                                   ]
+                                 }
 }

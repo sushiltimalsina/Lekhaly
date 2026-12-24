@@ -200,6 +200,11 @@ model Company {
   panNumber                        String?
   vatNumber                        String?
   taxRegistrationStatus            TaxRegistrationStatus @default(unknown)
+  tdsEnabled                       Boolean               @default(false)
+  tdsPayableAccountId              String?
+  tdsPayableAccount                ChartOfAccount?       @relation("CompanyTdsPayableAccount", fields: [tdsPayableAccountId], references: [id], onDelete: Restrict)
+  tdsReceivableAccountId           String?
+  tdsReceivableAccount             ChartOfAccount?       @relation("CompanyTdsReceivableAccount", fields: [tdsReceivableAccountId], references: [id], onDelete: Restrict)
   panVatNumber                     String?
   companyRegistrationNumber        String?
   localRegistrationNumber          String?
@@ -322,6 +327,9 @@ model Company {
   anomalyModels          AnomalyModel[]
   anomalyAlerts          AnomalyAlert[]
   anomalyReviews         AnomalyReview[]
+
+  @@index([tdsPayableAccountId])
+  @@index([tdsReceivableAccountId])
 }
 
 model BalanceSheetRevision {
@@ -529,6 +537,8 @@ model ChartOfAccount {
 
   partyReceivables Party[] @relation("PartyReceivableAccount")
   partyPayables    Party[] @relation("PartyPayableAccount")
+  companiesUsingTdsPayable    Company[] @relation("CompanyTdsPayableAccount")
+  companiesUsingTdsReceivable Company[] @relation("CompanyTdsReceivableAccount")
 
   isPostable Boolean @default(true)
   isActive   Boolean @default(true)

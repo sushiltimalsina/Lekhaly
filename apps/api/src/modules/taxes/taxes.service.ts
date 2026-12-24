@@ -288,6 +288,8 @@ export class TaxesService {
   }
 
   async listWithholdingRules(user: AuthUser, filters: { isActive?: boolean; q?: string }) {
+    const company = await this.prisma.company.findFirst({ where: { id: user.companyId }, select: { tdsEnabled: true } });
+    if (!company?.tdsEnabled) return [];
     return this.prisma.withholdingTaxRule.findMany({
       where: { companyId: user.companyId, ...(filters.isActive === undefined ? {} : { isActive: filters.isActive }), ...(filters.q ? { OR: [{ code: { contains: filters.q, mode: "insensitive" } }, { name: { contains: filters.q, mode: "insensitive" } }] } : {}) },
       include: { payableAccount: { select: { id: true, code: true, name: true } }, receivableAccount: { select: { id: true, code: true, name: true } } },
@@ -296,6 +298,9 @@ export class TaxesService {
   }
 
   async saveWithholdingRule(user: AuthUser, input: any, id?: string) {
+    const company = await this.prisma.company.findFirst({ where: { id: user.companyId }, select: { tdsEnabled: true } });
+    if (!company?.tdsEnabled) throw new BadRequestException("Enable TDS in company tax configuration before configuring withholding rules.");
+    if (!input.legalReference?.trim()) throw new BadRequestException("A custom TDS rule requires its verified legal reference.");
     if (input.isActive !== false && input.direction === "withheld_by_company" && !input.payableAccountId) {
       throw new BadRequestException("An active TDS rule withheld by the company requires a TDS payable ledger account.");
     }
@@ -326,7 +331,7 @@ export class TaxesService {
       receivableAccountId: input.receivableAccountId ?? null,
       ...(input.isActive === undefined ? {} : { isActive: input.isActive })
     };
-    if (!id) return this.prisma.withholdingTaxRule.create({ data: { companyId: user.companyId, ...data } });
+    if (!id) return this.prisma.withholdingTaxRule.create({ data: { companyId: user.companyId, ...data, isActive: false } });
     const existing = await this.prisma.withholdingTaxRule.findFirst({ where: { id, companyId: user.companyId } });
     if (!existing) throw new NotFoundException("Withholding tax rule not found");
     return this.prisma.withholdingTaxRule.update({ where: { id }, data });

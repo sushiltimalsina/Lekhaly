@@ -935,6 +935,9 @@ export class AuthService {
         name: true,
         baseCurrency: true,
         taxRegistrationStatus: true,
+        tdsEnabled: true,
+        tdsPayableAccountId: true,
+        tdsReceivableAccountId: true,
         timezone: true,
         fiscalYearStartMonth: true,
         reportingFramework: true,
@@ -1089,6 +1092,9 @@ export class AuthService {
     name?: string;
     baseCurrency?: string;
     taxRegistrationStatus?: "unknown" | "vat_registered" | "pan_registered" | "pending" | "unregistered_business" | "unregistered_individual" | "foreign";
+    tdsEnabled?: boolean;
+    tdsPayableAccountId?: string | null;
+    tdsReceivableAccountId?: string | null;
     timezone?: string;
     fiscalYearStartMonth?: number;
     invoicePrefix?: string;
@@ -1179,6 +1185,23 @@ export class AuthService {
       label: "Company"
     });
 
+    const tdsEnabled = dto.tdsEnabled ?? company.tdsEnabled;
+    const tdsPayableAccountId = dto.tdsPayableAccountId === undefined ? company.tdsPayableAccountId : dto.tdsPayableAccountId;
+    const tdsReceivableAccountId = dto.tdsReceivableAccountId === undefined ? company.tdsReceivableAccountId : dto.tdsReceivableAccountId;
+    if (tdsEnabled && (!tdsPayableAccountId || !tdsReceivableAccountId)) {
+      throw new BadRequestException("Map both TDS payable and TDS receivable accounts before enabling TDS.");
+    }
+    const tdsAccountIds = [tdsPayableAccountId, tdsReceivableAccountId].filter(Boolean) as string[];
+    if (tdsAccountIds.length) {
+      const mapped = await this.prisma.chartOfAccount.findMany({
+        where: { companyId: user.companyId, id: { in: tdsAccountIds }, isActive: true, isPostable: true },
+        select: { id: true, type: true }
+      });
+      if (mapped.length !== new Set(tdsAccountIds).size) throw new BadRequestException("TDS mappings must use active, postable accounts belonging to this company.");
+      if (tdsPayableAccountId && mapped.find((account) => account.id === tdsPayableAccountId)?.type !== "liability") throw new BadRequestException("The TDS payable account must be a liability account.");
+      if (tdsReceivableAccountId && mapped.find((account) => account.id === tdsReceivableAccountId)?.type !== "asset") throw new BadRequestException("The TDS receivable account must be an asset account.");
+    }
+
     return this.prisma.$transaction(async (tx) => {
       const updated = await tx.company.update({
       where: { id: user.companyId },
@@ -1186,6 +1209,9 @@ export class AuthService {
         name: dto.name ?? undefined,
         baseCurrency: dto.baseCurrency ?? undefined,
         taxRegistrationStatus: dto.taxRegistrationStatus ?? undefined,
+        tdsEnabled: dto.tdsEnabled ?? undefined,
+        tdsPayableAccountId: dto.tdsPayableAccountId !== undefined ? dto.tdsPayableAccountId : undefined,
+        tdsReceivableAccountId: dto.tdsReceivableAccountId !== undefined ? dto.tdsReceivableAccountId : undefined,
         timezone: dto.timezone ?? undefined,
         fiscalYearStartMonth: dto.fiscalYearStartMonth ?? undefined,
         invoicePrefix: dto.invoicePrefix ?? undefined,
@@ -1260,6 +1286,9 @@ export class AuthService {
         name: true,
         baseCurrency: true,
         taxRegistrationStatus: true,
+        tdsEnabled: true,
+        tdsPayableAccountId: true,
+        tdsReceivableAccountId: true,
         timezone: true,
         fiscalYearStartMonth: true,
         invoicePrefix: true,

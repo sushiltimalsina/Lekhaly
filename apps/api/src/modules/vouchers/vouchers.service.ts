@@ -559,6 +559,10 @@ export class VouchersService {
     }
 
     if (withholdingRuleIds.size) {
+      const companyTds = await db.company.findUnique({ where: { id: companyId }, select: { tdsEnabled: true } });
+      if (!companyTds?.tdsEnabled) {
+        throw new BadRequestException("TDS is disabled in company tax configuration. Existing posted withholding history is unchanged.");
+      }
       if (voucherType !== VoucherType.payment && voucherType !== VoucherType.receipt) {
         throw new BadRequestException("Withholding tax can only be applied to payment or receipt vouchers");
       }

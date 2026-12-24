@@ -637,7 +637,7 @@ function ConfigurationContent() {
           setCompany((current: any) => ({ ...current, ...result }));
         }}
       />}</div>
-      <div className="order-[-40]">{!onboarding && <TaxConfigurationPanel taxRegistrationStatus={companyForm.taxRegistrationStatus} />}</div>
+      <div className="order-[-40]">{!onboarding && <TaxConfigurationPanel taxRegistrationStatus={companyForm.taxRegistrationStatus} initialTdsEnabled={company?.tdsEnabled === true} initialPayableAccountId={company?.tdsPayableAccountId} initialReceivableAccountId={company?.tdsReceivableAccountId} />}</div>
 
       {!onboarding && <div className="order-[-20]"><InventoryConfigurationPanel
         settings={inventorySettings}
