@@ -6,6 +6,7 @@ import { Calculator, ChevronDown, ChevronRight, Pencil, Plus, Save, ShieldCheck,
 import { Button, Card, CardContent, CardDescription, CardHeader, CardTitle, Input } from "@lekhaly/ui";
 import { listAccounts, type AccountRecord } from "@/lib/api/accounts";
 import { updateCompany } from "@/lib/api/auth";
+import AddAccountGroupDialog from "@/components/app/add-account-group-dialog";
 import { archiveWithholdingTaxRule as archiveTdsRule, createTax, createWithholdingTaxRule, deleteTax, listTaxes, listWithholdingTaxRules, updateTax, updateWithholdingTaxRule, type TaxCodeInput, type WithholdingTaxRule, type WithholdingTaxRuleInput } from "@/lib/api/taxes";
 
 type TaxCode = TaxCodeInput & { id: string; isActive?: boolean };
@@ -31,6 +32,8 @@ export function TaxConfigurationPanel({ taxRegistrationStatus = "unknown", initi
   const [tdsPayableAccountId, setTdsPayableAccountId] = React.useState(initialPayableAccountId ?? "");
   const [tdsReceivableAccountId, setTdsReceivableAccountId] = React.useState(initialReceivableAccountId ?? "");
   const [tdsSettingsBusy, setTdsSettingsBusy] = React.useState(false);
+  const [accountCreateType, setAccountCreateType] = React.useState<"asset" | "liability">("liability");
+  const [accountCreateOpen, setAccountCreateOpen] = React.useState(false);
   const syncedRegistrationStatus = React.useRef<string | null>(null);
   React.useEffect(() => {
     if (!open && !ruleOpen) return;
@@ -178,6 +181,13 @@ export function TaxConfigurationPanel({ taxRegistrationStatus = "unknown", initi
   };
   const taxAccounts = accounts.filter((account) => account.isPostable !== false && account.isGroup !== true);
   const accountName = (id?: string) => id ? accounts.find((account) => account.id === id)?.name ?? "Unmapped" : "Not mapped";
+  const openLedgerAccount = (type: "asset" | "liability") => { setAccountCreateType(type); setAccountCreateOpen(true); };
+  const handleLedgerAccountCreated = async (created: AccountRecord) => {
+    setAccounts((current) => [...current.filter((account) => account.id !== created.id), created]);
+    if (accountCreateType === "liability") setTdsPayableAccountId(created.id);
+    else setTdsReceivableAccountId(created.id);
+    setMessage(`${created.code} · ${created.name} added and selected. Save mappings to enable TDS.`);
+  };
 
   return <Card className="glass-card overflow-hidden">
     <CardHeader className="flex flex-row items-start justify-between gap-4 space-y-0">
@@ -212,7 +222,14 @@ export function TaxConfigurationPanel({ taxRegistrationStatus = "unknown", initi
       <section className="space-y-4 border-t pt-5" aria-labelledby="tds-title">
         <div className="flex flex-wrap items-start justify-between gap-4"><div className="flex items-start gap-3"><span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-primary/10 text-primary"><ShieldCheck className="h-5 w-5" /></span><div><h3 id="tds-title" className="font-semibold">Withholding Tax (TDS)</h3><p className="mt-1 text-sm text-muted-foreground">Company mappings, approved rules, and withholding controls.</p></div></div><Button type="button" variant={tdsEnabled ? "outline" : "default"} disabled={tdsSettingsBusy || Boolean(ruleLoadError)} onClick={() => tdsEnabled ? void saveTdsSettings(false) : setTdsSetupExpanded(true)}>{tdsEnabled ? <ToggleRight className="mr-2 h-4 w-4" /> : <ToggleLeft className="mr-2 h-4 w-4" />}{tdsSettingsBusy ? "Saving…" : tdsEnabled ? "Disable TDS" : tdsSetupExpanded ? "Setup in progress" : "Enable TDS"}</Button></div>
         {!tdsEnabled && !tdsSetupExpanded && <div className="flex items-start gap-3 rounded-xl border border-dashed bg-muted/20 p-4 text-sm"><LockKeyhole className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" /><p><strong>TDS setup is hidden.</strong> Posted withholding history remains available. Enabling or disabling TDS does not alter historical postings.</p></div>}
-        {(tdsEnabled || tdsSetupExpanded) && <div className="space-y-4 rounded-2xl border bg-card/40 p-4"><div><h4 className="font-semibold">Company control accounts</h4><p className="mt-1 text-sm text-muted-foreground">Set the default payable and receivable mappings before adding rules.</p></div><div className="grid gap-3 md:grid-cols-2"><label className="space-y-1 text-sm font-medium">TDS payable · liability<select value={tdsPayableAccountId} onChange={(event) => setTdsPayableAccountId(event.target.value)} className="h-11 w-full rounded-lg border border-input bg-background px-3"><option value="">Select liability account</option>{taxAccounts.filter((account) => account.type === "liability").map((account) => <option key={account.id} value={account.id}>{account.code} · {account.name}</option>)}</select></label><label className="space-y-1 text-sm font-medium">TDS receivable · asset<select value={tdsReceivableAccountId} onChange={(event) => setTdsReceivableAccountId(event.target.value)} className="h-11 w-full rounded-lg border border-input bg-background px-3"><option value="">Select asset account</option>{taxAccounts.filter((account) => account.type === "asset").map((account) => <option key={account.id} value={account.id}>{account.code} · {account.name}</option>)}</select></label></div><div className="flex justify-end"><Button type="button" disabled={tdsSettingsBusy || !tdsPayableAccountId || !tdsReceivableAccountId} onClick={() => void saveTdsSettings(true)}><Save className="mr-2 h-4 w-4" />Save mappings and enable</Button></div></div>}
+        {(tdsEnabled || tdsSetupExpanded) && <div className="space-y-4 rounded-2xl border bg-card/40 p-4">
+          <div><h4 className="font-semibold">Company control accounts</h4><p className="mt-1 text-sm text-muted-foreground">Set the default payable and receivable mappings before adding rules.</p></div>
+          <div className="grid gap-4 md:grid-cols-2">
+            <div className="space-y-1.5"><label htmlFor="tds-payable-account" className="text-sm font-medium">TDS payable · liability</label><div className="flex gap-2"><select id="tds-payable-account" value={tdsPayableAccountId} onChange={(event) => setTdsPayableAccountId(event.target.value)} className="h-11 min-w-0 flex-1 rounded-lg border border-input bg-background px-3"><option value="">Select liability account</option>{taxAccounts.filter((account) => account.type === "liability").map((account) => <option key={account.id} value={account.id}>{account.code} · {account.name}</option>)}</select><Button type="button" variant="outline" className="shrink-0" onClick={() => openLedgerAccount("liability")}><Plus className="mr-1.5 h-4 w-4" />Add ledger</Button></div></div>
+            <div className="space-y-1.5"><label htmlFor="tds-receivable-account" className="text-sm font-medium">TDS receivable · asset</label><div className="flex gap-2"><select id="tds-receivable-account" value={tdsReceivableAccountId} onChange={(event) => setTdsReceivableAccountId(event.target.value)} className="h-11 min-w-0 flex-1 rounded-lg border border-input bg-background px-3"><option value="">Select asset account</option>{taxAccounts.filter((account) => account.type === "asset").map((account) => <option key={account.id} value={account.id}>{account.code} · {account.name}</option>)}</select><Button type="button" variant="outline" className="shrink-0" onClick={() => openLedgerAccount("asset")}><Plus className="mr-1.5 h-4 w-4" />Add ledger</Button></div></div>
+          </div>
+          <div className="flex justify-end"><Button type="button" disabled={tdsSettingsBusy || !tdsPayableAccountId || !tdsReceivableAccountId} onClick={() => void saveTdsSettings(true)}><Save className="mr-2 h-4 w-4" />Save mappings and enable</Button></div>
+        </div>}
         {tdsEnabled && <div className="grid gap-3 md:grid-cols-2"><div className="rounded-xl border border-dashed p-4"><div className="flex items-center gap-2 font-medium"><Library className="h-4 w-4 text-primary" />Verified template library</div><p className="mt-2 text-sm text-muted-foreground">No verified templates are currently available. No rates or legal rules are prefilled.</p></div><div className="rounded-xl border bg-primary/5 p-4"><div className="flex items-center gap-2 font-medium"><ShieldCheck className="h-4 w-4 text-primary" />Custom rule review</div><p className="mt-2 text-sm text-muted-foreground">New rules require a legal reference and remain inactive until an administrator activates them.</p></div></div>}
         {tdsEnabled && <div className="space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3"><div><h3 className="flex items-center gap-2 font-semibold"><ShieldCheck className="h-4 w-4 text-primary" />Company TDS rules</h3><p className="mt-1 text-sm text-muted-foreground">Review applicability and effective dates before activating a rule.</p></div><Button type="button" variant="outline" disabled={Boolean(ruleLoadError) || !tdsPayableAccountId || !tdsReceivableAccountId} onClick={() => { setRuleDraft({ ...emptyRule, payableAccountId: tdsPayableAccountId, receivableAccountId: tdsReceivableAccountId }); setEditingRule(null); setRuleOpen(true); }}><Plus className="mr-2 h-4 w-4" />Add custom rule</Button></div>
@@ -237,5 +254,6 @@ export function TaxConfigurationPanel({ taxRegistrationStatus = "unknown", initi
         </div>}
       </section>
     </CardContent>}
+      <AddAccountGroupDialog open={accountCreateOpen} mode="account" onClose={() => setAccountCreateOpen(false)} onSuccess={handleLedgerAccountCreated} initialType={accountCreateType} showPostCreateActions={false} parentOptions={accounts.filter((account) => account.isGroup && account.type === accountCreateType).map(({ id, name, code, type, parentId, controlPurpose }) => ({ id, name, code, type, parentId, controlPurpose }))} />
   </Card>;
 }
