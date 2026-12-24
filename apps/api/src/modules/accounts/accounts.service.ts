@@ -10,6 +10,19 @@ import { assertCompatiblePurpose, inheritedPurpose } from "./account-purpose";
 export class AccountsService {
   constructor(private prisma: PrismaService) { }
 
+  private async validateTdsAssignment(db: Prisma.TransactionClient, companyId: string, type: CoaType, isGroup: boolean, tdsApplicable: boolean, tdsRuleId?: string | null) {
+    if (!tdsApplicable) return { tdsApplicable: false, tdsRuleId: null };
+    if (isGroup || (type !== CoaType.expense && type !== CoaType.income)) throw new BadRequestException("TDS can be enabled only on an expense or income ledger.");
+    if (!tdsRuleId) throw new BadRequestException("Choose a TDS rule for this ledger.");
+    const company = await db.company.findUnique({ where: { id: companyId }, select: { tdsEnabled: true } });
+    if (!company?.tdsEnabled) throw new BadRequestException("Enable TDS in Tax Configuration before assigning a TDS rule.");
+    const rule = await db.withholdingTaxRule.findFirst({ where: { id: tdsRuleId, companyId, isActive: true } });
+    const direction = type === CoaType.expense ? "withheld_by_company" : "withheld_from_company";
+    const appliesTo = type === CoaType.expense ? "payment" : "receipt";
+    if (!rule || rule.direction !== direction || (rule.appliesTo !== "both" && rule.appliesTo !== appliesTo)) throw new BadRequestException("Choose an active TDS rule that matches this ledger type.");
+    return { tdsApplicable: true, tdsRuleId };
+  }
+
   async listTypes() {
     const types = await this.prisma.$queryRaw<{ value: string }[]>`
       SELECT e.enumlabel AS value
@@ -132,6 +145,7 @@ export class AccountsService {
     this.validateBalanceSheetClass(type, input.balanceSheetClass);
     const isGroup = input.isGroup ?? false;
     const isContra = (input as any).isContra ?? false;
+    const tdsAssignment = await this.prisma.$transaction(async (tx) => this.validateTdsAssignment(tx, user.companyId, type, isGroup, Boolean((input as any).tdsApplicable), (input as any).tdsRuleId));
     const requestedPurpose = (input as any).controlPurpose as CoaControlPurpose | undefined;
     if (requestedPurpose) assertCompatiblePurpose(type, requestedPurpose);
     if (requestedPurpose && !user.perms?.includes("masters.write")) throw new BadRequestException("Accounting purpose override requires masters.write permission");
@@ -167,6 +181,7 @@ export class AccountsService {
             isGroup,
             isPostable: !isGroup,
             isContra,
+            ...tdsAssignment,
             controlPurpose,
             purposeOverride: Boolean(requestedPurpose),
             isActive: input.isActive ?? true
@@ -210,6 +225,7 @@ export class AccountsService {
     const parent = await this.validateParent(user.companyId, parentId, type, id, tx);
     const isGroup = (input as any).isGroup ?? account.isGroup;
     const isContra = (input as any).isContra ?? account.isContra;
+    const tdsAssignment = await this.validateTdsAssignment(tx, user.companyId, type, isGroup, (input as any).tdsApplicable ?? account.tdsApplicable, (input as any).tdsApplicable === false ? null : (input as any).tdsRuleId ?? account.tdsRuleId);
     const requestedPurpose = (input as any).controlPurpose as CoaControlPurpose | undefined;
     if (requestedPurpose) assertCompatiblePurpose(type, requestedPurpose);
     if (requestedPurpose && !user.perms?.includes("masters.write")) throw new BadRequestException("Accounting purpose override requires masters.write permission");
@@ -261,6 +277,7 @@ export class AccountsService {
         isGroup,
         isPostable: !isGroup,
         isContra,
+        ...tdsAssignment,
         controlPurpose,
         purposeOverride,
         isActive: (input as any).isActive

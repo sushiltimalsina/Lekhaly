@@ -12,6 +12,23 @@ import { companyDateExclusiveCutoff } from "../../common/date/company-date-bound
 export class PartiesService {
   constructor(private prisma: PrismaService) { }
 
+  private async validateTdsRuleAssignments(companyId: string, partyType: string, tdsEligible: boolean, payableRuleId?: string | null, receivableRuleId?: string | null) {
+    if (!tdsEligible && (payableRuleId || receivableRuleId)) throw new BadRequestException("Turn on TDS eligibility before assigning TDS rules to this party.");
+    if (!payableRuleId && !receivableRuleId) return;
+    const company = await this.prisma.company.findUnique({ where: { id: companyId }, select: { tdsEnabled: true } });
+    if (!company?.tdsEnabled) throw new BadRequestException("Enable TDS in Tax Configuration before assigning a party rule.");
+    const checks = [
+      payableRuleId ? { id: payableRuleId, direction: "withheld_by_company", appliesTo: "payment", allowed: partyType === "supplier" || partyType === "both" } : null,
+      receivableRuleId ? { id: receivableRuleId, direction: "withheld_from_company", appliesTo: "receipt", allowed: partyType === "customer" || partyType === "both" } : null
+    ].filter(Boolean) as Array<{ id: string; direction: string; appliesTo: string; allowed: boolean }>;
+    if (checks.some((check) => !check.allowed)) throw new BadRequestException("The selected TDS rule does not match this party type.");
+    const rules = await this.prisma.withholdingTaxRule.findMany({ where: { companyId, id: { in: checks.map((check) => check.id) }, isActive: true } });
+    if (rules.length !== checks.length || checks.some((check) => {
+      const rule = rules.find((candidate) => candidate.id === check.id);
+      return !rule || rule.direction !== check.direction || (rule.appliesTo !== "both" && rule.appliesTo !== check.appliesTo);
+    })) throw new BadRequestException("Choose active TDS rules that match the party’s supplier/customer role.");
+  }
+
   private async accountingDateCutoff(companyId: string, asOf: Date) {
     const company = await this.prisma.company.findUnique({ where: { id: companyId }, select: { timezone: true } });
     if (!company) throw new NotFoundException("Company not found");
@@ -238,6 +255,7 @@ export class PartiesService {
     validateRegistrationIdentifiers({
       status: taxRegistrationStatus, panNumber: input.panNumber, vatNumber: input.vatNumber, label: "Party"
     });
+    await this.validateTdsRuleAssignments(user.companyId, partyType, Boolean((input as any).tdsEligible), (input as any).tdsPayableRuleId, (input as any).tdsReceivableRuleId);
     const data: any = {
       companyId: user.companyId,
       type: partyType,
@@ -249,6 +267,8 @@ export class PartiesService {
       vatNumber: input.vatNumber,
       taxRegistrationStatus,
       tdsEligible: (input as any).tdsEligible ?? false,
+      tdsPayableRuleId: (input as any).tdsPayableRuleId ?? null,
+      tdsReceivableRuleId: (input as any).tdsReceivableRuleId ?? null,
       creditDays: (input as any).creditDays ?? null,
       creditLimit: (input as any).creditLimit == null ? null : new Prisma.Decimal((input as any).creditLimit),
       relatedPartyType: (input as any).relatedPartyType ?? "none",
@@ -290,7 +310,18 @@ export class PartiesService {
     if (!party) throw new NotFoundException("Party not found");
 
     const nextType = (input.type ?? party.type) as any;
+    await this.validateTdsRuleAssignments(
+      user.companyId,
+      nextType,
+      (input as any).tdsEligible ?? party.tdsEligible,
+      (input as any).tdsEligible === false ? null : (input as any).tdsPayableRuleId === undefined ? party.tdsPayableRuleId : (input as any).tdsPayableRuleId,
+      (input as any).tdsEligible === false ? null : (input as any).tdsReceivableRuleId === undefined ? party.tdsReceivableRuleId : (input as any).tdsReceivableRuleId
+    );
     const data: any = { ...input };
+    if ((input as any).tdsEligible === false) {
+      data.tdsPayableRuleId = null;
+      data.tdsReceivableRuleId = null;
+    }
     if ((input as any).creditLimit !== undefined) {
       data.creditLimit = (input as any).creditLimit == null
         ? null

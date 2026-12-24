@@ -77,6 +77,9 @@ describe("VouchersService", () => {
       taxCode: {
         findMany: jest.fn()
       },
+      withholdingTaxRule: {
+        findMany: jest.fn()
+      },
       billSundry: {
         findMany: jest.fn().mockResolvedValue([])
       },
@@ -105,6 +108,7 @@ describe("VouchersService", () => {
       inventorySettings: prisma.inventorySettings,
       item: prisma.item,
       taxCode: prisma.taxCode,
+      withholdingTaxRule: prisma.withholdingTaxRule,
       billSundry: prisma.billSundry,
       paymentMethod: prisma.paymentMethod
     };
@@ -149,6 +153,34 @@ describe("VouchersService", () => {
     });
     expect(prisma.voucher.create.mock.calls[0][0].data).not.toHaveProperty("partyId");
     expect(prisma.voucher.create.mock.calls[0][0].data.lines).toBeUndefined();
+  });
+
+  it("requires explicit evidence confirmation before accepting customer-withheld TDS on a receipt", async () => {
+    const rule = {
+      id: "rule-1", direction: "withheld_from_company", appliesTo: "receipt", triggerEvent: "payment",
+      effectiveFrom: new Date("2026-01-01T00:00:00.000Z"), effectiveTo: null,
+      threshold: new Prisma.Decimal(0), rate: new Prisma.Decimal(5), receivableAccountId: "tds-receivable"
+    };
+    prisma.company.findUnique.mockResolvedValue({ tdsEnabled: true });
+    prisma.chartOfAccount.findMany.mockResolvedValue([
+      { id: "tds-receivable", isActive: true, isPostable: true, tdsApplicable: false }
+    ]);
+    prisma.party.findMany.mockResolvedValue([
+      { id: "customer-1", tdsEligible: true, tdsReceivableRuleId: rule.id }
+    ]);
+    prisma.withholdingTaxRule.findMany.mockResolvedValue([rule]);
+    const input = {
+      voucherDate: new Date("2026-12-01T00:00:00.000Z"),
+      partyId: "customer-1",
+      lines: [{ accountId: "tds-receivable", partyId: "customer-1", debit: 5, credit: 0, withholdingRuleId: rule.id, withholdingBaseAmount: 100 }]
+    };
+
+    await expect((service as any).validateReferences(user.companyId, input, VoucherType.receipt, prisma))
+      .rejects.toThrow("Confirm that the customer or payer actually withheld this TDS");
+    await expect((service as any).validateReferences(user.companyId, {
+      ...input,
+      lines: [{ ...input.lines[0], withholdingConfirmed: true, withholdingCertificateReference: "CERT-42" }]
+    }, VoucherType.receipt, prisma)).resolves.toBeUndefined();
   });
 
   it("requires an explicit exchange rate when creating a foreign-currency voucher", async () => {

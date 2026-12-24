@@ -53,6 +53,8 @@ type DraftInput = PurchaseReturnDetails & {
     taxAmount?: number;
     withholdingRuleId?: string;
     withholdingBaseAmount?: number;
+    withholdingConfirmed?: boolean;
+    withholdingCertificateReference?: string;
     inputVatRecoveryPercent?: number;
     inputVatCharged?: boolean;
     inputVatDocumentAmount?: number;
@@ -566,26 +568,32 @@ export class VouchersService {
       if (voucherType !== VoucherType.payment && voucherType !== VoucherType.receipt) {
         throw new BadRequestException("Withholding tax can only be applied to payment or receipt vouchers");
       }
-      const withholdingPartyIds = new Set<string>([...(input.partyId ? [input.partyId] : []), ...(input.lines || []).map((line) => line.partyId).filter(Boolean) as string[]]);
-      if (withholdingPartyIds.size) {
-        const withholdingParties = new Map(parties.map((party) => [party.id, party]));
-        for (const partyId of withholdingPartyIds) {
-          if (!withholdingParties.get(partyId)?.tdsEligible) {
-            throw new BadRequestException("Mark this party as TDS eligible in the party master before applying a withholding rule.");
-          }
-        }
-      }
       const resolvedDate = resolveAdDate(input.voucherDate, input.voucherDateBs).date;
       const rules = new Map(withholdingRules.map((rule) => [rule.id, rule]));
       for (const line of input.lines || []) {
         if (!line.withholdingRuleId) continue;
         const rule = rules.get(line.withholdingRuleId)!;
+        if (voucherType === VoucherType.receipt && !line.withholdingConfirmed) {
+          throw new BadRequestException("Confirm that the customer or payer actually withheld this TDS before recording it as a receipt credit.");
+        }
         if ((rule as typeof rule & { triggerEvent?: string }).triggerEvent === "credit") {
           throw new BadRequestException("This rule is configured for credit-event withholding; post it through an invoice tax workflow instead of a settlement voucher.");
         }
         const direction = voucherType === VoucherType.payment ? "withheld_by_company" : "withheld_from_company";
         if (rule.direction !== direction || (rule.appliesTo !== "both" && rule.appliesTo !== voucherType)) {
           throw new BadRequestException("This withholding rule does not apply to this voucher type");
+        }
+        const partyRuleField = voucherType === VoucherType.payment ? "tdsPayableRuleId" : "tdsReceivableRuleId";
+        const assignedToParty = [...(input.partyId ? [input.partyId] : []), ...(input.lines || []).map((entry) => entry.partyId).filter(Boolean) as string[]]
+          .some((partyId) => parties.find((party) => party.id === partyId)?.tdsEligible && (parties.find((party) => party.id === partyId) as any)?.[partyRuleField] === rule.id);
+        const eligibleAccountSide = voucherType === VoucherType.payment ? "debit" : "credit";
+        const assignedToLedger = (input.lines || []).some((entry) => {
+          if (!entry.accountId || Number(entry[eligibleAccountSide] || 0) <= 0) return false;
+          const account = accounts.find((candidate) => candidate.id === entry.accountId) as (ChartOfAccount & { tdsApplicable?: boolean; tdsRuleId?: string | null }) | undefined;
+          return account?.tdsApplicable && account.tdsRuleId === rule.id;
+        });
+        if (!assignedToParty && !assignedToLedger) {
+          throw new BadRequestException("Assign this TDS rule to the supplier/customer or applicable income/expense ledger first.");
         }
         if (resolvedDate < rule.effectiveFrom || (rule.effectiveTo && resolvedDate > rule.effectiveTo)) {
           throw new BadRequestException("This withholding rule is not effective on the voucher date");
@@ -765,6 +773,8 @@ export class VouchersService {
         taxAmount: new Prisma.Decimal(line.taxAmount || 0),
         withholdingRuleId: line.withholdingRuleId || null,
         withholdingBaseAmount: line.withholdingBaseAmount === undefined ? null : new Prisma.Decimal(line.withholdingBaseAmount),
+        withholdingConfirmed: line.withholdingConfirmed ?? false,
+        withholdingCertificateReference: line.withholdingCertificateReference?.trim() || null,
         inputVatRecoveryPercent: line.inputVatRecoveryPercent === undefined ? null : new Prisma.Decimal(line.inputVatRecoveryPercent),
         inputVatCharged: line.inputVatCharged ?? null,
         inputVatDocumentAmount: line.inputVatDocumentAmount === undefined ? null : new Prisma.Decimal(line.inputVatDocumentAmount),
@@ -2153,27 +2163,27 @@ export class VouchersService {
             select: { name: true }
           });
           if (vatSundries.some((sundry) => isVatBillSundryName(sundry.name))) {
-            throw new BadRequestException("VAT is calculated from purchase item lines. Remove the VAT bill sundry to avoid duplicate tax.");
+            throw new BadRequestException("VAT is calculated from purchase lines. Remove the VAT bill sundry to avoid duplicate tax.");
           }
         }
       }
-      for (const line of postingLines.filter((entry) => entry.itemId)) {
+      for (const line of postingLines.filter((entry) => entry.itemId || entry.taxCodeId || entry.inputVatCharged === true)) {
         if (line.taxAmount.gt(0) && !line.taxCodeId) {
-          throw new BadRequestException("An item VAT amount requires a line tax code");
+          throw new BadRequestException("A purchase VAT amount requires a line tax code");
         }
         if (line.inputVatCharged === true && !line.taxCodeId) {
-          throw new BadRequestException("Select the item's tax treatment before recording VAT from a supplier invoice");
+          throw new BadRequestException("Select the purchase line tax treatment before recording VAT from a supplier invoice");
         }
       }
       if (isPurchase) {
-        const itemTaxLines = postingLines.filter((line) => line.itemId && line.taxCodeId);
-        if (itemTaxLines.length) {
+        const purchaseTaxLines = postingLines.filter((line) => line.taxCodeId);
+        if (purchaseTaxLines.length) {
           const [company, supplier, taxes] = await Promise.all([
             tx.company.findUnique({ where: { id: user.companyId }, select: { name: true, address: true, panNumber: true, vatNumber: true, taxRegistrationStatus: true } }),
             tx.party.findFirst({ where: { id: voucher.partyId!, companyId: user.companyId }, select: { name: true, address: true, panNumber: true, vatNumber: true, taxRegistrationStatus: true } }),
-            tx.taxCode.findMany({ where: { companyId: user.companyId, isActive: true, id: { in: itemTaxLines.map((line) => line.taxCodeId!) } } })
+            tx.taxCode.findMany({ where: { companyId: user.companyId, isActive: true, id: { in: purchaseTaxLines.map((line) => line.taxCodeId!) } } })
           ]);
-          for (const line of itemTaxLines) {
+          for (const line of purchaseTaxLines) {
             const tax = taxes.find((entry) => entry.id === line.taxCodeId);
             if (!tax) throw new BadRequestException("Select an active purchase tax code");
             if (!company || !supplier) throw new BadRequestException("Purchaser or supplier is unavailable");
@@ -2497,7 +2507,7 @@ export class VouchersService {
           select: { id: true, name: true, rate: true, treatment: true, inputTaxAccountId: true, outputTaxAccountId: true }
         });
         const purchaseTaxById = new Map(purchaseTaxCodes.map((code) => [code.id, code]));
-        const vatRows = postingLines.filter((line) => line.itemId && line.taxCodeId && (isPurchaseReturn || line.inputVatCharged)).map((line) => ({
+        const vatRows = postingLines.filter((line) => line.taxCodeId && (isPurchaseReturn || line.inputVatCharged)).map((line) => ({
           companyId: user.companyId, voucherId: voucher.id, partyId: voucher.partyId, date: voucher.voucherDate,
           type: "purchase", taxCodeId: line.taxCodeId,
           rateSnapshot: purchaseTaxById.get(line.taxCodeId!)?.rate ?? null,
@@ -2873,6 +2883,8 @@ export class VouchersService {
               taxAmount: l.taxAmount,
               withholdingRuleId: l.withholdingRuleId,
               withholdingBaseAmount: l.withholdingBaseAmount,
+              withholdingConfirmed: l.withholdingConfirmed,
+              withholdingCertificateReference: l.withholdingCertificateReference,
               withholdingRateSnapshot: l.withholdingRateSnapshot,
               withholdingCodeSnapshot: l.withholdingCodeSnapshot,
               withholdingDirectionSnapshot: l.withholdingDirectionSnapshot,
@@ -2940,7 +2952,7 @@ export class VouchersService {
         lines: {
           include: {
             item: { select: { id: true, name: true, hsCode: true, productType: true, size: true, model: true, brand: true, unit: true, type: true, trackInventory: true, isSerialized: true } },
-            account: { select: { id: true, name: true, controlPurpose: true } },
+            account: { select: { id: true, code: true, name: true, type: true, controlPurpose: true } },
             party: { select: { id: true, name: true } },
             returnLines: { where: { voucher: { companyId: user.companyId, status: "posted" } }, select: { qty: true, credit: true, serialNumbers: true } }
           },

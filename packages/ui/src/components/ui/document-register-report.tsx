@@ -84,8 +84,9 @@ export type PurchaseRegisterRow = {
   returns: string;
   recoverableVat: string;
   nonRecoverableVat: string;
+  documentTotal: string;
   amount?: string;
-  lines?: Array<{ lineId: string; itemId: string; name: string; qty: string }>;
+  lines?: Array<{ lineId: string; itemId: string | null; accountId: string; accountCode: string; name: string; lineType: "item" | "expense"; qty: string }>;
 };
 
 export type PurchaseRegisterResponse = {
@@ -98,6 +99,7 @@ export type PurchaseRegisterResponse = {
     returns: string;
     recoverableVat: string;
     nonRecoverableVat: string;
+    documentTotal: string;
     netItemCost: string;
   };
 };

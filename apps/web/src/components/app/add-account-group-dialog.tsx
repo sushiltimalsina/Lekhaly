@@ -8,6 +8,7 @@ import { X, Save, ChevronDown, FolderPlus, BookPlus, Plus } from "lucide-react";
 import { createPortal } from "react-dom";
 import { cn } from "@/lib/utils";
 import SearchableSelect from "@/components/app/searchable-select";
+import { listWithholdingTaxRules, type WithholdingTaxRule } from "@/lib/api/taxes";
 
 type AccountGroupInput = {
     code: string;
@@ -16,6 +17,8 @@ type AccountGroupInput = {
     parentId?: string | null;
     isPostable: boolean;
     isContra: boolean;
+    tdsApplicable: boolean;
+    tdsRuleId: string;
     controlPurpose: "general" | "general_asset" | "general_liability" | "general_income" | "general_expense" | "cash" | "bank" | "inventory" | "fixed_asset" | "trade_receivable" | "trade_payable" | "customer_advance" | "supplier_advance";
 };
 
@@ -57,6 +60,8 @@ export default function AddAccountGroupDialog({ open, mode, onClose, onSuccess, 
         parentId: isGroup ? findRootParent(initialType) : initialParentId ?? null,
         isPostable: false, // Groups are generally not postable
         isContra: false,
+        tdsApplicable: false,
+        tdsRuleId: "",
         controlPurpose: "general",
     });
     const [subgroupPath, setSubgroupPath] = React.useState<string[]>([]);
@@ -101,6 +106,8 @@ export default function AddAccountGroupDialog({ open, mode, onClose, onSuccess, 
     const [createGroupOpen, setCreateGroupOpen] = React.useState(false);
     const [createdGroup, setCreatedGroup] = React.useState<any>(null);
     const [createLedgerOpen, setCreateLedgerOpen] = React.useState(false);
+    const [tdsRules, setTdsRules] = React.useState<WithholdingTaxRule[]>([]);
+    React.useEffect(() => { if (open && !isGroup) listWithholdingTaxRules({ isActive: true }).then(setTdsRules).catch(() => setTdsRules([])); }, [open, isGroup]);
     React.useEffect(() => {
         let mounted = true;
         getAccountTypes()
@@ -122,6 +129,8 @@ export default function AddAccountGroupDialog({ open, mode, onClose, onSuccess, 
             parentId: editingAccount.parentId ?? null,
             isPostable: Boolean(editingAccount.isPostable),
             isContra: Boolean(editingAccount.isContra),
+            tdsApplicable: Boolean(editingAccount.tdsApplicable),
+            tdsRuleId: editingAccount.tdsRuleId ?? "",
             controlPurpose: editingAccount.controlPurpose ?? "general",
         } : {
             code: "",
@@ -130,6 +139,8 @@ export default function AddAccountGroupDialog({ open, mode, onClose, onSuccess, 
             parentId: isGroup ? findRootParent(initialType) : initialParentId ?? null,
             isPostable: mode === "account",
             isContra: false,
+            tdsApplicable: false,
+            tdsRuleId: "",
             controlPurpose: "general",
         });
         setSubgroupPath(isGroup && editingAccount ? getGroupPath(parentOptions, editingAccount.type, editingAccount.parentId) : []);
@@ -191,6 +202,8 @@ export default function AddAccountGroupDialog({ open, mode, onClose, onSuccess, 
                 parentId: null,
                 isPostable: false,
                 isContra: false,
+                tdsApplicable: false,
+                tdsRuleId: "",
                 controlPurpose: "general",
             });
         } catch (err: any) {
@@ -295,7 +308,7 @@ export default function AddAccountGroupDialog({ open, mode, onClose, onSuccess, 
                                     value={form.type}
                                     onChange={e => {
                                         const type = e.target.value as AccountGroupInput["type"];
-                                        setForm({ ...form, type, parentId: null, isContra: type === "income" || type === "expense" ? form.isContra : false,
+                                        setForm({ ...form, type, parentId: null, isContra: type === "income" || type === "expense" ? form.isContra : false, tdsApplicable: (type === "income" || type === "expense") ? form.tdsApplicable : false, tdsRuleId: (type === "income" || type === "expense") ? form.tdsRuleId : "",
                                             controlPurpose: "general" });
                                         setLedgerGroupPath([]);
                                     }}
@@ -327,6 +340,16 @@ export default function AddAccountGroupDialog({ open, mode, onClose, onSuccess, 
                             <span className="block text-xs text-muted-foreground">Automatic purpose follows the selected group. Existing transaction history restricts changes.</span>
                         </label>
                     </details>
+
+                    {!isGroup && (form.type === "income" || form.type === "expense") && (
+                        <div className="space-y-3 rounded-xl border border-border/60 px-4 py-3">
+                            <label className="flex cursor-pointer items-start gap-3">
+                                <input type="checkbox" checked={form.tdsApplicable} onChange={(event) => setForm((current) => ({ ...current, tdsApplicable: event.target.checked, tdsRuleId: event.target.checked ? current.tdsRuleId : "" }))} className="mt-0.5 h-4 w-4 accent-emerald-600" />
+                                <span><span className="block text-sm font-semibold">Apply TDS to this ledger</span><span className="mt-0.5 block text-xs text-muted-foreground">Payment expense ledgers use supplier TDS rules. Income ledgers use customer receipt rules.</span></span>
+                            </label>
+                            {form.tdsApplicable && <SearchableSelect<WithholdingTaxRule> valueId={form.tdsRuleId} options={tdsRules.filter((rule) => form.type === "expense" ? rule.direction === "withheld_by_company" && (rule.appliesTo === "payment" || rule.appliesTo === "both") : rule.direction === "withheld_from_company" && (rule.appliesTo === "receipt" || rule.appliesTo === "both"))} onChange={(id) => setForm((current) => ({ ...current, tdsRuleId: id }))} getLabel={(rule) => `${rule.name} (${rule.rate}%)`} getDetail={(rule) => rule.code} placeholder="Search active TDS rules..." emptyText="No matching active rules. Add one in Tax Configuration." menuZIndex={10030} />}
+                        </div>
+                    )}
 
                     {!isGroup && (form.type === "income" || form.type === "expense") && (
                         <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-border/60 px-4 py-3">

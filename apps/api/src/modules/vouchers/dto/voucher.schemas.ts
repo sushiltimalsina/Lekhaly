@@ -18,6 +18,8 @@ export const VoucherLineSchema = z.object({
   taxAmount: z.number().nonnegative().default(0),
   withholdingRuleId: z.string().uuid().optional(),
   withholdingBaseAmount: z.number().nonnegative().optional(),
+  withholdingConfirmed: z.boolean().optional(),
+  withholdingCertificateReference: z.string().trim().max(120).optional(),
   inputVatRecoveryPercent: z.number().min(0).max(100).optional(),
   inputVatCharged: z.boolean().optional(),
   inputVatDocumentAmount: z.number().nonnegative().optional(),

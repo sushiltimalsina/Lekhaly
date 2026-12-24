@@ -1,10 +1,12 @@
-﻿"use client";
+"use client";
 
 import * as React from "react";
 import PageHeader from "@/components/app/page-header";
 import { Input } from "@lekhaly/ui";
 import { createParty, findPartyCreateDuplicates, PartyDuplicateWarning } from "@/lib/api/parties";
 import { AccountRecord, listAccounts } from "@/lib/api/accounts";
+import { listWithholdingTaxRules, type WithholdingTaxRule } from "@/lib/api/taxes";
+import SearchableSelect from "@/components/app/searchable-select";
 import { useNavigate } from "react-router-dom";
 import { ArrowLeft, Save, UserPlus, Mail, Phone, MapPin, Hash } from "lucide-react";
 import { Link } from "react-router-dom";
@@ -30,16 +32,20 @@ export default function NewCustomerPage() {
         vatNo: "",
         taxRegistrationStatus: "unknown" as "unknown" | "vat_registered" | "pan_registered" | "unregistered_business" | "unregistered_individual" | "foreign",
         tdsEligible: false,
+        tdsPayableRuleId: "",
+        tdsReceivableRuleId: "",
         creditDays: "",
         creditLimit: "",
 
     });
     const [controlAccounts, setControlAccounts] = React.useState<AccountRecord[]>([]);
+    const [tdsRules, setTdsRules] = React.useState<WithholdingTaxRule[]>([]);
     React.useEffect(() => {
         Promise.all([listAccounts({ type: "asset", isActive: true, take: 100 }), listAccounts({ type: "liability", isActive: true, take: 100 })])
             .then(([assets, liabilities]) => setControlAccounts([...assets, ...liabilities].filter((a) => a.isPostable && !a.isGroup && (a.controlPurpose === "trade_receivable" || a.controlPurpose === "trade_payable"))))
             .catch(() => setControlAccounts([]));
     }, []);
+    React.useEffect(() => { listWithholdingTaxRules({ isActive: true }).then(setTdsRules).catch(() => setTdsRules([])); }, []);
     React.useEffect(() => {
         let active = true;
         const timer = window.setTimeout(() => {
@@ -60,6 +66,8 @@ export default function NewCustomerPage() {
             setError("Customer name is required.");
             return;
         }
+        if (form.tdsEligible && (form.type === "supplier" || form.type === "both") && !form.tdsPayableRuleId) { setError("Choose the TDS rule for supplier payments."); return; }
+        if (form.tdsEligible && (form.type === "customer" || form.type === "both") && !form.tdsReceivableRuleId) { setError("Choose the TDS rule for customer receipts."); return; }
 
         setSaving(true);
         setError(null);
@@ -76,6 +84,8 @@ export default function NewCustomerPage() {
                 vatNumber: form.vatNo.trim() || undefined,
                 taxRegistrationStatus: form.taxRegistrationStatus,
                 tdsEligible: form.tdsEligible,
+                tdsPayableRuleId: form.tdsPayableRuleId || null,
+                tdsReceivableRuleId: form.tdsReceivableRuleId || null,
                 creditDays: form.creditDays ? Number(form.creditDays) : undefined,
                 creditLimit: form.creditLimit ? Number(form.creditLimit) : undefined,
             });
@@ -131,7 +141,7 @@ export default function NewCustomerPage() {
                             </div>
                         )}
                         {created && <div role="status" className="rounded-2xl border border-green-600/30 bg-green-600/5 p-4 text-sm">The party has been created. Duplicate matches are advisory only; no records were blocked or merged. <button type="button" className="ml-2 underline" onClick={() => navigate(form.type === "supplier" ? "/vendors" : "/customers")}>Continue</button></div>}
-                        <label className="space-y-2 text-sm"><span className="text-xs font-bold text-slate-500 uppercase tracking-wider ml-1">Party role</span><select value={form.type} onChange={(e) => update("type", e.target.value)} className="h-14 w-full rounded-2xl border bg-slate-50 px-3 dark:bg-slate-900"><option value="customer">Customer</option><option value="supplier">Supplier</option><option value="both">Customer and supplier</option></select></label>
+                        <label className="space-y-2 text-sm"><span className="text-xs font-bold text-slate-500 uppercase tracking-wider ml-1">Party role</span><select value={form.type} onChange={(e) => { const type = e.target.value as typeof form.type; setForm((current) => ({ ...current, type, ...(type === "customer" ? { tdsPayableRuleId: "" } : type === "supplier" ? { tdsReceivableRuleId: "" } : {}) })); }} className="h-14 w-full rounded-2xl border bg-slate-50 px-3 dark:bg-slate-900"><option value="customer">Customer</option><option value="supplier">Supplier</option><option value="both">Customer and supplier</option></select></label>
                         {(form.type === "customer" || form.type === "both") && <label className="space-y-2 text-sm"><span className="text-xs font-bold text-slate-500 uppercase tracking-wider ml-1">Trade receivable account</span><select value={form.receivableAccountId} onChange={(e) => update("receivableAccountId", e.target.value)} className="h-14 w-full rounded-2xl border bg-slate-50 px-3 dark:bg-slate-900"><option value="">Use company default</option>{controlAccounts.filter((a) => a.controlPurpose === "trade_receivable").map((a) => <option key={a.id} value={a.id}>{a.code} â€” {a.name}</option>)}</select></label>}
                         {(form.type === "supplier" || form.type === "both") && <label className="space-y-2 text-sm"><span className="text-xs font-bold text-slate-500 uppercase tracking-wider ml-1">Trade payable account</span><select value={form.payableAccountId} onChange={(e) => update("payableAccountId", e.target.value)} className="h-14 w-full rounded-2xl border bg-slate-50 px-3 dark:bg-slate-900"><option value="">Use company default</option>{controlAccounts.filter((a) => a.controlPurpose === "trade_payable").map((a) => <option key={a.id} value={a.id}>{a.code} â€” {a.name}</option>)}</select></label>}
                         <label className="space-y-2 text-sm">
@@ -203,7 +213,7 @@ export default function NewCustomerPage() {
                         <div className="grid gap-8 sm:grid-cols-2">
                             <label className="space-y-2 text-sm"><span className="text-xs font-bold text-slate-500 uppercase tracking-wider ml-1">VAT Number</span><Input value={form.vatNo} onChange={(e) => update("vatNo", e.target.value)} placeholder="VAT number if registered" className="h-14 rounded-2xl bg-slate-50 dark:bg-slate-900" /></label>
                             <label className="space-y-2 text-sm"><span className="text-xs font-bold text-slate-500 uppercase tracking-wider ml-1">Tax Registration Status</span><select value={form.taxRegistrationStatus} onChange={(e) => update("taxRegistrationStatus", e.target.value)} className="h-14 w-full rounded-2xl border bg-slate-50 px-3 dark:bg-slate-900"><option value="unknown">Not classified</option><option value="vat_registered">VAT registered</option><option value="pan_registered">PAN only</option><option value="unregistered_business">Unregistered business</option><option value="unregistered_individual">Unregistered individual</option><option value="foreign">Foreign party</option></select></label>
-                            <label className="flex items-center gap-3 rounded-xl border p-3 text-sm"><input type="checkbox" checked={form.tdsEligible} onChange={(e) => update("tdsEligible", e.target.checked)} className="h-4 w-4 accent-primary" /><span><span className="block font-semibold">TDS eligible</span><span className="text-xs text-muted-foreground">Mark when withholding tax rules apply to this customer.</span></span></label>
+                            <div className="space-y-3 rounded-xl border p-3 text-sm"><label className="flex cursor-pointer items-start gap-3"><input type="checkbox" checked={form.tdsEligible} onChange={(e) => setForm((current) => ({ ...current, tdsEligible: e.target.checked, ...(e.target.checked ? {} : { tdsPayableRuleId: "", tdsReceivableRuleId: "" }) }))} className="mt-0.5 h-4 w-4 accent-primary" /><span><span className="block font-semibold">Apply TDS to this party</span><span className="text-xs text-muted-foreground">Choose the rule for supplier payments or customer receipts.</span></span></label>{form.tdsEligible && (form.type === "supplier" || form.type === "both") && <label className="block space-y-1 font-medium">Supplier payments<SearchableSelect<WithholdingTaxRule> valueId={form.tdsPayableRuleId} options={tdsRules.filter((rule) => rule.direction === "withheld_by_company" && (rule.appliesTo === "payment" || rule.appliesTo === "both"))} onChange={(id) => update("tdsPayableRuleId", id)} getLabel={(rule) => `${rule.name} (${rule.rate}%)`} getDetail={(rule) => rule.code} placeholder="Search supplier TDS rules..." emptyText="No active supplier payment rules" /></label>}{form.tdsEligible && (form.type === "customer" || form.type === "both") && <label className="block space-y-1 font-medium">Customer receipts<SearchableSelect<WithholdingTaxRule> valueId={form.tdsReceivableRuleId} options={tdsRules.filter((rule) => rule.direction === "withheld_from_company" && (rule.appliesTo === "receipt" || rule.appliesTo === "both"))} onChange={(id) => update("tdsReceivableRuleId", id)} getLabel={(rule) => `${rule.name} (${rule.rate}%)`} getDetail={(rule) => rule.code} placeholder="Search customer TDS rules..." emptyText="No active customer receipt rules" /></label>}</div>
                             <label className="space-y-2 text-sm"><span className="text-xs font-bold text-slate-500 uppercase tracking-wider ml-1">Credit Days</span><Input type="number" min="0" value={form.creditDays} onChange={(e) => update("creditDays", e.target.value)} placeholder="Optional" className="h-14 rounded-2xl bg-slate-50 dark:bg-slate-900" /></label>
                             <label className="space-y-2 text-sm"><span className="text-xs font-bold text-slate-500 uppercase tracking-wider ml-1">Credit Limit</span><Input type="number" min="0" step="0.01" value={form.creditLimit} onChange={(e) => update("creditLimit", e.target.value)} placeholder="Optional" className="h-14 rounded-2xl bg-slate-50 dark:bg-slate-900" /></label>
                         </div>

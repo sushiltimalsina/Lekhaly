@@ -13,22 +13,24 @@ const purchaseDocument = {
   purchaseOrderId: true, documentCurrency: true, documentExchangeRate: true,
   party: { select: { id: true, name: true, companyId: true } },
   lines: {
-    where: { itemId: { not: null } },
+    where: { OR: [{ itemId: { not: null } }, { itemId: null, account: { type: "expense" } }] },
     select: { companyId: true, id: true, itemId: true, debit: true, credit: true, qty: true, taxAmount: true,
       nonRecoverableVat: true, item: { select: { id: true, companyId: true, name: true, baseUnit: true, unit: true,
-        group: { select: { id: true, companyId: true, name: true } } } } }
+        group: { select: { id: true, companyId: true, name: true } } } },
+      account: { select: { id: true, companyId: true, name: true, code: true, type: true } } }
   }
 } satisfies Prisma.VoucherSelect;
 
 function money() {
-  return { purchases: zero, returns: zero, recoverableVat: zero, nonRecoverableVat: zero };
+  return { purchases: zero, returns: zero, recoverableVat: zero, nonRecoverableVat: zero, documentTotal: zero };
 }
 type Amounts = ReturnType<typeof money>;
 function add(total: Amounts, amount: Amounts): Amounts {
   return {
     purchases: total.purchases.add(amount.purchases), returns: total.returns.add(amount.returns),
     recoverableVat: total.recoverableVat.add(amount.recoverableVat),
-    nonRecoverableVat: total.nonRecoverableVat.add(amount.nonRecoverableVat)
+    nonRecoverableVat: total.nonRecoverableVat.add(amount.nonRecoverableVat),
+    documentTotal: total.documentTotal.add(amount.documentTotal)
   };
 }
 
@@ -81,22 +83,27 @@ export class PurchaseReportsService {
         const sign = event.voucherType === "reversal" ? -1 : 1;
         const direction = isReturn ? -sign : sign;
         const party = source.party?.companyId === companyId ? { id: source.party.id, name: source.party.name } : null;
-        const sourceLines = source.lines.filter((line) => line.companyId === companyId && line.item?.companyId === companyId);
+        const sourceLines = source.lines.filter((line) => line.companyId === companyId && (
+          line.item?.companyId === companyId || (!line.itemId && line.account.companyId === companyId && line.account.type === "expense")
+        ));
         let amounts = money();
         const lines = [];
         if (!sourceLines.length) incompleteDocuments++;
         for (const line of sourceLines) {
-          const item = line.item!;
-          const category = item.group?.companyId === companyId ? item.group : null;
+          const item = line.item?.companyId === companyId ? line.item : null;
+          const category = item?.group?.companyId === companyId ? item.group : null;
           const unrecovered = line.nonRecoverableVat ?? zero;
           const taxableCost = (isReturn ? line.credit.sub(line.debit) : line.debit.sub(line.credit)).sub(unrecovered);
           const values = {
             purchases: isReturn ? zero : taxableCost.mul(sign), returns: isReturn ? taxableCost.mul(sign) : zero,
-            recoverableVat: line.taxAmount.mul(direction), nonRecoverableVat: unrecovered.mul(direction)
+            recoverableVat: line.taxAmount.mul(direction), nonRecoverableVat: unrecovered.mul(direction),
+            documentTotal: taxableCost.add(unrecovered).add(line.taxAmount).mul(direction)
           };
           amounts = add(amounts, values);
-          lines.push({ lineId: line.id, itemId: item.id, name: item.name, qty: line.qty.mul(direction), ...values });
+          lines.push({ lineId: line.id, itemId: item?.id ?? null, accountId: line.account.id, accountCode: line.account.code,
+            name: item?.name ?? line.account.name, lineType: item ? "item" : "expense", qty: line.qty.mul(direction), ...values });
           if (!["by-supplier", "by-product", "by-category", "price-analysis"].includes(report)) continue;
+          if (!item && report !== "by-supplier") continue;
           const grouping = report === "by-supplier" ? party : report === "by-category" ? category : item;
           const id = grouping?.id ?? null;
           const name = grouping?.name ?? (report === "by-supplier" ? "Unassigned supplier" : "Unassigned category");

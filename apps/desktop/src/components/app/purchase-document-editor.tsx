@@ -95,6 +95,7 @@ function assertImportedGoodsHs(lines: Array<{ itemId?: string }>, items: ItemRec
 }
 
 type Line = {
+  lineType?: "stock" | "service" | "expense";
   taxCodeId?: string;
   taxRate?: number;
     itemId: string;
@@ -476,6 +477,7 @@ function PurchaseDocumentContent({ mode }: { mode: PurchaseDocumentMode }) {
 
     const [parties, setParties] = React.useState<PartyRecord[]>([]);
     const [accounts, setAccounts] = React.useState<AccountRecord[]>([]);
+    const [expenseAccounts, setExpenseAccounts] = React.useState<AccountRecord[]>([]);
     const [items, setItems] = React.useState<ItemRecord[]>([]);
   const [taxCodes, setTaxCodes] = React.useState<DocumentTaxCode[]>([]);
   React.useEffect(() => {
@@ -536,7 +538,8 @@ function PurchaseDocumentContent({ mode }: { mode: PurchaseDocumentMode }) {
         termsText: "",
     });
 
-    const [lines, setLines] = React.useState<Line[]>([{ itemId: "", qty: "", rate: "" }]);
+    const [defaultLineType, setDefaultLineType] = React.useState<"stock" | "service" | "expense">("stock");
+    const [lines, setLines] = React.useState<Line[]>([{ lineType: "stock", itemId: "", qty: "", rate: "" }]);
 
     const { handlePaste } = useExcelPaste<Line>({
         items,
@@ -633,6 +636,7 @@ function PurchaseDocumentContent({ mode }: { mode: PurchaseDocumentMode }) {
         Promise.all([
             listParties({ type: "supplier", take: 200 }),
             orderMode ? Promise.resolve([]) : listAccounts({ type: "liability", take: 200 }),
+            orderMode ? Promise.resolve([]) : listAccounts({ type: "expense", take: 500 }),
             listItems({ take: 200 }),
             listBillSundries({ take: 100 }),
             listPaymentMethods({ isActive: true }),
@@ -641,10 +645,11 @@ function PurchaseDocumentContent({ mode }: { mode: PurchaseDocumentMode }) {
             getInventorySettings(),
             listWarehouses({ isActive: true })
         ])
-            .then(([p, a, i, s, pm, pt, companyInfo, inv, wh]) => {
+            .then(([p, a, expenseRows, i, s, pm, pt, companyInfo, inv, wh]) => {
                 if (!alive) return;
                 setParties(normalizeList<PartyRecord>(p));
                 setAccounts(normalizeList<AccountRecord>(a));
+                setExpenseAccounts(normalizeList<AccountRecord>(expenseRows));
                 setItems(normalizeList<ItemRecord>(i));
                 const opts = normalizeList<BillSundryRecord>(s);
                 setSundryOptions(opts);
@@ -872,6 +877,7 @@ function PurchaseDocumentContent({ mode }: { mode: PurchaseDocumentMode }) {
                         // Populate Lines (Items)
                         const vLines = v.lines || [];
                         const itemLines = vLines.filter((l: any) => l.itemId).map((l: any) => ({
+                            lineType: l.item?.type === "services" || l.item?.trackInventory === false ? "service" as const : "stock" as const,
                             itemId: l.itemId,
                             qty: String(Number(l.qty || 0)),
                             rate: l.qty && Number(l.qty) !== 0 ? String(Number(l.debit) / Number(l.qty)) : "0",
@@ -887,10 +893,14 @@ function PurchaseDocumentContent({ mode }: { mode: PurchaseDocumentMode }) {
                             expiryDateBs: l.expiryDateBs || "",
                             serialText: Array.isArray(l.serialNumbers) ? l.serialNumbers.join("\n") : ""
                         }));
-                        if (itemLines.length > 0) setLines(itemLines);
+                        const expenseLines = vLines.filter((l: any) => !l.itemId && !l.partyId && l.account?.type === "expense" && Number(l.debit) > 0)
+                            .map((l: any) => ({ lineType: "expense" as const, itemId: "", expenseAccountId: l.accountId,
+                                qty: String(Number(l.qty || 1)), rate: String(Number(l.debit) / Number(l.qty || 1)), unit: "each",
+                                description: l.description || l.account?.name || "Expense / service", taxCodeId: l.taxCodeId ?? undefined }));
+                        if (itemLines.length > 0 || expenseLines.length > 0) setLines([...itemLines, ...expenseLines]);
 
                         // Populate Sundries
-                        const sundryLines = vLines.filter((l: any) => !l.itemId && l.accountId && (!v.purchaseOrderId || !l.partyId));
+                        const sundryLines = vLines.filter((l: any) => !l.itemId && l.accountId && l.account?.type !== "expense" && (!v.purchaseOrderId || !l.partyId));
                         const mappedSundries: BillSundryRow[] = [];
                         sundryLines.forEach((l: any) => {
                             const matchingOpt = opts.find(o => o.accountId === l.accountId);
@@ -953,7 +963,7 @@ function PurchaseDocumentContent({ mode }: { mode: PurchaseDocumentMode }) {
     const taxableAmount = React.useMemo(() => {
         return lines.reduce((sum, l) => {
             const item = items.find((it) => it.id === l.itemId);
-            const isTaxable = fromOrder || orderMode ? Boolean(l.taxCodeId) : !!item?.taxCodeId;
+            const isTaxable = Boolean(l.taxCodeId || item?.taxCodeId);
             return isTaxable ? sum + Number(l.qty || 0) * Number(l.rate || 0) : sum;
         }, 0);
     }, [lines, items, fromOrder, orderMode]);
@@ -961,7 +971,7 @@ function PurchaseDocumentContent({ mode }: { mode: PurchaseDocumentMode }) {
     const nonTaxableAmount = React.useMemo(() => {
         return lines.reduce((sum, l) => {
             const item = items.find((it) => it.id === l.itemId);
-            const isTaxable = !!item?.taxCodeId;
+            const isTaxable = Boolean(l.taxCodeId || item?.taxCodeId);
             return !isTaxable ? sum + Number(l.qty || 0) * Number(l.rate || 0) : sum;
         }, 0);
     }, [lines, items, fromOrder, orderMode]);
@@ -1011,7 +1021,7 @@ function PurchaseDocumentContent({ mode }: { mode: PurchaseDocumentMode }) {
         window.lekhalyUnsavedChanges?.markDirty();
         setLines((prev) => {
             setPendingFocusIndex(prev.length);
-            return [...prev, { itemId: "", qty: "", rate: "", warehouseId: inventorySettings?.defaultWarehouseId || "" }];
+            return [...prev, { lineType: defaultLineType, itemId: "", qty: defaultLineType === "expense" ? "1" : "", rate: "", warehouseId: inventorySettings?.defaultWarehouseId || "" }];
         });
     };
 
@@ -1073,11 +1083,11 @@ function PurchaseDocumentContent({ mode }: { mode: PurchaseDocumentMode }) {
             throw new Error("Please select a payment method.");
         }
 
-        // Validate Items lines
+        // Validate stock and expense/service lines.
         if (!allowIncompleteDraft) lines.forEach((l, idx) => {
-            if (!l.itemId) {
-                throw new Error(`Line ${idx + 1}: Item is required.`);
-            }
+            const isExpenseLine = l.lineType === "expense";
+            if (isExpenseLine && !l.expenseAccountId) throw new Error(`Line ${idx + 1}: Choose an expense account.`);
+            if (!isExpenseLine && !l.itemId) throw new Error(`Line ${idx + 1}: Choose a stock item.`);
             const qty = Number(l.qty);
             const rate = Number(l.rate);
             if (isNaN(qty) || qty <= 0) {
@@ -1087,7 +1097,7 @@ function PurchaseDocumentContent({ mode }: { mode: PurchaseDocumentMode }) {
                 throw new Error(`Line ${idx + 1}: Rate is required and must be greater than zero.`);
             }
             const item = items.find(it => it.id === l.itemId);
-            const tracked = !form.goodsReceiptId && !fromOrder && item && item.type !== "services" && item.trackInventory !== false && inventorySettings?.inventoryTrackingEnabled;
+            const tracked = !isExpenseLine && !form.goodsReceiptId && !fromOrder && item && item.type !== "services" && item.trackInventory !== false && inventorySettings?.inventoryTrackingEnabled;
             const serialNumbers = (l.serialText || "")
                 .split(/[\n,]+/)
                 .map((serial) => serial.trim())
@@ -1110,13 +1120,13 @@ function PurchaseDocumentContent({ mode }: { mode: PurchaseDocumentMode }) {
         });
 
         const payloadLines: any[] = allowIncompleteDraft
-            ? lines.filter(l => l.itemId || l.description || l.qty.trim() || l.rate.trim()).map((l) => {
+            ? lines.filter(l => l.itemId || l.expenseAccountId || l.description || l.qty.trim() || l.rate.trim()).map((l) => {
                 const item = items.find(it => it.id === l.itemId);
                 const qty = l.qty.trim() && Number.isFinite(Number(l.qty)) ? Number(l.qty) : undefined;
                 const rate = l.rate.trim() && Number.isFinite(Number(l.rate)) ? Number(l.rate) : undefined;
                 const accountId = l.expenseAccountId || item?.expenseAccountId;
                 return {
-                    ...(l.itemId ? { itemId: l.itemId } : {}),
+                    ...(l.itemId && l.lineType !== "expense" ? { itemId: l.itemId } : {}),
                     ...(accountId ? { accountId } : {}),
                     ...(qty != null ? { qty } : {}),
                     ...(qty != null && rate != null ? { debit: roundMoney(qty * rate) } : {}),
@@ -1138,14 +1148,14 @@ function PurchaseDocumentContent({ mode }: { mode: PurchaseDocumentMode }) {
             const code = selectedTax(l);
             const taxAmount = purchaseLineTax(l).vat;
             return {
-                itemId: l.itemId,
+                ...(l.lineType !== "expense" ? { itemId: l.itemId } : {}),
                 accountId: l.expenseAccountId || item?.expenseAccountId || "",
                 debit: roundMoney(qty * rate),
                 taxCodeId: code?.id,
                 inputVatRecoveryPercent: taxAmount > 0 ? Number(form.inputVatRecoveryPercent) : undefined,
                 taxAmount: taxAmount || undefined,
                 qty,
-                description: l.description || "Purchase",
+                description: l.description || item?.name || (l.lineType === "expense" ? "Expense / service" : "Purchase"),
                 unit: l.unit,
                 warehouseId: l.warehouseId || undefined,
                 binId: l.binId || undefined,
@@ -1160,7 +1170,7 @@ function PurchaseDocumentContent({ mode }: { mode: PurchaseDocumentMode }) {
             };
         });
 
-        if (!allowIncompleteDraft && !payloadLines.length) throw new Error("Add at least one item line.");
+        if (!allowIncompleteDraft && !payloadLines.length) throw new Error("Add at least one purchase line.");
 
         // Validate and Add Sundry lines
         billSundryComputed.rows.forEach(r => {
@@ -1753,7 +1763,12 @@ function PurchaseDocumentContent({ mode }: { mode: PurchaseDocumentMode }) {
 
                 {/* Items Details */}
                 <section className="mb-8 rounded-3xl border bg-white p-5 shadow-sm dark:border-zinc-800 dark:bg-zinc-950">
-                    <div className="mb-3 text-sm font-semibold text-slate-800 dark:text-slate-100">Items Details</div>
+                    <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+                        <div><div className="text-sm font-semibold text-slate-800 dark:text-slate-100">Supplier bill lines</div><p className="mt-1 text-xs text-muted-foreground">Use stock items for tracked inventory and expense accounts for services or operating costs. You can mix both on one bill.</p></div>
+                        {!orderMode && <label className="flex items-center gap-2 text-xs font-medium text-muted-foreground">Default for new lines
+                            <select value={defaultLineType} onChange={(event) => setDefaultLineType(event.target.value as "stock" | "service" | "expense")} disabled={!isEditMode} className="h-9 rounded-xl border bg-background px-3 text-foreground"><option value="stock">Stock item</option><option value="service">Service item</option><option value="expense">Expense account</option></select>
+                        </label>}
+                    </div>
 
                     <div className="overflow-hidden rounded-2xl border border-slate-200 bg-slate-50/60 dark:border-slate-800 dark:bg-slate-900/30">
                         <div className="overflow-x-auto">
@@ -1776,6 +1791,7 @@ function PurchaseDocumentContent({ mode }: { mode: PurchaseDocumentMode }) {
                                         const rate = Number(line.rate || 0);
                                         const amt = qty * rate;
                                         const selectedItem = items.find((it) => it.id === line.itemId);
+                                        const expenseLine = line.lineType === "expense";
                                         const needsInventoryFields = Boolean(
                                             inventorySettings?.inventoryTrackingEnabled &&
                                             selectedItem &&
@@ -1797,7 +1813,19 @@ function PurchaseDocumentContent({ mode }: { mode: PurchaseDocumentMode }) {
                                             <tr className="border-t border-slate-200/70 dark:border-slate-800/60">
                                                 <td className="px-4 py-3 text-muted-foreground font-medium">{idx + 1}</td>
                                                 <td className="px-4 py-3">
-                                                    <div className="relative">
+                                                    <div className="space-y-2">
+                                                        {!orderMode && <select aria-label={`Line ${idx + 1} type`} value={line.lineType || "stock"} disabled={!isEditMode} onChange={(event) => updateLine(idx, { lineType: event.target.value as "stock" | "service" | "expense", itemId: "", expenseAccountId: undefined, taxCodeId: undefined, qty: event.target.value === "expense" ? "1" : "", unit: event.target.value === "expense" ? "each" : "", description: "", warehouseId: "", binId: "", batchNo: "", lotNo: "", expiryDate: "", serialText: "" })} className="h-8 rounded-lg border bg-background px-2 text-xs"><option value="stock">Stock item</option><option value="service">Service item</option><option value="expense">Expense account</option></select>}
+                                                    {expenseLine ? <SearchableSelect<AccountRecord>
+                                                        placeholder="Search expense account..."
+                                                        valueId={line.expenseAccountId || ""}
+                                                        onChange={(id, account) => updateLine(idx, { expenseAccountId: id, description: account?.name || "" })}
+                                                        options={expenseAccounts}
+                                                        getLabel={(account) => `${account.code} · ${account.name}`}
+                                                        getDetail={(account) => account.name}
+                                                        leftIcon={<Search className="h-4 w-4" />}
+                                                        buttonClassName="h-11 rounded-2xl bg-white dark:bg-slate-900"
+                                                        disabled={!isEditMode}
+                                                    /> : <div className="relative">
                                                         <SearchableSelect<ItemRecord>
                                                             buttonRef={(el) => { rowRefs.current.select[idx] = el; }}
                                                             placeholder="Search itemÃ¢â‚¬Â¦"
@@ -1811,7 +1839,7 @@ function PurchaseDocumentContent({ mode }: { mode: PurchaseDocumentMode }) {
                                                                     description: item ? `${item.name}${item.sku ? ` [${item.sku}]` : ""}` : ""
                                                                 });
                                                             }}
-                                                            options={items}
+                                                            options={items.filter((item) => line.lineType === "service" ? item.type === "services" || item.trackInventory === false : item.type !== "services" && item.trackInventory !== false)}
                                                             getLabel={(it) => `${it.name}${it.sku ? ` [${it.sku}]` : ""}`}
                                                             getDetail={(it) => `${it.sku || it.code ? (it.sku || it.code) + ' | ' : ''}${it.hsCode ? `HS code: ${it.hsCode} | ` : ''}Stock: ${it.stock ?? 0}`}
                                                             onEnterNext={() => safeFocus(rowRefs.current.qty[idx])}
@@ -1833,6 +1861,7 @@ function PurchaseDocumentContent({ mode }: { mode: PurchaseDocumentMode }) {
                                                                 Add Item
                                                             </Button>
                                                         )}
+                                                        </div>}
                                                         {line.description && (
                                                             <input
                                                                 className="mt-1 w-full bg-transparent text-xs text-slate-500 placeholder:text-slate-300 outline-none"
@@ -1959,7 +1988,7 @@ function PurchaseDocumentContent({ mode }: { mode: PurchaseDocumentMode }) {
 
                                                 <td className="px-4 py-3 text-right font-semibold">
                                                     <MoneyText value={amt} />
-                                                {line.itemId && (orderMode || form.purchaseDocumentKind === "supplier_invoice") && <label className="mt-1 block text-xs text-muted-foreground">
+                                                {(line.itemId || expenseLine) && (orderMode || form.purchaseDocumentKind === "supplier_invoice") && <label className="mt-1 block text-xs text-muted-foreground">
                                                         Tax code
                                                         <select className="block w-full rounded border bg-background p-1" aria-label="Line tax code"
                                                             disabled={!isEditMode} value={selectedTax(line)?.id ?? ""}
@@ -2459,6 +2488,7 @@ function PurchaseDocumentContent({ mode }: { mode: PurchaseDocumentMode }) {
                     setItems(prev => [...prev, newItem]);
                     if (activeLineIdx !== null) {
                         updateLine(activeLineIdx, {
+                            lineType: newItem.type === "services" || newItem.trackInventory === false ? "service" : "stock",
                             itemId: newItem.id,
                             rate: newItem.purchasePrice?.toString() || ""
                         });

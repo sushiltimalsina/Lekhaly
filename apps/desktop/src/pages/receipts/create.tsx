@@ -132,8 +132,8 @@ export default function ReceiptCreatePage() {
     const [recentVouchers, setRecentVouchers] = React.useState<VoucherRecord[]>([]);
     const [withholdingRules, setWithholdingRules] = React.useState<WithholdingTaxRule[]>([]);
     const [tdsEnabled, setTdsEnabled] = React.useState(false);
-    const [withholdingRuleId, setWithholdingRuleId] = React.useState("");
-    const [withholdingBase, setWithholdingBase] = React.useState("");
+    const [receiptTdsConfirmedSignature, setReceiptTdsConfirmedSignature] = React.useState("");
+    const [receiptTdsCertificateReference, setReceiptTdsCertificateReference] = React.useState("");
     const [showHistory, setShowHistory] = React.useState(false);
 
     const [form, setForm] = React.useState({
@@ -221,9 +221,6 @@ export default function ReceiptCreatePage() {
                 referenceNo: v.referenceNo || "",
                 voucherNo: v.voucherNo || "NEW",
             }));
-            const tdsLine = v.lines?.find((line: any) => line.withholdingRuleId);
-            setWithholdingRuleId(tdsLine?.withholdingRuleId ?? "");
-            setWithholdingBase(tdsLine?.withholdingBaseAmount == null ? "" : String(tdsLine.withholdingBaseAmount));
             if (Array.isArray(v.lines) && v.lines.length) {
                 setLines(v.lines.filter((line: any) => !line.withholdingRuleId).map((l: any) => ({
                     id: Math.random().toString(),
@@ -254,12 +251,21 @@ export default function ReceiptCreatePage() {
         return [...accs, ...pts];
     }, [accounts, parties]);
 
-    const selectedWithholdingRule = withholdingRules.find((rule) => rule.id === withholdingRuleId);
-    const withholdingBaseAmount = Number(withholdingBase) || 0;
-    const withholdingAmount = selectedWithholdingRule ? Math.round(withholdingBaseAmount * Number(selectedWithholdingRule.rate) * 100) / 10000 : 0;
+    const assignedIncomeLines = lines.filter((line) => line.type === "cr" && line.accountId && accounts.find((account) => account.id === line.accountId)?.tdsApplicable && accounts.find((account) => account.id === line.accountId)?.tdsRuleId);
+    const assignedPartyLine = lines.find((line) => line.partyId && parties.find((party) => party.id === line.partyId)?.tdsEligible && parties.find((party) => party.id === line.partyId)?.tdsReceivableRuleId);
+    const assignmentRuleIds = [...new Set([...assignedIncomeLines.map((line) => accounts.find((account) => account.id === line.accountId)?.tdsRuleId), ...(assignedPartyLine ? [parties.find((party) => party.id === assignedPartyLine.partyId)?.tdsReceivableRuleId] : [])].filter((id): id is string => Boolean(id)))];
+    const assignmentConflict = assignmentRuleIds.length > 1;
+    const autoRuleId = assignmentRuleIds.length === 1 ? assignmentRuleIds[0] : undefined;
+    const assignedRule = autoRuleId ? withholdingRules.find((rule) => rule.id === autoRuleId && rule.direction === "withheld_from_company" && (rule.appliesTo === "receipt" || rule.appliesTo === "both")) : undefined;
+    const ruleDateInvalid = Boolean(assignedRule && (!form.date.ad || form.date.ad < assignedRule.effectiveFrom.slice(0, 10) || (assignedRule.effectiveTo && form.date.ad > assignedRule.effectiveTo.slice(0, 10))));
+    const selectedWithholdingRule = ruleDateInvalid ? undefined : assignedRule;
+    const withholdingBaseAmount = selectedWithholdingRule ? assignedIncomeLines.length ? assignedIncomeLines.reduce((sum, line) => sum + (Number(line.amount) || 0), 0) : Number(assignedPartyLine?.amount) || 0 : 0;
+    const withholdingAmount = selectedWithholdingRule && withholdingBaseAmount >= Number(selectedWithholdingRule.threshold) ? Math.round(withholdingBaseAmount * Number(selectedWithholdingRule.rate) * 100) / 10000 : 0;
+    const withholdingSignature = selectedWithholdingRule ? `${selectedWithholdingRule.id}:${form.date.ad}:${withholdingBaseAmount}:${withholdingAmount}` : "";
+    const automaticWithholding = Boolean(selectedWithholdingRule && withholdingAmount > 0 && receiptTdsConfirmedSignature === withholdingSignature);
 
     const totals = React.useMemo(() => {
-        const dr = lines.filter(l => l.type === "dr").reduce((sum, l) => sum + (parseFloat(l.amount) || 0), 0) + withholdingAmount;
+        const dr = lines.filter(l => l.type === "dr").reduce((sum, l) => sum + (parseFloat(l.amount) || 0), 0);
         const cr = lines.filter(l => l.type === "cr").reduce((sum, l) => sum + (parseFloat(l.amount) || 0), 0);
         return {
             dr,
@@ -267,7 +273,7 @@ export default function ReceiptCreatePage() {
             diff: Math.abs(dr - cr),
             balanced: Math.abs(dr - cr) < 0.01 && dr > 0
         };
-    }, [lines, withholdingAmount]);
+    }, [lines]);
 
     const addLine = () => {
         window.lekhalyUnsavedChanges?.markDirty();
@@ -308,13 +314,10 @@ export default function ReceiptCreatePage() {
         }
     };
 
-    const buildPayload = (allowIncompleteDraft = false) => ({
-        voucherType: "receipt" as const,
-        voucherDate: form.date.ad,
-        voucherDateBs: form.date.bs,
-        memo: form.memo,
-        referenceNo: form.referenceNo,
-        lines: [...lines
+    const buildPayload = (allowIncompleteDraft = false) => {
+        if (assignmentConflict) throw new Error("The selected TDS eligible ledgers or party use different rules. Use one rule or split this receipt.");
+        if (ruleDateInvalid) throw new Error("The assigned TDS rule is not effective on this receipt date. Review its dates in Tax Configuration.");
+        const voucherLines = [...lines
             .filter(l => allowIncompleteDraft
                 ? Boolean(l.accountId || l.partyId || l.description || l.amount.trim())
                 : Boolean((l.accountId || l.partyId) && parseFloat(l.amount)))
@@ -327,8 +330,22 @@ export default function ReceiptCreatePage() {
                     ...(l.description ? { description: l.description } : {}),
                     ...(amount != null ? { debit: l.type === "dr" ? amount : 0, credit: l.type === "cr" ? amount : 0 } : {}),
                 };
-            }), ...(selectedWithholdingRule ? [{ accountId: selectedWithholdingRule.receivableAccountId || "", description: `TDS · ${selectedWithholdingRule.code}`, debit: withholdingAmount, credit: 0, withholdingRuleId: selectedWithholdingRule.id, withholdingBaseAmount } as any] : [])]
-    });
+            })];
+        if (selectedWithholdingRule && withholdingAmount > 0 && automaticWithholding) {
+            let remaining = withholdingAmount;
+            for (const line of voucherLines) {
+                const account = accounts.find((candidate) => candidate.id === line.accountId);
+                if (remaining > 0 && Number(line.debit ?? 0) > 0 && (account?.controlPurpose === "cash" || account?.controlPurpose === "bank")) {
+                    const applied = Math.min(Number(line.debit), remaining);
+                    line.debit = Number(line.debit) - applied;
+                    remaining -= applied;
+                }
+            }
+            if (remaining > 0.009) throw new Error("Add the gross receipt to a cash or bank line so Lekhaly can calculate the net amount after TDS.");
+            voucherLines.push({ accountId: selectedWithholdingRule.receivableAccountId || "", description: `TDS · ${selectedWithholdingRule.code}`, debit: withholdingAmount, credit: 0, withholdingRuleId: selectedWithholdingRule.id, withholdingBaseAmount, withholdingConfirmed: true, withholdingCertificateReference: receiptTdsCertificateReference.trim() || undefined } as any);
+        }
+        return { voucherType: "receipt" as const, voucherDate: form.date.ad, voucherDateBs: form.date.bs, memo: form.memo, referenceNo: form.referenceNo, lines: voucherLines };
+    };
 
     const onSave = async (): Promise<boolean> => {
         setLoading(true); setError(null); setSuccess(null);
@@ -355,7 +372,8 @@ export default function ReceiptCreatePage() {
     useRegisterSaveDraftBeforeLeave(onSave);
 
     const onPost = async () => {
-        const validationError = validateBalancedVoucherDraft(form.date, [...lines, ...(selectedWithholdingRule ? [{ id: "tds", type: "dr" as const, accountId: selectedWithholdingRule.receivableAccountId || "", partyId: "", description: "TDS", amount: String(withholdingAmount) }] : [])], "Receipt");
+        let validationError: string | null = null;
+        try { const payload = buildPayload(); validationError = validateBalancedVoucherDraft(form.date, payload.lines.map((line, index) => ({ id: `line-${index}`, type: Number(line.debit || 0) > 0 ? "dr" as const : "cr" as const, accountId: line.accountId || "", partyId: line.partyId || "", description: line.description || "", amount: String(Number(line.debit || line.credit || 0)) })), "Receipt"); } catch (error: any) { validationError = error?.message ?? "Could not prepare TDS for this receipt."; }
         if (validationError) { setError(validationError); return; }
         setSending(true); setError(null); setSuccess(null);
         try {
@@ -650,6 +668,7 @@ export default function ReceiptCreatePage() {
                                                 </td>
                                             </tr>
                                         ))}
+                                        {selectedWithholdingRule && withholdingAmount > 0 && automaticWithholding && <tr className="bg-emerald-500/5"><td className="px-4 py-3 text-xs font-bold text-emerald-700">TDS</td><td className="px-2 py-3 text-center font-black text-emerald-700">DR</td><td className="px-2 py-3"><div className="text-sm font-semibold">{selectedWithholdingRule.receivableAccount?.name ?? "TDS receivable"}</div><div className="text-xs text-muted-foreground">Confirmed customer withholding · {selectedWithholdingRule.name}</div></td><td className="px-2 py-3 text-right font-bold tabular-nums"><MoneyText value={withholdingAmount} /></td><td className="px-2 py-3 text-right text-muted-foreground">—</td><td className="px-2 py-3 text-xs text-muted-foreground">Confirmed</td><td /></tr>}
                                     </tbody>
                                     <tfoot className="bg-slate-50/30 dark:bg-slate-800/20 shadow-inner">
                                         <tr>
@@ -679,10 +698,9 @@ export default function ReceiptCreatePage() {
                             </div>
                         </div>
 
-                        {tdsEnabled && <section className="rounded-2xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900/50">
-                            <div className="mb-3"><h2 className="font-bold">Withholding Tax (TDS)</h2><p className="text-sm text-muted-foreground">Optional: record TDS withheld from this receipt using an active configured rule.</p></div>
-                            <div className="grid gap-3 md:grid-cols-3"><label className="space-y-1 text-sm font-medium">Rule<select className="h-10 w-full rounded-lg border bg-background px-3" value={withholdingRuleId} onChange={(event) => setWithholdingRuleId(event.target.value)}><option value="">No withholding</option>{withholdingRules.filter((rule) => rule.direction === "withheld_from_company" && (rule.appliesTo === "receipt" || rule.appliesTo === "both")).map((rule) => <option key={rule.id} value={rule.id}>{rule.code} · {rule.name} ({rule.rate}%)</option>)}</select></label><label className="space-y-1 text-sm font-medium">Withholding base<Input type="number" min="0" step="0.01" disabled={!selectedWithholdingRule} value={withholdingBase} onChange={(event) => setWithholdingBase(event.target.value)} placeholder="0.00" /></label><div className="rounded-lg border bg-muted/30 px-3 py-2"><div className="text-xs text-muted-foreground">Calculated TDS</div><div className="font-bold tabular-nums"><MoneyText value={withholdingAmount} /></div>{selectedWithholdingRule ? <div className="mt-1 text-xs text-muted-foreground">{selectedWithholdingRule.rate}% · minimum {selectedWithholdingRule.threshold}</div> : null}</div></div>
-                        </section>}
+                        {tdsEnabled && assignmentConflict && <section role="alert" className="rounded-2xl border border-amber-500/30 bg-amber-500/5 p-4 text-sm">The selected TDS eligible ledgers or party use different rules. Use one rule or split this receipt.</section>}
+                        {tdsEnabled && ruleDateInvalid && <section role="alert" className="rounded-2xl border border-amber-500/30 bg-amber-500/5 p-4 text-sm">The assigned TDS rule is outside its effective date range for this receipt.</section>}
+                        {tdsEnabled && selectedWithholdingRule && !assignmentConflict && <section className="rounded-2xl border border-emerald-500/30 bg-emerald-500/5 p-5"><h2 className="font-bold">Customer TDS reported</h2><p className="text-sm text-muted-foreground">Suggested rule: {selectedWithholdingRule.name} · {selectedWithholdingRule.rate}%. Confirm the customer actually withheld this amount before Lekhaly records TDS receivable.</p><div className="mt-3 grid gap-2 text-sm sm:grid-cols-3"><div>Amount for TDS <strong className="block"><MoneyText value={withholdingBaseAmount} /></strong></div><div>Calculated TDS <strong className="block"><MoneyText value={withholdingAmount} /></strong></div><div>Expected net receipt <strong className="block"><MoneyText value={Math.max(0, withholdingBaseAmount - withholdingAmount)} /></strong></div></div>{withholdingAmount > 0 && <><label className="mt-4 flex cursor-pointer items-start gap-3 rounded-xl border border-emerald-500/25 bg-background/70 p-3 text-sm"><input type="checkbox" className="mt-1 h-4 w-4 accent-emerald-600" checked={automaticWithholding} onChange={(event) => setReceiptTdsConfirmedSignature(event.target.checked ? withholdingSignature : "")} /><span><strong>Confirm customer actually withheld this amount</strong><span className="block text-xs text-muted-foreground">When checked, cash/bank received is reduced and TDS receivable is recorded.</span></span></label>{automaticWithholding && <label className="mt-3 block text-sm">Certificate or reference (optional)<input value={receiptTdsCertificateReference} onChange={(event) => setReceiptTdsCertificateReference(event.target.value)} maxLength={120} placeholder="Enter certificate number or reference" className="mt-1 h-10 w-full rounded-xl border bg-background px-3" /></label>}</>}{withholdingBaseAmount < Number(selectedWithholdingRule.threshold) && <p className="mt-2 text-xs text-muted-foreground">Below configured minimum; no TDS is added.</p>}</section>}
                         <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm dark:border-slate-800 dark:bg-slate-900/50 mb-12">
                             <div className="space-y-4">
                                 <div className="flex items-center justify-between mb-4">

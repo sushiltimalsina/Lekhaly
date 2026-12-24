@@ -10,6 +10,8 @@ export const CreatePartySchema = z.object({
   vatNumber: z.string().trim().max(40).optional(),
   taxRegistrationStatus: z.enum(["unknown", "vat_registered", "pan_registered", "unregistered_business", "unregistered_individual", "foreign"]).optional(),
   tdsEligible: z.boolean().optional(),
+  tdsPayableRuleId: z.string().uuid().optional().nullable(),
+  tdsReceivableRuleId: z.string().uuid().optional().nullable(),
   creditDays: z.number().int().min(0).max(3650).optional().nullable(),
   creditLimit: z.number().finite().nonnegative().max(999999999999.99).optional().nullable(),
   relatedPartyType: z.enum(["none", "subsidiary", "associate", "joint_venture", "key_management", "close_family", "other"]).optional().nullable(),

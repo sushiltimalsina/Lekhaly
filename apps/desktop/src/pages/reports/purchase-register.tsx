@@ -26,7 +26,7 @@ export default function PurchaseRegisterPage() {
   const [data, setData] = React.useState<PurchaseRegisterResponse | null>(null);
   const [loading, setLoading] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
-  const defaultColumns = ["date", "voucher", "supplier", "status", "purchases", "recoverable-vat", "non-recoverable-vat"];
+  const defaultColumns = ["date", "voucher", "supplier", "vendor-reference", "vendor-date", "status", "purchases", "recoverable-vat", "non-recoverable-vat", "amount"];
   const [visibleColumns, setVisibleColumns] = React.useState(defaultColumns);
   const exportAction = useReportDownload<{ from?: string; to?: string; q?: string; partyId?: string; minAmount?: string; maxAmount?: string; format: "csv" | "xlsx" | "pdf" }>((body, token) => exportPurchaseRegister("register", body, token), stepUp);
 
@@ -62,14 +62,15 @@ export default function PurchaseRegisterPage() {
     { key: "non-recoverable-vat", title: "Non-recoverable VAT", align: "right", render: (row) => formatReportAmount(row.nonRecoverableVat, currency, amountDisplay) },
     { key: "document-currency", title: "Document Currency", render: (row) => row.documentCurrency ?? currency },
     { key: "exchange-rate", title: "Exchange Rate", align: "right", render: (row) => row.documentExchangeRate },
-    { key: "amount", title: "Gross Document Amount", align: "right", render: (row) => formatReportAmount(row.amount ?? "0", currency, amountDisplay) },
-    { key: "items", title: "Item Details", render: (row) => row.lines?.map((line) => `${line.name} × ${line.qty}`).join(" · ") ?? "—" },
+    { key: "amount", title: "Gross Document Amount", align: "right", render: (row) => formatReportAmount(row.documentTotal ?? "0", currency, amountDisplay) },
+    { key: "items", title: "Purchase Details", render: (row) => row.lines?.map((line) => `${line.name} · ${line.lineType === "expense" ? "expense/service" : `qty ${line.qty}`}`).join(" · ") ?? "—" },
   ];
 
   const summary = data ? [
     { label: "Gross purchases", value: data.totals.purchases, currency, tone: "blue" as const },
     { label: "Returns", value: data.totals.returns, currency },
     { label: "Input VAT", value: data.totals.recoverableVat, currency, tone: "green" as const },
+    { label: "Gross document total", value: data.totals.documentTotal, currency },
     { label: "Net purchase cost", value: data.totals.netItemCost, currency, tone: "violet" as const },
   ] : [];
 

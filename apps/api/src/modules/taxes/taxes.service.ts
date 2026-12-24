@@ -300,7 +300,6 @@ export class TaxesService {
   async saveWithholdingRule(user: AuthUser, input: any, id?: string) {
     const company = await this.prisma.company.findFirst({ where: { id: user.companyId }, select: { tdsEnabled: true } });
     if (!company?.tdsEnabled) throw new BadRequestException("Enable TDS in company tax configuration before configuring withholding rules.");
-    if (!input.legalReference?.trim()) throw new BadRequestException("A custom TDS rule requires its verified legal reference.");
     if (input.isActive !== false && input.direction === "withheld_by_company" && !input.payableAccountId) {
       throw new BadRequestException("An active TDS rule withheld by the company requires a TDS payable ledger account.");
     }

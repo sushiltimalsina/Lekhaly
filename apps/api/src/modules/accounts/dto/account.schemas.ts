@@ -10,7 +10,9 @@ const AccountFields = z.object({
   isGroup: z.boolean().optional(),
   isPostable: z.boolean().optional(),
   isActive: z.boolean().optional(),
-  isContra: z.boolean().optional()
+  isContra: z.boolean().optional(),
+  tdsApplicable: z.boolean().optional(),
+  tdsRuleId: z.string().uuid().optional().nullable()
 });
 
 export const CreateAccountSchema = AccountFields.refine(

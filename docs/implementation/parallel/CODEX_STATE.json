@@ -1,4 +1,4 @@
-﻿{
+{
     "agent":  "Codex backend, accounting and database implementation",
     "branch":  "parallel/codex-backend",
     "base_branch":  "codex/transaction-standardization",
@@ -45,7 +45,7 @@
                              "branch":  "main",
                              "head_at_task_start":  "0fa6c460",
                              "task":  "VAT and TDS architecture continuation",
-                             "status":  "IMPLEMENTED_UNVERIFIED_DATABASE",
+                             "status":  "TDS_ASSIGNMENT_IMPLEMENTED_UNVERIFIED",
                              "verified":  [
                                               "Prisma schema validate and client generate passed without connecting to a database",
                                               "API, web, desktop, and mobile TypeScript checks passed",
@@ -67,20 +67,50 @@
     "latest_tds_configuration":  {
                                      "branch":  "main",
                                      "migration":  "20261224140000_company_tds_configuration",
-                                     "implementation":  "Company TDS switch and payable/receivable mappings are exposed through company profile API. Disabled companies cannot list or post new withholding; posted records remain intact. Custom rules are server-enforced inactive on creation and require a legal reference; active rule application requires company TDS enabled.",
+                                     "implementation":  "Company TDS switch and payable/receivable mappings are exposed through company profile API. Disabled companies cannot list or post new withholding; posted records remain intact. Custom rules are inactive on creation; legal reference is optional. Party and income/expense ledger records can assign active rules, and web/desktop payments and receipts automatically calculate and post TDS with the mapped payable/receivable account.",
                                      "verification":  [
                                                           "Prisma validate passed",
                                                           "Prisma generate passed",
                                                           "API production build passed",
                                                           "Web TypeScript check passed",
-                                                          "Desktop TypeScript check passed"
+                                                          "Desktop production build passed with existing chunk/dynamic-import warnings",
+                                                          "2026-12-24 assignment continuation: Prisma validate/generate, API build, web TypeScript, desktop build, and mobile TypeScript passed; no unit/integration or browser workflow tests run"
                                                       ],
                                      "remaining":  [
                                                        "Migration not applied; no disposable database was authorized or used",
-                                                       "Browser, mobile, and PostgreSQL workflow acceptance remains pending",
-                                                       "Verified statutory template library is empty; no tax rates or rules were invented",
+                                                       "Browser, mobile payment/receipt automatic-withholding workflow, and PostgreSQL acceptance remain pending",
+                                                       "One sourced FY 2083/84 service-fee template is available as an inactive draft; qualifying party status and tax base still require human review",
+                                                       "TDS rule assignments and automatic payment/receipt posting passed static/build checks but have not been integration-tested",
                                                        "Credit-event timing remains blocked pending approved policy"
                                                    ],
                                      "follow_up":  "Added a three-step web and desktop custom-rule wizard with applicability/direction cards, calculation settings and an illustrative preview, then effective dates, legal reference, categories, and mapped TDS account. Active and inactive rules have separate tabs; newly created rules open as inactive drafts for review. Added one sourced FY 2083/84 service-fee template for qualifying resident VAT-registered providers or resident VAT-exempt entities; use opens an inactive draft. Tax base and party-status checks remain manual. Credit-event selection is disabled pending approved timing policy. Web and desktop TypeScript checks pass; no database or browser workflow was run."
-                                 }
+                                 },
+    "latest_unified_purchase_settlement_flow":  {
+                                                    "branch":  "main",
+                                                    "head":  "d86d26ec",
+                                                    "status":  "IMPLEMENTED_WITH_INTEGRATION_GAPS",
+                                                    "implemented":  [
+                                                                        "Web and desktop supplier bill editors accept stock-item, service-item, expense-account and mixed lines; expense account lines do not create stock movements.",
+                                                                        "Purchase VAT checks and stored VAT register rows now include tax-coded account-only expense/service lines.",
+                                                                        "Purchase Register includes inventory and expense/service rows, supplier invoice identifiers/dates, recoverable and non-recoverable VAT, and gross document totals.",
+                                                                        "Customer-withheld TDS on receipts now requires explicit confirmation; optional certificate/reference is stored on the voucher line; API rejects unconfirmed TDS receipt lines.",
+                                                                        "Existing sales invoice, payment/receipt settlement allocation, reversal and TDS payable remittance paths were inspected and retained."
+                                                                    ],
+                                                    "verification":  [
+                                                                         "Prisma validate/generate passed without database connection.",
+                                                                         "API production build passed.",
+                                                                         "Web TypeScript check passed.",
+                                                                         "Desktop TypeScript and production build passed with existing Tauri import and large-chunk warnings.",
+                                                                         "Focused VouchersService unit suite passed 30/30, including confirmation enforcement.",
+                                                                         "git diff --check passed."
+                                                                     ],
+                                                    "blockers":  [
+                                                                     "Migration 20261225100000_receipt_tds_confirmation was created but not applied; no database was accessed.",
+                                                                     "Mobile purchase/VAT evidence and TDS settlement UX remains incomplete; mobile workflow was not browser/device-tested.",
+                                                                     "Distinct accrued other-income document flow/report is not implemented; direct receipt against an income ledger and existing journal workflow remain available.",
+                                                                     "Quick Expense remains a separate immediate-payment path and lacks supplier invoice evidence and complete VAT register integration.",
+                                                                     "Complete VAT/TDS GL reconciliation and full purchase/sales/payment/receipt scenario matrix remain unverified on an authorized disposable database.",
+                                                                     "No browser workflow tests or native mobile workflow tests were run; credit-event withholding remains blocked pending approved legal policy."
+                                                                 ]
+                                                }
 }

@@ -480,6 +480,10 @@ model Party {
   vatNumber             String?
   taxRegistrationStatus TaxRegistrationStatus @default(unknown)
   tdsEligible           Boolean               @default(false)
+  tdsPayableRuleId      String?
+  tdsPayableRule        WithholdingTaxRule?     @relation("PartyTdsPayableRule", fields: [tdsPayableRuleId], references: [id], onDelete: SetNull)
+  tdsReceivableRuleId   String?
+  tdsReceivableRule     WithholdingTaxRule?     @relation("PartyTdsReceivableRule", fields: [tdsReceivableRuleId], references: [id], onDelete: SetNull)
   creditDays            Int?
   creditLimit           Decimal?              @db.Decimal(14, 2)
   relatedPartyType      String?
@@ -516,6 +520,8 @@ model Party {
   @@index([companyId, taxRegistrationStatus])
   @@index([receivableAccountId])
   @@index([payableAccountId])
+  @@index([tdsPayableRuleId])
+  @@index([tdsReceivableRuleId])
 }
 
 model ChartOfAccount {
@@ -543,6 +549,9 @@ model ChartOfAccount {
   isPostable Boolean @default(true)
   isActive   Boolean @default(true)
   isContra   Boolean @default(false)
+  tdsApplicable Boolean @default(false)
+  tdsRuleId   String?
+  tdsRule     WithholdingTaxRule? @relation("AccountTdsRule", fields: [tdsRuleId], references: [id], onDelete: SetNull)
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -569,6 +578,7 @@ model ChartOfAccount {
 
   @@unique([companyId, code])
   @@index([companyId, type])
+  @@index([tdsRuleId])
 }
 
 model TaxCode {
@@ -631,6 +641,9 @@ model WithholdingTaxRule {
   receivableAccount   ChartOfAccount? @relation("WithholdingReceivableAccount", fields: [receivableAccountId], references: [id], onDelete: Restrict)
 
   isActive     Boolean       @default(true)
+  applicableAccounts ChartOfAccount[] @relation("AccountTdsRule")
+  partyPayableRules Party[] @relation("PartyTdsPayableRule")
+  partyReceivableRules Party[] @relation("PartyTdsReceivableRule")
   createdAt    DateTime      @default(now())
   updatedAt    DateTime      @updatedAt
   voucherLines VoucherLine[]
@@ -1739,6 +1752,8 @@ model VoucherLine {
   withholdingRuleId     String?
   withholdingRule       WithholdingTaxRule? @relation(fields: [withholdingRuleId], references: [id], onDelete: Restrict)
   withholdingBaseAmount Decimal?            @db.Decimal(14, 2)
+  withholdingConfirmed Boolean @default(false)
+  withholdingCertificateReference String? @db.VarChar(120)
   withholdingRateSnapshot Decimal?           @db.Decimal(10, 4)
   withholdingCodeSnapshot String?
   withholdingDirectionSnapshot String?

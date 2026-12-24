@@ -33,6 +33,8 @@ export type AccountRecord = {
   isPostable?: boolean;
   isGroup?: boolean;
   isContra?: boolean;
+  tdsApplicable?: boolean;
+  tdsRuleId?: string | null;
   level?: number;
   parentId?: string | null;
   direct_balance?: number;

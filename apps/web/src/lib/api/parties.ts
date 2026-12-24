@@ -16,6 +16,8 @@ export type PartyRecord = {
   vatNumber?: string | null;
   taxRegistrationStatus?: "unknown" | "vat_registered" | "pan_registered" | "unregistered_business" | "unregistered_individual" | "foreign";
   tdsEligible?: boolean;
+  tdsPayableRuleId?: string | null;
+  tdsReceivableRuleId?: string | null;
   creditDays?: number | null;
   creditLimit?: number | string | null;
   relatedPartyType?: "none" | "subsidiary" | "associate" | "joint_venture" | "key_management" | "close_family" | "other";
@@ -101,6 +103,8 @@ export async function createParty(input: {
   vatNumber?: string;
   taxRegistrationStatus?: PartyRecord["taxRegistrationStatus"];
   tdsEligible?: boolean;
+  tdsPayableRuleId?: string | null;
+  tdsReceivableRuleId?: string | null;
   creditDays?: number;
   creditLimit?: number;
   relatedPartyType?: PartyRecord["relatedPartyType"];
