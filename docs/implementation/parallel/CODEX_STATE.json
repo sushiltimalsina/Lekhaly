@@ -81,6 +81,6 @@
                                                        "Verified statutory template library is empty; no tax rates or rules were invented",
                                                        "Credit-event timing remains blocked pending approved policy"
                                                    ],
-                                     "follow_up":  "Both web and desktop TDS mapping fields use searchable account selectors. Adjacent Add ledger actions use the emerald ledger-action theme and open the shared typed ledger creation dialog; created ledgers are immediately selected. Web and desktop TypeScript checks passed."
+                                     "follow_up":  "Web and desktop show exactly one company TDS payable and one receivable mapping. Both use searchable selects whose menus open below the trigger; an emerald Add ledger button sits to the right of each selector and selects the created ledger. Web and desktop TypeScript checks passed."
                                  }
 }

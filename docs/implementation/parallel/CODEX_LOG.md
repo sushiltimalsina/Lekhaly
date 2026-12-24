@@ -174,3 +174,5 @@ Verified Prisma schema validation and client generation, API production build, a
 TDS account mapping follow-up: Added an “Add ledger” action beside each company TDS account selector in web and desktop. It reuses the shared Chart of Accounts ledger dialog with liability or asset preselected and selects the created ledger in the matching field. Web and desktop TypeScript checks passed. No database was accessed.
 
 TDS mapping selector refinement: Replaced the liability and asset native dropdowns with the shared searchable select and restyled the adjacent Add ledger actions with the existing emerald ledger-action theme. Web and desktop TypeScript checks passed.
+
+TDS mapping UI correction: Removed the duplicate company receivable selector, retained one payable and one receivable control, and set both searchable menus to open directly below their triggers. Add ledger remains aligned to the right of each selector in the same row on desktop and uses the emerald ledger action style. Web and desktop TypeScript checks passed.

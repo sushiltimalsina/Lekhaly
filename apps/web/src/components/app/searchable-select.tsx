@@ -47,6 +47,7 @@ export interface SearchableSelectProps<T> {
     fallbackLabel?: string;
     disabled?: boolean;
     menuZIndex?: number;
+    placement?: "auto" | "below";
 }
 
 export default function SearchableSelect<T extends any>(props: SearchableSelectProps<T>) {
@@ -66,6 +67,7 @@ export default function SearchableSelect<T extends any>(props: SearchableSelectP
         fallbackLabel,
         disabled,
         menuZIndex = 2000,
+        placement = "auto",
     } = props;
     const valueId = valueIdProp ?? value ?? "";
 
@@ -117,12 +119,15 @@ export default function SearchableSelect<T extends any>(props: SearchableSelectP
         const update = () => {
             const rect = buttonRef.current?.getBoundingClientRect();
             if (!rect) return;
-            const menuHeight = Math.min(360, window.innerHeight - 16);
+            const availableBelow = Math.max(120, window.innerHeight - rect.bottom - 16);
+            const menuHeight = placement === "below"
+                ? Math.min(360, availableBelow)
+                : Math.min(360, window.innerHeight - 16);
             const spaceBelow = window.innerHeight - rect.bottom;
-            const openAbove = spaceBelow < menuHeight + 8 && rect.top > spaceBelow;
+            const openAbove = placement !== "below" && spaceBelow < menuHeight + 8 && rect.top > spaceBelow;
             const top = openAbove
                 ? Math.max(8, rect.top - menuHeight - 8)
-                : Math.min(rect.bottom + 8, window.innerHeight - menuHeight - 8);
+                : placement === "below" ? rect.bottom + 8 : Math.min(rect.bottom + 8, window.innerHeight - menuHeight - 8);
             setMenuStyle({
                 position: "fixed",
                 top,
@@ -146,7 +151,7 @@ export default function SearchableSelect<T extends any>(props: SearchableSelectP
             window.removeEventListener("resize", update);
             window.removeEventListener("scroll", update, true);
         };
-    }, [open, menuZIndex]);
+    }, [open, menuZIndex, placement]);
 
     const listRef = React.useRef<HTMLDivElement>(null);
     React.useEffect(() => {
