@@ -7,7 +7,7 @@ import { MoneyText } from "@/components/app/money";
 import AdvancedFilterBar, { type FilterValueState } from "@/components/app/advanced-filter-bar";
 import { exportReport, getProfitLoss } from "@/lib/api/reports";
 import { useDateFormat } from "@/lib/date-format";
-import { Card, ReportPageIcon, ReportsBackButton, type ProfitLossReportResponse, type ProfitLossReportRow } from "@lekhaly/ui";
+import { Card, ReportPageIcon, ReportsBackButton, ReportLoadingSkeleton, type ProfitLossReportResponse, type ProfitLossReportRow } from "@lekhaly/ui";
 import { BarChart3 as ChartNoAxesCombined, Calculator, ChevronDown, ChevronRight, Download, Landmark, Printer, RefreshCw, TrendingDown, TrendingUp } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { DateRangeKey } from "@/lib/dates/ranges";
@@ -398,6 +398,7 @@ export default function ProfitLossPage() {
         </div>
       )}
 
+      {loading && !reportSummary ? <ReportLoadingSkeleton label="profit and loss" columns={3} summaryCards={4} /> : <>
       <div className="grid min-w-0 grid-cols-[repeat(4,minmax(11rem,1fr))] gap-2.5 overflow-x-auto print:grid-cols-4 print:overflow-visible">
         <SummaryCard title="Net Revenue" value={totals.income} previous={totals.incomePrev} compare={comparing} detail="Revenue less returns and discounts" icon={TrendingUp} color="blue" showValue={!emptyPreview && reportSummary !== null} />
         <SummaryCard title="Gross Profit" value={totals.grossProfit} previous={totals.grossProfitPrev} compare={comparing} detail={`Gross margin: ${revenuePercent(totals.grossProfit, totals.income)}`} icon={Calculator} color="orange" showValue={!emptyPreview && reportSummary !== null} />
@@ -515,6 +516,7 @@ export default function ProfitLossPage() {
           Generated from posted ledger transactions · {periodDateLabel(displayFrom, dateFormat)} to {periodDateLabel(displayTo, dateFormat)}
         </div>
       </Card>
+      </>}
     </div>
     </ReportCurrency.Provider>
   );

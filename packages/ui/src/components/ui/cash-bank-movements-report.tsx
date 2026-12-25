@@ -6,6 +6,7 @@ import { getReportCategoryTheme } from "../../lib/report-category-themes";
 import { useReportDownload } from "./report-download";
 import { Button } from "./button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "./dropdown-menu";
+import { ReportLoadingSkeleton } from "./report-loading-skeleton";
 
 export type AccountSummaryQuery = {
   from?: string;
@@ -110,7 +111,7 @@ export function AccountSummaryReport({
       </section>
 
       {error && <section role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-destructive/30 bg-destructive/5 p-4 text-sm text-destructive"><span>{error}</span><button type="button" onClick={onRetry} disabled={loading} className="rounded-lg border border-current px-3 py-1.5 disabled:opacity-60">Retry</button></section>}
-      {loading && !data && <p role="status" className="rounded-xl border border-border p-6 text-sm text-muted-foreground">Loading {isOpeningBalance ? "Opening Balances" : "Cash And Bank Movements"}â€¦</p>}
+      {loading && !data && <ReportLoadingSkeleton label={isOpeningBalance ? "opening balances" : "cash and bank movements"} columns={isOpeningBalance ? 4 : 6} summaryCards={isOpeningBalance ? 2 : 4} />}
 
       {isOpeningBalance && <section aria-label="Opening And Closing Balance Totals" className="grid w-full min-w-0 max-w-full gap-3 sm:grid-cols-2">
         <BalanceTotalsPanel title="Total Opening Balance" debit={data?.totals.openingDebit ?? "0"} credit={data?.totals.openingCredit ?? "0"} currency={currency} />

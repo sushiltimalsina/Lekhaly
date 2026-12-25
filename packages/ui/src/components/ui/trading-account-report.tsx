@@ -7,6 +7,7 @@ import { Card, CardContent } from "./card";
 import { Input } from "./input";
 import { useReportDownload } from "./report-download";
 import { getReportCategoryTheme } from "../../lib/report-category-themes";
+import { ReportLoadingSkeleton } from "./report-loading-skeleton";
 
 export type TradingDateValue = { ad: string; bs: string };
 export type TradingDateInputProps = {
@@ -280,21 +281,7 @@ export function TradingAccountReport({
       {download.feedback}
 
       {!report && loading && (
-        <section aria-label="Loading trading account" aria-busy="true" className="space-y-4">
-          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-            {Array.from({ length: 4 }, (_, index) => (
-              <Card key={index}>
-                <CardContent className="space-y-3 p-4">
-                  <div className="h-4 w-28 animate-pulse rounded bg-muted" />
-                  <div className="h-7 w-36 animate-pulse rounded bg-muted" />
-                </CardContent>
-              </Card>
-            ))}
-          </div>
-          <Card className="flex min-h-44 items-center justify-center text-sm text-muted-foreground">
-            Loading trading account…
-          </Card>
-        </section>
+        <ReportLoadingSkeleton label="trading account" columns={5} summaryCards={3} />
       )}
 
       {report && (

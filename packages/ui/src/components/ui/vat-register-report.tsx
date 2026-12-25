@@ -1,4 +1,5 @@
 import * as React from "react";
+import { ReportLoadingSkeleton } from "./report-loading-skeleton";
 
 export type VatRegisterRow = {
   id?: string;
@@ -79,7 +80,7 @@ export function VatRegisterReport({
           <button type="button" onClick={onRetry} disabled={loading} className="rounded-lg border border-current px-3 py-1.5 disabled:opacity-60">Retry</button>
         </section>
       ) : null}
-      {loading && !summary ? <p role="status" className="rounded-xl border border-border p-6 text-sm text-muted-foreground">Loading VAT register...</p> : null}
+      {loading && !summary ? <ReportLoadingSkeleton label="VAT register" columns={7} summaryCards={3} /> : null}
 
       {summary ? (
         <section aria-label="VAT totals" className="grid gap-3 sm:grid-cols-3">
@@ -96,7 +97,7 @@ export function VatRegisterReport({
         </section>
       ) : null}
 
-      <section aria-label="VAT register rows" className="overflow-hidden rounded-xl border border-border bg-card">
+      {(!loading || summary) && <section aria-label="VAT register rows" className="overflow-hidden rounded-xl border border-border bg-card">
         {rows.length === 0 ? (
           <p className="p-6 text-sm text-muted-foreground">{loading ? "Loading VAT rows..." : "No VAT register rows were returned for this period."}</p>
         ) : (
@@ -129,7 +130,7 @@ export function VatRegisterReport({
             </table>
           </div>
         )}
-      </section>
+      </section>}
     </main>
   );
 }

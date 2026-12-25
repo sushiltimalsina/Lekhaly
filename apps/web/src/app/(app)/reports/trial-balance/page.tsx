@@ -15,6 +15,7 @@ import {
   DropdownMenuTrigger,
   ReportsBackButton,
   ReportPageIcon,
+  ReportLoadingSkeleton,
   TrialBalanceFilterControls,
   TrialBalanceReportView,
   trialBalanceViewOptions,
@@ -383,9 +384,7 @@ export default function TrialBalancePage() {
           onAccountOpen={handleAccountOpen}
         />
       ) : loading ? (
-        <div className="rounded-xl border border-border/60 p-12 text-center text-sm text-muted-foreground" aria-live="polite">
-          <RefreshCw className="mx-auto mb-2 h-5 w-5 animate-spin" />Loading Trial Balance…
-        </div>
+        <ReportLoadingSkeleton label="trial balance" columns={7} summaryCards={4} />
       ) : error ? null : (
         <div className="rounded-xl border border-border/60 p-12 text-center text-sm text-muted-foreground">No Trial Balance data available.</div>
       )}

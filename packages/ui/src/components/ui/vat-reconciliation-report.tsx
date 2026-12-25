@@ -1,5 +1,6 @@
 import * as React from "react";
 import { formatReportAmount, type ReportMetadata } from "./document-register-report";
+import { ReportLoadingSkeleton } from "./report-loading-skeleton";
 
 export type VatReconciliationResponse = {
   metadata: ReportMetadata;
@@ -114,7 +115,7 @@ export function VatReconciliationReport({
           <button type="button" onClick={onRetry} disabled={loading} className="rounded-lg border border-current px-3 py-1.5 disabled:opacity-60">Retry</button>
         </section>
       ) : null}
-      {loading && !data ? <p role="status" className="rounded-xl border border-border p-6 text-sm text-muted-foreground">Loading VAT reconciliation...</p> : null}
+      {loading && !data ? <ReportLoadingSkeleton label="VAT reconciliation" columns={4} summaryCards={2} /> : null}
 
       {data ? (
         <>

@@ -14,6 +14,7 @@ export { balanceSheetSnapshotScope, canResumeOfflineBalanceSheet, clearBalanceSh
 export * from "./lib/use-balance-sheet-data";
 export * from "./components/ui/progress";
 export * from "./components/ui/skeleton";
+export * from "./components/ui/report-loading-skeleton";
 export * from "./components/ui/switch";
 export * from "./components/trial-balance-report-view";
 export * from "./components/reports-back-button";

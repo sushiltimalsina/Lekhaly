@@ -9,7 +9,7 @@ import DataTable, { Column } from "@/components/app/data-table";
 import { MoneyText } from "@/components/app/money";
 import { getInventorySettings, getItemStockLedger, getStockReport, StockReportRow, type InventorySettings, type StockLedgerEntry } from "@/lib/api/inventory";
 import { inventoryFeatures } from "@/lib/inventory-features";
-import { Button, Card, CardContent, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, ReportsBackButton } from "@lekhaly/ui";
+import { Button, Card, CardContent, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, ReportsBackButton, ReportLoadingSkeleton } from "@lekhaly/ui";
 import { RefreshCw, BookCheck, Package, ArrowUp, ArrowDown, FileDown, ExternalLink, FileSpreadsheet, FileText, Printer, Download, ChevronDown } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { getDateRange } from "@/lib/dates/ranges";
@@ -610,7 +610,7 @@ function StockLedgerPageContent() {
 
 export default function StockLedgerPage() {
     return (
-        <React.Suspense fallback={<div className="p-6 text-sm text-muted-foreground">Loading stock ledger...</div>}>
+        <React.Suspense fallback={<ReportLoadingSkeleton label="stock ledger" columns={6} summaryCards={3} />}>
             <StockLedgerPageContent />
         </React.Suspense>
     );

@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { Button } from "./ui/button";
 import { Card, CardContent } from "./ui/card";
+import { Skeleton } from "./ui/skeleton";
 import { cn } from "../lib/utils";
 import {
   isZeroTrialBalanceAmount,
@@ -464,7 +465,7 @@ export function TrialBalanceReportView({
         </div>
       )}
       <div className="overflow-auto rounded-xl border border-border/60 bg-background print:overflow-visible">
-        <table className="w-full min-w-[720px] border-collapse text-sm">
+        <table aria-busy={loading} className="w-full min-w-[720px] border-collapse text-sm">
           <thead className="sticky top-0 z-20 bg-muted/95 text-xs uppercase tracking-wide text-muted-foreground backdrop-blur print:static">
             {view === "all" ? (
               <>
@@ -492,7 +493,16 @@ export function TrialBalanceReportView({
           </thead>
           <tbody>
             {loading ? (
-              <tr><td colSpan={7} className="px-4 py-12 text-center text-muted-foreground">Loading trial balance…</td></tr>
+              Array.from({ length: 7 }, (_, row) => (
+                <tr key={`loading-${row}`} className="border-b border-border/40">
+                  <td className="px-3 py-3"><Skeleton className="h-4 w-4/5" /></td>
+                  {selectedFields.map((field, column) => (
+                    <td key={field} className="px-3 py-3">
+                      <Skeleton className={`ml-auto h-4 ${row % 2 === column % 2 ? "w-3/5" : "w-2/5"}`} />
+                    </td>
+                  ))}
+                </tr>
+              ))
             ) : displayedRows.length === 0 ? (
               <tr>
                 <td colSpan={7} className="px-4 py-12 text-center text-muted-foreground">

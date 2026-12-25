@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import { cn } from "@/lib/utils";
-import { Loader2 } from "lucide-react";
+import { Skeleton } from "@lekhaly/ui";
 
 export type Column<T> = {
   key: string;
@@ -93,7 +93,7 @@ export default function DataTable<T>({
   return (
     <div className={cn("overflow-hidden rounded-xl border bg-card shadow-sm", className)}>
       <div className="overflow-x-auto">
-        <table className="min-w-full w-full caption-bottom text-sm table-fixed">
+        <table aria-busy={loading} className="min-w-full w-full caption-bottom text-sm table-fixed">
           <thead className="[&_tr]:border-b">
             <tr className="border-b bg-muted/30 hover:bg-muted/30 transition-colors">
               {columns.map((c) => (
@@ -135,14 +135,15 @@ export default function DataTable<T>({
 
           <tbody className="[&_tr:last-child]:border-0">
             {loading ? (
-              <tr>
-                <td colSpan={columns.length} className="h-24 text-center">
-                  <div className="flex items-center justify-center gap-2 text-muted-foreground">
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                    <span>Loading data...</span>
-                  </div>
-                </td>
-              </tr>
+              Array.from({ length: 6 }, (_, row) => (
+                <tr key={`loading-${row}`} className="border-b">
+                  {columns.map((column, index) => (
+                    <td key={column.key} className="h-12 px-4">
+                      <Skeleton className={`h-4 ${index === 0 ? "w-4/5" : row % 2 === 0 ? "w-3/5" : "w-2/5"} ${column.align === "right" ? "ml-auto" : ""}`} />
+                    </td>
+                  ))}
+                </tr>
+              ))
             ) : rows.length === 0 ? (
               <tr>
                 <td colSpan={columns.length} className="h-24 text-center">

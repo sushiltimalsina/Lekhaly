@@ -11,6 +11,7 @@ import { cn } from "../lib/utils";
 import type { BalanceSheetReportResponse, BalanceSheetReportRow } from "../lib/balance-sheet-report-types";
 import { BalanceSheetReview } from "./balance-sheet-review";
 import { Button } from "./ui/button";
+import { ReportLoadingSkeleton } from "./ui/report-loading-skeleton";
 
 export type BalanceSheetLayout = "vertical" | "horizontal";
 
@@ -174,7 +175,7 @@ export function BalanceSheetReportView({
   }, [byId, query, rows, showZeroBalances]);
 
   if (!report && loading) {
-    return <div role="status" className="rounded-xl border border-border bg-card p-6 text-sm text-muted-foreground">Loading balance sheet...</div>;
+    return <ReportLoadingSkeleton label="balance sheet" columns={5} summaryCards={4} />;
   }
   if (!report && (offline || error)) {
     return <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-destructive/30 bg-destructive/5 p-4 text-sm text-destructive">

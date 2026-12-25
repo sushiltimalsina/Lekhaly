@@ -3,6 +3,7 @@ import { Banknote } from "lucide-react";
 import { ReportPageIcon } from "../report-page-icon";
 import { useReportDownload } from "./report-download";
 import { getReportCategoryTheme } from "../../lib/report-category-themes";
+import { ReportLoadingSkeleton } from "./report-loading-skeleton";
 
 export type CashFlowQuery = {
   from?: string;
@@ -182,7 +183,7 @@ export function CashFlowReport({ data, filters, loading, error, onFilterChange, 
         </section>
       ) : null}
 
-      {loading && !data ? <p role="status" className="rounded-xl border border-border p-6 text-sm text-muted-foreground">Loading cash flow statement…</p> : null}
+      {loading && !data ? <ReportLoadingSkeleton label="cash flow statement" columns={5} summaryCards={4} /> : null}
 
       {data ? (
         <>

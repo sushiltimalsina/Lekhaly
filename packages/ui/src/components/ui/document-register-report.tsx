@@ -2,6 +2,7 @@ import * as React from "react";
 import type { LucideIcon } from "lucide-react";
 import { ReportPageIcon } from "../report-page-icon";
 import { getReportCategoryTheme } from "../../lib/report-category-themes";
+import { ReportLoadingSkeleton } from "./report-loading-skeleton";
 
 export type ReportMetadata = {
   companyName: string;
@@ -305,7 +306,7 @@ export function DocumentRegisterReport<Row extends {
           <button type="button" onClick={onRetry} disabled={loading} className="rounded-lg border border-current px-3 py-1.5 disabled:opacity-60">Retry</button>
         </section>
       ) : null}
-      {loading && !metadata ? <p role="status" className="rounded-xl border border-border p-6 text-sm text-muted-foreground">Loading report…</p> : null}
+      {loading && !metadata ? <ReportLoadingSkeleton label={title.toLowerCase()} columns={Math.max(1, displayColumns.length)} summaryCards={summary.length ? Math.min(summary.length, 4) : 0} /> : null}
 
       {metadata ? (
         <>
