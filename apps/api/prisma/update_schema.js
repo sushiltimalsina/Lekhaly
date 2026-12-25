@@ -4,7 +4,7 @@ let content = fs.readFileSync(path, 'utf8');
 
 const models = [
   'Role', 'TaxCode', 'BillSundry', 'Unit', 'ItemGroup', 
-  'Warehouse', 'WarehouseBin', 'PaymentMethod', 'SaleType', 'PurchaseType'
+  'Warehouse', 'WarehouseBin', 'PaymentMethod', 'TradeType'
 ];
 
 models.forEach(model => {

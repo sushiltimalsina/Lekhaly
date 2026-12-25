@@ -4,6 +4,8 @@ import { Prisma, ItemType } from "@prisma/client";
 @Injectable()
 export class ItemsSeederService {
   async seedDefaults(tx: Prisma.TransactionClient, companyId: string, coa: any, taxCodeId: string) {
+    const company = await tx.company.findUnique({ where: { id: companyId }, select: { taxRegistrationStatus: true } });
+    const defaultItemTaxCodeId = company?.taxRegistrationStatus === "vat_registered" ? taxCodeId : null;
     // 1. Seed Default Units
     const units = ["Pcs", "Box", "Kg", "Ltr", "Set"];
     await tx.unit.createMany({
@@ -23,22 +25,14 @@ export class ItemsSeederService {
       skipDuplicates: true,
     });
 
-    // 3. Seed Default Sale Types
-    await tx.saleType.createMany({
+    // 3. Seed the shared trade type choices used by sales and purchases.
+    await tx.tradeType.createMany({
       data: [
-        { companyId, name: "VAT 13% Sales" },
-        { companyId, name: "Exempt Sales" },
-        { companyId, name: "Export Sales" },
-      ],
-      skipDuplicates: true,
-    });
-
-    // 4. Seed Default Purchase Types
-    await tx.purchaseType.createMany({
-      data: [
-        { companyId, name: "VAT 13% Purchase" },
-        { companyId, name: "Exempt Purchase" },
-        { companyId, name: "Import Purchase" },
+        { companyId, name: "VAT 13%", appliesTo: "both", sortOrder: 0 },
+        { companyId, name: "Exempt Sales", appliesTo: "sales", sortOrder: 1 },
+        { companyId, name: "Export Sales", appliesTo: "sales", sortOrder: 2 },
+        { companyId, name: "Exempt Purchase", appliesTo: "purchases", sortOrder: 3 },
+        { companyId, name: "Import Purchase", appliesTo: "purchases", sortOrder: 4 },
       ],
       skipDuplicates: true,
     });
@@ -59,7 +53,7 @@ export class ItemsSeederService {
           unit: item.unit,
           incomeAccountId: coa.sales.id,
           expenseAccountId: coa.cogs.id,
-          taxCodeId: taxCodeId,
+          taxCodeId: defaultItemTaxCodeId,
         },
       });
     }

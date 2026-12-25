@@ -12,6 +12,8 @@ import {
     storeIdempotentResponse
 } from "../../common/idempotency/idempotency";
 import { CreateQuotationSchema } from "./dto/quotation.schemas";
+import { isCompanyVatRegistered, isVat13TaxCode } from "../../common/transactions/transaction-validation";
+import { lockCompanyPosting } from "../../common/transactions/posting-lock";
 
 @Injectable()
 export class QuotationsService {
@@ -31,6 +33,10 @@ export class QuotationsService {
         if (taxCodeIds.length) {
             const dbTax = await this.prisma.taxCode.findMany({ where: { id: { in: taxCodeIds }, companyId } });
             if (dbTax.length !== taxCodeIds.length) throw new BadRequestException("Invalid tax code");
+            const company = await this.prisma.company.findUnique({ where: { id: companyId }, select: { taxRegistrationStatus: true } });
+            if (!isCompanyVatRegistered(company?.taxRegistrationStatus) && dbTax.some((taxCode) => isVat13TaxCode(taxCode.name, taxCode.rate))) {
+                throw new BadRequestException("VAT 13% tax is available only to a VAT-registered company.");
+            }
         }
     }
 
@@ -128,6 +134,7 @@ export class QuotationsService {
         if (!activeSession) throw new BadRequestException("No active fiscal session found");
 
         return await this.prisma.$transaction(async (tx) => {
+            await lockCompanyPosting(tx, user.companyId);
             await lockIdempotencyKey(tx, user.companyId, action, key);
             const repeated = await findIdempotentResponse(tx, user, action, key, requestHash);
             if (repeated) return repeated;
@@ -421,6 +428,7 @@ export class QuotationsService {
         })));
 
         return await this.prisma.$transaction(async (tx) => {
+            await lockCompanyPosting(tx, user.companyId);
             const session = await tx.fiscalSession.update({
                 where: { id: activeSession.id },
                 data: { nextOrderNumber: { increment: 1 } }

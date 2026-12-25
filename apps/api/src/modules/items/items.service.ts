@@ -3,6 +3,7 @@ import { ItemType, Prisma, VoucherStatus, VoucherType } from "@prisma/client";
 import type { AuthUser } from "../../common/auth/auth.types";
 import { PrismaService } from "../../common/prisma/prisma.service";
 import { InventoryService } from "../inventory/inventory.service";
+import { isCompanyVatRegistered, isVat13TaxCode } from "../../common/transactions/transaction-validation";
 
 type ItemInput = {
   name?: string;
@@ -537,8 +538,14 @@ export class ItemsService {
 
     const taxCodeIds = this.taxCodeIds(input);
     if (taxCodeIds.length) {
-      const count = await this.prisma.taxCode.count({ where: { id: { in: taxCodeIds }, companyId } });
-      if (count !== taxCodeIds.length) throw new BadRequestException("Invalid tax code");
+      const [taxCodes, company] = await Promise.all([
+        this.prisma.taxCode.findMany({ where: { id: { in: taxCodeIds }, companyId } }),
+        this.prisma.company.findUnique({ where: { id: companyId }, select: { taxRegistrationStatus: true } })
+      ]);
+      if (taxCodes.length !== taxCodeIds.length) throw new BadRequestException("Invalid tax code");
+      if (!isCompanyVatRegistered(company?.taxRegistrationStatus) && taxCodes.some((taxCode) => isVat13TaxCode(taxCode.name, taxCode.rate))) {
+        throw new BadRequestException("VAT 13% tax can be assigned to items only for a VAT-registered company.");
+      }
     }
 
     const componentIds = Array.from(new Set(input.components?.map((c) => c.componentId) ?? []));

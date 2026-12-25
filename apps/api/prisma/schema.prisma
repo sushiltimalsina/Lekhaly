@@ -312,8 +312,7 @@ model Company {
 
   changeLog              ChangeLog[]
   paymentMethods         PaymentMethod[]
-  saleTypes              SaleType[]
-  purchaseTypes          PurchaseType[]
+  tradeTypes             TradeType[]
   stockCounts            StockCount[]
   inventorySettings      InventorySettings?
   landedCostAllocations  LandedCostAllocation[]
@@ -1059,6 +1058,7 @@ model Voucher {
   paymentMethodId        String?
   purchaseType           String?
   purchaseTypeId         String?
+  tradeType              TradeType? @relation("VoucherTradeType", fields: [purchaseTypeId], references: [id], onDelete: SetNull)
   purchaseSupplyType     String   @default("domestic") // domestic | import
 
   partyId           String?
@@ -1273,7 +1273,7 @@ model Invoice {
   paymentMethod   PaymentMethod? @relation(fields: [paymentMethodId], references: [id])
 
   saleTypeId String?
-  saleType   SaleType? @relation(fields: [saleTypeId], references: [id])
+  saleType   TradeType? @relation("InvoiceTradeType", fields: [saleTypeId], references: [id], onDelete: SetNull)
 
   purchasedSerialNumbers SerialNumber[] @relation("SerialNumberPurchase")
   soldSerialNumbers      SerialNumber[] @relation("SerialNumberSales")
@@ -2193,6 +2193,7 @@ model SalesOrder {
 
   paymentMethodId String?
   saleTypeId      String?
+  saleType        TradeType? @relation("SalesOrderTradeType", fields: [saleTypeId], references: [id], onDelete: SetNull)
 
   date               DateTime
   dateBs             String?
@@ -2286,7 +2287,7 @@ model PurchaseOrder {
   party   Party?  @relation(fields: [partyId], references: [id])
 
   purchaseTypeId  String?
-  purchaseType    PurchaseType? @relation(fields: [purchaseTypeId], references: [id])
+ purchaseType    TradeType? @relation("PurchaseOrderTradeType", fields: [purchaseTypeId], references: [id], onDelete: SetNull)
   paymentMethodId String?
 
   date               DateTime
@@ -2444,40 +2445,27 @@ model PaymentMethod {
   @@unique([companyId, name])
 }
 
-model SaleType {
+model TradeType {
   id        String  @id @default(uuid())
   companyId String
   company   Company @relation(fields: [companyId], references: [id])
 
   name      String
+  appliesTo String  @default("both") // both | sales | purchases
   isActive  Boolean @default(true)
   sortOrder Int     @default(0)
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  invoices Invoice[]
+  invoices       Invoice[]       @relation("InvoiceTradeType")
+  salesOrders    SalesOrder[]    @relation("SalesOrderTradeType")
+  purchaseOrders PurchaseOrder[] @relation("PurchaseOrderTradeType")
+  vouchers       Voucher[]       @relation("VoucherTradeType")
 
-  @@unique([companyId, name])
+  @@unique([companyId, name, appliesTo])
+  @@index([companyId, appliesTo, isActive])
 }
-
-model PurchaseType {
-  id        String  @id @default(uuid())
-  companyId String
-  company   Company @relation(fields: [companyId], references: [id])
-
-  name      String
-  isActive  Boolean @default(true)
-  sortOrder Int     @default(0)
-
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-
-  purchaseOrders PurchaseOrder[]
-
-  @@unique([companyId, name])
-}
-
 enum StockCountStatus {
   draft
   in_progress

@@ -53,7 +53,7 @@ import { useNavigate, useSearchParams } from "react-router-dom";
 import { listPaymentMethods } from "@/lib/api/payment-methods";
 import { listPurchaseTypes } from "@/lib/api/purchase-types";
 import AddPaymentMethodDialog from "@/components/app/add-payment-method-dialog";
-import AddPurchaseTypeDialog from "@/components/app/add-purchase-type-dialog";
+import AddTradeTypeDialog from "@/components/app/add-trade-type-dialog";
 import { getInventorySettings, type InventorySettings } from "@/lib/api/inventory";
 import { listWarehouses, type Warehouse } from "@/lib/api/warehouses";
 
@@ -492,7 +492,6 @@ function PurchaseDocumentContent({ mode }: { mode: PurchaseDocumentMode }) {
     const [paymentMethods, setPaymentMethods] = React.useState<any[]>([]);
     const [purchaseTypes, setPurchaseTypes] = React.useState<any[]>([]);
     const [companyTaxStatus, setCompanyTaxStatus] = React.useState<string>("unknown");
-    const [companyVatNumber, setCompanyVatNumber] = React.useState<string>("");
     const [inventorySettings, setInventorySettings] = React.useState<InventorySettings | null>(null);
     const [warehouses, setWarehouses] = React.useState<Warehouse[]>([]);
 
@@ -656,7 +655,7 @@ function PurchaseDocumentContent({ mode }: { mode: PurchaseDocumentMode }) {
                 setPaymentMethods(normalizeList<any>(pm));
                 setPurchaseTypes(normalizeList<any>(pt));
                 setCompanyTaxStatus(companyInfo?.taxRegistrationStatus ?? "unknown");
-                setCompanyVatNumber(String(companyInfo?.vatNumber ?? ""));
+
                 setInventorySettings(inv as InventorySettings);
                 setWarehouses(normalizeList<Warehouse>(wh));
 
@@ -992,7 +991,21 @@ function PurchaseDocumentContent({ mode }: { mode: PurchaseDocumentMode }) {
         const tax = selectedTax(line);
         return lineTaxes(Number(line.qty) * Number(line.rate), tax ? [tax] : []);
     }
-    const itemTax = lines.reduce((sum, line) => sum + purchaseLineTax(line).vat, 0);
+    React.useEffect(() => {
+        if (companyTaxStatus === "vat_registered" || !purchaseTypes.length) return;
+        const isVat13 = (name: string) => /^\s*vat(?:\s*13|_13)(?:\s*%|\s+percent)?(?:\s+(?:sales|purchase|purchases))?\s*$/i.test(name);
+        const selectedType = purchaseTypes.find((type) => type.id === form.purchaseTypeId);
+        const selectedTypeName = String(selectedType?.name ?? form.purchaseType ?? "");
+        if (isVat13(selectedTypeName)) {
+            const fallback = purchaseTypes.find((type) => !isVat13(String(type.name ?? "")));
+            setForm((current) => ({ ...current, purchaseTypeId: fallback?.id ?? "", purchaseType: fallback?.name ?? "Domestic Purchase" }));
+        }
+        setLines((current) => current.map((line) => ({
+            ...line,
+            taxCodeId: line.taxCodeId && taxCodes.some((code) => code.id === line.taxCodeId) ? line.taxCodeId : undefined,
+            inputVatCharged: false
+        })));
+    }, [companyTaxStatus, purchaseTypes, form.purchaseTypeId, form.purchaseType, taxCodes]);    const itemTax = lines.reduce((sum, line) => sum + purchaseLineTax(line).vat, 0);
     const total = itemsSubtotal + billSundryComputed.net + lines.reduce((sum, line) => sum + purchaseLineTax(line).added, 0);
 
     const updateLine = (idx: number, patch: Partial<Line>) => {
@@ -1674,7 +1687,7 @@ function PurchaseDocumentContent({ mode }: { mode: PurchaseDocumentMode }) {
                                             placeholder="Select purchase typeÃ¢â‚¬Â¦"
                                             valueId={form.purchaseTypeId}
                                             onChange={(id, opt) => setForm((f) => ({ ...f, purchaseTypeId: id, purchaseType: opt?.name }))}
-                                            options={purchaseTypes.filter((type) => (companyTaxStatus === "vat_registered" || Boolean(companyVatNumber.trim())) || !/vat|import|export/i.test(String(type.name ?? "")))}
+                                            options={purchaseTypes.filter((type) => companyTaxStatus === "vat_registered" || !/^\s*vat(?:\s*13|_13)(?:\s*%|\s+percent)?(?:\s+(?:sales|purchase|purchases))?\s*$/i.test(String(type.name ?? "")))}
                                             className="mt-2"
                                             buttonClassName={cn(
                                                 "h-11 rounded-2xl bg-white dark:bg-zinc-900 border-slate-200 dark:border-zinc-700",
@@ -1766,10 +1779,10 @@ function PurchaseDocumentContent({ mode }: { mode: PurchaseDocumentMode }) {
                     <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
                         <div><div className="text-sm font-semibold text-slate-800 dark:text-slate-100">Supplier bill lines</div><p className="mt-1 text-xs text-muted-foreground">Use stock items for tracked inventory and expense accounts for services or operating costs. You can mix both on one bill.</p></div>
                         {!orderMode && <div className="flex flex-col gap-2">
-                            <span className="text-xs font-semibold text-muted-foreground">Purchase type · default for new lines</span>
-                            <div className="inline-flex rounded-xl border bg-muted/40 p-1" role="group" aria-label="Purchase type">
-                                <button type="button" aria-pressed={defaultLineType !== "expense"} disabled={!isEditMode} onClick={() => { setDefaultLineType("stock"); setLines((current) => current.map((line, index) => index === 0 && !line.itemId && !line.expenseAccountId ? { ...line, lineType: "stock", qty: "" } : line)); }} className={`rounded-lg px-3 py-2 text-xs font-semibold transition-colors ${defaultLineType !== "expense" ? "bg-primary text-primary-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"}`}>Inventory purchase</button>
-                                <button type="button" aria-pressed={defaultLineType === "expense"} disabled={!isEditMode} onClick={() => { setDefaultLineType("expense"); setLines((current) => current.map((line, index) => index === 0 && !line.itemId && !line.expenseAccountId ? { ...line, lineType: "expense", qty: "1" } : line)); }} className={`rounded-lg px-3 py-2 text-xs font-semibold transition-colors ${defaultLineType === "expense" ? "bg-primary text-primary-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"}`}>Expense purchase</button>
+                            <span className="text-xs font-semibold text-muted-foreground">Line type · default for new lines</span>
+                            <div className="inline-flex rounded-xl border bg-muted/40 p-1" role="group" aria-label="Purchase line type">
+                                <button type="button" aria-pressed={defaultLineType !== "expense"} disabled={!isEditMode} onClick={() => { setDefaultLineType("stock"); setLines((current) => current.map((line, index) => index === 0 && !line.itemId && !line.expenseAccountId ? { ...line, lineType: "stock", qty: "" } : line)); }} className={`rounded-lg px-3 py-2 text-xs font-semibold transition-colors ${defaultLineType !== "expense" ? "bg-primary text-primary-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"}`}>Inventory item</button>
+                                <button type="button" aria-pressed={defaultLineType === "expense"} disabled={!isEditMode} onClick={() => { setDefaultLineType("expense"); setLines((current) => current.map((line, index) => index === 0 && !line.itemId && !line.expenseAccountId ? { ...line, lineType: "expense", qty: "1" } : line)); }} className={`rounded-lg px-3 py-2 text-xs font-semibold transition-colors ${defaultLineType === "expense" ? "bg-primary text-primary-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"}`}>Expense account</button>
                             </div>
                         </div>}
                     </div>
@@ -2527,7 +2540,7 @@ function PurchaseDocumentContent({ mode }: { mode: PurchaseDocumentMode }) {
                     }
                 }}
             />
-            <AddPurchaseTypeDialog
+            <AddTradeTypeDialog
                 open={addPurchaseTypeOpen}
                 onClose={() => setAddPurchaseTypeOpen(false)}
                 onSuccess={(st) => {

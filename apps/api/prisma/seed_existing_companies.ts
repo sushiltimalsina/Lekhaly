@@ -37,23 +37,19 @@ async function main() {
         });
       }
 
-      // 3. Seed Sale Types
-      const sts = ["VAT 13% Sales", "Exempt Sales", "Export Sales"];
-      for (const name of sts) {
-        await tx.saleType.upsert({
-          where: { companyId_name: { companyId: company.id, name } },
+      // 3. Seed shared trade types idempotently for existing companies.
+      const tradeTypes = [
+        { name: "VAT 13%", appliesTo: "both", sortOrder: 0 },
+        { name: "Exempt Sales", appliesTo: "sales", sortOrder: 1 },
+        { name: "Export Sales", appliesTo: "sales", sortOrder: 2 },
+        { name: "Exempt Purchase", appliesTo: "purchases", sortOrder: 3 },
+        { name: "Import Purchase", appliesTo: "purchases", sortOrder: 4 },
+      ] as const;
+      for (const tradeType of tradeTypes) {
+        await tx.tradeType.upsert({
+          where: { companyId_name_appliesTo: { companyId: company.id, name: tradeType.name, appliesTo: tradeType.appliesTo } },
           update: {},
-          create: { companyId: company.id, name }
-        });
-      }
-
-      // 4. Seed Purchase Types
-      const pts = ["VAT 13% Purchase", "Exempt Purchase", "Import Purchase"];
-      for (const name of pts) {
-        await tx.purchaseType.upsert({
-          where: { companyId_name: { companyId: company.id, name } },
-          update: {},
-          create: { companyId: company.id, name }
+          create: { companyId: company.id, ...tradeType },
         });
       }
 

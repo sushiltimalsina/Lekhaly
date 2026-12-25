@@ -7,6 +7,7 @@ export type SaleCatalog = {
   taxes: Record<string, any>[];
   paymentMethods: Record<string, any>[];
   saleTypes: Record<string, any>[];
+  purchaseTypes: Record<string, any>[];
   billSundries: Record<string, any>[];
 };
 

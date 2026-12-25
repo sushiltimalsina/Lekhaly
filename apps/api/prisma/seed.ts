@@ -193,12 +193,14 @@ async function createDemoCompany(permAll: string[]) {
     ]
   });
 
-  // Create default Sale Types
-  await prisma.saleType.createMany({
+  // Create the shared, scoped trade types for invoices.
+  await prisma.tradeType.createMany({
     data: [
-      { companyId: company.id, name: "VAT 13% Sales" },
-      { companyId: company.id, name: "Exempt Sales" },
-      { companyId: company.id, name: "Export Sales" }
+      { companyId: company.id, name: "VAT 13%", appliesTo: "both", sortOrder: 0 },
+      { companyId: company.id, name: "Exempt Sales", appliesTo: "sales", sortOrder: 1 },
+      { companyId: company.id, name: "Export Sales", appliesTo: "sales", sortOrder: 2 },
+      { companyId: company.id, name: "Exempt Purchase", appliesTo: "purchases", sortOrder: 3 },
+      { companyId: company.id, name: "Import Purchase", appliesTo: "purchases", sortOrder: 4 }
     ]
   });
 

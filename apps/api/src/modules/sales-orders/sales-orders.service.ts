@@ -3,6 +3,7 @@ import { Prisma, SalesOrderStatus } from "@prisma/client";
 import { PrismaService } from "../../common/prisma/prisma.service";
 import type { AuthUser } from "../../common/auth/auth.types";
 import { formatDocumentNumber } from "../../common/document-number";
+import { lockCompanyPosting } from "../../common/transactions/posting-lock";
 import { normalizeFiscalYearSuffix, resolveAdDate } from "../../common/date/nepali-date";
 import {
     findIdempotentResponse,
@@ -14,6 +15,7 @@ import {
 
 import { InvoicesService } from "../invoices/invoices.service";
 import { CreateSalesOrderSchema, type SalesOrderInput } from "./dto/sales-order.schemas";
+import { isCompanyVatRegistered, isVat13TaxCode, isVat13TradeType } from "../../common/transactions/transaction-validation";
 
 @Injectable()
 export class SalesOrdersService {
@@ -131,7 +133,7 @@ export class SalesOrdersService {
         const [party, paymentMethod, saleType, warehouses, bins, taxCodes] = await Promise.all([
             this.prisma.party.findFirst({ where: { id: input.partyId, companyId } }),
             input.paymentMethodId ? this.prisma.paymentMethod.findFirst({ where: { id: input.paymentMethodId, companyId } }) : null,
-            input.saleTypeId ? this.prisma.saleType.findFirst({ where: { id: input.saleTypeId, companyId } }) : null,
+            input.saleTypeId ? this.prisma.tradeType.findFirst({ where: { id: input.saleTypeId, companyId, appliesTo: { in: ["both", "sales"] } } }) : null,
             warehouseIds.length ? this.prisma.warehouse.findMany({ where: { id: { in: warehouseIds }, companyId }, select: { id: true } }) : [],
             binIds.length ? this.prisma.warehouseBin.findMany({ where: { id: { in: binIds }, companyId }, select: { id: true, warehouseId: true } }) : [],
             this.prisma.taxCode.findMany({ where: { companyId } })
@@ -139,6 +141,9 @@ export class SalesOrdersService {
         if (!party || !["customer", "both"].includes(party.type)) throw new BadRequestException("Customer not found");
         if (input.paymentMethodId && !paymentMethod) throw new BadRequestException("Invalid payment method");
         if (input.saleTypeId && !saleType) throw new BadRequestException("Invalid sales type");
+        const companyTax = await this.prisma.company.findUnique({ where: { id: companyId }, select: { taxRegistrationStatus: true } });
+        const vatCompany = isCompanyVatRegistered(companyTax?.taxRegistrationStatus);
+        if (!vatCompany && saleType && isVat13TradeType(saleType.name)) throw new BadRequestException("VAT 13% trade type is available only to a VAT-registered company.");
         if (warehouses.length !== warehouseIds.length) throw new BadRequestException("Invalid warehouse");
         const warehouseByBin = new Map(bins.map(bin => [bin.id, bin.warehouseId]));
         if (input.items.some(item => item.binId && (!item.warehouseId || warehouseByBin.get(item.binId) !== item.warehouseId))) {
@@ -160,6 +165,7 @@ export class SalesOrdersService {
             const price = new Prisma.Decimal(item.qty).mul(item.rate).toDecimalPlaces(2);
             const tax = item.taxCodeId ? taxMap.get(item.taxCodeId) : null;
             if (item.taxCodeId && !tax?.isActive) throw new BadRequestException("Select an active tax code");
+            if (!vatCompany && tax && isVat13TaxCode(tax.name, tax.rate)) throw new BadRequestException("VAT 13% tax is available only to a VAT-registered company.");
             const taxAmount = tax ? price.mul(tax.rate).div(tax.isInclusive ? tax.rate.add(100) : 100).toDecimalPlaces(2) : new Prisma.Decimal(0);
             const amount = tax?.isInclusive ? price.sub(taxAmount) : price;
             const expiry = item.expiryDate || item.expiryDateBs
@@ -277,6 +283,7 @@ export class SalesOrdersService {
         if (!activeSession) throw new BadRequestException("No active fiscal session found");
 
         return this.prisma.$transaction(async (tx) => {
+            await lockCompanyPosting(tx, user.companyId);
             await lockIdempotencyKey(tx, user.companyId, action, key);
             const repeated = await findIdempotentResponse(tx, user, action, key, requestHash);
             if (repeated) return repeated;

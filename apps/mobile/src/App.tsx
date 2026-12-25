@@ -450,13 +450,14 @@ export default function App() {
   }, [companyId]);
 
   const refreshSaleCatalog = useCallback(async (authToken: string, id: string) => {
-    const [partiesResult, goodsResult, accountsResult, taxesResult, methodsResult, typesResult, sundriesResult] = await Promise.allSettled([
+    const [partiesResult, goodsResult, accountsResult, taxesResult, methodsResult, typesResult, purchaseTypesResult, sundriesResult] = await Promise.allSettled([
       api<any>("/parties?isActive=true&includeBalance=true&take=1000", {}, authToken),
       api<any>("/items?isActive=true&take=1000", {}, authToken),
       api<any>("/accounts?take=1000", {}, authToken),
       api<any>("/taxes?isActive=true&take=1000", {}, authToken),
       api<any>("/payment-methods?isActive=true&take=100", {}, authToken),
       api<any>("/sale-types?isActive=true&take=100", {}, authToken),
+      api<any>("/purchase-types?isActive=true&take=100", {}, authToken),
       api<any>("/bill-sundries?isActive=true&take=100", {}, authToken)
     ]);
     const cached = await loadSaleCatalog(id);
@@ -472,11 +473,12 @@ export default function App() {
       taxes: rows(taxesResult, cached?.taxes || []),
       paymentMethods: rows(methodsResult, cached?.paymentMethods || []),
       saleTypes: rows(typesResult, cached?.saleTypes || []),
+      purchaseTypes: rows(purchaseTypesResult, cached?.purchaseTypes || []),
       billSundries: rows(sundriesResult, cached?.billSundries || [])
     };
-    const failed = [partiesResult, goodsResult, accountsResult, taxesResult, methodsResult, typesResult, sundriesResult]
+    const failed = [partiesResult, goodsResult, accountsResult, taxesResult, methodsResult, typesResult, purchaseTypesResult, sundriesResult]
       .filter((result) => result.status === "rejected");
-    if (failed.length === 7 && !cached) {
+    if (failed.length === 8 && !cached) {
       throw new Error("Sale options could not be loaded or cached. Connect to the internet and try again.");
     }
     await saveSaleCatalog(id, catalog);
@@ -4455,8 +4457,8 @@ function SaleSheet({ visible, documentType, calendar, language, devanagariDigits
   return <><Modal transparent visible={visible} animationType="slide" onRequestClose={onClose}><View style={s.formModal}><KeyboardAvoidingView style={s.formKeyboard} behavior={Platform.OS === "ios" ? "padding" : undefined}><View style={s.formSheet}><View style={s.sheetHandle} /><View style={s.sheetHeading}><View><Text style={s.sheetTitle}>{documentType === "sales_return" ? "New sales return" : "New sales invoice"}</Text><Text style={s.sheetSubtitle}>{documentType === "sales_return" ? "Prepare a customer credit draft." : online ? "Save a draft, then review and post it." : "Offline mode · this sale will be saved as a proforma."}</Text></View><Pressable onPress={onClose} style={s.closeButton}><Ionicons name="close" size={19} color={C.muted} /></Pressable></View>
     <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={s.formScroll}>
       {!online && <View style={s.offlineFormNotice}><Ionicons name="cloud-offline-outline" size={16} color={C.amber} /><Text style={s.offlineFormText}>Prices and tax options are from the last successful cache.</Text></View>}
-    <Text style={[s.formSection, { marginTop: 14 }]}>SALE TYPE</Text>
-    <View style={s.choiceRail}><Pressable style={[s.choiceChip, saleLineMode === "inventory" && s.choiceChipActive]} onPress={() => setSaleLineMode("inventory")}><Text style={[s.choiceText, saleLineMode === "inventory" && s.choiceTextActive]}>Inventory sale</Text></Pressable><Pressable style={[s.choiceChip, saleLineMode === "service" && s.choiceChipActive]} onPress={() => setSaleLineMode("service")}><Text style={[s.choiceText, saleLineMode === "service" && s.choiceTextActive]}>Service / income</Text></Pressable></View>
+    <Text style={[s.formSection, { marginTop: 14 }]}>LINE TYPE - DEFAULT FOR NEXT LINE</Text>
+    <View style={s.choiceRail}><Pressable style={[s.choiceChip, saleLineMode === "inventory" && s.choiceChipActive]} onPress={() => setSaleLineMode("inventory")}><Text style={[s.choiceText, saleLineMode === "inventory" && s.choiceTextActive]}>Inventory item</Text></Pressable><Pressable style={[s.choiceChip, saleLineMode === "service" && s.choiceChipActive]} onPress={() => setSaleLineMode("service")}><Text style={[s.choiceText, saleLineMode === "service" && s.choiceTextActive]}>Service item</Text></Pressable></View>
     <CalendarDatePicker value={date} calendar={calendar} language={language} devanagariDigits={devanagariDigits} palette={palette} onChange={setDate} label="Invoice date" />
     <Pressable style={[s.choiceChip, { alignSelf: "flex-start", marginTop: 8 }]} onPress={() => setDueDate((value) => value ? "" : localIsoDate())}><Text style={s.choiceText}>{dueDate ? "Clear due date" : "Set due date (optional)"}</Text></Pressable>
     {!!dueDate && <CalendarDatePicker value={dueDate} calendar={calendar} language={language} devanagariDigits={devanagariDigits} palette={palette} onChange={setDueDate} label="Due date" />}
@@ -4483,7 +4485,7 @@ function SaleSheet({ visible, documentType, calendar, language, devanagariDigits
         {!!paymentMethodId && <Pressable onPress={() => setPaymentMethodId("")} style={s.choiceChip}><Text style={s.choiceText}>Clear</Text></Pressable>}
       </ScrollView>
       {!!catalog?.saleTypes.length && <>
-        <Text style={[s.formSection, { marginTop: 14 }]}>SALE TYPE</Text>
+        <Text style={[s.formSection, { marginTop: 14 }]}>SALES TRADE TYPE</Text>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.choiceRail}>{catalog.saleTypes.map((type) => <Pressable key={type.id} onPress={() => setSaleTypeId(type.id)} style={[s.choiceChip, saleTypeId === type.id && s.choiceChipActive]}><Text style={[s.choiceText, saleTypeId === type.id && s.choiceTextActive]}>{type.name}</Text></Pressable>)}</ScrollView>
       </>}
       <Field label="MEMO" value={memo} onChangeText={setMemo} placeholder="Invoice reference or short memo" />
@@ -4520,6 +4522,7 @@ function TransactionSheet({ visible, onClose, kind, calendar, language, devanaga
   const [memo, setMemo] = useState("");
   const [purchaseEvidence, setPurchaseEvidence] = useState("");
   const [paymentMethodId, setPaymentMethodId] = useState("");
+  const [purchaseTypeId, setPurchaseTypeId] = useState("");
   const [supplierInvoiceDate, setSupplierInvoiceDate] = useState(localIsoDate());
   const [alternativeEvidence, setAlternativeEvidence] = useState(false);
   const [purchaseLineKind, setPurchaseLineKind] = useState<"item" | "expense">("item");
@@ -4553,6 +4556,7 @@ function TransactionSheet({ visible, onClose, kind, calendar, language, devanaga
     setMemo("");
     setPurchaseEvidence("");
     setPaymentMethodId("");
+    setPurchaseTypeId("");
     setSupplierInvoiceDate(localIsoDate());
     setAlternativeEvidence(false);
     setPurchaseLineKind("item");
@@ -4660,7 +4664,7 @@ function TransactionSheet({ visible, onClose, kind, calendar, language, devanaga
       voucherDateBs: bsDateForAd(date),
       ...(kind === "purchase" && dueDate ? { dueDate: new Date(`${dueDate}T12:00:00.000Z`).toISOString(), dueDateBs: bsDateForAd(dueDate) } : {}),
       ...(party ? { partyId: party.id } : {}),
-      ...(kind === "purchase" ? { paymentMethodId } : {}),
+      ...(kind === "purchase" ? { paymentMethodId, ...(purchaseTypeId ? { purchaseTypeId } : {}) } : {}),
       ...(kind === "purchase" ? alternativeEvidence
         ? { purchaseDocumentKind: "alternative", referenceNo: purchaseEvidence.trim() }
         : { purchaseDocumentKind: "supplier_invoice", vendorInvoiceNo: purchaseEvidence.trim(), vendorInvoiceDate: supplierInvoiceDate }
@@ -4684,13 +4688,15 @@ function TransactionSheet({ visible, onClose, kind, calendar, language, devanaga
       <View style={s.sheetHeading}><View><Text style={s.sheetTitle}>{title}</Text><Text style={s.sheetSubtitle}>{online ? "Review the details before saving this voucher." : "Offline mode · saved locally as a proforma."}</Text></View><Pressable onPress={onClose} style={s.closeButton}><Ionicons name="close" size={19} color={C.muted} /></Pressable></View>
         <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={s.formScroll}>
           {!online && <View style={s.offlineFormNotice}><Ionicons name="cloud-offline-outline" size={16} color={C.amber} /><Text style={s.offlineFormText}>This transaction will not affect balances until the server confirms the sync.</Text></View>}
-        {kind === "purchase" && <><Text style={[s.formSection, { marginTop: 14 }]}>PURCHASE TYPE ? DEFAULT FOR NEXT LINE</Text><View style={s.choiceRail}><Pressable style={[s.choiceChip, purchaseLineKind === "item" && s.choiceChipActive]} onPress={() => { setPurchaseLineKind("item"); setPurchaseItemSearch(""); }}><Text style={[s.choiceText, purchaseLineKind === "item" && s.choiceTextActive]}>Inventory purchase</Text></Pressable><Pressable style={[s.choiceChip, purchaseLineKind === "expense" && s.choiceChipActive]} onPress={() => { setPurchaseLineKind("expense"); setPurchaseItemSearch(""); }}><Text style={[s.choiceText, purchaseLineKind === "expense" && s.choiceTextActive]}>Expense purchase</Text></Pressable></View></>}
+        {kind === "purchase" && <><Text style={[s.formSection, { marginTop: 14 }]}>LINE TYPE - DEFAULT FOR NEXT LINE</Text><View style={s.choiceRail}><Pressable style={[s.choiceChip, purchaseLineKind === "item" && s.choiceChipActive]} onPress={() => { setPurchaseLineKind("item"); setPurchaseItemSearch(""); }}><Text style={[s.choiceText, purchaseLineKind === "item" && s.choiceTextActive]}>Inventory item</Text></Pressable><Pressable style={[s.choiceChip, purchaseLineKind === "expense" && s.choiceChipActive]} onPress={() => { setPurchaseLineKind("expense"); setPurchaseItemSearch(""); }}><Text style={[s.choiceText, purchaseLineKind === "expense" && s.choiceTextActive]}>Expense account</Text></Pressable></View></>}
         <CalendarDatePicker value={date} calendar={calendar} language={language} devanagariDigits={devanagariDigits} palette={palette} onChange={setDate} label="Transaction date" />
         {kind === "purchase" && <>
           <Pressable style={[s.choiceChip, { alignSelf: "flex-start", marginTop: 8 }]} onPress={() => setDueDate((value) => value ? "" : localIsoDate())}><Text style={s.choiceText}>{dueDate ? "Clear due date" : "Set due date (optional)"}</Text></Pressable>
           {!!dueDate && <CalendarDatePicker value={dueDate} calendar={calendar} language={language} devanagariDigits={devanagariDigits} palette={palette} onChange={setDueDate} label="Due date" />}
         </>}
         {kind === "purchase" && <>
+          <Text style={s.formSection}>PURCHASE TYPE</Text>
+          {(catalog?.purchaseTypes || []).length ? <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.choiceRail}>{(catalog?.purchaseTypes || []).map((type) => <Pressable key={type.id} onPress={() => setPurchaseTypeId(type.id)} style={[s.choiceChip, purchaseTypeId === type.id && s.choiceChipActive]}><Text style={[s.choiceText, purchaseTypeId === type.id && s.choiceTextActive]}>{type.name}</Text></Pressable>)}</ScrollView> : <Text style={s.emptyFieldHint}>No purchase trade types are configured.</Text>}
           <Text style={s.formSection}>PAYMENT METHOD *</Text>
           {(catalog?.paymentMethods || []).length ? <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.choiceRail}>
             {(catalog?.paymentMethods || []).map((method) => <Pressable key={method.id} onPress={() => setPaymentMethodId(method.id)} style={[s.choiceChip, paymentMethodId === method.id && s.choiceChipActive]}><Text style={[s.choiceText, paymentMethodId === method.id && s.choiceTextActive]}>{method.name}</Text></Pressable>)}

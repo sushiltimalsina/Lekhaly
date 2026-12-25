@@ -35,6 +35,7 @@ import { FiscalSessionsModule } from "./modules/fiscal-sessions/fiscal-sessions.
 import { PaymentMethodsModule } from "./modules/payment-methods/payment-methods.module";
 import { SaleTypesModule } from "./modules/sale-types/sale-types.module";
 import { PurchaseTypesModule } from "./modules/purchase-types/purchase-types.module";
+import { TradeTypesModule } from "./modules/trade-types/trade-types.module";
 import { WarehousesModule } from "./modules/warehouses/warehouses.module";
 import { IntegrityModule } from "./modules/integrity/integrity.module";
 import { AnomalyModule } from "./modules/anomaly/anomaly.module";
@@ -78,6 +79,7 @@ import { PrintStudioModule } from "./modules/print-studio/print-studio.module";
     PaymentMethodsModule,
     SaleTypesModule,
     PurchaseTypesModule,
+    TradeTypesModule,
     WarehousesModule,
     IntegrityModule,
     AnomalyModule,
