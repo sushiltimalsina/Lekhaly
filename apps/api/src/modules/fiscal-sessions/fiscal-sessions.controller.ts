@@ -3,7 +3,7 @@ import { Audit } from "../../common/audit/audit.decorator";
 import { CurrentUser, RequirePerm } from "../../common/auth/auth.decorator";
 import { ZodValidationPipe } from "../../common/zod/zod.pipe";
 import type { AuthUser } from "../../common/auth/auth.types";
-import { CreateFiscalSessionSchema, LockFiscalSessionSchema } from "./dto/fiscal-session.schemas";
+import { CreateFiscalSessionSchema, LockFiscalSessionSchema, UpdateFiscalSessionNumberingSchema } from "./dto/fiscal-session.schemas";
 import { FiscalSessionsService } from "./fiscal-sessions.service";
 
 @Controller("fiscal-sessions")
@@ -29,6 +29,16 @@ export class FiscalSessionsController {
     @Body(new ZodValidationPipe(CreateFiscalSessionSchema)) body: any
   ) {
     return this.fiscalSessions.createSession(user, body);
+  }
+
+  @Put(":id/numbering")
+  @RequirePerm("masters.write")
+  updateNumbering(
+    @CurrentUser() user: AuthUser,
+    @Param("id") id: string,
+    @Body(new ZodValidationPipe(UpdateFiscalSessionNumberingSchema)) body: any,
+  ) {
+    return this.fiscalSessions.updateNumbering(user, id, body);
   }
 
   @Post(":id/next")

@@ -6,6 +6,7 @@ import { adToBsDate, bsFiscalYearRangeFromStart, parseBsDate, normalizeFiscalYea
 import argon2 from "argon2";
 import * as speakeasy from "speakeasy";
 import { decryptTotpSecret } from "../../common/auth/totp-crypto";
+import { lockCompanyPosting } from "../../common/transactions/posting-lock";
 
 @Injectable()
 export class FiscalSessionsService {
@@ -30,6 +31,80 @@ export class FiscalSessionsService {
     return this.prisma.fiscalSession.findMany({
       where: { companyId: user.companyId },
       orderBy: { startDate: "desc" },
+    });
+  }
+
+  private async numberingLocks(tx: Prisma.TransactionClient, session: { id: string; companyId: string; startDate: Date; endDate: Date }) {
+    const voucherScope = {
+      companyId: session.companyId,
+      status: VoucherStatus.posted,
+      voucherNumber: { not: null },
+      OR: [
+        { fiscalSessionId: session.id },
+        { fiscalSessionId: null, voucherDate: { gte: session.startDate, lte: session.endDate } },
+      ],
+    };
+    const [salesInvoice, purchase, salesReturn, purchaseReturn, receipt, payment, journal, contra, reversal,
+      quotation, order, purchaseOrder] = await Promise.all([
+      tx.voucher.count({ where: { ...voucherScope, voucherType: VoucherType.sales_invoice } }),
+      tx.voucher.count({ where: { ...voucherScope, voucherType: VoucherType.purchase } }),
+      tx.voucher.count({ where: { ...voucherScope, voucherType: VoucherType.sales_return } }),
+      tx.voucher.count({ where: { ...voucherScope, voucherType: VoucherType.purchase_return } }),
+      tx.voucher.count({ where: { ...voucherScope, voucherType: VoucherType.receipt } }),
+      tx.voucher.count({ where: { ...voucherScope, voucherType: VoucherType.payment } }),
+      tx.voucher.count({ where: { ...voucherScope, voucherType: { in: [VoucherType.journal, VoucherType.opening] } } }),
+      tx.voucher.count({ where: { ...voucherScope, voucherType: VoucherType.contra } }),
+      tx.voucher.count({ where: { ...voucherScope, voucherType: VoucherType.reversal } }),
+      tx.quotation.count({ where: { companyId: session.companyId, quotationNo: { not: null }, date: { gte: session.startDate, lte: session.endDate } } }),
+      tx.salesOrder.count({ where: { companyId: session.companyId, orderNo: { not: null }, date: { gte: session.startDate, lte: session.endDate } } }),
+      tx.purchaseOrder.count({ where: { companyId: session.companyId, orderNo: { not: null }, date: { gte: session.startDate, lte: session.endDate } } }),
+    ]);
+    return {
+      invoice: salesInvoice > 0, purchase: purchase > 0, salesReturn: salesReturn > 0,
+      purchaseReturn: purchaseReturn > 0, receipt: receipt > 0, payment: payment > 0,
+      journal: journal > 0, contra: contra > 0, reversal: reversal > 0,
+      quotation: quotation > 0, order: order > 0, purchaseOrder: purchaseOrder > 0,
+    };
+  }
+
+  async updateNumbering(user: AuthUser, sessionId: string, dto: Record<string, string | number | undefined>) {
+    return this.prisma.$transaction(async (tx) => {
+      await lockCompanyPosting(tx, user.companyId);
+      const session = await tx.fiscalSession.findFirst({ where: { id: sessionId, companyId: user.companyId } });
+      if (!session) throw new NotFoundException("Fiscal session not found");
+      if (session.isLocked) throw new BadRequestException("This fiscal session is locked and numbering cannot be changed");
+      const locks = await this.numberingLocks(tx, session);
+      const fields = [
+        ["invoice", ["invoicePrefix", "invoiceSuffix", "nextInvoiceNumber"]],
+        ["purchase", ["purchasePrefix", "purchaseSuffix", "nextPurchaseNumber"]],
+        ["salesReturn", ["salesReturnPrefix", "salesReturnSuffix", "nextSalesReturnNumber"]],
+        ["purchaseReturn", ["purchaseReturnPrefix", "purchaseReturnSuffix", "nextPurchaseReturnNumber"]],
+        ["receipt", ["receiptPrefix", "receiptSuffix", "nextReceiptNumber"]],
+        ["payment", ["paymentPrefix", "paymentSuffix", "nextPaymentNumber"]],
+        ["journal", ["journalPrefix", "journalSuffix", "nextJournalNumber"]],
+        ["contra", ["contraPrefix", "contraSuffix", "nextContraNumber"]],
+        ["reversal", ["reversalPrefix", "reversalSuffix", "nextReversalNumber"]],
+        ["quotation", ["quotationPrefix", "quotationSuffix", "nextQuotationNumber"]],
+        ["order", ["orderPrefix", "orderSuffix", "nextOrderNumber"]],
+        ["purchaseOrder", ["purchaseOrderPrefix", "purchaseOrderSuffix", "nextPurchaseOrderNumber"]],
+      ] as const;
+      const data: Record<string, string | number> = {};
+      for (const [series, keys] of fields) {
+        for (const key of keys) {
+          const value = dto[key];
+          if (value === undefined) continue;
+          const existing = (session as unknown as Record<string, unknown>)[key];
+          if (locks[series] && value !== existing) {
+            throw new BadRequestException(`${series} numbering is locked after the first numbered document is issued in this fiscal year`);
+          }
+          data[key] = value;
+        }
+      }
+      const updated = await tx.fiscalSession.update({ where: { id: session.id }, data: data as Prisma.FiscalSessionUpdateInput });
+      const companyData: Record<string, string | number> = {};
+      for (const key of Object.keys(data)) companyData[key] = data[key];
+      if (Object.keys(companyData).length) await tx.company.update({ where: { id: user.companyId }, data: companyData as Prisma.CompanyUpdateInput });
+      return { ...updated, numberingLocks: locks };
     });
   }
 
@@ -79,6 +154,7 @@ export class FiscalSessionsService {
           paymentPrefix: dto.paymentPrefix ?? company.paymentPrefix,
           journalPrefix: dto.journalPrefix ?? company.journalPrefix,
           reversalPrefix: dto.reversalPrefix ?? company.reversalPrefix,
+          contraPrefix: dto.contraPrefix ?? company.contraPrefix,
 
           invoiceSuffix,
           purchaseSuffix: dto.purchaseSuffix ?? normalizeFiscalYearSuffix(company.purchaseSuffix, dto.startDate, endDate),
@@ -91,6 +167,7 @@ export class FiscalSessionsService {
           paymentSuffix: dto.paymentSuffix ?? normalizeFiscalYearSuffix(company.paymentSuffix, dto.startDate, endDate),
           journalSuffix: dto.journalSuffix ?? normalizeFiscalYearSuffix(company.journalSuffix, dto.startDate, endDate),
           reversalSuffix: dto.reversalSuffix ?? normalizeFiscalYearSuffix(company.reversalSuffix, dto.startDate, endDate),
+          contraSuffix: dto.contraSuffix ?? normalizeFiscalYearSuffix(company.contraSuffix, dto.startDate, endDate),
         },
       });
 
@@ -163,6 +240,7 @@ export class FiscalSessionsService {
           receiptPrefix: currentSession.receiptPrefix,
           paymentPrefix: currentSession.paymentPrefix,
           journalPrefix: currentSession.journalPrefix,
+          contraPrefix: currentSession.contraPrefix,
           invoiceSuffix: `${startBs.slice(2, 4)}/${nextEndBs.slice(2, 4)}`,
           purchaseSuffix: normalizeFiscalYearSuffix(currentSession.purchaseSuffix, nextStartDate, nextEndDate),
           salesReturnSuffix: normalizeFiscalYearSuffix(currentSession.salesReturnSuffix, nextStartDate, nextEndDate),
@@ -175,6 +253,7 @@ export class FiscalSessionsService {
           journalSuffix: normalizeFiscalYearSuffix(currentSession.journalSuffix, nextStartDate, nextEndDate),
           reversalPrefix: currentSession.reversalPrefix,
           reversalSuffix: normalizeFiscalYearSuffix(currentSession.reversalSuffix, nextStartDate, nextEndDate),
+          contraSuffix: normalizeFiscalYearSuffix(currentSession.contraSuffix, nextStartDate, nextEndDate),
         },
       });
 
@@ -442,8 +521,6 @@ export class FiscalSessionsService {
       where: { id: user.companyId },
       select: {
         activeFiscalSessionId: true,
-        nextInvoiceNumber: true,
-        nextSalesReturnNumber: true,
       },
     });
     if (!company?.activeFiscalSessionId) return null;
@@ -466,8 +543,9 @@ export class FiscalSessionsService {
       journalSuffix: suffix(session.journalSuffix),
       contraSuffix: suffix(session.contraSuffix),
       reversalSuffix: suffix(session.reversalSuffix),
-      nextInvoiceNumber: Math.max(session.nextInvoiceNumber, company.nextInvoiceNumber),
-      nextSalesReturnNumber: Math.max(session.nextSalesReturnNumber, company.nextSalesReturnNumber),
+      nextInvoiceNumber: session.nextInvoiceNumber,
+      nextSalesReturnNumber: session.nextSalesReturnNumber,
+      numberingLocks: await this.prisma.$transaction((tx) => this.numberingLocks(tx, session)),
     };
   }
 

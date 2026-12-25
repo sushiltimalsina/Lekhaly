@@ -2,7 +2,7 @@ import { BadRequestException, ConflictException, ForbiddenException, Injectable,
 import { Prisma, VoucherStatus, VoucherType } from "@prisma/client";
 import { PrismaService } from "../../common/prisma/prisma.service";
 import type { AuthUser } from "../../common/auth/auth.types";
-import { adToBsDate, resolveAdDate } from "../../common/date/nepali-date";
+import { adToBsDate, resolveAdDate, normalizeFiscalYearSuffix } from "../../common/date/nepali-date";
 import { InventoryService } from "../inventory/inventory.service";
 import crypto from "crypto";
 import {
@@ -10,7 +10,7 @@ import {
   validateReturnSerials, type ReturnStockMode
 } from "../../common/transactions/return-allocation";
 import { lockCompanyPosting } from "../../common/transactions/posting-lock";
-import { deriveDueDate, isVatBillSundryName, isVatRegistered, requireImportedGoodsHsCode, validateRegistrationIdentifiers } from "../../common/transactions/transaction-validation";
+import { deriveDueDate, isCompanyVatRegistered, isVat13TaxCode, isVatBillSundryName, requireImportedGoodsHsCode, validateRegistrationIdentifiers } from "../../common/transactions/transaction-validation";
 import { requireMatchingFulfillment } from "../../common/transactions/fulfilled-quantity";
 import { identitySnapshot, itemSnapshot } from "../../common/transactions/document-snapshot";
 
@@ -234,6 +234,10 @@ export class InvoicesService {
     if (taxCodeIds.length) {
       const dbTax = await db.taxCode.findMany({ where: { id: { in: taxCodeIds }, companyId } });
       if (dbTax.length !== taxCodeIds.length) throw new BadRequestException("Invalid tax code");
+      const company = await db.company.findUnique({ where: { id: companyId }, select: { taxRegistrationStatus: true } });
+      if (!isCompanyVatRegistered(company?.taxRegistrationStatus) && dbTax.some((taxCode) => isVat13TaxCode(taxCode.name, taxCode.rate))) {
+        throw new BadRequestException("VAT 13% tax is available only to a VAT-registered company.");
+      }
     }
   }
 
@@ -441,14 +445,19 @@ export class InvoicesService {
       throw new BadRequestException("Sales invoice lines require an item or service");
     }
     await this.validateItems(user.companyId, requestedItems, db);
-    await Promise.all([
+    const [, selectedSaleType] = await Promise.all([
       input.paymentMethodId && db.paymentMethod.findFirstOrThrow({
         where: { id: input.paymentMethodId, companyId: user.companyId, isActive: true }, select: { id: true }
       }).catch(() => { throw new BadRequestException("Invalid payment method"); }),
-      input.saleTypeId && db.saleType.findFirstOrThrow({
-        where: { id: input.saleTypeId, companyId: user.companyId }, select: { id: true }
+      input.saleTypeId && db.tradeType.findFirstOrThrow({
+        where: { id: input.saleTypeId, companyId: user.companyId, appliesTo: { in: ["both", "sales"] } }, select: { id: true, name: true }
       }).catch(() => { throw new BadRequestException("Invalid sale type"); })
     ]);
+    if (selectedSaleType && !isCompanyVatRegistered((await db.company.findUnique({ where: { id: user.companyId }, select: { taxRegistrationStatus: true } }))?.taxRegistrationStatus)) {
+      if (/^\s*vat(?:\s*13|_13)(?:\s*%|\s+percent)?(?:\s+(?:sales|purchase|purchases))?\s*$/i.test(selectedSaleType.name)) {
+        throw new BadRequestException("VAT 13% trade type is available only to a VAT-registered company.");
+      }
+    }
     if (input.stockDispatchId) {
       const dispatch = await db.stockDispatch.findFirst({
         where: { id: input.stockDispatchId, companyId: user.companyId, customerId: input.partyId, status: "posted" },
@@ -494,7 +503,7 @@ export class InvoicesService {
       )
     ) as string[];
 
-    const [explicitTaxCodes, itemTaxLinks] = await Promise.all([
+    const [explicitTaxCodes, itemTaxLinks, companyTax] = await Promise.all([
       explicitTaxIds.length
         ? db.taxCode.findMany({ where: { id: { in: explicitTaxIds }, companyId: user.companyId } })
         : Promise.resolve([]),
@@ -503,13 +512,17 @@ export class InvoicesService {
           where: { itemId: { in: itemIds } },
           include: { taxCode: true }
         })
-        : Promise.resolve([])
+        : Promise.resolve([]),
+      db.company.findUnique({ where: { id: user.companyId }, select: { taxRegistrationStatus: true } })
     ]);
+    const companyHasVatRegistration = isCompanyVatRegistered(companyTax?.taxRegistrationStatus);
+    const canApplyItemTax = (tax: { name: string; rate: Prisma.Decimal }) => companyHasVatRegistration || !isVat13TaxCode(tax.name, tax.rate);
 
     const explicitTaxMap = new Map(explicitTaxCodes.map((t) => [t.id, t]));
     const itemTaxMap = new Map<string, typeof explicitTaxCodes>();
     for (const link of itemTaxLinks) {
       if (link.taxCode.companyId !== user.companyId) throw new BadRequestException("Invalid item tax code");
+      if (!canApplyItemTax(link.taxCode)) continue;
       const list = itemTaxMap.get(link.itemId) || [];
       list.push(link.taxCode);
       itemTaxMap.set(link.itemId, list);
@@ -518,7 +531,7 @@ export class InvoicesService {
       if (!item.taxCodeId) continue;
       if (itemTaxMap.has(item.id)) continue;
       const tax = explicitTaxMap.get(item.taxCodeId);
-      if (tax) itemTaxMap.set(item.id, [tax]);
+      if (tax && canApplyItemTax(tax)) itemTaxMap.set(item.id, [tax]);
     }
 
     const itemNameById = new Map(itemDefaults.map((item) => [item.id, item.name]));
@@ -1147,7 +1160,7 @@ export class InvoicesService {
       }
       if (dueDate && dueDate < invoice.date) throw new BadRequestException("Invoice due date cannot be before the invoice date");
       if (!isSalesReturn && preview.totals.vatAmount.gt(0)) {
-        if (!isVatRegistered(numberingCompany.taxRegistrationStatus, numberingCompany.vatNumber)) throw new BadRequestException("A VAT-registered company is required to issue an invoice with VAT");
+        if (!isCompanyVatRegistered(numberingCompany.taxRegistrationStatus)) throw new BadRequestException("A VAT-registered company is required to issue an invoice with VAT");
         if (!numberingCompany.address?.trim() || !("address" in (preview.partySnapshot as object)) ||
             !(preview.partySnapshot as { address?: string }).address?.trim()) {
           throw new BadRequestException("Enter the company and customer billing addresses before issuing a full tax invoice");
@@ -1172,13 +1185,16 @@ export class InvoicesService {
       const companySequence = isSalesReturn
         ? numberingCompany.nextSalesReturnNumber
         : numberingCompany.nextInvoiceNumber;
-      const sequence = Math.max(sessionSequence ?? 1, companySequence);
+      const sequence = sessionSequence ?? companySequence;
       const prefix = isSalesReturn
         ? activeSession?.salesReturnPrefix || numberingCompany.salesReturnPrefix
         : activeSession?.invoicePrefix || numberingCompany.invoicePrefix;
-      const suffix = isSalesReturn
-        ? activeSession?.salesReturnSuffix || numberingCompany.salesReturnSuffix || ""
-        : activeSession?.invoiceSuffix || numberingCompany.invoiceSuffix || "";
+      const configuredSuffix = isSalesReturn
+        ? activeSession?.salesReturnSuffix || numberingCompany.salesReturnSuffix
+        : activeSession?.invoiceSuffix || numberingCompany.invoiceSuffix;
+      const suffix = activeSession
+        ? normalizeFiscalYearSuffix(configuredSuffix, activeSession.startDate, activeSession.endDate) || ""
+        : configuredSuffix || "";
       const formattedPrefix = prefix ? (prefix.endsWith("-") ? prefix : `${prefix}-`) : "";
       const formattedSuffix = suffix ? (suffix.startsWith("-") ? suffix : `-${suffix}`) : "";
       const voucherNumber = `${formattedPrefix}${sequence}${formattedSuffix}`;

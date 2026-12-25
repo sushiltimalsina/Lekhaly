@@ -1,12 +1,11 @@
 "use client";
 
 import * as React from "react";
-import { getCurrencySettings } from "@/lib/store/ui";
 import { useNextVoucherNumber } from "@/hooks/use-next-voucher-number";
 import DualDateInput from "@/components/app/dual-date-input";
 import { Input } from "@lekhaly/ui";
 import { Button } from "@lekhaly/ui";
-import { MoneyText } from "@/components/app/money";
+import { FormattedAmountInput, LedgerBalanceText, MoneyText } from "@/components/app/money";
 import { cn } from "@/lib/utils";
 import { navigateWithUnsavedChangesGuard, useRegisterSaveDraftBeforeLeave } from "@/components/app/unsaved-changes";
 import { createVoucherDraft, updateVoucherDraft, postVoucher, listVouchers, getVoucher, type VoucherRecord } from "@/lib/api/vouchers";
@@ -46,6 +45,8 @@ type JournalLine = {
 type LedgerOption = {
     id: string;
     name: string;
+    code?: string;
+    sortName?: string;
     type: "account";
     category?: string;
     balance?: number;
@@ -208,13 +209,17 @@ export default function ContraCreatePage() {
         const moneyKeywords = ['bank', 'cash', 'nabil', 'nic', 'siddhartha', 'saving', 'current', 'wallet', 'khalti', 'esewa'];
         return accounts
             .filter(a => moneyKeywords.some(kw => a.name.toLowerCase().includes(kw)) || a.type === 'asset')
+            .filter(a => a.isActive !== false && a.isPostable !== false && a.isGroup !== true)
             .map(a => ({
                 id: a.id,
-                name: a.name,
+                name: `${a.code} · ${a.name}`,
+                code: a.code,
+                sortName: a.name,
                 type: "account" as const,
                 category: a.type,
                 balance: (a as any).closingBalance ?? (a as any).balance ?? 0
-            }));
+            }))
+            .sort((a, b) => (a.sortName ?? a.name).localeCompare(b.sortName ?? b.name, undefined, { sensitivity: "base" }));
     }, [accounts]);
 
     const totals = React.useMemo(() => {
@@ -245,6 +250,13 @@ export default function ContraCreatePage() {
     const updateLine = (id: string, updates: Partial<JournalLine>) => {
         window.lekhalyUnsavedChanges?.markDirty();
         setLines(lines.map(l => l.id === id ? { ...l, ...updates } : l));
+    };
+
+    const assignLedger = (line: JournalLine, id: string) => {
+        const oppositeTotal = lines.filter(candidate => candidate.id !== line.id && candidate.type !== line.type).reduce((sum, candidate) => sum + (Number(candidate.amount) || 0), 0);
+        const sameSideTotal = lines.filter(candidate => candidate.id !== line.id && candidate.type === line.type).reduce((sum, candidate) => sum + (Number(candidate.amount) || 0), 0);
+        const amount = line.amount.trim() ? line.amount : oppositeTotal > sameSideTotal ? (oppositeTotal - sameSideTotal).toFixed(2) : line.amount;
+        updateLine(line.id, { accountId: id, amount });
     };
 
     const buildPayload = (allowIncompleteDraft = false) => ({
@@ -463,30 +475,24 @@ export default function ContraCreatePage() {
                                                     <SearchableSelect<LedgerOption>
                                                         buttonRef={(el) => { rowRefs.current.select[idx] = el; }}
                                                         valueId={line.accountId}
-                                                        onChange={(id) => updateLine(line.id, { accountId: id })}
+                                                        onChange={(id) => assignLedger(line, id)}
                                                         onEnterNext={() => safeFocus(rowRefs.current.amount[idx])}
                                                         options={ledgerOptions}
                                                         getLabel={(opt) => opt.name}
-                                                        getDetail={(opt) => {
-                                                            if (typeof opt.balance !== "number") return undefined;
-                                                            const isDr = opt.balance >= 0;
-                                                            const absBal = Math.abs(opt.balance).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-                                                            const sym = getCurrencySettings().currencySymbol;
-                                                            return `${sym} ${absBal} ${isDr ? "Dr" : "Cr"}`;
-                                                        }}
+                                                        getTrailingDetail={(opt) => <LedgerBalanceText value={opt.balance ?? 0} />}
                                                         placeholder="Select Bank/Cash..."
                                                         className="w-full"
+                                                        placement="below"
                                                         buttonClassName="h-9 rounded-xl border-slate-200 bg-transparent hover:bg-white dark:border-slate-800 dark:hover:bg-slate-900 dark:text-slate-300"
                                                         leftIcon={<Landmark className="h-3.5 w-3.5" />}
                                                     />
                                                 </td>
                                                 <td className="px-2 py-3">
-                                                    <Input
+                                                    <FormattedAmountInput
                                                         ref={(el) => { if (line.type === "dr") rowRefs.current.amount[idx] = el; }}
-                                                        type="number"
                                                         value={line.type === "dr" ? line.amount : ""}
                                                         disabled={line.type !== "dr"}
-                                                        onChange={(e) => updateLine(line.id, { amount: e.target.value })}
+                                                        onChange={(value) => updateLine(line.id, { amount: value })}
                                                         placeholder="0.00"
                                                         onKeyDown={(e) => {
                                                             if (e.key === "Enter") {
@@ -505,12 +511,11 @@ export default function ContraCreatePage() {
                                                     />
                                                 </td>
                                                 <td className="px-2 py-3">
-                                                    <Input
+                                                    <FormattedAmountInput
                                                         ref={(el) => { if (line.type === "cr") rowRefs.current.amount[idx] = el; }}
-                                                        type="number"
                                                         value={line.type === "cr" ? line.amount : ""}
                                                         disabled={line.type !== "cr"}
-                                                        onChange={(e) => updateLine(line.id, { amount: e.target.value })}
+                                                        onChange={(value) => updateLine(line.id, { amount: value })}
                                                         placeholder="0.00"
                                                         onKeyDown={(e) => {
                                                             if (e.key === "Enter") {

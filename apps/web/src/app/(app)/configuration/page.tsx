@@ -10,6 +10,7 @@ import { listBillSundries, type BillSundryRecord, deleteBillSundry, reorderBillS
 import { listPaymentMethods, deletePaymentMethod, reorderPaymentMethods } from "@/lib/api/payment-methods";
 import { listSaleTypes, deleteSaleType, reorderSaleTypes } from "@/lib/api/sale-types";
 import { listPurchaseTypes, deletePurchaseType, reorderPurchaseTypes } from "@/lib/api/purchase-types";
+import { deleteTradeType, reorderTradeTypes, type TradeTypeRecord } from "@/lib/api/trade-types";
 import { AlertCircle, Building2, ChevronDown, ChevronRight, Printer, ArrowUpRight, Settings2 } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { cn } from "@/lib/utils";
@@ -20,8 +21,7 @@ import AddUnitDialog from "@/components/app/add-unit-dialog";
 import AddGroupDialog from "@/components/app/add-group-dialog";
 import AddBillSundryDialog from "@/components/app/add-bill-sundry-dialog";
 import AddPaymentMethodDialog from "@/components/app/add-payment-method-dialog";
-import AddSaleTypeDialog from "@/components/app/add-sale-type-dialog";
-import AddPurchaseTypeDialog from "@/components/app/add-purchase-type-dialog";
+import AddTradeTypeDialog from "@/components/app/add-trade-type-dialog";
 import ConfirmDialog from "@/components/app/confirm-dialog";
 import AddFiscalSessionDialog from "./components/AddFiscalSessionDialog";
 import CreateNextFiscalYearDialog from "./components/CreateNextFiscalYearDialog";
@@ -39,7 +39,7 @@ import {
   type CompanyRegistration,
   type CompanyRegistrationInput,
 } from "@/lib/api/auth";
-import { formatVoucherNumber, getActiveFiscalSession, listFiscalSessions, switchFiscalSession, lockFiscalSession, createNextFiscalSession, type FiscalSessionRecord } from "@/lib/api/fiscal-sessions";
+import { formatVoucherNumber, getActiveFiscalSession, listFiscalSessions, switchFiscalSession, lockFiscalSession, createNextFiscalSession, updateFiscalSessionNumbering, type FiscalSessionRecord } from "@/lib/api/fiscal-sessions";
 import { getInventorySettings, updateInventorySettings, type InventorySettings } from "@/lib/api/inventory";
 import { listWarehouses, type Warehouse } from "@/lib/api/warehouses";
 
@@ -206,8 +206,7 @@ function ConfigurationContent() {
   const [addGroupOpen, setAddGroupOpen] = React.useState(false);
   const [addSundryOpen, setAddSundryOpen] = React.useState(false);
   const [addPaymentMethodOpen, setAddPaymentMethodOpen] = React.useState(false);
-  const [addSaleTypeOpen, setAddSaleTypeOpen] = React.useState(false);
-  const [addPurchaseTypeOpen, setAddPurchaseTypeOpen] = React.useState(false);
+  const [addTradeTypeOpen, setAddTradeTypeOpen] = React.useState(false);
   const [addSessionOpen, setAddSessionOpen] = React.useState(false);
   const [nextFiscalYearTarget, setNextFiscalYearTarget] = React.useState<{
     sessionId: string;
@@ -219,8 +218,7 @@ function ConfigurationContent() {
   const [editGroup, setEditGroup] = React.useState<ItemGroupRecord | undefined>();
   const [editSundry, setEditSundry] = React.useState<BillSundryRecord | undefined>();
   const [editPaymentMethod, setEditPaymentMethod] = React.useState<any | undefined>();
-  const [editSaleType, setEditSaleType] = React.useState<any | undefined>();
-  const [editPurchaseType, setEditPurchaseType] = React.useState<any | undefined>();
+  const [editTradeType, setEditTradeType] = React.useState<TradeTypeRecord | undefined>();
 
   const [expandedSection, setExpandedSection] = React.useState<string | null>(null);
 
@@ -241,7 +239,7 @@ function ConfigurationContent() {
   const [confirmState, setConfirmState] = React.useState<{
     id: string;
     name: string;
-    type: "unit" | "group" | "sundry" | "payment-method" | "sale-type" | "purchase-type";
+    type: "unit" | "group" | "sundry" | "payment-method" | "sale-type" | "purchase-type" | "trade-type";
     open: boolean;
   }>({ id: "", name: "", type: "unit", open: false });
 
@@ -278,7 +276,7 @@ function ConfigurationContent() {
       setSaleTypes(normalizeList<any>(stRes));
       setPurchaseTypes(normalizeList<any>(ptRes));
       setCompany(cRes);
-      setCompanyForm(cRes);
+      setCompanyForm({ ...cRes, ...(activeFiscalSession ?? {}) });
       if (cRes?.onboardingCompleted) {
         try {
           setRegistrations(await listCompanyRegistrations());
@@ -333,7 +331,18 @@ function ConfigurationContent() {
     setBusy(true);
     setError(null);
     try {
-      const res = await updateCompany(updates);
+      const numberingKeys = new Set([
+        "invoicePrefix", "nextInvoiceNumber", "invoiceSuffix", "purchasePrefix", "nextPurchaseNumber", "purchaseSuffix",
+        "salesReturnPrefix", "nextSalesReturnNumber", "salesReturnSuffix", "purchaseReturnPrefix", "nextPurchaseReturnNumber", "purchaseReturnSuffix",
+        "receiptPrefix", "nextReceiptNumber", "receiptSuffix", "paymentPrefix", "nextPaymentNumber", "paymentSuffix",
+        "journalPrefix", "nextJournalNumber", "journalSuffix", "contraPrefix", "nextContraNumber", "contraSuffix",
+        "reversalPrefix", "nextReversalNumber", "reversalSuffix", "quotationPrefix", "nextQuotationNumber", "quotationSuffix",
+        "orderPrefix", "nextOrderNumber", "orderSuffix", "purchaseOrderPrefix", "nextPurchaseOrderNumber", "purchaseOrderSuffix",
+      ]);
+      const isNumberingUpdate = Object.keys(updates).length > 0 && Object.keys(updates).every((key) => numberingKeys.has(key));
+      const res = isNumberingUpdate && activeFiscalSessionId
+        ? await updateFiscalSessionNumbering(activeFiscalSessionId, updates)
+        : await updateCompany(updates);
       setCompany((current: any) => ({ ...current, ...res }));
       // Keep locally edited fields if an older API response omits an optional
       // registration property, so saving never makes the controls disappear.
@@ -535,6 +544,11 @@ function ConfigurationContent() {
     }
   };
 
+  const handleReorderTradeTypes = async (newItems: TradeTypeRecord[]) => {
+    try { await reorderTradeTypes(newItems.map((type, index) => ({ id: type.id, sortOrder: index }))); await fetchData(); }
+    catch (e: any) { setError(e.message); await fetchData(); }
+  };
+
   const handleReorderSaleTypes = async (newItems: any[]) => {
     setSaleTypes(newItems);
     try {
@@ -578,6 +592,10 @@ function ConfigurationContent() {
       } else if (type === "purchase-type") {
         await deletePurchaseType(id);
         setPurchaseTypes(prev => prev.filter(pt => pt.id !== id));
+      } else if (type === "trade-type") {
+        await deleteTradeType(id);
+        setSaleTypes(prev => prev.filter(row => row.id !== id));
+        setPurchaseTypes(prev => prev.filter(row => row.id !== id));
       }
     } catch (e: any) {
        const readableType = type.charAt(0).toUpperCase() + type.slice(1);
@@ -994,21 +1012,13 @@ function ConfigurationContent() {
         />
 
         <TradeTypesPanel
-          saleTypes={saleTypes}
-          purchaseTypes={purchaseTypes}
-          loading={loading}
-          busy={busy}
-          expanded={expandedSection === "trade-types"}
+          types={Array.from(new Map([...saleTypes, ...purchaseTypes].map((type) => [type.id, type])).values())}
+          loading={loading} busy={busy} expanded={expandedSection === "trade-types"}
           onToggle={() => setExpandedSection(expandedSection === "trade-types" ? null : "trade-types")}
-          onAddSaleType={() => { setEditSaleType(undefined); setAddSaleTypeOpen(true); }}
-          onEditSaleType={(st) => { setEditSaleType(st); setAddSaleTypeOpen(true); }}
-          onRemoveSaleType={(id) => setConfirmState({ id, name: saleTypes.find(st => st.id === id)?.name || "", type: "sale-type", open: true })}
-          onReorderSaleTypes={handleReorderSaleTypes}
-          onAddPurchaseType={() => { setEditPurchaseType(undefined); setAddPurchaseTypeOpen(true); }}
-          onEditPurchaseType={(pt) => { setEditPurchaseType(pt); setAddPurchaseTypeOpen(true); }}
-          onRemovePurchaseType={(id) => setConfirmState({ id, name: purchaseTypes.find(pt => pt.id === id)?.name || "", type: "purchase-type", open: true })}
-          onReorderPurchaseTypes={handleReorderPurchaseTypes}
-          focus={focus === "trade-types"}
+          onAdd={() => { setEditTradeType(undefined); setAddTradeTypeOpen(true); }}
+          onEdit={(type) => { setEditTradeType(type); setAddTradeTypeOpen(true); }}
+          onRemove={(id) => setConfirmState({ id, name: [...saleTypes, ...purchaseTypes].find(type => type.id === id)?.name || "", type: "trade-type", open: true })}
+          onReorder={handleReorderTradeTypes} focus={focus === "trade-types"}
         />
 
         <FiscalSessionsPanel
@@ -1117,19 +1127,7 @@ function ConfigurationContent() {
         initialData={editPaymentMethod}
       />
 
-      <AddSaleTypeDialog
-        open={addSaleTypeOpen}
-        onClose={() => { setAddSaleTypeOpen(false); setEditSaleType(undefined); }}
-        onSuccess={() => { fetchData(); setEditSaleType(undefined); }}
-        initialData={editSaleType}
-      />
-
-      <AddPurchaseTypeDialog
-        open={addPurchaseTypeOpen}
-        onClose={() => { setAddPurchaseTypeOpen(false); setEditPurchaseType(undefined); }}
-        onSuccess={() => { fetchData(); setEditPurchaseType(undefined); }}
-        initialData={editPurchaseType}
-      />
+      <AddTradeTypeDialog open={addTradeTypeOpen} onClose={() => { setAddTradeTypeOpen(false); setEditTradeType(undefined); }} onSuccess={() => { fetchData(); setEditTradeType(undefined); }} initialData={editTradeType} />
 
       <AddFiscalSessionDialog
         open={addSessionOpen}

@@ -54,6 +54,7 @@ export interface ActiveFiscalSession {
   contraPrefix?: string;
   contraSuffix?: string | null;
   nextContraNumber?: number;
+  numberingLocks?: Record<string, boolean>;
 }
 
 export interface FiscalSessionRecord {
@@ -85,6 +86,10 @@ export async function getActiveFiscalSession(): Promise<ActiveFiscalSession | nu
   } catch {
     return null;
   }
+}
+
+export async function updateFiscalSessionNumbering(id: string, body: Record<string, string | number>) {
+  return apiRequest<ActiveFiscalSession>({ path: `/fiscal-sessions/${id}/numbering`, method: "PUT", body });
 }
 
 export async function listFiscalSessions() {

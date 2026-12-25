@@ -951,6 +951,9 @@ export class AuthService {
         receiptPrefix: true,
         paymentPrefix: true,
         journalPrefix: true,
+        contraPrefix: true,
+        contraSuffix: true,
+        nextContraNumber: true,
         invoiceSuffix: true,
         purchaseSuffix: true,
         salesReturnSuffix: true,
@@ -1107,6 +1110,9 @@ export class AuthService {
     receiptPrefix?: string;
     paymentPrefix?: string;
     journalPrefix?: string;
+    contraPrefix?: string;
+    contraSuffix?: string;
+    nextContraNumber?: number;
     invoiceSuffix?: string;
     purchaseSuffix?: string;
     salesReturnSuffix?: string;
@@ -1224,6 +1230,9 @@ export class AuthService {
         receiptPrefix: dto.receiptPrefix ?? undefined,
         paymentPrefix: dto.paymentPrefix ?? undefined,
         journalPrefix: dto.journalPrefix ?? undefined,
+        contraPrefix: dto.contraPrefix ?? undefined,
+        contraSuffix: dto.contraSuffix ?? undefined,
+        nextContraNumber: dto.nextContraNumber ?? undefined,
         invoiceSuffix: dto.invoiceSuffix ?? undefined,
         purchaseSuffix: dto.purchaseSuffix ?? undefined,
         salesReturnSuffix: dto.salesReturnSuffix ?? undefined,
@@ -1301,6 +1310,9 @@ export class AuthService {
         receiptPrefix: true,
         paymentPrefix: true,
         journalPrefix: true,
+        contraPrefix: true,
+        contraSuffix: true,
+        nextContraNumber: true,
         invoiceSuffix: true,
         purchaseSuffix: true,
         salesReturnSuffix: true,

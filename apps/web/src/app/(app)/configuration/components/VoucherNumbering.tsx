@@ -10,6 +10,7 @@ interface NumberingRowProps {
   prefix?: string;
   seq?: number;
   suffix?: string;
+  locked?: boolean;
   onPrefixChange: (v: string) => void;
   onSeqChange: (v: number) => void;
   onSuffixChange: (v: string) => void;
@@ -21,6 +22,7 @@ function NumberingRow({
   prefix, 
   seq, 
   suffix,
+  locked = false,
   onPrefixChange, 
   onSeqChange, 
   onSuffixChange,
@@ -31,8 +33,6 @@ function NumberingRow({
   const formattedPrefix = p ? (p.endsWith("-") ? p : `${p}-`) : "";
   const formattedSuffix = s ? (s.startsWith("-") ? s : `-${s}`) : "";
   const preview = `${formattedPrefix}${seq || 1}${formattedSuffix}`;
-  const locked = (seq ?? 1) > 1;
-
   return (
     <div className="space-y-2 text-foreground">
       <div className="flex items-center justify-between">
@@ -139,6 +139,10 @@ export function VoucherNumbering({
         nextJournalNumber: companyForm.nextJournalNumber,
         journalSuffix: companyForm.journalSuffix,
 
+        contraPrefix: companyForm.contraPrefix,
+        nextContraNumber: companyForm.nextContraNumber,
+        contraSuffix: companyForm.contraSuffix,
+
         quotationPrefix: companyForm.quotationPrefix,
         nextQuotationNumber: companyForm.nextQuotationNumber,
         quotationSuffix: companyForm.quotationSuffix,
@@ -192,6 +196,7 @@ export function VoucherNumbering({
             {/* Sales Invoice */}
             <NumberingRow 
               label="Sales Invoice" 
+              locked={companyForm.numberingLocks?.invoice === true}
               prefix={companyForm.invoicePrefix}
               seq={companyForm.nextInvoiceNumber}
               suffix={companyForm.invoiceSuffix}
@@ -203,6 +208,7 @@ export function VoucherNumbering({
             {/* Purchase Invoice */}
             <NumberingRow 
               label="Purchase Invoice" 
+              locked={companyForm.numberingLocks?.purchase === true}
               prefix={companyForm.purchasePrefix}
               seq={companyForm.nextPurchaseNumber}
               suffix={companyForm.purchaseSuffix}
@@ -214,6 +220,7 @@ export function VoucherNumbering({
             {/* Sales Return */}
             <NumberingRow 
               label="Sales Return" 
+              locked={companyForm.numberingLocks?.salesReturn === true}
               prefix={companyForm.salesReturnPrefix}
               seq={companyForm.nextSalesReturnNumber}
               suffix={companyForm.salesReturnSuffix}
@@ -225,6 +232,7 @@ export function VoucherNumbering({
             {/* Purchase Return */}
             <NumberingRow 
               label="Purchase Return" 
+              locked={companyForm.numberingLocks?.purchaseReturn === true}
               prefix={companyForm.purchaseReturnPrefix}
               seq={companyForm.nextPurchaseReturnNumber}
               suffix={companyForm.purchaseReturnSuffix}
@@ -236,6 +244,7 @@ export function VoucherNumbering({
             {/* Receipt Voucher */}
             <NumberingRow 
               label="Receipt Voucher" 
+              locked={companyForm.numberingLocks?.receipt === true}
               prefix={companyForm.receiptPrefix}
               seq={companyForm.nextReceiptNumber}
               suffix={companyForm.receiptSuffix}
@@ -247,6 +256,7 @@ export function VoucherNumbering({
             {/* Payment Voucher */}
             <NumberingRow 
               label="Payment Voucher" 
+              locked={companyForm.numberingLocks?.payment === true}
               prefix={companyForm.paymentPrefix}
               seq={companyForm.nextPaymentNumber}
               suffix={companyForm.paymentSuffix}
@@ -258,6 +268,7 @@ export function VoucherNumbering({
             {/* Journal Voucher */}
             <NumberingRow 
               label="Journal Voucher" 
+              locked={companyForm.numberingLocks?.journal === true}
               prefix={companyForm.journalPrefix}
               seq={companyForm.nextJournalNumber}
               suffix={companyForm.journalSuffix}
@@ -269,6 +280,7 @@ export function VoucherNumbering({
             {/* Reversal Voucher */}
             <NumberingRow
               label="Reversal Voucher"
+              locked={companyForm.numberingLocks?.reversal === true}
               prefix={companyForm.reversalPrefix}
               seq={companyForm.nextReversalNumber}
               suffix={companyForm.reversalSuffix}
@@ -277,9 +289,21 @@ export function VoucherNumbering({
               onSuffixChange={v => setCompanyForm({...companyForm, reversalSuffix: v})}
               onSave={handleSaveAll}
             />
+            <NumberingRow
+              label="Contra Voucher"
+              locked={companyForm.numberingLocks?.contra === true}
+              prefix={companyForm.contraPrefix}
+              seq={companyForm.nextContraNumber}
+              suffix={companyForm.contraSuffix}
+              onPrefixChange={v => setCompanyForm({...companyForm, contraPrefix: v.toUpperCase()})}
+              onSeqChange={v => setCompanyForm({...companyForm, nextContraNumber: v})}
+              onSuffixChange={v => setCompanyForm({...companyForm, contraSuffix: v})}
+              onSave={handleSaveAll}
+            />
             {/* Quotation */}
             <NumberingRow 
               label="Quotation" 
+              locked={companyForm.numberingLocks?.quotation === true}
               prefix={companyForm.quotationPrefix}
               seq={companyForm.nextQuotationNumber}
               suffix={companyForm.quotationSuffix}
@@ -291,6 +315,7 @@ export function VoucherNumbering({
             {/* Sales Order */}
             <NumberingRow 
               label="Sales Order" 
+              locked={companyForm.numberingLocks?.order === true}
               prefix={companyForm.orderPrefix}
               seq={companyForm.nextOrderNumber}
               suffix={companyForm.orderSuffix}
@@ -302,6 +327,7 @@ export function VoucherNumbering({
             {/* Purchase Order */}
             <NumberingRow 
               label="Purchase Order" 
+              locked={companyForm.numberingLocks?.purchaseOrder === true}
               prefix={companyForm.purchaseOrderPrefix}
               seq={companyForm.nextPurchaseOrderNumber}
               suffix={companyForm.purchaseOrderSuffix}

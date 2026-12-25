@@ -1,13 +1,12 @@
 "use client";
 
 import * as React from "react";
-import { getCurrencySettings } from "@/lib/store/ui";
 import { useNextVoucherNumber } from "@/hooks/use-next-voucher-number";
 import PageHeader from "@/components/app/page-header";
 import DualDateInput from "@/components/app/dual-date-input";
 import { Input } from "@lekhaly/ui";
 import { Button } from "@lekhaly/ui";
-import { MoneyText } from "@/components/app/money";
+import { FormattedAmountInput, LedgerBalanceText, MoneyText } from "@/components/app/money";
 import { cn } from "@/lib/utils";
 import { navigateWithUnsavedChangesGuard, useRegisterSaveDraftBeforeLeave } from "@/components/app/unsaved-changes";
 import { createVoucherDraft, updateVoucherDraft, postVoucher, listVouchers, getVoucher, type VoucherRecord } from "@/lib/api/vouchers";
@@ -48,6 +47,8 @@ type JournalLine = {
 type LedgerOption = {
     id: string;
     name: string;
+    code?: string;
+    sortName?: string;
     type: "account" | "party";
     category?: string;
     balance?: number;
@@ -172,8 +173,8 @@ export default function JournalCreatePage() {
     }, []);
 
     React.useEffect(() => {
-        listAccounts().then(setAccounts).catch(console.error);
-        listParties().then(setParties).catch(console.error);
+        listAccounts({ includeBalance: true }).then(setAccounts).catch(console.error);
+        listParties({ includeBalance: true }).then(setParties).catch(console.error);
         listVouchers({ type: "journal", take: 5 }).then((res: any) => {
             const list = Array.isArray(res) ? res : res?.items ?? res?.data ?? [];
             setRecentVouchers(list);
@@ -210,15 +211,24 @@ export default function JournalCreatePage() {
     }, [id]);
 
     const ledgerOptions = React.useMemo<LedgerOption[]>(() => {
-        const accs = accounts.map(a => ({
+        const accs = accounts.filter(a => a.isActive !== false && a.isPostable !== false && a.isGroup !== true).map(a => ({
             id: a.id,
-            name: a.name,
+            name: `${a.code} · ${a.name}`,
+            code: a.code,
+            sortName: a.name,
             type: "account" as const,
             category: a.type,
-                balance: (a as any).closingBalance ?? (a as any).balance ?? 0
-            }));
-        return accs;
-    }, [accounts]);
+            balance: Number(a.closingBalance ?? 0),
+        }));
+        const partyOptions = parties.filter(p => p.isActive !== false).map(p => ({
+            id: p.id,
+            name: `${p.name}${p.panNumber || p.pan || p.vatNumber ? ` (${p.panNumber || p.pan || p.vatNumber})` : ""}`,
+            sortName: p.name,
+            type: "party" as const,
+            balance: Number(p.netFinancialExposure ?? p.tradeReceivableBalance ?? p.tradePayableBalance ?? 0),
+        }));
+        return [...accs, ...partyOptions].sort((a, b) => (a.sortName ?? a.name).localeCompare(b.sortName ?? b.name, undefined, { sensitivity: "base" }));
+    }, [accounts, parties]);
 
     const totals = React.useMemo(() => {
         const dr = lines.filter(l => l.type === "dr").reduce((sum, l) => sum + (parseFloat(l.amount) || 0), 0);
@@ -248,6 +258,14 @@ export default function JournalCreatePage() {
     const updateLine = (id: string, updates: Partial<JournalLine>) => {
         window.lekhalyUnsavedChanges?.markDirty();
         setLines(lines.map(l => l.id === id ? { ...l, ...updates } : l));
+    };
+
+    const assignLedger = (line: JournalLine, id: string, opt?: LedgerOption) => {
+        const oppositeTotal = lines.filter(candidate => candidate.id !== line.id && candidate.type !== line.type).reduce((sum, candidate) => sum + (Number(candidate.amount) || 0), 0);
+        const sameSideTotal = lines.filter(candidate => candidate.id !== line.id && candidate.type === line.type).reduce((sum, candidate) => sum + (Number(candidate.amount) || 0), 0);
+        const amount = line.amount.trim() ? line.amount : oppositeTotal > sameSideTotal ? (oppositeTotal - sameSideTotal).toFixed(2) : line.amount;
+        if (opt?.type === "account") updateLine(line.id, { accountId: id, partyId: "", amount });
+        else updateLine(line.id, { partyId: id, accountId: resolveAccountIdForParty(id), amount });
     };
 
     const buildPayload = (allowIncompleteDraft = false) => ({
@@ -336,6 +354,8 @@ export default function JournalCreatePage() {
     const resolveAccountIdForParty = (partyId: string): string => {
         const party = parties.find(p => p.id === partyId);
         if (!party) return "";
+        const configuredAccountId = party.type === "supplier" ? party.payableAccountId : party.receivableAccountId;
+        if (configuredAccountId) return configuredAccountId;
 
         // Heuristic: Find specific control accounts
         // This should ideally be configuration-driven, but we fallback to name matching for now
@@ -509,26 +529,14 @@ export default function JournalCreatePage() {
                                                     <SearchableSelect<LedgerOption>
                                                         buttonRef={(el) => { rowRefs.current.select[idx] = el; }}
                                                         valueId={line.partyId || line.accountId}
-                                                        onChange={(id, opt) => {
-                                                            if (opt?.type === "account") {
-                                                                updateLine(line.id, { accountId: id, partyId: "" });
-                                                            } else {
-                                                                const accId = resolveAccountIdForParty(id);
-                                                                updateLine(line.id, { partyId: id, accountId: accId });
-                                                            }
-                                                        }}
+                                                        onChange={(id, opt) => assignLedger(line, id, opt)}
                                                         onEnterNext={() => safeFocus(rowRefs.current.amount[idx])}
                                                         options={ledgerOptions}
                                                         getLabel={(opt) => opt.name}
-                                                        getDetail={(opt) => {
-                                                            if (typeof opt.balance !== "number") return undefined;
-                                                            const isDr = opt.balance >= 0;
-                                                            const absBal = Math.abs(opt.balance).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-                                                            const sym = getCurrencySettings().currencySymbol;
-                                                            return `${sym} ${absBal} ${isDr ? "Dr" : "Cr"}`;
-                                                        }}
+                                                        getTrailingDetail={(opt) => <LedgerBalanceText value={opt.balance ?? 0} />}
                                                         placeholder="Search Ledger..."
                                                         className="w-full"
+                                                        placement="below"
                                                         buttonClassName="h-9 rounded-xl border-slate-200 bg-transparent hover:bg-white dark:border-slate-800 dark:hover:bg-slate-900 dark:text-slate-300"
                                                         leftIcon={
                                                             lines.find(l => l.id === line.id)?.partyId ? (
@@ -540,12 +548,11 @@ export default function JournalCreatePage() {
                                                     />
                                                 </td>
                                                 <td className="px-2 py-3">
-                                                    <Input
+                                                    <FormattedAmountInput
                                                         ref={(el) => { if (line.type === "dr") rowRefs.current.amount[idx] = el; }}
-                                                        type="number"
                                                         value={line.type === "dr" ? line.amount : ""}
                                                         disabled={line.type !== "dr"}
-                                                        onChange={(e) => updateLine(line.id, { amount: e.target.value })}
+                                                        onChange={(value) => updateLine(line.id, { amount: value })}
                                                         placeholder="0.00"
                                                         onKeyDown={(e) => {
                                                             if (e.key === "Enter") {
@@ -564,12 +571,11 @@ export default function JournalCreatePage() {
                                                     />
                                                 </td>
                                                 <td className="px-2 py-3">
-                                                    <Input
+                                                    <FormattedAmountInput
                                                         ref={(el) => { if (line.type === "cr") rowRefs.current.amount[idx] = el; }}
-                                                        type="number"
                                                         value={line.type === "cr" ? line.amount : ""}
                                                         disabled={line.type !== "cr"}
-                                                        onChange={(e) => updateLine(line.id, { amount: e.target.value })}
+                                                        onChange={(value) => updateLine(line.id, { amount: value })}
                                                         placeholder="0.00"
                                                         onKeyDown={(e) => {
                                                             if (e.key === "Enter") {

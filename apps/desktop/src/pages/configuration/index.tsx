@@ -10,6 +10,7 @@ import { listBillSundries, deleteBillSundry, reorderBillSundries, type BillSundr
 import { listPaymentMethods, deletePaymentMethod, reorderPaymentMethods } from "@/lib/api/payment-methods";
 import { listSaleTypes, deleteSaleType, reorderSaleTypes } from "@/lib/api/sale-types";
 import { listPurchaseTypes, deletePurchaseType, reorderPurchaseTypes } from "@/lib/api/purchase-types";
+import { deleteTradeType, reorderTradeTypes, type TradeTypeRecord } from "@/lib/api/trade-types";
 import { SortableList } from "@/components/app/sortable-list";
 import { Trash2, Ruler, Layers, Calculator, Plus, AlertCircle, ChevronDown, ChevronRight, Search, Pencil, Monitor, Hash, Shield, CreditCard, Calendar, Tag, ShoppingBag, PackageCheck, Save, Check, Loader2, Building2, Printer, ArrowUpRight, Settings2 } from "lucide-react";
 import { useNavigate, useSearchParams } from "react-router-dom";
@@ -18,10 +19,10 @@ import AddUnitDialog from "@/components/app/add-unit-dialog";
 import AddItemGroupDialog from "@/components/app/add-item-group-dialog";
 import AddBillSundryDialog from "@/components/app/add-bill-sundry-dialog";
 import AddPaymentMethodDialog from "@/components/app/add-payment-method-dialog";
-import AddSaleTypeDialog from "@/components/app/add-sale-type-dialog";
-import AddPurchaseTypeDialog from "@/components/app/add-purchase-type-dialog";
+import AddTradeTypeDialog from "@/components/app/add-trade-type-dialog";
 import ConfirmDialog from "@/components/app/confirm-dialog";
 import AddFiscalSessionDialog from "@/components/app/add-fiscal-session-dialog";
+import { TradeTypesPanel } from "@/components/app/trade-types-panel";
 import CreateNextFiscalYearDialog from "@/components/app/create-next-fiscal-year-dialog";
 import FiscalSessionLockDialog from "@/components/app/fiscal-session-lock-dialog";
 import FiscalSessionsPanel from "@/components/app/fiscal-sessions-panel";
@@ -44,7 +45,7 @@ import {
   type CompanyRegistration,
   type CompanyRegistrationInput,
 } from "@/lib/api/auth";
-import { createFiscalSession, createNextFiscalSession, formatVoucherNumber, getActiveFiscalSession, listFiscalSessions, lockFiscalSession, switchFiscalSession, type FiscalSessionRecord } from "@/lib/api/fiscal-sessions";
+import { createFiscalSession, createNextFiscalSession, formatVoucherNumber, getActiveFiscalSession, listFiscalSessions, lockFiscalSession, switchFiscalSession, updateFiscalSessionNumbering, type FiscalSessionRecord } from "@/lib/api/fiscal-sessions";
 import { getInventorySettings, updateInventorySettings, type InventorySettings } from "@/lib/api/inventory";
 import { listWarehouses, type Warehouse } from "@/lib/api/warehouses";
 
@@ -121,6 +122,7 @@ function NumberingRow({
   prefix,
   seq,
   suffix,
+  locked = false,
   onPrefixChange,
   onSeqChange,
   onSuffixChange,
@@ -130,6 +132,7 @@ function NumberingRow({
   prefix?: string;
   seq?: number;
   suffix?: string;
+  locked?: boolean;
   onPrefixChange: (v: string) => void;
   onSeqChange: (v: number) => void;
   onSuffixChange: (v: string) => void;
@@ -145,7 +148,7 @@ function NumberingRow({
   return (
     <div className="space-y-2">
       <div className="flex items-center justify-between">
-        <label className="text-[10px] font-extrabold uppercase tracking-tight text-muted-foreground/80">{label}</label>
+        <label className="text-[10px] font-extrabold uppercase tracking-tight text-muted-foreground/80">{label}{locked ? " (locked)" : ""}</label>
         <span className="text-[10px] font-mono bg-indigo-50 dark:bg-indigo-950/30 text-indigo-600 dark:text-indigo-400 px-1.5 py-0.5 rounded-md font-bold">
           {preview}
         </span>
@@ -154,6 +157,7 @@ function NumberingRow({
         <div className="col-span-2">
           <Input
             value={prefix || ""}
+            disabled={locked}
             placeholder="PRE"
             onChange={e => onPrefixChange(e.target.value)}
             onBlur={onSave}
@@ -164,6 +168,7 @@ function NumberingRow({
           <Input
             type="number"
             value={seq || 1}
+            disabled={locked}
             onChange={e => onSeqChange(parseInt(e.target.value) || 1)}
             onBlur={onSave}
             className="h-9 rounded-xl font-mono text-xs text-center"
@@ -172,6 +177,7 @@ function NumberingRow({
         <div className="col-span-2">
           <Input
             value={suffix || ""}
+            disabled={locked}
             placeholder="SUF"
             onChange={e => onSuffixChange(e.target.value)}
             onBlur={onSave}
@@ -240,15 +246,13 @@ export default function ConfigurationPage() {
   const [addGroupOpen, setAddGroupOpen] = React.useState(false);
   const [addSundryOpen, setAddSundryOpen] = React.useState(false);
   const [addPaymentMethodOpen, setAddPaymentMethodOpen] = React.useState(false);
-  const [addSaleTypeOpen, setAddSaleTypeOpen] = React.useState(false);
-  const [addPurchaseTypeOpen, setAddPurchaseTypeOpen] = React.useState(false);
+  const [addTradeTypeOpen, setAddTradeTypeOpen] = React.useState(false);
 
   const [editUnit, setEditUnit] = React.useState<UnitRecord | undefined>();
   const [editGroup, setEditGroup] = React.useState<ItemGroupRecord | undefined>();
   const [editSundry, setEditSundry] = React.useState<BillSundryRecord | undefined>();
   const [editPaymentMethod, setEditPaymentMethod] = React.useState<any | undefined>();
-  const [editSaleType, setEditSaleType] = React.useState<any | undefined>();
-  const [editPurchaseType, setEditPurchaseType] = React.useState<any | undefined>();
+  const [editTradeType, setEditTradeType] = React.useState<TradeTypeRecord | undefined>();
 
   // Visibility state
   const [expandedSection, setExpandedSection] = React.useState<string | null>(null);
@@ -300,7 +304,7 @@ export default function ConfigurationPage() {
   const [confirmState, setConfirmState] = React.useState<{
     id: string;
     name: string;
-    type: "unit" | "group" | "sundry" | "payment-method" | "sale-type" | "purchase-type";
+    type: "unit" | "group" | "sundry" | "payment-method" | "sale-type" | "purchase-type" | "trade-type";
     open: boolean;
   }>({ id: "", name: "", type: "unit", open: false });
 
@@ -334,7 +338,7 @@ export default function ConfigurationPage() {
       setSaleTypes(normalizeList<any>(stRes));
       setPurchaseTypes(normalizeList<any>(ptRes));
       setCompany(cRes);
-      setCompanyForm(cRes);
+      setCompanyForm({ ...cRes, ...(activeFiscalSession ?? {}) });
       if (cRes?.onboardingCompleted) {
         try {
           setRegistrations(await listCompanyRegistrations());
@@ -472,6 +476,12 @@ export default function ConfigurationPage() {
     setBusy(true);
     setError(null);
     try {
+      const numberingFields = new Set(["invoicePrefix", "nextInvoiceNumber", "invoiceSuffix", "purchasePrefix", "nextPurchaseNumber", "purchaseSuffix", "salesReturnPrefix", "nextSalesReturnNumber", "salesReturnSuffix", "purchaseReturnPrefix", "nextPurchaseReturnNumber", "purchaseReturnSuffix", "receiptPrefix", "nextReceiptNumber", "receiptSuffix", "paymentPrefix", "nextPaymentNumber", "paymentSuffix", "journalPrefix", "nextJournalNumber", "journalSuffix", "contraPrefix", "nextContraNumber", "contraSuffix", "reversalPrefix", "nextReversalNumber", "reversalSuffix", "quotationPrefix", "nextQuotationNumber", "quotationSuffix", "orderPrefix", "nextOrderNumber", "orderSuffix", "purchaseOrderPrefix", "nextPurchaseOrderNumber", "purchaseOrderSuffix"]);
+      if (activeFiscalSessionId && Object.keys(updates).length && Object.keys(updates).every((key) => numberingFields.has(key))) {
+        const session = await updateFiscalSessionNumbering(activeFiscalSessionId, updates);
+        setCompanyForm((current: any) => ({ ...current, ...session }));
+        return;
+      }
       const res = await updateCompany(updates);
       setCompany((current: any) => ({ ...current, ...res }));
       setCompanyForm((current: any) => ({ ...current, ...res }));
@@ -637,6 +647,9 @@ export default function ConfigurationPage() {
         journalPrefix: companyForm.journalPrefix,
         nextJournalNumber: companyForm.nextJournalNumber,
         journalSuffix: companyForm.journalSuffix,
+        contraPrefix: companyForm.contraPrefix,
+        nextContraNumber: companyForm.nextContraNumber,
+        contraSuffix: companyForm.contraSuffix,
         quotationPrefix: companyForm.quotationPrefix,
         nextQuotationNumber: companyForm.nextQuotationNumber,
         quotationSuffix: companyForm.quotationSuffix,
@@ -712,6 +725,10 @@ export default function ConfigurationPage() {
       } else if (type === "purchase-type") {
         await deletePurchaseType(id);
         setPurchaseTypes(prev => prev.filter(pt => pt.id !== id));
+      } else if (type === "trade-type") {
+        await deleteTradeType(id);
+        setSaleTypes(prev => prev.filter(row => row.id !== id));
+        setPurchaseTypes(prev => prev.filter(row => row.id !== id));
       }
     } catch (e: any) {
        const readableType = type.charAt(0).toUpperCase() + type.slice(1);
@@ -1419,171 +1436,15 @@ export default function ConfigurationPage() {
           )}
         </Card>
 
-        {/* Trade Types Section (Sales & Purchase) */}
-        <Card className={cn("glass-card overflow-hidden", expandedSection === "trade-types" && "ring-2 ring-indigo-500/50")}>
-          <CardHeader
-            onClick={() => setExpandedSection(expandedSection === "trade-types" ? null : "trade-types")}
-            className={cn("flex flex-row items-center justify-between cursor-pointer hover:bg-accent/10 transition-colors select-none", expandedSection === "trade-types" ? "pb-2" : "pb-4")}
-          >
-            <div className="flex items-center gap-3">
-               <div className="h-8 w-8 rounded-lg flex items-center justify-center hover:bg-accent transition-colors">
-                 {expandedSection === "trade-types" ? <ChevronDown className="h-5 w-5 text-muted-foreground" /> : <ChevronRight className="h-5 w-5 text-muted-foreground" />}
-               </div>
-              <div>
-                <CardTitle className="text-lg flex items-center gap-2">
-                  <Tag className="h-5 w-5 text-indigo-500" />
-                  Trade Types
-                </CardTitle>
-                <CardDescription>Manage available sales and purchase categories</CardDescription>
-              </div>
-            </div>
-          </CardHeader>
-          {expandedSection === "trade-types" && (
-            <CardContent className="animate-in fade-in slide-in-from-top-1 duration-200">
-              <div className="grid gap-6 md:grid-cols-2">
-
-                {/* Sales Types Section */}
-                <div className="space-y-4 rounded-2xl border border-slate-100 bg-slate-50/50 dark:border-slate-800 dark:bg-slate-900/20 p-4">
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-2">
-                      <div className="h-8 w-8 rounded-xl bg-emerald-100 flex items-center justify-center dark:bg-emerald-900/30">
-                        <Tag className="h-4 w-4 text-emerald-600" />
-                      </div>
-                      <h3 className="font-semibold text-sm">Sales Types</h3>
-                    </div>
-                    <Button size="sm" onClick={() => { setEditSaleType(undefined); setAddSaleTypeOpen(true); }} className="h-8 rounded-xl bg-emerald-600 text-white hover:bg-emerald-700 hover:scale-105 active:scale-95 transition-all">
-                      <Plus className="h-4 w-4 mr-1" /> Add
-                    </Button>
-                  </div>
-
-                  <div className="relative">
-                    <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-                    <Input
-                      placeholder="Search sales types..."
-                      value={qSaleTypes}
-                      onChange={e => setQSaleTypes(e.target.value)}
-                      className="pl-9 h-9 rounded-xl bg-white dark:bg-slate-950 border-slate-200 dark:border-slate-800"
-                    />
-                  </div>
-
-                  <div className="grid gap-2 max-h-[400px] overflow-y-auto pr-2 scrollbar-thin">
-                    {loading ? (
-                      <div className="py-8 text-center text-sm text-muted-foreground">Loading...</div>
-                    ) : filteredSaleTypes.length ? (
-                      <SortableList
-                        items={filteredSaleTypes}
-                        onReorder={handleReorderSaleTypes}
-                        getId={(st) => st.id}
-                        renderItem={(st) => (
-                          <div className="flex w-full items-center justify-between rounded-xl border bg-white px-3 py-2 text-sm transition-all hover:border-emerald-200 dark:bg-slate-900 dark:border-slate-800 dark:hover:border-emerald-900/50">
-                            <div className="flex flex-col">
-                              <span className="font-medium text-slate-700 dark:text-slate-200">{st.name}</span>
-                              {!st.isActive && <span className="text-[9px] font-bold text-slate-400 uppercase tracking-widest mt-0.5">Inactive</span>}
-                            </div>
-                            <div className="flex items-center gap-1 text-right">
-                              <Button
-                                variant="ghost"
-                                size="icon"
-                                onClick={() => { setEditSaleType(st); setAddSaleTypeOpen(true); }}
-                                disabled={busy}
-                                className="h-7 w-7 text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-900/20"
-                              >
-                                <Pencil className="h-3.5 w-3.5" />
-                              </Button>
-                              <Button
-                                variant="ghost"
-                                size="icon"
-                                onClick={() => onRemoveSaleType(st.id)}
-                                disabled={busy}
-                                className="h-7 w-7 text-red-500 hover:bg-red-50 dark:hover:bg-red-900/20"
-                              >
-                                <Trash2 className="h-3.5 w-3.5" />
-                              </Button>
-                            </div>
-                          </div>
-                        )}
-                      />
-                    ) : (
-                      <div className="py-8 text-center text-xs text-slate-400 border-2 border-dashed border-slate-200 dark:border-slate-800 rounded-xl">
-                        {qSaleTypes ? "No matching sales types." : "No sales types added."}
-                      </div>
-                    )}
-                  </div>
-                </div>
-
-                {/* Purchase Types Section */}
-                <div className="space-y-4 rounded-2xl border border-slate-100 bg-slate-50/50 dark:border-slate-800 dark:bg-slate-900/20 p-4">
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-2">
-                      <div className="h-8 w-8 rounded-xl bg-orange-100 flex items-center justify-center dark:bg-orange-900/30">
-                        <ShoppingBag className="h-4 w-4 text-orange-600" />
-                      </div>
-                      <h3 className="font-semibold text-sm">Purchase Types</h3>
-                    </div>
-                    <Button size="sm" onClick={() => { setEditPurchaseType(undefined); setAddPurchaseTypeOpen(true); }} className="h-8 rounded-xl bg-orange-600 text-white hover:bg-orange-700 hover:scale-105 active:scale-95 transition-all">
-                      <Plus className="h-4 w-4 mr-1" /> Add
-                    </Button>
-                  </div>
-
-                  <div className="relative">
-                    <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-                    <Input
-                      placeholder="Search purchase types..."
-                      value={qPurchaseTypes}
-                      onChange={e => setQPurchaseTypes(e.target.value)}
-                      className="pl-9 h-9 rounded-xl bg-white dark:bg-slate-950 border-slate-200 dark:border-slate-800"
-                    />
-                  </div>
-
-                  <div className="grid gap-2 max-h-[400px] overflow-y-auto pr-2 scrollbar-thin">
-                    {loading ? (
-                      <div className="py-8 text-center text-sm text-muted-foreground">Loading...</div>
-                    ) : filteredPurchaseTypes.length ? (
-                      <SortableList
-                        items={filteredPurchaseTypes}
-                        onReorder={handleReorderPurchaseTypes}
-                        getId={(pt) => pt.id}
-                        renderItem={(pt) => (
-                          <div className="flex w-full items-center justify-between rounded-xl border bg-white px-3 py-2 text-sm transition-all hover:border-orange-200 dark:bg-slate-900 dark:border-slate-800 dark:hover:border-orange-900/50">
-                            <div className="flex flex-col">
-                              <span className="font-medium text-slate-700 dark:text-slate-200">{pt.name}</span>
-                              {!pt.isActive && <span className="text-[9px] font-bold text-slate-400 uppercase tracking-widest mt-0.5">Inactive</span>}
-                            </div>
-                            <div className="flex items-center gap-1 text-right">
-                              <Button
-                                variant="ghost"
-                                size="icon"
-                                onClick={() => { setEditPurchaseType(pt); setAddPurchaseTypeOpen(true); }}
-                                disabled={busy}
-                                className="h-7 w-7 text-orange-600 hover:bg-orange-50 dark:hover:bg-orange-900/20"
-                              >
-                                <Pencil className="h-3.5 w-3.5" />
-                              </Button>
-                              <Button
-                                variant="ghost"
-                                size="icon"
-                                onClick={() => onRemovePurchaseType(pt.id)}
-                                disabled={busy}
-                                className="h-7 w-7 text-red-500 hover:bg-red-50 dark:hover:bg-red-900/20"
-                              >
-                                <Trash2 className="h-3.5 w-3.5" />
-                              </Button>
-                            </div>
-                          </div>
-                        )}
-                      />
-                    ) : (
-                      <div className="py-8 text-center text-xs text-slate-400 border-2 border-dashed border-slate-200 dark:border-slate-800 rounded-xl">
-                        {qPurchaseTypes ? "No matching purchase types." : "No purchase types added."}
-                      </div>
-                    )}
-                  </div>
-                </div>
-
-              </div>
-            </CardContent>
-          )}
-        </Card>
+        <TradeTypesPanel
+          types={Array.from(new Map([...saleTypes, ...purchaseTypes].map((type) => [type.id, type])).values())}
+          loading={loading} busy={busy} expanded={expandedSection === "trade-types"}
+          onToggle={() => setExpandedSection(expandedSection === "trade-types" ? null : "trade-types")}
+          onAdd={() => { setEditTradeType(undefined); setAddTradeTypeOpen(true); }}
+          onEdit={(type) => { setEditTradeType(type); setAddTradeTypeOpen(true); }}
+          onRemove={(id) => setConfirmState({ id, name: [...saleTypes, ...purchaseTypes].find((type) => type.id === id)?.name || "", type: "trade-type", open: true })}
+          onReorder={async (types) => { await reorderTradeTypes(types.map((type, sortOrder) => ({ id: type.id, sortOrder }))); await fetchData(); }}
+        />
 
         {company?.onboardingCompleted && <FiscalSessionsPanel
           sessions={fiscalSessions}
@@ -1957,6 +1818,7 @@ export default function ConfigurationPage() {
                 {/* Sales Invoice */}
                 <NumberingRow
                   label="Sales Invoice"
+                  locked={companyForm.numberingLocks?.invoice === true}
                   prefix={companyForm.invoicePrefix}
                   seq={companyForm.nextInvoiceNumber}
                   suffix={companyForm.invoiceSuffix}
@@ -1969,6 +1831,7 @@ export default function ConfigurationPage() {
                 {/* Purchase Invoice */}
                 <NumberingRow
                   label="Purchase Invoice"
+                  locked={companyForm.numberingLocks?.purchase === true}
                   prefix={companyForm.purchasePrefix}
                   seq={companyForm.nextPurchaseNumber}
                   suffix={companyForm.purchaseSuffix}
@@ -1981,6 +1844,7 @@ export default function ConfigurationPage() {
                 {/* Sales Return */}
                 <NumberingRow
                   label="Sales Return"
+                  locked={companyForm.numberingLocks?.salesReturn === true}
                   prefix={companyForm.salesReturnPrefix}
                   seq={companyForm.nextSalesReturnNumber}
                   suffix={companyForm.salesReturnSuffix}
@@ -1993,6 +1857,7 @@ export default function ConfigurationPage() {
                 {/* Purchase Return */}
                 <NumberingRow
                   label="Purchase Return"
+                  locked={companyForm.numberingLocks?.purchaseReturn === true}
                   prefix={companyForm.purchaseReturnPrefix}
                   seq={companyForm.nextPurchaseReturnNumber}
                   suffix={companyForm.purchaseReturnSuffix}
@@ -2005,6 +1870,7 @@ export default function ConfigurationPage() {
                 {/* Receipt Voucher */}
                 <NumberingRow
                   label="Receipt Voucher"
+                  locked={companyForm.numberingLocks?.receipt === true}
                   prefix={companyForm.receiptPrefix}
                   seq={companyForm.nextReceiptNumber}
                   suffix={companyForm.receiptSuffix}
@@ -2017,6 +1883,7 @@ export default function ConfigurationPage() {
                 {/* Payment Voucher */}
                 <NumberingRow
                   label="Payment Voucher"
+                  locked={companyForm.numberingLocks?.payment === true}
                   prefix={companyForm.paymentPrefix}
                   seq={companyForm.nextPaymentNumber}
                   suffix={companyForm.paymentSuffix}
@@ -2029,6 +1896,7 @@ export default function ConfigurationPage() {
                 {/* Journal Voucher */}
                 <NumberingRow
                   label="Journal Voucher"
+                  locked={companyForm.numberingLocks?.journal === true}
                   prefix={companyForm.journalPrefix}
                   seq={companyForm.nextJournalNumber}
                   suffix={companyForm.journalSuffix}
@@ -2038,9 +1906,22 @@ export default function ConfigurationPage() {
                   onSave={() => saveCompanySettings({ journalPrefix: companyForm.journalPrefix, nextJournalNumber: companyForm.nextJournalNumber, journalSuffix: companyForm.journalSuffix })}
                 />
 
+                <NumberingRow
+                  label="Contra Voucher"
+                  locked={companyForm.numberingLocks?.contra === true}
+                  prefix={companyForm.contraPrefix}
+                  seq={companyForm.nextContraNumber}
+                  suffix={companyForm.contraSuffix}
+                  onPrefixChange={v => setCompanyForm({...companyForm, contraPrefix: v.toUpperCase()})}
+                  onSeqChange={v => setCompanyForm({...companyForm, nextContraNumber: v})}
+                  onSuffixChange={v => setCompanyForm({...companyForm, contraSuffix: v})}
+                  onSave={() => saveCompanySettings({ contraPrefix: companyForm.contraPrefix, nextContraNumber: companyForm.nextContraNumber, contraSuffix: companyForm.contraSuffix })}
+                />
+
                 {/* Quotation */}
                 <NumberingRow
                   label="Quotation"
+                  locked={companyForm.numberingLocks?.quotation === true}
                   prefix={companyForm.quotationPrefix}
                   seq={companyForm.nextQuotationNumber}
                   suffix={companyForm.quotationSuffix}
@@ -2053,6 +1934,7 @@ export default function ConfigurationPage() {
                 {/* Sales Order */}
                 <NumberingRow
                   label="Sales Order"
+                  locked={companyForm.numberingLocks?.order === true}
                   prefix={companyForm.orderPrefix}
                   seq={companyForm.nextOrderNumber}
                   suffix={companyForm.orderSuffix}
@@ -2065,6 +1947,7 @@ export default function ConfigurationPage() {
                 {/* Purchase Order */}
                 <NumberingRow
                   label="Purchase Order"
+                  locked={companyForm.numberingLocks?.purchaseOrder === true}
                   prefix={companyForm.purchaseOrderPrefix}
                   seq={companyForm.nextPurchaseOrderNumber}
                   suffix={companyForm.purchaseOrderSuffix}
@@ -2198,18 +2081,7 @@ export default function ConfigurationPage() {
         initialData={editPaymentMethod}
       />
 
-      <AddSaleTypeDialog
-        open={addSaleTypeOpen}
-        onClose={() => { setAddSaleTypeOpen(false); setEditSaleType(undefined); }}
-        onSuccess={() => { fetchData(); setEditSaleType(undefined); }}
-        initialData={editSaleType}
-      />
-      <AddPurchaseTypeDialog
-        open={addPurchaseTypeOpen}
-        onClose={() => { setAddPurchaseTypeOpen(false); setEditPurchaseType(undefined); }}
-        onSuccess={() => { fetchData(); setEditPurchaseType(undefined); }}
-        initialData={editPurchaseType}
-      />
+      <AddTradeTypeDialog open={addTradeTypeOpen} onClose={() => { setAddTradeTypeOpen(false); setEditTradeType(undefined); }} onSuccess={() => { fetchData(); setEditTradeType(undefined); }} initialData={editTradeType} />
 
       <ConfirmDialog
         open={confirmState.open}

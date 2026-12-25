@@ -25,7 +25,7 @@ const DEFAULT_PREFIXES: Record<VoucherNumberType, string> = {
   quotation: "QT",
   order: "SO",
   purchaseOrder: "PO",
-  contra: "CNTR",
+  contra: "CV",
 };
 
 function buildPreview(session: ActiveFiscalSession | null, type: VoucherNumberType): string {
@@ -54,7 +54,7 @@ function buildPreview(session: ActiveFiscalSession | null, type: VoucherNumberTy
     case "purchaseOrder":
       return formatVoucherNumber(session.purchaseOrderPrefix || "PO", session.nextPurchaseOrderNumber ?? 1, session.purchaseOrderSuffix);
     case "contra":
-      return formatVoucherNumber(session.contraPrefix || "CNTR", session.nextContraNumber ?? 1, session.contraSuffix);
+      return formatVoucherNumber(session.contraPrefix || "CV", session.nextContraNumber ?? 1, session.contraSuffix);
     default:
       return `${DEFAULT_PREFIXES[type]}-1`;
   }

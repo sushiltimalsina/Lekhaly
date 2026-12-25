@@ -13,7 +13,7 @@ const DEFAULT_PREFIXES: VoucherDraftNumberPrefixes = {
   journal: "JV",
   opening: "JV",
   reversal: "REV",
-  contra: "CNTR",
+  contra: "CV",
   quotation: "QT",
 };
 
