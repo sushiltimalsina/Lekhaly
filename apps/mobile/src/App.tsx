@@ -3207,7 +3207,7 @@ function ReportsSheet({ token, visible, calendar, language, devanagariDigits, pa
     if (report === "purchase-register" || report === "purchase-return-register") return (previewData.rows || []).map((row: RecordRow) => ({
       section: `${row.accountingDate || ""} · ${row.kind || ""} · ${row.status || ""}`.trim(),
       name: `${row.voucherNumber || row.vendorInvoiceNo || "Purchase document"}${row.party?.name ? ` · ${row.party.name}` : ""}`,
-      value: `Items ${reportAmount(row.purchases, currencyCode)} · Returns ${reportAmount(row.returns, currencyCode)} · Recoverable VAT ${reportAmount(row.recoverableVat, currencyCode)}`,
+      value: `Purchase cost ${reportAmount(row.purchases, currencyCode)} · VAT recoverable ${reportAmount(row.recoverableVat, currencyCode)} · VAT non-recoverable ${reportAmount(row.nonRecoverableVat, currencyCode)} · Document total ${reportAmount(row.documentTotal, currencyCode)}`,
       recordId: row.voucherId
     }));
     if (report === "sales-order-register" || report === "purchase-order-register") return [
@@ -4507,6 +4507,7 @@ function TransactionSheet({ visible, onClose, kind, calendar, language, devanaga
   canPost: boolean;
   onSave: (payload: RecordRow) => void;
 }) {
+  type PurchaseLine = { id: string; kind: "item" | "expense"; itemId: string; accountId: string; qty: string; rate: string; description: string; taxCodeId: string; inputVatCharged: boolean; recoveryPercent: string };
   const [party, setParty] = useState<RecordRow | null>(null);
   const [date, setDate] = useState(localIsoDate());
   const [dueDate, setDueDate] = useState("");
@@ -4518,6 +4519,9 @@ function TransactionSheet({ visible, onClose, kind, calendar, language, devanaga
   const [paymentMethodId, setPaymentMethodId] = useState("");
   const [supplierInvoiceDate, setSupplierInvoiceDate] = useState(localIsoDate());
   const [alternativeEvidence, setAlternativeEvidence] = useState(false);
+  const [purchaseLineKind, setPurchaseLineKind] = useState<"item" | "expense">("item");
+  const [purchaseLines, setPurchaseLines] = useState<PurchaseLine[]>([]);
+  const [purchaseItemSearch, setPurchaseItemSearch] = useState("");
   const accounts = catalog?.accounts || [];
   const controlCode = kind === "receipt" ? "1121" : "3111";
   const controlAccount = accounts.find((account) => account.code === controlCode);
@@ -4548,10 +4552,27 @@ function TransactionSheet({ visible, onClose, kind, calendar, language, devanaga
     setPaymentMethodId("");
     setSupplierInvoiceDate(localIsoDate());
     setAlternativeEvidence(false);
+    setPurchaseLineKind("item");
+    setPurchaseLines([]);
+    setPurchaseItemSearch("");
   }, [visible, kind]);
 
+  const purchaseItems = (catalog?.items || []).filter((item) => item.isActive !== false &&
+    `${item.name} ${item.sku || ""} ${item.code || ""}`.toLowerCase().includes(purchaseItemSearch.trim().toLowerCase()));
+  const purchaseExpenseAccounts = accounts.filter((account) => account.type === "expense" && account.isActive !== false && account.isPostable !== false);
+  const updatePurchaseLine = (id: string, patch: Partial<PurchaseLine>) => setPurchaseLines((current) => current.map((line) => line.id === id ? { ...line, ...patch } : line));
+  const addPurchaseItem = (item: RecordRow) => {
+    setPurchaseLines((current) => [...current, { id: Crypto.randomUUID(), kind: "item", itemId: item.id, accountId: item.expenseAccountId || "", qty: "1", rate: String(Number(item.purchasePrice ?? item.costPrice ?? 0)), description: item.name, taxCodeId: item.taxCodeId || "", inputVatCharged: false, recoveryPercent: "100" }]);
+    setPurchaseItemSearch("");
+  };
+  const addPurchaseExpenseLine = () => setPurchaseLines((current) => [...current, { id: Crypto.randomUUID(), kind: "expense", itemId: "", accountId: "", qty: "1", rate: "", description: "", taxCodeId: "", inputVatCharged: false, recoveryPercent: "100" }]);
+
   const submit = () => {
-    const value = Number(amount);
+    const value = kind === "purchase" ? purchaseLines.reduce((sum, line) => {
+      const base = (Number(line.qty) || 0) * (Number(line.rate) || 0);
+      const tax = catalog?.taxes.find((candidate) => candidate.id === line.taxCodeId);
+      return sum + base + (line.inputVatCharged && tax ? base * Number(tax.rate) / 100 : 0);
+    }, 0) : Number(amount);
     if (!Number.isFinite(value) || value <= 0) {
       Alert.alert("Check amount", "Enter an amount greater than zero.");
       return;
@@ -4569,9 +4590,18 @@ function TransactionSheet({ visible, onClose, kind, calendar, language, devanaga
       Alert.alert(kind === "purchase" ? "Supplier required" : "Customer required", "Choose the party for this transaction.");
       return;
     }
-    if (kind === "purchase" && !expenseAccountId) {
-      Alert.alert("Purchase account required", "Choose an expense or inventory account for the supplier bill.");
+    if (kind === "purchase" && !purchaseLines.length) {
+      Alert.alert("Purchase lines required", "Add at least one stock, service, or expense line to the supplier bill.");
       return;
+    }
+    if (kind === "purchase" && purchaseLines.some((line) => !line.accountId || Number(line.qty) <= 0 || !Number.isFinite(Number(line.rate)) || Number(line.rate) < 0)) {
+      Alert.alert("Complete purchase lines", "Every purchase line needs an account, a positive quantity, and a valid unit cost."); return;
+    }
+    if (kind === "purchase" && purchaseLines.some((line) => line.inputVatCharged && !line.taxCodeId)) {
+      Alert.alert("Select the VAT code", "Choose the tax code shown on the supplier invoice for each line where VAT was charged."); return;
+    }
+    if (kind === "purchase" && purchaseLines.some((line) => !Number.isFinite(Number(line.recoveryPercent)) || Number(line.recoveryPercent) < 0 || Number(line.recoveryPercent) > 100)) {
+      Alert.alert("Check VAT recovery", "VAT recovery must be between 0 and 100 percent."); return;
     }
     if (kind === "purchase" && !paymentMethodId) {
       Alert.alert("Payment method required", "Choose the payment method classification for this supplier invoice.");
@@ -4604,7 +4634,12 @@ function TransactionSheet({ visible, onClose, kind, calendar, language, devanaga
         ]
       : kind === "purchase"
         ? [
-            { accountId: expenseAccountId, debit: value, credit: 0, description: "Supplier purchase" },
+            ...purchaseLines.map((line) => {
+              const net = Number(line.qty) * Number(line.rate);
+              const tax = catalog?.taxes.find((candidate) => candidate.id === line.taxCodeId);
+              const documentVat = line.inputVatCharged && tax ? Math.round(net * Number(tax.rate) * 100) / 100 : 0;
+              return { accountId: line.accountId, ...(line.itemId ? { itemId: line.itemId } : {}), qty: Number(line.qty), debit: net, credit: 0, description: line.description || (line.kind === "expense" ? accounts.find((a) => a.id === line.accountId)?.name : "Supplier purchase"), ...(documentVat > 0 && tax ? { taxCodeId: tax.id, taxAmount: documentVat, inputVatCharged: true, inputVatRecoveryPercent: Number(line.recoveryPercent) } : {}) };
+            }),
             { accountId: partyAccountId, partyId: party?.id, debit: 0, credit: value, description: `Payable to ${party?.name}` }
           ]
         : party
@@ -4634,7 +4669,12 @@ function TransactionSheet({ visible, onClose, kind, calendar, language, devanaga
 
   const title = kind === "receipt" ? "Receive money" : kind === "purchase" ? "Purchase bill" : "Record expense or payment";
   const needsCashAccount = kind !== "purchase";
-  const needsExpenseAccount = kind === "purchase" || (kind === "payment" && !party);
+  const needsExpenseAccount = kind === "payment" && !party;
+  const purchaseTotal = purchaseLines.reduce((sum, line) => {
+    const base = (Number(line.qty) || 0) * (Number(line.rate) || 0);
+    const tax = catalog?.taxes.find((candidate) => candidate.id === line.taxCodeId);
+    return sum + base + (line.inputVatCharged && tax ? base * Number(tax.rate) / 100 : 0);
+  }, 0);
   return <Modal transparent visible={visible} animationType="slide" onRequestClose={onClose}>
     <View style={s.formModal}><KeyboardAvoidingView style={s.formKeyboard} behavior={Platform.OS === "ios" ? "padding" : undefined}>
       <View style={s.formSheet}><View style={s.sheetHandle} />
@@ -4675,21 +4715,28 @@ function TransactionSheet({ visible, onClose, kind, calendar, language, devanaga
             {cashAccounts.map((account) => <Pressable key={account.id} onPress={() => setCashAccountId(account.id)} style={[s.choiceChip, cashAccountId === account.id && s.choiceChipActive]}><Text style={[s.choiceText, cashAccountId === account.id && s.choiceTextActive]}>{account.name}</Text></Pressable>)}
           </ScrollView> : <Text style={s.emptyFieldHint}>No active cash or bank accounts are cached.</Text>}
           </>}
-          {needsExpenseAccount && <>
-            <Text style={[s.formSection, { marginTop: 16 }]}>EXPENSE ACCOUNT</Text>
-            {(kind === "purchase" ? accounts.filter((account) =>
-              (account.type === "expense" || account.type === "asset") && account.isActive !== false && account.isPostable !== false
-            ) : expenseAccounts).length ? <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.choiceRail}>
-              {(kind === "purchase" ? accounts.filter((account) =>
-                (account.type === "expense" || account.type === "asset") && account.isActive !== false && account.isPostable !== false
-              ) : expenseAccounts).map((account) => <Pressable key={account.id} onPress={() => setExpenseAccountId(account.id)} style={[s.choiceChip, expenseAccountId === account.id && s.choiceChipActive]}><Text style={[s.choiceText, expenseAccountId === account.id && s.choiceTextActive]}>{account.name}</Text></Pressable>)}
-            </ScrollView> : <Text style={s.emptyFieldHint}>No active expense accounts are cached.</Text>}
+          {kind === "purchase" && <>
+            <Text style={[s.formSection, { marginTop: 16 }]}>SUPPLIER BILL LINES</Text>
+            <View style={s.choiceRail}>
+              <Pressable style={[s.choiceChip, purchaseLineKind === "item" && s.choiceChipActive]} onPress={() => { setPurchaseLineKind("item"); setPurchaseItemSearch(""); }}><Text style={[s.choiceText, purchaseLineKind === "item" && s.choiceTextActive]}>Stock / service item</Text></Pressable>
+              <Pressable style={[s.choiceChip, purchaseLineKind === "expense" && s.choiceChipActive]} onPress={() => { setPurchaseLineKind("expense"); setPurchaseItemSearch(""); }}><Text style={[s.choiceText, purchaseLineKind === "expense" && s.choiceTextActive]}>Expense account</Text></Pressable>
+            </View>
+            {purchaseLineKind === "item" ? <>
+              <TextInput value={purchaseItemSearch} onChangeText={setPurchaseItemSearch} style={s.searchInput} placeholder="Search stock item or service" placeholderTextColor={C.muted} />
+              {purchaseItems.slice(0, 12).map((item) => <Pressable key={item.id} style={s.itemChoice} onPress={() => addPurchaseItem(item)}><View style={s.itemChoiceMark}><Ionicons name="add" size={17} color={C.blue} /></View><View style={s.itemChoiceCopy}><Text style={s.itemChoiceName}>{item.name}</Text><Text style={s.itemChoicePrice}>{item.type === "service" || item.trackInventory === false ? "Service" : "Stock item"} · {item.unit || item.baseUnit || "Unit"} · {money(Number(item.purchasePrice ?? item.costPrice ?? 0))}</Text></View></Pressable>)}
+            </> : <>
+              {purchaseExpenseAccounts.slice(0, 30).map((account) => <Pressable key={account.id} style={s.itemChoice} onPress={() => setPurchaseLines((current) => [...current, { id: Crypto.randomUUID(), kind: "expense", itemId: "", accountId: account.id, qty: "1", rate: "", description: account.name, taxCodeId: "", inputVatCharged: false, recoveryPercent: "100" }])}><View style={s.itemChoiceMark}><Ionicons name="add" size={17} color={C.green} /></View><View style={s.itemChoiceCopy}><Text style={s.itemChoiceName}>{account.code ? `${account.code} · ` : ""}{account.name}</Text><Text style={s.itemChoicePrice}>Add expense line</Text></View></Pressable>)}
+            </>}
+            {purchaseLines.map((line) => <View key={line.id} style={s.saleLineCard}><View style={s.orderLineHeading}><Text style={s.itemChoiceName} numberOfLines={1}>{line.description || accounts.find((account) => account.id === line.accountId)?.name || "Purchase line"}</Text><Pressable onPress={() => setPurchaseLines((current) => current.filter((entry) => entry.id !== line.id))}><Ionicons name="close-circle-outline" size={19} color={C.red} /></Pressable></View><View style={s.orderLineInputs}><TextInput value={line.qty} onChangeText={(text) => updatePurchaseLine(line.id, { qty: text })} keyboardType="decimal-pad" style={s.smallInput} placeholder="Qty" placeholderTextColor={C.muted} /><TextInput value={line.rate} onChangeText={(text) => updatePurchaseLine(line.id, { rate: text })} keyboardType="decimal-pad" style={[s.smallInput, { flex: 1 }]} placeholder="Unit cost" placeholderTextColor={C.muted} /><Text style={s.orderLineTotal}>{money((Number(line.qty) || 0) * (Number(line.rate) || 0))}</Text></View>
+              {!!catalog?.taxes.length && <><Text style={[s.qtyLabel, { marginTop: 8 }]}>SUPPLIER VAT EVIDENCE</Text><View style={s.choiceRail}><Pressable style={[s.choiceChip, !line.inputVatCharged && s.choiceChipActive]} onPress={() => updatePurchaseLine(line.id, { inputVatCharged: false })}><Text style={[s.choiceText, !line.inputVatCharged && s.choiceTextActive]}>No VAT charged</Text></Pressable><Pressable style={[s.choiceChip, line.inputVatCharged && s.choiceChipActive]} onPress={() => updatePurchaseLine(line.id, { inputVatCharged: true })}><Text style={[s.choiceText, line.inputVatCharged && s.choiceTextActive]}>VAT on invoice</Text></Pressable></View>{line.inputVatCharged && <><ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.choiceRail}>{catalog.taxes.filter((tax) => tax.isActive !== false).map((tax) => <Pressable key={tax.id} style={[s.choiceChip, line.taxCodeId === tax.id && s.choiceChipActive]} onPress={() => updatePurchaseLine(line.id, { taxCodeId: tax.id })}><Text style={[s.choiceText, line.taxCodeId === tax.id && s.choiceTextActive]}>{tax.name} · {Number(tax.rate)}%</Text></Pressable>)}</ScrollView><Field label="VAT RECOVERY %" value={line.recoveryPercent} onChangeText={(text) => updatePurchaseLine(line.id, { recoveryPercent: text })} placeholder="0–100" keyboardType="decimal-pad" /></>}</>}
+            </View>)}
+            <View style={s.totalPreview}><Text style={s.totalLabel}>BILL TOTAL</Text><Text style={s.totalAmount}>{money(purchaseTotal)}</Text></View>
           </>}
-          <Field label="AMOUNT" value={amount} onChangeText={setAmount} placeholder="0.00" keyboardType="decimal-pad" />
+          {kind !== "purchase" && <Field label="AMOUNT" value={amount} onChangeText={setAmount} placeholder="0.00" keyboardType="decimal-pad" />}
           <Field label="NOTE" value={memo} onChangeText={setMemo} placeholder="Optional transaction note" />
         </ScrollView>
         <PrimaryButton label={online ? canPost ? "Save and post" : "Save draft" : "Save proforma offline"} onPress={submit} busy={saving}
-          disabled={!amount || (needsCashAccount && !cashAccountId) || ((kind === "receipt" || kind === "purchase") && !party) || (needsExpenseAccount && !expenseAccountId)} />
+          disabled={(kind === "purchase" ? purchaseLines.length === 0 || purchaseTotal <= 0 : !amount) || (needsCashAccount && !cashAccountId) || ((kind === "receipt" || kind === "purchase") && !party) || (needsExpenseAccount && !expenseAccountId)} />
         <Text style={s.draftHint}><Ionicons name={online ? "cloud-done-outline" : "cloud-offline-outline"} size={14} color={online ? C.muted : C.amber} />  Offline records update account balances only after the server confirms posting.</Text>
       </View>
     </KeyboardAvoidingView></View>

@@ -94,7 +94,8 @@
                                                                         "Purchase VAT checks and stored VAT register rows now include tax-coded account-only expense/service lines.",
                                                                         "Purchase Register includes inventory and expense/service rows, supplier invoice identifiers/dates, recoverable and non-recoverable VAT, and gross document totals.",
                                                                         "Customer-withheld TDS on receipts now requires explicit confirmation; optional certificate/reference is stored on the voucher line; API rejects unconfirmed TDS receipt lines.",
-                                                                        "Existing sales invoice, payment/receipt settlement allocation, reversal and TDS payable remittance paths were inspected and retained."
+                                                                        "Existing sales invoice, payment/receipt settlement allocation, reversal and TDS payable remittance paths were inspected and retained.",
+                                                                        "Mobile supplier bill entry now supports itemized stock/service and expense-account lines with per-line quantity, cost, VAT-evidence selection, configured tax code, and recovery percentage; server evidence checks still determine whether posting is allowed."
                                                                     ],
                                                     "verification":  [
                                                                          "Prisma validate/generate passed without database connection.",
@@ -102,15 +103,16 @@
                                                                          "Web TypeScript check passed.",
                                                                          "Desktop TypeScript and production build passed with existing Tauri import and large-chunk warnings.",
                                                                          "Focused VouchersService unit suite passed 30/30, including confirmation enforcement.",
-                                                                         "git diff --check passed."
+                                                                         "git diff --check passed.",
+                                                                         "Mobile TypeScript check passed after itemized purchase form changes."
                                                                      ],
                                                     "blockers":  [
                                                                      "Migration 20261225100000_receipt_tds_confirmation was created but not applied; no database was accessed.",
-                                                                     "Mobile purchase/VAT evidence and TDS settlement UX remains incomplete; mobile workflow was not browser/device-tested.",
                                                                      "Distinct accrued other-income document flow/report is not implemented; direct receipt against an income ledger and existing journal workflow remain available.",
                                                                      "Quick Expense remains a separate immediate-payment path and lacks supplier invoice evidence and complete VAT register integration.",
                                                                      "Complete VAT/TDS GL reconciliation and full purchase/sales/payment/receipt scenario matrix remain unverified on an authorized disposable database.",
-                                                                     "No browser workflow tests or native mobile workflow tests were run; credit-event withholding remains blocked pending approved legal policy."
+                                                                     "No browser workflow tests or native mobile workflow tests were run; credit-event withholding remains blocked pending approved legal policy.",
+                                                                     "Mobile receipt TDS confirmation and mobile payment TDS rule preview/posting remain incomplete; no native-device workflow test was run."
                                                                  ]
                                                 }
 }

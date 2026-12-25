@@ -102,3 +102,7 @@ On `main`, VAT tax-code treatment now distinguishes standard, zero-rated, and ex
 | FLOW-MOBILE | P1 | Mobile parity | No mobile changes in this pass | Itemized purchase VAT/evidence and TDS confirmation/settlement mobile flows, device verification |
 
 No migration was applied and no database was accessed. `lekhaly_accounting` was not accessed. No branch, commit or push was created.
+
+### FLOW-MOBILE-PURCHASE update (2026-12-25)
+
+Mobile purchase form now accepts multiple stock/service item rows and expense-account rows, per-line quantity/cost, supplier VAT evidence flag, configured tax code and recovery percentage. The backend remains responsible for validating supplier invoice evidence and applying inventory tracking. Mobile typecheck passed. Native device and DB-backed acceptance remain pending. Mobile receipt TDS confirmation/payment TDS preview are still gaps.

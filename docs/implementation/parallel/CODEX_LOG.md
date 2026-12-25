@@ -208,3 +208,9 @@ Customer-withheld TDS on receipts now requires an explicit “customer actually 
 Verification: Prisma validate/generate, API production build, web TypeScript check, desktop production build, focused VouchersService tests (30/30), and `git diff --check` passed. Desktop emitted existing Tauri dynamic-import and large-chunk warnings. Migration `20261225100000_receipt_tds_confirmation` was not applied; no database was accessed and `lekhaly_accounting` was not accessed.
 
 Remaining: mobile purchase VAT evidence and TDS settlement workflow; a distinct accrued other-income document/report; Quick Expense supplier invoice evidence and complete VAT-register inclusion; full source-report/VAT/TDS/GL reconciliation matrix; browser/native mobile workflow acceptance. Credit-event withholding remains blocked pending approved legal timing policy. No tests were skipped and none are claimed passed beyond the focused unit suite.
+
+## Mobile purchase bill parity continuation (2026-12-25)
+
+Replaced the mobile single-account supplier purchase input with itemized stock/service and expense-account rows. Each row carries quantity and unit cost; users can mark VAT as actually shown by supplier evidence, select a configured tax code, and set recovery percentage. The payable is the gross document total while base debit and VAT details remain separated for the API purchase-cost and evidence checks. Added service/non-inventory items through the same item selector; backend inventory tracking remains authoritative.
+
+Verification: `pnpm run typecheck` in `apps/mobile` passed. No native device workflow or API/database integration test was run. Existing backend and web/desktop verification from commit 9a95d71c remains documented above. Mobile receipt TDS confirmation and TDS settlement preview are still incomplete. No database was accessed.
