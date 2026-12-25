@@ -45,7 +45,7 @@ import { useNavigate, useSearchParams } from "react-router-dom";
 import { listPaymentMethods } from "@/lib/api/payment-methods";
 import { listPurchaseTypes } from "../../lib/api/purchase-types"; // New API
 import AddPaymentMethodDialog from "@/components/app/add-payment-method-dialog";
-import AddPurchaseTypeDialog from "../../components/app/add-purchase-type-dialog"; // New Dialog
+import AddTradeTypeDialog from "../../components/app/add-trade-type-dialog";
 import { getInventorySettings, type InventorySettings } from "@/lib/api/inventory";
 import { listWarehouses, type Warehouse } from "@/lib/api/warehouses";
 import { listTaxes } from "@/lib/api/taxes";
@@ -429,7 +429,6 @@ export default function PurchaseCreatePage() {
     const [purchaseTypes, setPurchaseTypes] = React.useState<any[]>([]);
     const [taxCodes, setTaxCodes] = React.useState<DocumentTaxCode[]>([]);
     const [companyTaxStatus, setCompanyTaxStatus] = React.useState("unknown");
-    const [companyVatNumber, setCompanyVatNumber] = React.useState("");
     const [inventorySettings, setInventorySettings] = React.useState<InventorySettings | null>(null);
     const [warehouses, setWarehouses] = React.useState<Warehouse[]>([]);
 
@@ -580,7 +579,7 @@ export default function PurchaseCreatePage() {
                 setPurchaseTypes(normalizeList<any>(pt));
                 setTaxCodes(normalizeList<DocumentTaxCode>(taxes));
                 setCompanyTaxStatus(company?.taxRegistrationStatus ?? "unknown");
-                setCompanyVatNumber(String(company?.vatNumber ?? ""));
+
                 setInventorySettings(inv as InventorySettings);
                 setWarehouses(normalizeList<Warehouse>(wh));
 
@@ -817,7 +816,7 @@ export default function PurchaseCreatePage() {
         return taxCodes.find((code) => code.id === id);
     }
     function purchaseLineTax(line: Line) {
-        if (!line.inputVatCharged) return { vat: 0, added: 0 };
+        if (companyTaxStatus !== "vat_registered" || !line.inputVatCharged) return { vat: 0, added: 0 };
         if (form.purchaseSupplyType === "import") {
             const amount = Math.max(0, Number(line.inputVatDocumentAmount || 0));
             return { vat: amount, added: amount };
@@ -833,8 +832,22 @@ export default function PurchaseCreatePage() {
         form.purchaseDocumentKind === "supplier_invoice" && form.vendorInvoiceNo.trim() && form.vendorInvoiceDate.ad
     );
     const importVatDocumentAvailable = Boolean(form.purchaseSupplyType === "import" && form.customsDeclarationNo.trim() && form.customsDeclarationDate.ad);
-    const inputVatEvidenceAvailable = supplierVatInvoiceAvailable || importVatDocumentAvailable;
-    const itemTax = lines.reduce((sum, line) => sum + purchaseLineTax(line).vat, 0);
+    const inputVatEvidenceAvailable = companyTaxStatus === "vat_registered" && (supplierVatInvoiceAvailable || importVatDocumentAvailable);
+    React.useEffect(() => {
+        if (companyTaxStatus === "vat_registered" || !purchaseTypes.length) return;
+        const isVat13 = (name: string) => /^\s*vat(?:\s*13|_13)(?:\s*%|\s+percent)?(?:\s+(?:sales|purchase|purchases))?\s*$/i.test(name);
+        const selectedType = purchaseTypes.find((type) => type.id === form.purchaseTypeId);
+        const selectedTypeName = String(selectedType?.name ?? form.purchaseType ?? "");
+        if (isVat13(selectedTypeName)) {
+            const fallback = purchaseTypes.find((type) => !isVat13(String(type.name ?? "")));
+            setForm((current) => ({ ...current, purchaseTypeId: fallback?.id ?? "", purchaseType: fallback?.name ?? "Domestic Purchase" }));
+        }
+        setLines((current) => current.map((line) => ({
+            ...line,
+            taxCodeId: line.taxCodeId && taxCodes.some((code) => code.id === line.taxCodeId) ? line.taxCodeId : undefined,
+            inputVatCharged: false
+        })));
+    }, [companyTaxStatus, purchaseTypes, form.purchaseTypeId, form.purchaseType, taxCodes]);    const itemTax = lines.reduce((sum, line) => sum + purchaseLineTax(line).vat, 0);
     const total = itemsSubtotal + billSundryComputed.net + itemTax;
 
     const updateLine = (idx: number, patch: Partial<Line>) => {
@@ -1356,7 +1369,7 @@ export default function PurchaseCreatePage() {
                                             placeholder="Select purchase typeâ€¦"
                                             valueId={form.purchaseTypeId}
                                             onChange={(id, opt) => setForm((f) => ({ ...f, purchaseTypeId: id, purchaseType: opt?.name }))}
-                                            options={purchaseTypes}
+                                            options={purchaseTypes.filter((type) => companyTaxStatus === "vat_registered" || !/^\s*vat(?:\s*13|_13)(?:\s*%|\s+percent)?(?:\s+(?:sales|purchase|purchases))?\s*$/i.test(String(type.name ?? "")))}
                                             className="mt-2"
                                             buttonClassName={cn(
                                                 "h-11 rounded-2xl bg-white dark:bg-zinc-900 border-slate-200 dark:border-zinc-700",
@@ -2269,7 +2282,7 @@ export default function PurchaseCreatePage() {
                     }
                 }}
             />
-            <AddPurchaseTypeDialog
+            <AddTradeTypeDialog
                 open={addPurchaseTypeOpen}
                 onClose={() => setAddPurchaseTypeOpen(false)}
                 onSuccess={(st) => {

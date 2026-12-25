@@ -211,7 +211,7 @@ export function TaxConfigurationPanel({ taxRegistrationStatus = "unknown", initi
       <button type="button" aria-expanded={sectionExpanded} onClick={() => setSectionExpanded((value) => !value)} className="flex min-w-0 flex-1 items-start gap-3 rounded-lg text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
         {sectionExpanded ? <ChevronDown className="mt-3 h-5 w-5 shrink-0 text-muted-foreground" /> : <ChevronRight className="mt-3 h-5 w-5 shrink-0 text-muted-foreground" />}
         <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-primary/10 text-primary"><Calculator className="h-5 w-5" /></span>
-        <span className="min-w-0"><CardTitle>Tax Configuration</CardTitle><CardDescription className="mt-1">Manage VAT codes and their input/output ledger accounts used by invoice calculations and VAT reporting.</CardDescription></span>
+        <span className="min-w-0"><CardTitle className="text-lg">Tax Configuration</CardTitle><CardDescription className="mt-1">Manage VAT codes and their input/output ledger accounts used by invoice calculations and VAT reporting.</CardDescription></span>
       </button>
       <div className="flex shrink-0 items-center gap-2"><Button type="button" onClick={() => { setSectionExpanded(true); reset(); setDraft(empty); setOpen(true); }}><Plus className="mr-2 h-4 w-4" />Add Tax Code</Button></div>
     </CardHeader>

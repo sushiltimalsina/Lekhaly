@@ -18,6 +18,19 @@ export function isVatRegistered(status: RegistrationStatus, vatNumber?: string |
   return Boolean(vatNumber?.trim());
 }
 
+export function isCompanyVatRegistered(status: RegistrationStatus | string | null | undefined) {
+  return status === "vat_registered";
+}
+
+export function isVat13TradeType(name: string | null | undefined) {
+  return /^\s*vat(?:\s*13|_13)(?:\s*%|\s+percent)?(?:\s+(?:sales|purchase|purchases))?\s*$/i.test(name ?? "");
+}
+
+export function isVat13TaxCode(name: string | null | undefined, rate: Prisma.Decimal | number | string) {
+  const normalizedName = name?.trim() ?? "";
+  return isVat13TradeType(normalizedName) || (/\bvat\b/i.test(normalizedName) && new Prisma.Decimal(rate).eq(13));
+}
+
 export function isVatBillSundryName(name: string | null | undefined) {
   return /\bvat\b|value\s+added\s+tax/i.test(name ?? "");
 }

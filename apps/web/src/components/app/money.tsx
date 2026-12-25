@@ -2,6 +2,8 @@
 
 import * as React from "react";
 import { getCurrencySettings, subscribeUi } from "@/lib/store/ui";
+import { useSettings } from "@/lib/store/settings";
+import { Input } from "@lekhaly/ui";
 
 export function formatMoney(
   value: number,
@@ -78,6 +80,57 @@ export function MoneyText({
     </span>
   );
 }
+
+export function LedgerBalanceText({ value, className }: { value: number | string; className?: string }) {
+  const settings = useSettings();
+  const amount = Number(value ?? 0);
+  const safeAmount = Number.isFinite(amount) ? amount : 0;
+  const negative = safeAmount < 0;
+  return (
+    <span className={["inline-flex items-baseline gap-1 whitespace-nowrap", className ?? ""].join(" ")}>
+      {settings.ledgerBalanceStyle === "brackets" && negative ? "(" : null}
+      <MoneyText value={Math.abs(safeAmount)} currency={settings.ledgerShowCurrencySymbol ? undefined : ""} />
+      {settings.ledgerBalanceStyle === "brackets" && negative ? ")" : null}
+      {settings.ledgerBalanceStyle === "dr-cr" ? <span className="text-[0.8em] font-semibold opacity-70">{negative ? "Cr" : "Dr"}</span> : null}
+    </span>
+  );
+}
+
+type FormattedAmountInputProps = Omit<React.InputHTMLAttributes<HTMLInputElement>, "value" | "onChange" | "type"> & {
+  value: string;
+  onChange: (value: string) => void;
+};
+
+export const FormattedAmountInput = React.forwardRef<HTMLInputElement, FormattedAmountInputProps>(function FormattedAmountInput(
+  { value, onChange, onFocus, onBlur, ...props }, ref
+) {
+  const [focused, setFocused] = React.useState(false);
+  const [numberFormat, setNumberFormat] = React.useState(getCurrencySettings().numberFormat);
+  React.useEffect(() => subscribeUi((next) => setNumberFormat(next.numberFormat)), []);
+  const formatted = React.useMemo(() => {
+    if (!value) return "";
+    const amount = Number(value);
+    return Number.isFinite(amount)
+      ? new Intl.NumberFormat(numberFormat, { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(amount)
+      : value;
+  }, [value, numberFormat]);
+
+  return <Input
+    {...props}
+    ref={ref}
+    type="text"
+    inputMode="decimal"
+    value={focused ? value : formatted}
+    onFocus={(event) => { setFocused(true); onFocus?.(event); }}
+    onBlur={(event) => { setFocused(false); onBlur?.(event); }}
+    onChange={(event) => {
+      const ungrouped = event.target.value.replace(/,/g, "").replace(/[^\d.]/g, "");
+      const decimalAt = ungrouped.indexOf(".");
+      const normalized = decimalAt < 0 ? ungrouped : `${ungrouped.slice(0, decimalAt)}.${ungrouped.slice(decimalAt + 1).replace(/\./g, "")}`;
+      onChange(normalized);
+    }}
+  />;
+});
 
 export function MoneyInput({
   value,

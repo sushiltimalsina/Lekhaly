@@ -13,7 +13,7 @@ import { lockCompanyPosting, runSettlementTransaction } from "../../common/trans
 import { requireMatchingFulfillment } from "../../common/transactions/fulfilled-quantity";
 import { identitySnapshot, itemSnapshot } from "../../common/transactions/document-snapshot";
 import { purchaseVat } from "../../common/transactions/purchase-vat";
-import { deriveDueDate, isVatBillSundryName, isVatRegistered, requireImportedGoodsHsCode, requireSupplierVatEvidence, validateRegistrationIdentifiers } from "../../common/transactions/transaction-validation";
+import { deriveDueDate, isCompanyVatRegistered, isVat13TaxCode, isVat13TradeType, isVatBillSundryName, isVatRegistered, requireImportedGoodsHsCode, requireSupplierVatEvidence, validateRegistrationIdentifiers } from "../../common/transactions/transaction-validation";
 import { CreateVoucherDraftSchema } from "./dto/voucher.schemas";
 
 type DraftInput = PurchaseReturnDetails & {
@@ -530,6 +530,13 @@ export class VouchersService {
       if (line.withholdingRuleId) withholdingRuleIds.add(line.withholdingRuleId);
     }
 
+    if (input.purchaseTypeId && voucherType === VoucherType.purchase) {
+      const tradeType = await db.tradeType.findFirst({ where: { id: input.purchaseTypeId, companyId, appliesTo: { in: ["both", "purchases"] } }, select: { id: true, name: true } });
+      if (!tradeType) throw new BadRequestException("Invalid purchase trade type");
+      const company = await db.company.findUnique({ where: { id: companyId }, select: { taxRegistrationStatus: true } });
+      if (!isCompanyVatRegistered(company?.taxRegistrationStatus) && isVat13TradeType(tradeType.name)) throw new BadRequestException("VAT 13% trade type is available only to a VAT-registered company.");
+    }
+
     const [accounts, parties, items, taxCodes, withholdingRules] = await Promise.all([
       accountIds.size
         ? db.chartOfAccount.findMany({
@@ -554,6 +561,10 @@ export class VouchersService {
     if (parties.length !== partyIds.size) throw new BadRequestException("Invalid party");
     if (items.length !== itemIds.size) throw new BadRequestException("Invalid item");
     if (taxCodes.length !== taxCodeIds.size) throw new BadRequestException("Invalid tax code");
+    if (taxCodes.some((taxCode) => isVat13TaxCode(taxCode.name, taxCode.rate))) {
+      const company = await db.company.findUnique({ where: { id: companyId }, select: { taxRegistrationStatus: true } });
+      if (!isCompanyVatRegistered(company?.taxRegistrationStatus)) throw new BadRequestException("VAT 13% tax is available only to a VAT-registered company.");
+    }
     if (withholdingRules.length !== withholdingRuleIds.size) throw new BadRequestException("Invalid or inactive withholding tax rule");
 
     if (accounts.some((a) => !a.isActive || !a.isPostable)) {
@@ -670,6 +681,10 @@ export class VouchersService {
     }
 
     const taxCodes = await db.taxCode.findMany({ where: { id: { in: taxCodeIds }, companyId } });
+    if (taxCodes.some((taxCode) => isVat13TaxCode(taxCode.name, taxCode.rate))) {
+      const company = await db.company.findUnique({ where: { id: companyId }, select: { taxRegistrationStatus: true } });
+      if (!isCompanyVatRegistered(company?.taxRegistrationStatus)) throw new BadRequestException("VAT 13% tax is available only to a VAT-registered company.");
+    }
     const sourceTaxes = originalPurchaseId ? await db.voucherLine.findMany({
       where: {
         companyId, voucherId: originalPurchaseId, itemId: null, partyId: null,
@@ -2215,7 +2230,7 @@ export class VouchersService {
               throw new BadRequestException("Remove the input VAT amount when the supplier invoice does not show VAT");
             }
             if (hasImportTaxDocument && !hasSupplierVatInvoice && !recoveryPercent.isZero()) {
-              if (!isVatRegistered(company.taxRegistrationStatus, company.vatNumber)) {
+              if (!isCompanyVatRegistered(company.taxRegistrationStatus)) {
                 throw new BadRequestException("Recoverable import VAT requires a VAT-registered purchasing company");
               }
             } else {
@@ -2233,7 +2248,7 @@ export class VouchersService {
               if (line.inputVatDocumentAmount === null) {
                 throw new BadRequestException("Enter the VAT amount shown on the import customs document.");
               }
-              if (recoveryPercent.gt(0) && !isVatRegistered(company.taxRegistrationStatus, company.vatNumber)) {
+              if (recoveryPercent.gt(0) && !isCompanyVatRegistered(company.taxRegistrationStatus)) {
                 throw new BadRequestException("Recoverable import VAT requires a VAT-registered purchasing company");
               }
               const totalVat = line.inputVatDocumentAmount;
@@ -2241,7 +2256,7 @@ export class VouchersService {
               breakdown = { net: line.debit, totalVat, recoverable, nonRecoverable: totalVat.sub(recoverable) };
             } else if (inputVatCharged) {
               breakdown = purchaseVat(line.debit, tax, recoveryPercent,
-                isVatRegistered(company.taxRegistrationStatus, company.vatNumber), hasInputVatEvidence);
+                isCompanyVatRegistered(company.taxRegistrationStatus), hasInputVatEvidence);
             }
             if (!line.taxAmount.equals(breakdown.totalVat)) throw new BadRequestException("Purchase VAT no longer matches the tax code and line value");
             const debit = breakdown.net.add(breakdown.nonRecoverable);

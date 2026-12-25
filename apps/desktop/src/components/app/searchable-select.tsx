@@ -37,6 +37,7 @@ export interface SearchableSelectProps<T> {
     options: T[];
     getLabel?: (opt: T) => string;
     getDetail?: (opt: T) => string | undefined;
+    getTrailingDetail?: (opt: T) => React.ReactNode;
     leftIcon?: React.ReactNode;
     className?: string;
     buttonClassName?: string;
@@ -60,6 +61,7 @@ export default function SearchableSelect<T extends any>(props: SearchableSelectP
         options,
         getLabel,
         getDetail,
+        getTrailingDetail,
         leftIcon,
         className,
         buttonClassName,
@@ -200,6 +202,7 @@ export default function SearchableSelect<T extends any>(props: SearchableSelectP
                 <span className={cn("min-w-0 flex-1 truncate", !selectedLabel && "text-muted-foreground")}>
                     {selectedLabel || placeholder}
                 </span>
+                {selected && getTrailingDetail && <span className="shrink-0 text-[11px] font-semibold tabular-nums text-muted-foreground">{getTrailingDetail(selected)}</span>}
                 <ChevronDown className="h-4 w-4 text-muted-foreground" />
             </button>
 
@@ -287,6 +290,7 @@ export default function SearchableSelect<T extends any>(props: SearchableSelectP
                                             </div>
                                             <div className="flex items-center gap-2 shrink-0">
                                                 {getDetail && getDetail(o) && <span className={cn("text-[11px] font-medium opacity-60", isSelected ? "text-emerald-600/70 dark:text-emerald-400/70" : "text-muted-foreground")}>{getDetail(o)}</span>}
+                                                {getTrailingDetail && <span className="text-[11px] font-semibold tabular-nums text-muted-foreground">{getTrailingDetail(o)}</span>}
                                                 {isSelected && <Check className="h-4 w-4" />}
                                             </div>
                                         </div>

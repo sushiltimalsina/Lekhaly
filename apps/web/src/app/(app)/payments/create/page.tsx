@@ -7,9 +7,9 @@ import PageHeader from "@/components/app/page-header";
 import DualDateInput from "@/components/app/dual-date-input";
 import { Input } from "@lekhaly/ui";
 import { Button } from "@lekhaly/ui";
-import { MoneyText } from "@/components/app/money";
+import { FormattedAmountInput, LedgerBalanceText, MoneyText } from "@/components/app/money";
 import { cn } from "@/lib/utils";
-import { createVoucherDraft, getVoucher, listVouchers, updateVoucherDraft, type VoucherRecord } from "@/lib/api/vouchers";
+import { createVoucherDraft, getVoucher, listVouchers, updateVoucherDraft, listOpenVoucherBalances, allocateVoucherBalance, postVoucher, type VoucherRecord, type VoucherType } from "@/lib/api/vouchers";
 import { isOfflineQueuedResponse } from "@/lib/api/client";
 import { listAccounts, type AccountRecord } from "@/lib/api/accounts";
 import { listParties, type PartyRecord } from "@/lib/api/parties";
@@ -29,7 +29,6 @@ import {
     User,
     Book,
     CreditCard,
-    Printer,
     ArrowLeft
 } from "lucide-react";
 import SearchableSelect from "@/components/app/searchable-select";
@@ -51,7 +50,9 @@ type LedgerOption = {
     name: string;
     type: "account" | "party";
     category?: string;
+    balance?: number;
 };
+type OpenVoucherBalance = { id: string; voucherNumber: string | null; voucherType: VoucherType; voucherDate: string; accountId: string; balanceAmount: string; remainingAmount: string; documentCurrency: string };
 
 function PaymentsBackButton({ router }: { router: ReturnType<typeof useRouter> }) {
   const [open, setOpen] = React.useState(false);
@@ -128,6 +129,14 @@ export default function PaymentCreatePage() {
     const [withholdingRules, setWithholdingRules] = React.useState<WithholdingTaxRule[]>([]);
     const [tdsEnabled, setTdsEnabled] = React.useState(false);
     const [showHistory, setShowHistory] = React.useState(false);
+    const [paymentMethod, setPaymentMethod] = React.useState<"manual" | "settlement">("manual");
+    const [selectedPartyId, setSelectedPartyId] = React.useState("");
+    const [payAccountId, setPayAccountId] = React.useState("");
+    const [openDocuments, setOpenDocuments] = React.useState<OpenVoucherBalance[]>([]);
+    const [openDocumentsLoading, setOpenDocumentsLoading] = React.useState(false);
+    const [selectedInvoiceId, setSelectedInvoiceId] = React.useState("");
+    const [settlementAmount, setSettlementAmount] = React.useState("");
+    const savedVoucherIdRef = React.useRef(id || "");
 
     const [form, setForm] = React.useState({
         date: { bs: "", ad: "" },
@@ -173,8 +182,8 @@ export default function PaymentCreatePage() {
     }, []);
 
     React.useEffect(() => {
-        listAccounts().then(setAccounts).catch(console.error);
-        listParties().then(setParties).catch(console.error);
+        listAccounts({ includeBalance: true }).then(setAccounts).catch(console.error);
+        listParties({ includeBalance: true }).then(setParties).catch(console.error);
         getCompany().then((company) => {
             const enabled = company?.tdsEnabled === true;
             setTdsEnabled(enabled);
@@ -190,6 +199,17 @@ export default function PaymentCreatePage() {
             setRecentVouchers(list);
         }).catch(console.error);
     }, []);
+
+    React.useEffect(() => {
+        if (!selectedPartyId) { setOpenDocuments([]); setSelectedInvoiceId(""); return; }
+        let active = true; setOpenDocumentsLoading(true);
+        listOpenVoucherBalances(selectedPartyId).then((result) => { if (active) setOpenDocuments((result?.data ?? []).filter((row) => row.voucherType === "purchase" || row.voucherType === "sales_return").sort((a, b) => (a.voucherNumber ?? "").localeCompare(b.voucherNumber ?? "", undefined, { sensitivity: "base" }))); })
+          .catch((loadError) => { if (active) { setOpenDocuments([]); setError(loadError?.message ?? "Could not load outstanding supplier invoices."); } })
+          .finally(() => { if (active) setOpenDocumentsLoading(false); });
+        return () => { active = false; };
+    }, [selectedPartyId]);
+    const selectedInvoice = openDocuments.find((doc) => doc.id === selectedInvoiceId);
+    const tenderAccounts = accounts.filter((a) => !a.isGroup && a.isPostable === true && a.isActive !== false && (a.controlPurpose === "cash" || a.controlPurpose === "bank")).sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }));
 
     React.useEffect(() => {
         if (!id) return;
@@ -222,24 +242,26 @@ export default function PaymentCreatePage() {
             { id: "settlement-party", type: "dr", accountId: party.payableAccountId || "", partyId: party.id, description: "Invoice settlement", amount: prefillAmount },
             { id: "settlement-tender", type: "cr", accountId: "", partyId: "", description: "Cash or bank paid", amount: prefillAmount },
         ]);
+        setPaymentMethod("settlement"); setSelectedPartyId(party.id); setSettlementAmount(prefillAmount);
         setForm((current) => ({ ...current, memo: `Settlement for ${party.name}` }));
     }, [parties, prefillPartyId, prefillAmount, searchParams]);
 
     const ledgerOptions = React.useMemo<LedgerOption[]>(() => {
-        const accs = accounts.map(a => ({
+        const accs = accounts.filter((a) => !a.isGroup && a.isPostable === true && a.isActive !== false).map(a => ({
             id: a.id,
-            name: a.name,
+            name: `${a.code} · ${a.name}`,
             type: "account" as const,
             category: a.type,
-                balance: (a as any).closingBalance ?? (a as any).balance ?? 0
+            balance: Number(a.closingBalance ?? 0)
             }));
         const pts = parties.map(p => ({
             id: p.id,
-            name: p.name,
+            name: `${p.name}${p.panNumber || p.pan || p.vatNumber ? ` (${p.panNumber || p.pan || p.vatNumber})` : ""}`,
             type: "party" as const,
-            category: p.type
+            category: p.type,
+            balance: Number(p.netFinancialExposure ?? p.tradePayableBalance ?? 0)
         }));
-        return [...accs, ...pts];
+        return [...accs, ...pts].sort((a, b) => a.name.replace(/^\d+\s*[·-]\s*/, "").localeCompare(b.name.replace(/^\d+\s*[·-]\s*/, ""), undefined, { sensitivity: "base" }));
     }, [accounts, parties]);
 
     const assignedExpenseLines = lines.filter((line) => line.type === "dr" && line.accountId && accounts.find((account) => account.id === line.accountId)?.tdsApplicable && accounts.find((account) => account.id === line.accountId)?.tdsRuleId);
@@ -288,6 +310,13 @@ export default function PaymentCreatePage() {
         setLines(lines.map(l => l.id === id ? { ...l, ...updates } : l));
     };
 
+    const assignLedger = (line: PaymentLine, id: string, opt?: LedgerOption) => {
+        const otherSide = lines.filter((candidate) => candidate.id !== line.id && candidate.type !== line.type).reduce((sum, candidate) => sum + (Number(candidate.amount) || 0), 0);
+        const sameSide = lines.filter((candidate) => candidate.id !== line.id && candidate.type === line.type).reduce((sum, candidate) => sum + (Number(candidate.amount) || 0), 0);
+        const amount = line.amount.trim() ? line.amount : otherSide > sameSide ? (otherSide - sameSide).toFixed(2) : line.amount;
+        updateLine(line.id, { ...(opt?.type === "account" ? { accountId: id, partyId: "" } : { partyId: id, accountId: "" }), amount });
+    };
+
     const saveDraft = async (navigateAfterSave: boolean): Promise<boolean> => {
         if (loading) return false;
         setLoading(true);
@@ -296,6 +325,7 @@ export default function PaymentCreatePage() {
             if (assignmentConflict) throw new Error("The selected TDS eligible ledgers or party use different rules. Use one rule or split this payment.");
             if (ruleDateInvalid) throw new Error("The assigned TDS rule is not effective on this payment date. Review its dates in Tax Configuration.");
             if (!form.date.ad.trim() && !form.date.bs.trim()) throw new Error("Enter a voucher date.");
+            if (paymentMethod === "settlement" && (!selectedPartyId || !selectedInvoice || !payAccountId || !Number(settlementAmount) || Number(settlementAmount) > Number(selectedInvoice.remainingAmount))) throw new Error("Select a supplier, account and settlement amount within the invoice outstanding balance.");
             const incompleteLine = lines.findIndex((line) => (line.description || line.amount.trim()) && !line.accountId && !line.partyId);
             if (incompleteLine >= 0) throw new Error(`Line ${incompleteLine + 1}: Select an account or party.`);
             const draftLines = lines.filter((line) => Boolean(line.accountId || line.partyId)).map((line) => ({
@@ -328,15 +358,19 @@ export default function PaymentCreatePage() {
                 voucherDateBs: form.date.bs,
                 memo: form.memo,
                 referenceNo: form.referenceNo,
+                partyId: selectedPartyId || draftLines.find((line) => line.partyId)?.partyId,
                 ...(id && !draftLines.length ? {} : { lines: draftLines })
             };
-            const res = id ? await updateVoucherDraft(id, payload as any) : await createVoucherDraft({ ...payload, lines: draftLines } as any);
+            const existingId = id || savedVoucherIdRef.current;
+            const res = existingId ? await updateVoucherDraft(existingId, payload as any) : await createVoucherDraft({ ...payload, lines: draftLines } as any);
             if (isOfflineQueuedResponse(res)) {
                 throw new Error(res.message);
             }
-            const savedId = id || res?.id;
+            const savedId = existingId || res?.id;
             if (!savedId) throw new Error("The payment draft could not be saved.");
+            savedVoucherIdRef.current = savedId;
             if (navigateAfterSave) router.push(`/vouchers/${savedId}`);
+            else if (!id) router.replace(`/payments/create?id=${encodeURIComponent(savedId)}`);
             return true;
         } catch (e: any) {
             setError(e?.message ?? "Failed to save payment");
@@ -346,12 +380,25 @@ export default function PaymentCreatePage() {
         }
     };
 
-    const onSave = () => saveDraft(true);
+    const onSave = () => saveDraft(false);
+    const onPost = async () => {
+        if (!totals.balanced || totals.dr <= 0) { setError("Balance the payment before posting."); return; }
+        if (!await saveDraft(false)) return;
+        const voucherId = savedVoucherIdRef.current;
+        if (!voucherId) { setError("Save the payment draft before posting."); return; }
+        setLoading(true); setError(null);
+        try {
+            await postVoucher(voucherId);
+            if (paymentMethod === "settlement" && selectedInvoice && Number(settlementAmount) > 0) {
+                try { await allocateVoucherBalance(voucherId, selectedInvoice.id, Number(settlementAmount), globalThis.crypto?.randomUUID?.() ?? `payment-${voucherId}-${Date.now()}`); }
+                catch (allocationError: any) { setError(`Payment posted, but invoice allocation failed: ${allocationError?.message ?? "open the voucher and retry the allocation"}`); router.push(`/vouchers/${voucherId}`); return; }
+            }
+            router.push(`/vouchers/${voucherId}`);
+        } catch (postError: any) { setError(postError?.message ?? "Failed to post payment."); }
+        finally { setLoading(false); }
+    };
     useRegisterUnsavedChangesDraft(() => saveDraft(false));
 
-    const onPrint = () => {
-        window.print();
-    };
 
     return (
         <div className="flex flex-col gap-6 p-4 md:p-8 font-sans transition-colors duration-300 relative min-h-full pb-12">
@@ -368,7 +415,6 @@ export default function PaymentCreatePage() {
                         </div>
                     </div>
                     <div className="flex items-center gap-3">
-                        <Button data-unsaved-ignore variant="outline" size="sm" onClick={onPrint} className="rounded-xl border-orange-300 text-orange-600 hover:bg-orange-50 dark:border-orange-800 dark:text-orange-400 h-9 px-4 gap-2"><Printer className="h-4 w-4" /> Print</Button>
                         <Button
                             data-unsaved-ignore
                             variant="outline"
@@ -439,6 +485,12 @@ export default function PaymentCreatePage() {
                             </div>
                         </div>
 
+                        <section className="flex flex-wrap items-center gap-4 rounded-2xl border border-slate-200 bg-white px-6 py-3 shadow-sm dark:border-slate-800 dark:bg-slate-900/50"><span className="w-36 text-[10px] font-black uppercase tracking-[0.15em] text-slate-400">Payment Method</span><div className="inline-flex rounded-xl border border-slate-200 p-0.5 dark:border-slate-700" role="group" aria-label="Payment method"><button type="button" aria-pressed={paymentMethod === "manual"} onClick={() => { setPaymentMethod("manual"); setLines((current) => current.map((line) => ({ ...line, description: /Invoice settlement|Cash or bank/.test(line.description) ? "" : line.description }))); setForm((current) => ({ ...current, memo: current.memo.startsWith("Settlement for ") ? "" : current.memo })); }} className={cn("h-9 min-w-40 rounded-lg px-5 text-sm font-semibold", paymentMethod === "manual" ? "bg-amber-500 text-white shadow" : "text-slate-600 dark:text-slate-300")}>Manual Entry</button><button type="button" aria-pressed={paymentMethod === "settlement"} onClick={() => setPaymentMethod("settlement")} className={cn("h-9 min-w-40 rounded-lg px-5 text-sm font-semibold", paymentMethod === "settlement" ? "bg-amber-500 text-white shadow" : "text-slate-600 dark:text-slate-300")}>Settle Invoice</button></div></section>
+                        {paymentMethod === "settlement" && <section className="grid gap-4 rounded-2xl border border-slate-200 bg-white px-6 py-4 shadow-sm dark:border-slate-800 dark:bg-slate-900/50 lg:grid-cols-[1fr_1fr]"><label className="space-y-1.5"><span className="text-[10px] font-black uppercase tracking-wider text-slate-400">Paid To</span><SearchableSelect<PartyRecord> valueId={selectedPartyId} options={parties.filter((p) => !p.type || p.type === "supplier" || p.type === "both").sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }))} onChange={(id, p) => { setSelectedPartyId(id); setSelectedInvoiceId(""); setSettlementAmount(""); setLines((current) => current.map((line) => line.type === "dr" ? { ...line, accountId: p?.payableAccountId || "", partyId: id, description: "Invoice settlement", amount: "" } : { ...line, accountId: payAccountId, partyId: "", description: "", amount: "" })); }} getLabel={(p) => `${p.name}${p.panNumber || p.pan || p.vatNumber ? ` (${p.panNumber || p.pan || p.vatNumber})` : ""}`} getTrailingDetail={(p) => <LedgerBalanceText value={Number(p.netFinancialExposure ?? p.tradePayableBalance ?? 0)}/>} placeholder="Search Suppliers..." leftIcon={<User className="h-4 w-4"/>} placement="below" /></label><label className="space-y-1.5"><span className="text-[10px] font-black uppercase tracking-wider text-slate-400">Select Account To Pay From</span><SearchableSelect<AccountRecord> valueId={payAccountId} options={tenderAccounts} onChange={(id) => { setPayAccountId(id); setLines((current) => current.map((line) => line.type === "cr" ? { ...line, accountId: id } : line)); }} getLabel={(a) => `${a.code} · ${a.name}`} getTrailingDetail={(a) => <LedgerBalanceText value={a.closingBalance ?? 0}/>} placeholder="Select Account..." leftIcon={<CreditCard className="h-4 w-4"/>} placement="below" /></label></section>}
+                        {paymentMethod === "settlement" && <section className="overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900/50"><div className="flex items-center gap-3 border-b border-slate-200 px-6 py-4 dark:border-slate-800"><FileText className="h-5 w-5 text-amber-500"/><h2 className="font-bold">Invoice Settlement</h2></div><div className="grid gap-5 p-5 lg:grid-cols-[1.5fr_0.8fr_0.8fr]"><label className="space-y-1.5"><span className="text-[10px] font-black uppercase tracking-wider text-slate-400">Find An Invoice</span><SearchableSelect<OpenVoucherBalance> valueId={selectedInvoiceId} options={openDocuments} disabled={!selectedPartyId || openDocumentsLoading} onChange={(id, doc) => { setSelectedInvoiceId(id); if (!doc) return; const amount = String(Number(doc.remainingAmount)); setSettlementAmount(amount); setLines((current) => current.map((line) => line.type === "dr" ? { ...line, accountId: doc.accountId, partyId: selectedPartyId, description: `Invoice settlement · ${doc.voucherNumber || "Invoice"}`, amount } : { ...line, accountId: payAccountId, partyId: "", description: "Cash or bank paid", amount })); }} getLabel={(doc) => `${doc.voucherNumber || "Purchase Invoice"} · ${new Date(doc.voucherDate).toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" })}`} getDetail={(doc) => doc.voucherType === "purchase" ? "Purchase Invoice" : "Sales Return"} getTrailingDetail={(doc) => <MoneyText value={Number(doc.balanceAmount)}/>} placeholder={openDocumentsLoading ? "Loading Outstanding Invoices..." : "Search Invoice Number Or Date..."} leftIcon={<FileText className="h-4 w-4"/>} emptyText={selectedPartyId ? "No outstanding supplier invoices" : "Select a supplier first"} placement="below" /></label><div className="space-y-1.5"><span className="text-[10px] font-black uppercase tracking-wider text-slate-400">Outstanding</span><div className="flex h-10 items-center rounded-xl border px-3 font-semibold">{selectedInvoice ? <MoneyText value={Number(selectedInvoice.remainingAmount)}/> : "—"}</div></div><label className="space-y-1.5"><span className="text-[10px] font-black uppercase tracking-wider text-slate-400">Settlement Amount</span><Input type="number" min="0.01" max={selectedInvoice?.remainingAmount} step="0.01" value={settlementAmount} disabled={!selectedInvoice} onChange={(e) => { setSettlementAmount(e.target.value); setLines((current) => current.map((line) => line.description.includes("Invoice settlement") || line.description.startsWith("Cash or bank") ? { ...line, amount: e.target.value } : line)); }} className="h-10 rounded-xl border-amber-500 font-semibold dark:bg-slate-950"/></label></div></section>}
+                        {tdsEnabled && assignmentConflict && <section role="alert" className="rounded-2xl border border-amber-500/30 bg-amber-500/5 p-4 text-sm">The selected TDS eligible ledgers or party use different rules. Use one rule on this payment, or split it into separate vouchers.</section>}
+                        {tdsEnabled && ruleDateInvalid && <section role="alert" className="rounded-2xl border border-amber-500/30 bg-amber-500/5 p-4 text-sm">The assigned TDS rule is outside its effective date range for this payment.</section>}
+                        {tdsEnabled && selectedWithholdingRule && !assignmentConflict && <section className="rounded-2xl border border-emerald-500/30 bg-emerald-500/5 p-5"><div className="flex flex-wrap items-start justify-between gap-4"><div><h2 className="font-bold">TDS on this payment</h2><p className="text-sm text-muted-foreground">Automatically using the rule assigned to this supplier or expense ledger: {selectedWithholdingRule.name}.</p></div><div className="text-right"><p className="text-xs text-muted-foreground">TDS payable</p><p className="text-xl font-bold tabular-nums"><MoneyText value={withholdingAmount} /></p></div></div><div className="mt-3 grid gap-2 rounded-xl border bg-background/60 p-3 text-sm sm:grid-cols-3"><div><span className="text-muted-foreground">Amount for TDS</span><p className="font-semibold tabular-nums"><MoneyText value={withholdingBaseAmount} /></p></div><div><span className="text-muted-foreground">Rate</span><p className="font-semibold">{selectedWithholdingRule.rate}%</p></div><div><span className="text-muted-foreground">Net paid after TDS</span><p className="font-semibold tabular-nums"><MoneyText value={Math.max(0, withholdingBaseAmount - withholdingAmount)} /></p></div></div>{withholdingBaseAmount < Number(selectedWithholdingRule.threshold) && <p className="mt-2 text-xs text-muted-foreground">This amount is below the configured minimum of <MoneyText value={Number(selectedWithholdingRule.threshold)} />. No TDS is added.</p>}<p className="mt-2 text-xs text-muted-foreground">The posting credits TDS payable and reduces the cash/bank payment by the same amount.</p></section>}
                         <div className="rounded-3xl border border-slate-100 bg-white/50 dark:border-slate-800/50 dark:bg-slate-900/20 overflow-hidden backdrop-blur-sm">
                             <div className="overflow-x-auto scrollbar-none">
                                 <table className="w-full text-left border-collapse min-w-[1000px]">
@@ -494,21 +546,16 @@ export default function PaymentCreatePage() {
                                                 <td className="px-2 py-3">
                                                     <SearchableSelect<LedgerOption>
                                                         buttonRef={(el) => { rowRefs.current.select[idx] = el; }}
-                                                        valueId={line.accountId || line.partyId}
-                                                        onChange={(id, opt) => {
-                                                            if (opt?.type === "account") {
-                                                                updateLine(line.id, { accountId: id, partyId: "" });
-                                                            } else {
-                                                                updateLine(line.id, { partyId: id, accountId: "" });
-                                                            }
-                                                        }}
+                                                        valueId={line.partyId || line.accountId}
+                                                        onChange={(id, opt) => assignLedger(line, id, opt)}
                                                         onEnterNext={() => safeFocus(rowRefs.current.amount[idx])}
                                                         options={ledgerOptions}
                                                         getLabel={(opt) => opt.name}
-                                                        getDetail={() => ""}
+                                                        getTrailingDetail={(opt) => <LedgerBalanceText value={opt.balance ?? 0}/>}
                                                         placeholder="Search Ledger..."
                                                         className="w-full"
                                                         buttonClassName="h-9 rounded-xl border-slate-200 bg-transparent hover:bg-white dark:border-slate-800 dark:hover:bg-slate-900 dark:text-slate-300 transition-all"
+                                                        placement="below"
                                                         leftIcon={
                                                             lines.find(l => l.id === line.id)?.partyId ? (
                                                                 <User className="h-3.5 w-3.5" />
@@ -519,12 +566,11 @@ export default function PaymentCreatePage() {
                                                     />
                                                 </td>
                                                 <td className="px-2 py-3">
-                                                    <Input
+                                                    <FormattedAmountInput
                                                         ref={(el) => { if (line.type === "dr") rowRefs.current.amount[idx] = el; }}
-                                                        type="number"
                                                         value={line.type === "dr" ? line.amount : ""}
                                                         disabled={line.type !== "dr"}
-                                                        onChange={(e) => updateLine(line.id, { amount: e.target.value })}
+                                                        onChange={(value) => updateLine(line.id, { amount: value })}
                                                         placeholder="0.00"
                                                         onKeyDown={(e) => {
                                                             if (e.key === "Enter") {
@@ -543,12 +589,11 @@ export default function PaymentCreatePage() {
                                                     />
                                                 </td>
                                                 <td className="px-2 py-3">
-                                                    <Input
+                                                    <FormattedAmountInput
                                                         ref={(el) => { if (line.type === "cr") rowRefs.current.amount[idx] = el; }}
-                                                        type="number"
                                                         value={line.type === "cr" ? line.amount : ""}
                                                         disabled={line.type !== "cr"}
-                                                        onChange={(e) => updateLine(line.id, { amount: e.target.value })}
+                                                        onChange={(value) => updateLine(line.id, { amount: value })}
                                                         placeholder="0.00"
                                                         onKeyDown={(e) => {
                                                             if (e.key === "Enter") {
@@ -633,9 +678,6 @@ export default function PaymentCreatePage() {
                             </div>
                         </div>
 
-                        {tdsEnabled && assignmentConflict && <section role="alert" className="rounded-2xl border border-amber-500/30 bg-amber-500/5 p-4 text-sm">The selected TDS eligible ledgers or party use different rules. Use one rule on this payment, or split it into separate vouchers.</section>}
-                        {tdsEnabled && ruleDateInvalid && <section role="alert" className="rounded-2xl border border-amber-500/30 bg-amber-500/5 p-4 text-sm">The assigned TDS rule is outside its effective date range for this payment.</section>}
-                        {tdsEnabled && selectedWithholdingRule && !assignmentConflict && <section className="rounded-2xl border border-emerald-500/30 bg-emerald-500/5 p-5"><div className="flex flex-wrap items-start justify-between gap-4"><div><h2 className="font-bold">TDS on this payment</h2><p className="text-sm text-muted-foreground">Automatically using the rule assigned to this supplier or expense ledger: {selectedWithholdingRule.name}.</p></div><div className="text-right"><p className="text-xs text-muted-foreground">TDS payable</p><p className="text-xl font-bold tabular-nums"><MoneyText value={withholdingAmount} /></p></div></div><div className="mt-3 grid gap-2 rounded-xl border bg-background/60 p-3 text-sm sm:grid-cols-3"><div><span className="text-muted-foreground">Amount for TDS</span><p className="font-semibold tabular-nums"><MoneyText value={withholdingBaseAmount} /></p></div><div><span className="text-muted-foreground">Rate</span><p className="font-semibold">{selectedWithholdingRule.rate}%</p></div><div><span className="text-muted-foreground">Net paid after TDS</span><p className="font-semibold tabular-nums"><MoneyText value={Math.max(0, withholdingBaseAmount - withholdingAmount)} /></p></div></div>{withholdingBaseAmount < Number(selectedWithholdingRule.threshold) && <p className="mt-2 text-xs text-muted-foreground">This amount is below the configured minimum of <MoneyText value={Number(selectedWithholdingRule.threshold)} />. No TDS is added.</p>}<p className="mt-2 text-xs text-muted-foreground">The posting credits TDS payable and reduces the cash/bank payment by the same amount.</p></section>}
                         <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm dark:border-slate-800 dark:bg-slate-900/50 mb-12">
                             <div className="space-y-4">
                                 <div className="flex items-center justify-between mb-4">
@@ -716,8 +758,9 @@ export default function PaymentCreatePage() {
                                     : "bg-slate-100 dark:bg-slate-800 text-slate-400 cursor-not-allowed opacity-50 shadow-none"
                             )}
                         >
-                            {loading ? "Saving..." : "Save Payment"}
+                            {loading ? "Saving..." : "Save Draft"}
                         </Button>
+                        <Button data-unsaved-ignore disabled={loading || !totals.balanced} onClick={onPost} className="rounded-2xl h-12 px-8 font-black text-xs uppercase tracking-widest bg-amber-500 text-white hover:bg-amber-600">Post Payment</Button>
                     </div>
                 </div>
             </div>

@@ -5,6 +5,7 @@ import type { AuthUser } from "../../common/auth/auth.types";
 import { resolveAdDate } from "../../common/date/nepali-date";
 import { VouchersService } from "../vouchers/vouchers.service";
 import { lockCompanyPosting } from "../../common/transactions/posting-lock";
+import { isCompanyVatRegistered, isVat13TaxCode } from "../../common/transactions/transaction-validation";
 
 @Injectable()
 export class TaxesService {
@@ -347,10 +348,13 @@ export class TaxesService {
     if (filters.isActive !== undefined) where.isActive = filters.isActive;
     if (filters.q) where.name = { contains: filters.q, mode: "insensitive" };
 
-    return this.prisma.taxCode.findMany({
-      where,
-      orderBy: [{ sortOrder: "asc" }, { name: "desc" }]
-    });
+    const [company, taxCodes] = await Promise.all([
+      this.prisma.company.findUnique({ where: { id: user.companyId }, select: { taxRegistrationStatus: true } }),
+      this.prisma.taxCode.findMany({ where, orderBy: [{ sortOrder: "asc" }, { name: "desc" }] })
+    ]);
+    return isCompanyVatRegistered(company?.taxRegistrationStatus)
+      ? taxCodes
+      : taxCodes.filter((taxCode) => !isVat13TaxCode(taxCode.name, taxCode.rate));
   }
 
   async updateSortOrder(user: AuthUser, data: { id: string; sortOrder: number }[]) {
@@ -371,6 +375,7 @@ export class TaxesService {
   }
 
   async create(user: AuthUser, input: any) {
+    if (isVat13TaxCode(input.name, input.rate) && input.isActive === true && !(await this.companyIsVatRegistered(user.companyId))) throw new BadRequestException("VAT 13% is available only to a VAT-registered company.");
     await this.validateTaxMappings(user.companyId, input);
     return this.prisma.taxCode.create({
       data: {
@@ -390,6 +395,10 @@ export class TaxesService {
   async update(user: AuthUser, id: string, input: any) {
     const tax = await this.prisma.taxCode.findFirst({ where: { id, companyId: user.companyId } });
     if (!tax) throw new NotFoundException("Tax code not found");
+    const nextName = input.name ?? tax.name;
+    const nextRate = input.rate !== undefined ? input.rate : tax.rate;
+    const nextActive = input.isActive ?? tax.isActive;
+    if (isVat13TaxCode(nextName, nextRate) && nextActive && !(await this.companyIsVatRegistered(user.companyId))) throw new BadRequestException("VAT 13% is available only to a VAT-registered company.");
     await this.validateTaxMappings(user.companyId, input, tax);
 
     return this.prisma.taxCode.update({
@@ -405,6 +414,11 @@ export class TaxesService {
         outputTaxAccountId: input.outputTaxAccountId ?? tax.outputTaxAccountId
       }
     });
+  }
+
+  private async companyIsVatRegistered(companyId: string) {
+    const company = await this.prisma.company.findUnique({ where: { id: companyId }, select: { taxRegistrationStatus: true } });
+    return isCompanyVatRegistered(company?.taxRegistrationStatus);
   }
 
   async remove(user: AuthUser, id: string) {
