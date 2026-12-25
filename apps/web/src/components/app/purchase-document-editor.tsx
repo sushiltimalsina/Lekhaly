@@ -1776,9 +1776,13 @@ function PurchaseDocumentContent({ mode }: { mode: PurchaseDocumentMode }) {
                 <section className="mb-8 rounded-3xl border bg-white p-5 shadow-sm dark:border-zinc-800 dark:bg-zinc-950">
                     <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
                         <div><div className="text-sm font-semibold text-slate-800 dark:text-slate-100">Supplier bill lines</div><p className="mt-1 text-xs text-muted-foreground">Use stock items for tracked inventory and expense accounts for services or operating costs. You can mix both on one bill.</p></div>
-                        {!orderMode && <label className="flex items-center gap-2 text-xs font-medium text-muted-foreground">Default for new lines
-                            <select value={defaultLineType} onChange={(event) => setDefaultLineType(event.target.value as "stock" | "service" | "expense")} disabled={!isEditMode} className="h-9 rounded-xl border bg-background px-3 text-foreground"><option value="stock">Stock item</option><option value="service">Service item</option><option value="expense">Expense account</option></select>
-                        </label>}
+                        {!orderMode && <div className="flex flex-col gap-2">
+                            <span className="text-xs font-semibold text-muted-foreground">Purchase type · default for new lines</span>
+                            <div className="inline-flex rounded-xl border bg-muted/40 p-1" role="group" aria-label="Purchase type">
+                                <button type="button" aria-pressed={defaultLineType !== "expense"} disabled={!isEditMode} onClick={() => { setDefaultLineType("stock"); setLines((current) => current.map((line, index) => index === 0 && !line.itemId && !line.expenseAccountId ? { ...line, lineType: "stock", qty: "" } : line)); }} className={`rounded-lg px-3 py-2 text-xs font-semibold transition-colors ${defaultLineType !== "expense" ? "bg-primary text-primary-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"}`}>Inventory purchase</button>
+                                <button type="button" aria-pressed={defaultLineType === "expense"} disabled={!isEditMode} onClick={() => { setDefaultLineType("expense"); setLines((current) => current.map((line, index) => index === 0 && !line.itemId && !line.expenseAccountId ? { ...line, lineType: "expense", qty: "1" } : line)); }} className={`rounded-lg px-3 py-2 text-xs font-semibold transition-colors ${defaultLineType === "expense" ? "bg-primary text-primary-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"}`}>Expense purchase</button>
+                            </div>
+                        </div>}
                     </div>
 
                     <div className="overflow-hidden rounded-2xl border border-slate-200 bg-slate-50/60 dark:border-slate-800 dark:bg-slate-900/30">

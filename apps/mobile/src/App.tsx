@@ -4347,6 +4347,7 @@ function SaleSheet({ visible, documentType, calendar, language, devanagariDigits
   const [dueDate, setDueDate] = useState("");
   const [lines, setLines] = useState<SaleLine[]>([]);
   const [itemSearch, setItemSearch] = useState("");
+  const [saleLineMode, setSaleLineMode] = useState<"inventory" | "service">("inventory");
   const [scannerOpen, setScannerOpen] = useState(false);
   const [discountId, setDiscountId] = useState("");
   const [discountAmount, setDiscountAmount] = useState("");
@@ -4358,7 +4359,7 @@ function SaleSheet({ visible, documentType, calendar, language, devanagariDigits
   const discounts = (catalog?.billSundries || []).filter((entry) => entry.type === "less" && entry.accountId);
   const subtotal = lines.reduce((sum, line) => sum + line.qty * line.rate, 0);
   const selectedDiscount = discounts.find((entry) => entry.id === discountId);
-  const filteredItems = items.filter((entry) => `${entry.name} ${entry.sku || ""} ${entry.code || ""} ${entry.barcode || ""}`.toLowerCase().includes(itemSearch.trim().toLowerCase()));
+  const filteredItems = items.filter((entry) => (saleLineMode === "inventory" ? entry.type !== "service" && entry.type !== "services" && entry.trackInventory !== false : entry.type === "service" || entry.type === "services" || entry.trackInventory === false) && `${entry.name} ${entry.sku || ""} ${entry.code || ""} ${entry.barcode || ""}`.toLowerCase().includes(itemSearch.trim().toLowerCase()));
 
   useEffect(() => {
     if (visible) return;
@@ -4454,6 +4455,8 @@ function SaleSheet({ visible, documentType, calendar, language, devanagariDigits
   return <><Modal transparent visible={visible} animationType="slide" onRequestClose={onClose}><View style={s.formModal}><KeyboardAvoidingView style={s.formKeyboard} behavior={Platform.OS === "ios" ? "padding" : undefined}><View style={s.formSheet}><View style={s.sheetHandle} /><View style={s.sheetHeading}><View><Text style={s.sheetTitle}>{documentType === "sales_return" ? "New sales return" : "New sales invoice"}</Text><Text style={s.sheetSubtitle}>{documentType === "sales_return" ? "Prepare a customer credit draft." : online ? "Save a draft, then review and post it." : "Offline mode · this sale will be saved as a proforma."}</Text></View><Pressable onPress={onClose} style={s.closeButton}><Ionicons name="close" size={19} color={C.muted} /></Pressable></View>
     <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={s.formScroll}>
       {!online && <View style={s.offlineFormNotice}><Ionicons name="cloud-offline-outline" size={16} color={C.amber} /><Text style={s.offlineFormText}>Prices and tax options are from the last successful cache.</Text></View>}
+    <Text style={[s.formSection, { marginTop: 14 }]}>SALE TYPE</Text>
+    <View style={s.choiceRail}><Pressable style={[s.choiceChip, saleLineMode === "inventory" && s.choiceChipActive]} onPress={() => setSaleLineMode("inventory")}><Text style={[s.choiceText, saleLineMode === "inventory" && s.choiceTextActive]}>Inventory sale</Text></Pressable><Pressable style={[s.choiceChip, saleLineMode === "service" && s.choiceChipActive]} onPress={() => setSaleLineMode("service")}><Text style={[s.choiceText, saleLineMode === "service" && s.choiceTextActive]}>Service / income</Text></Pressable></View>
     <CalendarDatePicker value={date} calendar={calendar} language={language} devanagariDigits={devanagariDigits} palette={palette} onChange={setDate} label="Invoice date" />
     <Pressable style={[s.choiceChip, { alignSelf: "flex-start", marginTop: 8 }]} onPress={() => setDueDate((value) => value ? "" : localIsoDate())}><Text style={s.choiceText}>{dueDate ? "Clear due date" : "Set due date (optional)"}</Text></Pressable>
     {!!dueDate && <CalendarDatePicker value={dueDate} calendar={calendar} language={language} devanagariDigits={devanagariDigits} palette={palette} onChange={setDueDate} label="Due date" />}
@@ -4681,6 +4684,7 @@ function TransactionSheet({ visible, onClose, kind, calendar, language, devanaga
       <View style={s.sheetHeading}><View><Text style={s.sheetTitle}>{title}</Text><Text style={s.sheetSubtitle}>{online ? "Review the details before saving this voucher." : "Offline mode · saved locally as a proforma."}</Text></View><Pressable onPress={onClose} style={s.closeButton}><Ionicons name="close" size={19} color={C.muted} /></Pressable></View>
         <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={s.formScroll}>
           {!online && <View style={s.offlineFormNotice}><Ionicons name="cloud-offline-outline" size={16} color={C.amber} /><Text style={s.offlineFormText}>This transaction will not affect balances until the server confirms the sync.</Text></View>}
+        {kind === "purchase" && <><Text style={[s.formSection, { marginTop: 14 }]}>PURCHASE TYPE ? DEFAULT FOR NEXT LINE</Text><View style={s.choiceRail}><Pressable style={[s.choiceChip, purchaseLineKind === "item" && s.choiceChipActive]} onPress={() => { setPurchaseLineKind("item"); setPurchaseItemSearch(""); }}><Text style={[s.choiceText, purchaseLineKind === "item" && s.choiceTextActive]}>Inventory purchase</Text></Pressable><Pressable style={[s.choiceChip, purchaseLineKind === "expense" && s.choiceChipActive]} onPress={() => { setPurchaseLineKind("expense"); setPurchaseItemSearch(""); }}><Text style={[s.choiceText, purchaseLineKind === "expense" && s.choiceTextActive]}>Expense purchase</Text></Pressable></View></>}
         <CalendarDatePicker value={date} calendar={calendar} language={language} devanagariDigits={devanagariDigits} palette={palette} onChange={setDate} label="Transaction date" />
         {kind === "purchase" && <>
           <Pressable style={[s.choiceChip, { alignSelf: "flex-start", marginTop: 8 }]} onPress={() => setDueDate((value) => value ? "" : localIsoDate())}><Text style={s.choiceText}>{dueDate ? "Clear due date" : "Set due date (optional)"}</Text></Pressable>
@@ -4716,11 +4720,7 @@ function TransactionSheet({ visible, onClose, kind, calendar, language, devanaga
           </ScrollView> : <Text style={s.emptyFieldHint}>No active cash or bank accounts are cached.</Text>}
           </>}
           {kind === "purchase" && <>
-            <Text style={[s.formSection, { marginTop: 16 }]}>SUPPLIER BILL LINES</Text>
-            <View style={s.choiceRail}>
-              <Pressable style={[s.choiceChip, purchaseLineKind === "item" && s.choiceChipActive]} onPress={() => { setPurchaseLineKind("item"); setPurchaseItemSearch(""); }}><Text style={[s.choiceText, purchaseLineKind === "item" && s.choiceTextActive]}>Stock / service item</Text></Pressable>
-              <Pressable style={[s.choiceChip, purchaseLineKind === "expense" && s.choiceChipActive]} onPress={() => { setPurchaseLineKind("expense"); setPurchaseItemSearch(""); }}><Text style={[s.choiceText, purchaseLineKind === "expense" && s.choiceTextActive]}>Expense account</Text></Pressable>
-            </View>
+            <Text style={[s.formSection, { marginTop: 16 }]}>SUPPLIER BILL LINES - ADD {purchaseLineKind === "item" ? "INVENTORY / SERVICE" : "EXPENSE"}</Text>
             {purchaseLineKind === "item" ? <>
               <TextInput value={purchaseItemSearch} onChangeText={setPurchaseItemSearch} style={s.searchInput} placeholder="Search stock item or service" placeholderTextColor={C.muted} />
               {purchaseItems.slice(0, 12).map((item) => <Pressable key={item.id} style={s.itemChoice} onPress={() => addPurchaseItem(item)}><View style={s.itemChoiceMark}><Ionicons name="add" size={17} color={C.blue} /></View><View style={s.itemChoiceCopy}><Text style={s.itemChoiceName}>{item.name}</Text><Text style={s.itemChoicePrice}>{item.type === "service" || item.trackInventory === false ? "Service" : "Stock item"} · {item.unit || item.baseUnit || "Unit"} · {money(Number(item.purchasePrice ?? item.costPrice ?? 0))}</Text></View></Pressable>)}

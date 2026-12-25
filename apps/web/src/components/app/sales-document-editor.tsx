@@ -624,6 +624,7 @@ function SalesDocumentContent({ mode }: { mode: DocumentMode }) {
   });
 
   const [lines, setLines] = React.useState<Line[]>([{ itemId: "", qty: "", rate: "" }]);
+  const [saleLineMode, setSaleLineMode] = React.useState<"inventory" | "service">("inventory");
 
   const { handlePaste } = useExcelPaste<Line>({
     items,
@@ -1841,7 +1842,13 @@ function SalesDocumentContent({ mode }: { mode: DocumentMode }) {
 
         {/* Items Details */}
         <section className="mb-8 rounded-3xl border bg-white p-5 shadow-sm dark:border-zinc-800 dark:bg-zinc-950">
-          <div className="mb-3 text-sm font-semibold text-slate-800 dark:text-zinc-100">Items Details</div>
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+            <div><div className="text-sm font-semibold text-slate-800 dark:text-zinc-100">Items Details</div><p className="mt-1 text-xs text-muted-foreground">Choose what you are selling. Switch types to add both inventory and service lines to one invoice.</p></div>
+            {!orderMode && !quotationMode && <div className="inline-flex rounded-xl border bg-muted/40 p-1" role="group" aria-label="Sales line type">
+              <button type="button" aria-pressed={saleLineMode === "inventory"} disabled={!isEditMode} onClick={() => setSaleLineMode("inventory")} className={`rounded-lg px-3 py-2 text-xs font-semibold transition-colors ${saleLineMode === "inventory" ? "bg-primary text-primary-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"}`}>Inventory sale</button>
+              <button type="button" aria-pressed={saleLineMode === "service"} disabled={!isEditMode} onClick={() => setSaleLineMode("service")} className={`rounded-lg px-3 py-2 text-xs font-semibold transition-colors ${saleLineMode === "service" ? "bg-primary text-primary-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"}`}>Service / income</button>
+            </div>}
+          </div>
 
           <div className="overflow-hidden rounded-2xl border border-slate-200 bg-slate-50/60 dark:border-zinc-800 dark:bg-zinc-900/30">
             <div className="overflow-x-auto">
@@ -1897,7 +1904,7 @@ function SalesDocumentContent({ mode }: { mode: DocumentMode }) {
                                   description: item ? `${item.name}${item.sku ? ` [${item.sku}]` : ""}` : ""
                                 });
                               }}
-                              options={items}
+                              options={items.filter((it) => it.id === line.itemId || (saleLineMode === "inventory" ? it.type !== "services" && it.trackInventory !== false : it.type === "services" || it.trackInventory === false))}
                               getLabel={(it) => `${it.name}${it.sku ? ` [${it.sku}]` : ""}`}
                               getDetail={(it) => `${it.sku || it.code ? (it.sku || it.code) + ' | ' : ''}${it.hsCode ? `HS code: ${it.hsCode} | ` : ''}Stock: ${it.stock ?? 0}`}
                               onEnterNext={() => safeFocus(rowRefs.current.qty[idx])}
