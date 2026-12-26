@@ -138,29 +138,40 @@ export class OperationsReportsService {
 
   async fixedAssetRegister(companyId: string, query: FixedAssetRegisterQuery) {
     const asOf = query.asOf ? new Date(`${query.asOf}T23:59:59.999Z`) : new Date();
-    const assetAccounts = await this.prisma.chartOfAccount.findMany({
-      where: {
-        companyId, type: "asset", isGroup: false, isPostable: true,
-        OR: [
-          { controlPurpose: "fixed_asset" },
-          { name: { contains: "property", mode: "insensitive" } },
-          { name: { contains: "plant", mode: "insensitive" } },
-          { name: { contains: "equipment", mode: "insensitive" } },
-          { name: { contains: "vehicle", mode: "insensitive" } },
-          { name: { contains: "furniture", mode: "insensitive" } },
-          { name: { contains: "machinery", mode: "insensitive" } },
-          { name: { contains: "fixed asset", mode: "insensitive" } }
-        ]
-      },
-      select: { id: true, code: true, name: true, parentId: true, controlPurpose: true }
-    });
+    const chart = await this.prisma.chartOfAccount.findMany({ where: { companyId }, select: { id: true, code: true, name: true, type: true, parentId: true, isGroup: true, isPostable: true, controlPurpose: true } });
+    const chartById = new Map(chart.map((account) => [account.id, account]));
+    const fixedAssetGroups = chart.filter((account) => account.type === "asset" && account.isGroup &&
+      (account.name.trim().toLocaleLowerCase() === "fixed assets" || account.code === "1200"));
+    const fixedAssetGroupIds = new Set(fixedAssetGroups.map((account) => account.id));
+    const isUnderFixedAssets = (accountId: string) => {
+      let parentId = chartById.get(accountId)?.parentId ?? null;
+      while (parentId) {
+        if (fixedAssetGroupIds.has(parentId)) return true;
+        parentId = chartById.get(parentId)?.parentId ?? null;
+      }
+      return false;
+    };
+    const fixedAssetLedgers = chart.filter((account) => account.type === "asset" && !account.isGroup && account.isPostable && isUnderFixedAssets(account.id));
+    const depreciationAccounts = fixedAssetLedgers.filter((account) => /accumulated depreciation|depreciation reserve/i.test(account.name));
+    const assetAccounts = fixedAssetLedgers.filter((account) => !depreciationAccounts.some((depreciation) => depreciation.id === account.id));
     const assetAccountIds = assetAccounts.map((account) => account.id);
+    const depreciationAccountIds = depreciationAccounts.map((account) => account.id);
+    const assetCategoryByAccountId = new Map(assetAccounts.map((account) => {
+      let category = account;
+      let parentId = account.parentId;
+      while (parentId && !fixedAssetGroupIds.has(parentId)) {
+        const parent = chartById.get(parentId);
+        if (!parent) break;
+        category = parent;
+        parentId = parent.parentId;
+      }
+      return [account.id, category.name] as const;
+    }));
     if (!assetAccountIds.length) {
       return { asOf, rows: [], totals: { grossCost: 0, accumulatedDepreciation: 0, netBookValue: 0, unallocatedDepreciation: 0 }, categories: [], locations: [] };
     }
     const postedThrough = { companyId, status: "posted" as const, voucherDate: { lte: asOf } };
-    const [assetLines, depreciationAccounts] = await Promise.all([
-      this.prisma.voucherLine.findMany({
+    const assetLines = await this.prisma.voucherLine.findMany({
         where: { companyId, accountId: { in: assetAccountIds }, voucher: postedThrough },
         select: {
           id: true, lineNo: true, accountId: true, description: true, debit: true, credit: true, qty: true, serialNumbers: true,
@@ -170,17 +181,11 @@ export class OperationsReportsService {
           voucher: { select: { id: true, voucherNumber: true, voucherDate: true, voucherDateBs: true, voucherType: true, memo: true, party: { select: { name: true } } } }
         },
         orderBy: [{ voucher: { voucherDate: "asc" } }, { voucherId: "asc" }, { lineNo: "asc" }]
-      }),
-      this.prisma.chartOfAccount.findMany({
-        where: { companyId, type: "asset", isGroup: false, isPostable: true, name: { contains: "accumulated depreciation", mode: "insensitive" } },
-        select: { id: true, code: true, name: true }
-      })
-    ]);
-    const depreciationAccountIds = depreciationAccounts.map((account) => account.id);
+      });
     const depreciationLines = depreciationAccountIds.length ? await this.prisma.voucherLine.findMany({
-      where: { companyId, accountId: { in: depreciationAccountIds }, voucher: postedThrough },
-      select: { id: true, description: true, debit: true, credit: true, serialNumbers: true, account: { select: { name: true } }, voucher: { select: { voucherDate: true } } }
-    }) : [];
+        where: { companyId, accountId: { in: depreciationAccountIds }, voucher: postedThrough },
+        select: { id: true, description: true, debit: true, credit: true, serialNumbers: true, account: { select: { name: true } }, voucher: { select: { voucherDate: true } } }
+      }) : [];
     const toAmount = (value: Prisma.Decimal | null | undefined) => Number(value ?? 0);
     const grossCost = assetLines.reduce((sum, line) => sum + toAmount(line.debit) - toAmount(line.credit), 0);
     const accumulatedDepreciation = depreciationLines.reduce((sum, line) => sum + toAmount(line.credit) - toAmount(line.debit), 0);
@@ -204,7 +209,7 @@ export class OperationsReportsService {
       return {
         id: line.id, name: assetName, purchaseDate: line.voucher.voucherDate, purchaseDateBs: line.voucher.voucherDateBs,
         voucherId: line.voucher.id, voucherNumber: line.voucher.voucherNumber, partyName: line.voucher.party?.name ?? null,
-        category: line.item?.group?.name ?? line.account.name, accountId: line.account.id, accountCode: line.account.code, accountName: line.account.name,
+        category: assetCategoryByAccountId.get(line.account.id) ?? line.account.name, accountId: line.account.id, accountCode: line.account.code, accountName: line.account.name,
         location: line.warehouse?.name ?? null, status: disposedAmount >= toAmount(line.debit) ? "disposed" as const : "active" as const,
         disposalDate: disposalLines.sort((a, b) => b.voucher.voucherDate.getTime() - a.voucher.voucherDate.getTime())[0]?.voucher.voucherDate ?? null,
         quantity: toAmount(line.qty) || 1, serialNumbers: line.serialNumbers, cost, accumulatedDepreciation: lineDepreciation,
