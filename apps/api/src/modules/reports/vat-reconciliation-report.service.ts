@@ -5,6 +5,8 @@ import type { ReportingPeriodQuery } from "./dto/operations-report.schemas";
 import { accountingDateWhere, postedVoucherWhere, reportingMetadata, resolveReportingPeriod } from "./reporting-period";
 
 const zero = new Prisma.Decimal(0);
+type VatSide = "output" | "input";
+type EntryStatus = "matched" | "mismatched" | "register_only" | "gl_only";
 
 @Injectable()
 export class VatReconciliationReportService {
@@ -13,96 +15,125 @@ export class VatReconciliationReportService {
   async run(companyId: string, query: ReportingPeriodQuery) {
     return this.prisma.$transaction(async (db) => {
       const period = await resolveReportingPeriod(db, companyId, query);
-      const history = postedVoucherWhere(companyId);
-      const movement = { AND: [history, accountingDateWhere(period)] };
-      const original = { companyId, voucherType: { not: "reversal" as const } };
-      const [posted, reversed, taxCodes, registerMappings] = await Promise.all([
-        db.vatRegisterLine.groupBy({
-          by: ["type"], where: { companyId, voucher: { ...original, AND: [history, accountingDateWhere(period)] } },
-          _sum: { taxableAmount: true, vatAmount: true }, _count: { _all: true }
-        }),
-        db.vatRegisterLine.groupBy({
-          by: ["type"], where: { companyId, voucher: {
-            ...original, reversals: { some: { voucherType: "reversal", AND: [movement] } }
-          } },
-          _sum: { taxableAmount: true, vatAmount: true }, _count: { _all: true }
-        }),
+      const movement = { AND: [postedVoucherWhere(companyId), accountingDateWhere(period)] };
+      const [taxCodes, registerLines] = await Promise.all([
         db.taxCode.findMany({ where: { companyId }, select: { id: true, inputTaxAccountId: true, outputTaxAccountId: true } }),
         db.vatRegisterLine.findMany({
-          where: { companyId, voucher: { companyId, AND: [history, accountingDateWhere(period)] } },
-          select: { taxCodeId: true, inputTaxAccountIdSnapshot: true, outputTaxAccountIdSnapshot: true }
+          where: { companyId, voucher: movement },
+          select: {
+            id: true, voucherId: true, date: true, type: true, taxCodeId: true, vatAmount: true,
+            inputTaxAccountIdSnapshot: true, outputTaxAccountIdSnapshot: true,
+            voucher: { select: { voucherNumber: true, voucherDate: true, voucherType: true, party: { select: { name: true } } } }
+          },
+          orderBy: [{ date: "asc" }, { id: "asc" }]
         })
       ]);
-      const currentCodes = new Map(taxCodes.map((code) => [code.id, code]));
+
+      const codeById = new Map(taxCodes.map((code) => [code.id, code]));
       const inputIds = new Set(taxCodes.flatMap((code) => code.inputTaxAccountId ? [code.inputTaxAccountId] : []));
       const outputIds = new Set(taxCodes.flatMap((code) => code.outputTaxAccountId ? [code.outputTaxAccountId] : []));
-      for (const row of registerMappings) {
-        const current = row.taxCodeId ? currentCodes.get(row.taxCodeId) : undefined;
-        const inputAccount = row.inputTaxAccountIdSnapshot ?? current?.inputTaxAccountId;
-        const outputAccount = row.outputTaxAccountIdSnapshot ?? current?.outputTaxAccountId;
-        if (inputAccount) inputIds.add(inputAccount);
-        if (outputAccount) outputIds.add(outputAccount);
+      for (const line of registerLines) {
+        const current = line.taxCodeId ? codeById.get(line.taxCodeId) : undefined;
+        const inputId = line.inputTaxAccountIdSnapshot ?? current?.inputTaxAccountId;
+        const outputId = line.outputTaxAccountIdSnapshot ?? current?.outputTaxAccountId;
+        if (inputId) inputIds.add(inputId);
+        if (outputId) outputIds.add(outputId);
       }
-      const mappedIds = [...new Set([...inputIds, ...outputIds])];
+
       const accounts = await db.chartOfAccount.findMany({
-        where: { companyId, OR: [{ code: { in: ["1122", "3112"] } }, { id: { in: mappedIds } }] },
-        select: { id: true, code: true, name: true }
+        where: { companyId, OR: [{ code: { in: ["1122", "3112"] } }, { id: { in: [...new Set([...inputIds, ...outputIds])] } }] },
+        select: { id: true, code: true, name: true }, orderBy: [{ code: "asc" }, { name: "asc" }]
       });
-      const [grouped, ledgerDetails] = accounts.length ? await Promise.all([db.voucherLine.groupBy({
-        by: ["accountId"], where: { companyId, accountId: { in: accounts.map((account) => account.id) }, voucher: movement },
-        _sum: { debit: true, credit: true }
-      }), db.voucherLine.findMany({
+      for (const account of accounts) {
+        if (account.code === "1122") inputIds.add(account.id);
+        if (account.code === "3112") outputIds.add(account.id);
+      }
+      const accountById = new Map(accounts.map((account) => [account.id, account]));
+      const ledgerLines = accounts.length ? await db.voucherLine.findMany({
         where: { companyId, accountId: { in: accounts.map((account) => account.id) }, voucher: movement },
         select: {
-          accountId: true, voucherId: true, debit: true, credit: true,
-          voucher: { select: {
-            voucherNumber: true, voucherDate: true, voucherType: true, memo: true, purchaseDocumentKind: true,
-            party: { select: { name: true } },
-            lines: { select: { account: { select: { name: true, type: true } }, item: { select: { name: true, group: { select: { name: true } } } } } }
-          } }
+          voucherId: true, accountId: true, debit: true, credit: true,
+          voucher: { select: { voucherNumber: true, voucherDate: true, voucherType: true, party: { select: { name: true } } } }
         },
         orderBy: [{ voucher: { voucherDate: "asc" } }, { lineNo: "asc" }]
-      })]) : [[], []];
-      const sums = new Map(grouped.map((row) => [row.accountId, row._sum]));
-      const rows = accounts.map((account) => {
-        const input = inputIds.has(account.id) || account.code === "1122";
-        const output = outputIds.has(account.id) || account.code === "3112";
-        const debit = sums.get(account.id)?.debit ?? zero;
-        const credit = sums.get(account.id)?.credit ?? zero;
-        return {
-          account, role: input && output ? "ambiguous" : input ? "input" : "output", debit, credit,
-          details: ledgerDetails.filter((line) => line.accountId === account.id).map((line) => ({
-            voucherId: line.voucherId, voucherNumber: line.voucher.voucherNumber,
-            date: line.voucher.voucherDate, voucherType: line.voucher.voucherType,
-            partyName: line.voucher.party?.name ?? null, memo: line.voucher.memo,
-            debit: line.debit, credit: line.credit,
-            source: line.voucher.voucherType === "sales_invoice" || line.voucher.voucherType === "sales_return" ? "sales"
-              : line.voucher.voucherType === "purchase" || line.voucher.voucherType === "purchase_return"
-                ? line.voucher.lines.some((entry) => entry.account.type === "asset" && /fixed|property|plant|equipment|vehicle|furniture/i.test(`${entry.account.name} ${entry.item?.name ?? ""} ${entry.item?.group?.name ?? ""}`)) ? "fixed_asset"
-                  : line.voucher.lines.some((entry) => entry.account.type === "expense") ? "expense" : "purchase"
-                : "other"
-          }))
-        };
-      }).sort((a, b) => a.account.code.localeCompare(b.account.code));
-      const totals = (type: "sales" | "purchase") => {
-        const side = type === "sales" ? "output" : "input";
-        const source = posted.find((row) => row.type === type);
-        const reversal = reversed.find((row) => row.type === type);
-        const registerVat = (source?._sum.vatAmount ?? zero).sub(reversal?._sum.vatAmount ?? zero);
-        const ledgerVat = rows.filter((row) => row.role === side).reduce((sum, row) =>
-          sum.add(side === "input" ? row.debit.sub(row.credit) : row.credit.sub(row.debit)), zero);
-        return {
-          registerVat, ledgerVat, difference: ledgerVat.sub(registerVat), registerRows: source?._count._all ?? 0,
-          reversalRows: reversal?._count._all ?? 0,
-          taxableAmountAcrossTaxCodes: (source?._sum.taxableAmount ?? zero).sub(reversal?._sum.taxableAmount ?? zero)
-        };
+      }) : [];
+
+      type DraftEntry = {
+        id: string; side: VatSide; accountId: string | null; voucherId: string; voucherNumber: string | null;
+        date: Date; partyName: string | null; registerAmount: Prisma.Decimal; glMovement: Prisma.Decimal;
+        hasRegister: boolean; hasLedger: boolean;
       };
-      const sales = totals("sales");
-      const purchases = totals("purchase");
+      const entryMap = new Map<string, DraftEntry>();
+      const keyOf = (side: VatSide, voucherId: string, accountId: string | null) => `${side}|${voucherId}|${accountId ?? "unmapped"}`;
+      const getEntry = (args: Omit<DraftEntry, "registerAmount" | "glMovement" | "hasRegister" | "hasLedger">) => {
+        const key = keyOf(args.side, args.voucherId, args.accountId);
+        let entry = entryMap.get(key);
+        if (!entry) {
+          entry = { ...args, registerAmount: zero, glMovement: zero, hasRegister: false, hasLedger: false };
+          entryMap.set(key, entry);
+        }
+        return entry;
+      };
+
+      for (const line of registerLines) {
+        const current = line.taxCodeId ? codeById.get(line.taxCodeId) : undefined;
+        const side: VatSide = line.type === "sales" ? "output" : "input";
+        const accountId = side === "output"
+          ? line.outputTaxAccountIdSnapshot ?? current?.outputTaxAccountId ?? null
+          : line.inputTaxAccountIdSnapshot ?? current?.inputTaxAccountId ?? null;
+        const entry = getEntry({
+          id: line.id, side, accountId, voucherId: line.voucherId,
+          voucherNumber: line.voucher.voucherNumber, date: line.voucher.voucherDate,
+          partyName: line.voucher.party?.name ?? null
+        });
+        entry.registerAmount = entry.registerAmount.add(line.vatAmount);
+        entry.hasRegister = true;
+      }
+
+      for (const line of ledgerLines) {
+        const sides: VatSide[] = [];
+        if (inputIds.has(line.accountId)) sides.push("input");
+        if (outputIds.has(line.accountId)) sides.push("output");
+        for (const side of sides) {
+          const entry = getEntry({
+            id: `gl:${line.voucherId}:${line.accountId}:${side}`, side, accountId: line.accountId,
+            voucherId: line.voucherId, voucherNumber: line.voucher.voucherNumber,
+            date: line.voucher.voucherDate, partyName: line.voucher.party?.name ?? null
+          });
+          entry.glMovement = entry.glMovement.add(side === "output" ? line.credit.sub(line.debit) : line.debit.sub(line.credit));
+          entry.hasLedger = true;
+        }
+      }
+
+      const entries = [...entryMap.values()].map((entry) => {
+        const difference = entry.glMovement.sub(entry.registerAmount);
+        const status: EntryStatus = !entry.hasRegister ? "gl_only"
+          : !entry.hasLedger ? "register_only"
+            : difference.isZero() ? "matched" : "mismatched";
+        const account = entry.accountId ? accountById.get(entry.accountId) ?? null : null;
+        return {
+          id: entry.id, side: entry.side, account,
+          voucherId: entry.voucherId, voucherNumber: entry.voucherNumber,
+          date: entry.date, partyName: entry.partyName,
+          registerAmount: entry.registerAmount, glMovement: entry.glMovement, difference, status
+        };
+      }).sort((a, b) => a.date.getTime() - b.date.getTime() || (a.voucherNumber ?? "").localeCompare(b.voucherNumber ?? "") || (a.account?.code ?? "").localeCompare(b.account?.code ?? ""));
+
+      const comparison = (side: VatSide) => {
+        const sideEntries = entries.filter((entry) => entry.side === side);
+        const registerTotal = sideEntries.reduce((sum, entry) => sum.add(entry.registerAmount), zero);
+        const glMovement = sideEntries.reduce((sum, entry) => sum.add(entry.glMovement), zero);
+        const difference = glMovement.sub(registerTotal);
+        const exceptionCount = sideEntries.filter((entry) => entry.status !== "matched").length;
+        return { registerTotal, glMovement, difference, status: exceptionCount ? "exceptions" : "matched", entryCount: sideEntries.length, exceptionCount };
+      };
+      const output = comparison("output");
+      const input = comparison("input");
       return {
-        metadata: reportingMetadata(period), basis: "accounting", sales, purchases, rows,
-        reconciled: sales.difference.isZero() && purchases.difference.isZero() && rows.every((row) => row.role !== "ambiguous"),
-        ambiguousAccountCount: rows.filter((row) => row.role === "ambiguous").length
+        metadata: reportingMetadata(period), basis: "activity_during_period" as const,
+        comparisons: { output, input }, accounts,
+        entries,
+        reconciled: output.exceptionCount === 0 && input.exceptionCount === 0,
       };
     }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
   }

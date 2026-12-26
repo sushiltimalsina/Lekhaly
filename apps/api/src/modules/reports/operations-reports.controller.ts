@@ -232,13 +232,13 @@ export class OperationsReportsController {
     const { format, ...filters } = body;
     const data = await this.vat.run(user.companyId, filters);
     return {
-      report: "vat-summary",
+      report: "vat-reconciliation",
       format,
-      fileName: `vat-summary.${format}`,
-      ...await encodeOperationExport("VAT Summary", "vat-summary", [
-        { side: "sales", ...data.sales },
-        { side: "purchases", ...data.purchases },
-        ...data.rows
+      fileName: `vat-reconciliation.${format}`,
+      ...await encodeOperationExport("VAT Reconciliation", "vat-reconciliation", [
+        { side: "output", ...data.comparisons.output },
+        { side: "input", ...data.comparisons.input },
+        ...data.entries
       ], format)
     };
   }
