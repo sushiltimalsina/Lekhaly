@@ -61,6 +61,13 @@ export type OrderRegisterQuery = z.infer<typeof OrderRegisterQuerySchema>;
 export type OrderRegisterExportQuery = z.infer<typeof OrderRegisterExportSchema>;
 export const AccountSummaryQuerySchema = ReportPageSchema.extend({ groupId: z.uuid().optional() });
 export const AccountSummaryExportSchema = ReportingPeriodSchema.extend({ format: z.enum(["csv", "xlsx", "pdf"]) });
+export const FixedAssetRegisterQuerySchema = z.object({
+  asOf: z.iso.date().optional(),
+  q: z.string().trim().max(200).optional(),
+  category: z.string().trim().max(120).optional(),
+  location: z.string().trim().max(120).optional(),
+  status: z.enum(["all", "active", "disposed"]).default("all")
+});
 
 export type ReportingPeriodQuery = z.infer<typeof ReportingPeriodSchema>;
 export type ReportPageQuery = z.infer<typeof ReportPageSchema>;
@@ -72,6 +79,7 @@ export type VoucherRegisterQuery = z.infer<typeof VoucherRegisterQuerySchema>;
 export type VoucherRegisterExportQuery = z.infer<typeof VoucherRegisterExportSchema>;
 export type AccountSummaryQuery = z.infer<typeof AccountSummaryQuerySchema>;
 export type AccountSummaryExportQuery = z.infer<typeof AccountSummaryExportSchema>;
+export type FixedAssetRegisterQuery = z.infer<typeof FixedAssetRegisterQuerySchema>;
 
 export const SalesReportSchema = z.enum(["register", "returns", "by-customer", "by-product", "by-category", "monthly", "discounts", "profitability"]);
 export const TransactionRegisterSchema = z.enum(["register", "returns"]);

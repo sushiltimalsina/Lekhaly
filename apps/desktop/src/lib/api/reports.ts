@@ -9,6 +9,21 @@ import type {
   TrialBalanceReportResponse
 } from "@lekhaly/ui";
 
+export type FixedAssetRegisterRow = {
+  id: string; name: string; purchaseDate: string; purchaseDateBs?: string | null; voucherId: string; voucherNumber?: string | null;
+  partyName?: string | null; category: string; accountId: string; accountCode: string; accountName: string; location?: string | null;
+  status: "active" | "disposed"; disposalDate?: string | null; quantity: number; serialNumbers: string[];
+  cost: number; accumulatedDepreciation: number; netBookValue: number; depreciationAllocation: "matched" | "unallocated";
+};
+export type FixedAssetRegisterData = {
+  asOf: string; rows: FixedAssetRegisterRow[];
+  totals: { grossCost: number; accumulatedDepreciation: number; netBookValue: number; unallocatedDepreciation: number };
+  categories: string[]; locations: string[];
+};
+export async function getFixedAssetRegister(query?: { asOf?: string; q?: string; category?: string; location?: string; status?: "all" | "active" | "disposed" }) {
+  return apiRequest<FixedAssetRegisterData>({ method: "GET", path: "/reports/fixed-asset-register", query });
+}
+
 export type TrialBalanceReportParams = {
   from?: string;
   fromBs?: string;

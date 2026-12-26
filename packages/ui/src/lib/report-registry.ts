@@ -373,10 +373,11 @@ export const REPORT_REGISTRY: ReportDefinition[] = [
   {
     id: "fixed-asset-register",
     title: "Fixed Asset Register",
-    description: "A fixed-asset subledger and approved depreciation workflow are not available yet.",
+    description: "Review fixed asset additions, disposals, accumulated depreciation, and net book value.",
     category: "Fixed Assets",
+    path: "/reports/fixed-asset-register",
     icon: "assets",
-    availability: "planned",
+    availability: "available",
   },
   {
     id: "integrity-vault",

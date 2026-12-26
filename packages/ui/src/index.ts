@@ -40,3 +40,4 @@ export * from "./components/ui/vat-register-report";
 export * from "./components/ui/tax-summary-report";
 export * from "./components/ui/tds-register-report";
 export * from "./components/ui/tax-code-report";
+export * from "./components/ui/fixed-asset-register-report";

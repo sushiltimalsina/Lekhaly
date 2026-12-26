@@ -4,7 +4,8 @@ import type { VoucherType } from "@prisma/client";
 import { PrismaService } from "../../common/prisma/prisma.service";
 import type {
   AccountSummaryQuery, ForecastQuery, LedgerBook, LedgerBookExportQuery, LedgerBookQuery, ReportPageQuery,
-  VoucherRegister, VoucherRegisterExportQuery, VoucherRegisterQuery, OrderRegister, OrderRegisterExportQuery, OrderRegisterQuery
+  VoucherRegister, VoucherRegisterExportQuery, VoucherRegisterQuery, OrderRegister, OrderRegisterExportQuery, OrderRegisterQuery,
+  FixedAssetRegisterQuery
 } from "./dto/operations-report.schemas";
 import { assertReportExportRowLimit, encodeLargeReport, reportExportRowLimit, type ReportExportFormat } from "./report-table-export";
 import { forecastWindow, trailingMean } from "./reporting-forecast";
@@ -134,6 +135,98 @@ function sourceReference(source: Source, period: ReportingPeriod) {
 @Injectable()
 export class OperationsReportsService {
   constructor(private readonly prisma: PrismaService) {}
+
+  async fixedAssetRegister(companyId: string, query: FixedAssetRegisterQuery) {
+    const asOf = query.asOf ? new Date(`${query.asOf}T23:59:59.999Z`) : new Date();
+    const assetAccounts = await this.prisma.chartOfAccount.findMany({
+      where: {
+        companyId, type: "asset", isGroup: false, isPostable: true,
+        OR: [
+          { controlPurpose: "fixed_asset" },
+          { name: { contains: "property", mode: "insensitive" } },
+          { name: { contains: "plant", mode: "insensitive" } },
+          { name: { contains: "equipment", mode: "insensitive" } },
+          { name: { contains: "vehicle", mode: "insensitive" } },
+          { name: { contains: "furniture", mode: "insensitive" } },
+          { name: { contains: "machinery", mode: "insensitive" } },
+          { name: { contains: "fixed asset", mode: "insensitive" } }
+        ]
+      },
+      select: { id: true, code: true, name: true, parentId: true, controlPurpose: true }
+    });
+    const assetAccountIds = assetAccounts.map((account) => account.id);
+    if (!assetAccountIds.length) {
+      return { asOf, rows: [], totals: { grossCost: 0, accumulatedDepreciation: 0, netBookValue: 0, unallocatedDepreciation: 0 }, categories: [], locations: [] };
+    }
+    const postedThrough = { companyId, status: "posted" as const, voucherDate: { lte: asOf } };
+    const [assetLines, depreciationAccounts] = await Promise.all([
+      this.prisma.voucherLine.findMany({
+        where: { companyId, accountId: { in: assetAccountIds }, voucher: postedThrough },
+        select: {
+          id: true, lineNo: true, accountId: true, description: true, debit: true, credit: true, qty: true, serialNumbers: true,
+          item: { select: { id: true, name: true, group: { select: { name: true } } } },
+          warehouse: { select: { name: true } },
+          account: { select: { id: true, code: true, name: true } },
+          voucher: { select: { id: true, voucherNumber: true, voucherDate: true, voucherDateBs: true, voucherType: true, memo: true, party: { select: { name: true } } } }
+        },
+        orderBy: [{ voucher: { voucherDate: "asc" } }, { voucherId: "asc" }, { lineNo: "asc" }]
+      }),
+      this.prisma.chartOfAccount.findMany({
+        where: { companyId, type: "asset", isGroup: false, isPostable: true, name: { contains: "accumulated depreciation", mode: "insensitive" } },
+        select: { id: true, code: true, name: true }
+      })
+    ]);
+    const depreciationAccountIds = depreciationAccounts.map((account) => account.id);
+    const depreciationLines = depreciationAccountIds.length ? await this.prisma.voucherLine.findMany({
+      where: { companyId, accountId: { in: depreciationAccountIds }, voucher: postedThrough },
+      select: { id: true, description: true, debit: true, credit: true, serialNumbers: true, account: { select: { name: true } }, voucher: { select: { voucherDate: true } } }
+    }) : [];
+    const toAmount = (value: Prisma.Decimal | null | undefined) => Number(value ?? 0);
+    const grossCost = assetLines.reduce((sum, line) => sum + toAmount(line.debit) - toAmount(line.credit), 0);
+    const accumulatedDepreciation = depreciationLines.reduce((sum, line) => sum + toAmount(line.credit) - toAmount(line.debit), 0);
+    const normalize = (value: string) => value.toLocaleLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+    const matchedDepreciationLineIds = new Set<string>();
+    const acquisitions = assetLines.filter((line) => toAmount(line.debit) > 0).map((line) => {
+      const assetName = line.item?.name ?? line.description?.trim() ?? line.account.name;
+      const identity = line.item?.id ?? normalize(line.description ?? assetName);
+      const disposalLines = assetLines.filter((candidate) => toAmount(candidate.credit) > 0 && candidate.accountId === line.accountId &&
+        (line.item?.id ? candidate.item?.id === line.item.id : normalize(candidate.description ?? "") === identity));
+      const disposedAmount = disposalLines.reduce((sum, candidate) => sum + toAmount(candidate.credit), 0);
+      const depreciationMatches = depreciationLines.filter((candidate) => {
+        if (matchedDepreciationLineIds.has(candidate.id)) return false;
+        const details = normalize(`${candidate.description ?? ""} ${candidate.serialNumbers.join(" ")}`);
+        const tokens = [line.item?.name, line.description, ...(line.serialNumbers ?? [])].filter((value): value is string => Boolean(value)).map(normalize).filter((token) => token.length >= 5);
+        return tokens.some((token) => details.includes(token));
+      });
+      depreciationMatches.forEach((candidate) => matchedDepreciationLineIds.add(candidate.id));
+      const lineDepreciation = depreciationMatches.reduce((sum, candidate) => sum + toAmount(candidate.credit) - toAmount(candidate.debit), 0);
+      const cost = Math.max(0, toAmount(line.debit) - disposedAmount);
+      return {
+        id: line.id, name: assetName, purchaseDate: line.voucher.voucherDate, purchaseDateBs: line.voucher.voucherDateBs,
+        voucherId: line.voucher.id, voucherNumber: line.voucher.voucherNumber, partyName: line.voucher.party?.name ?? null,
+        category: line.item?.group?.name ?? line.account.name, accountId: line.account.id, accountCode: line.account.code, accountName: line.account.name,
+        location: line.warehouse?.name ?? null, status: disposedAmount >= toAmount(line.debit) ? "disposed" as const : "active" as const,
+        disposalDate: disposalLines.sort((a, b) => b.voucher.voucherDate.getTime() - a.voucher.voucherDate.getTime())[0]?.voucher.voucherDate ?? null,
+        quantity: toAmount(line.qty) || 1, serialNumbers: line.serialNumbers, cost, accumulatedDepreciation: lineDepreciation,
+        netBookValue: Math.max(0, cost - lineDepreciation), depreciationAllocation: depreciationMatches.length ? "matched" as const : "unallocated" as const
+      };
+    });
+    const search = query.q?.toLocaleLowerCase();
+    const rows = acquisitions.filter((row) => {
+      if (query.status && query.status !== "all" && row.status !== query.status) return false;
+      if (query.category && row.category !== query.category) return false;
+      if (query.location && (row.location ?? "Not recorded") !== query.location) return false;
+      return !search || [row.name, row.category, row.location ?? "", row.accountCode, row.accountName, row.voucherNumber ?? "", row.partyName ?? "", ...row.serialNumbers]
+        .some((value) => value.toLocaleLowerCase().includes(search));
+    });
+    return {
+      asOf, rows,
+      totals: { grossCost, accumulatedDepreciation, netBookValue: grossCost - accumulatedDepreciation,
+        unallocatedDepreciation: depreciationLines.filter((line) => !matchedDepreciationLineIds.has(line.id)).reduce((sum, line) => sum + toAmount(line.credit) - toAmount(line.debit), 0) },
+      categories: [...new Set(acquisitions.map((row) => row.category))].sort((a, b) => a.localeCompare(b)),
+      locations: [...new Set(acquisitions.map((row) => row.location ?? "Not recorded"))].sort((a, b) => a.localeCompare(b))
+    };
+  }
 
   async expenseForecast(companyId: string, query: ForecastQuery) {
     return this.prisma.$transaction(async (db) => {

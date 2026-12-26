@@ -10,14 +10,15 @@ import {
   PartyReportQuerySchema, PurchaseReportSchema, ReconciliationStatementQuerySchema, ReportingPeriodSchema,
   ForecastQuerySchema, SalesReportSchema, SalesReportQuerySchema,
   StatementIdSchema, StockExpiryQuerySchema, StockHealthReportSchema, StockHealthQuerySchema, StockReportSchema, StockReportQuerySchema,
-  VoucherRegisterExportSchema, VoucherRegisterQuerySchema, OrderRegisterSchema, OrderRegisterQuerySchema, OrderRegisterExportSchema
+  VoucherRegisterExportSchema, VoucherRegisterQuerySchema, OrderRegisterSchema, OrderRegisterQuerySchema, OrderRegisterExportSchema,
+  FixedAssetRegisterQuerySchema
 } from "./dto/operations-report.schemas";
 import type {
   AccountSummaryExportQuery, AccountSummaryQuery, AuditReportQuery, ControlReport, LedgerBook, LedgerBookExportQuery, LedgerBookQuery,
   PartyReportQuery, PurchaseReport, ReportPageQuery, ReportingPeriodQuery, ForecastQuery, SalesReport, SalesReportQuery,
   StockExpiryQuery, StockHealthReport, StockHealthQuery, StockReport, StockReportQuery,
   VoucherRegister, VoucherRegisterExportQuery, VoucherRegisterQuery, OperationsReportExportQuery,
-  OrderRegister, OrderRegisterQuery, OrderRegisterExportQuery
+  OrderRegister, OrderRegisterQuery, OrderRegisterExportQuery, FixedAssetRegisterQuery
 } from "./dto/operations-report.schemas";
 import { OperationsReportsService } from "./operations-reports.service";
 import { SalesReportsService } from "./sales-reports.service";
@@ -82,6 +83,14 @@ export class OperationsReportsController {
     private readonly parties: PartyReportsService, private readonly controls: ControlReportsService,
     private readonly inventoryReconciliationReport: InventoryReconciliationReportService
   ) {}
+
+  @Get("fixed-asset-register")
+  fixedAssetRegister(
+    @CurrentUser() user: AuthUser,
+    @Query(new ZodValidationPipe(FixedAssetRegisterQuerySchema)) query: FixedAssetRegisterQuery
+  ) {
+    return this.operations.fixedAssetRegister(user.companyId, query);
+  }
 
   @Get("inventory-reconciliation")
   inventoryReconciliation(
