@@ -117,7 +117,7 @@ const iconByKey = {
   vatReconciliation: FileCheck2,
   vatRegister: FileDigit,
   tdsRegister: FileMinus2,
-  taxCodeReport: FileText,
+  taxCodeReport: FileDigit,
   tax: BadgePercent,
   assets: Landmark,
   audit: ShieldCheck,
