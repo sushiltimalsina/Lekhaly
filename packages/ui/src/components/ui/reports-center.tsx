@@ -2,6 +2,7 @@ import * as React from "react";
 import {
   Activity,
   AlertCircle,
+  BadgePercent,
   BarChart3,
   BarChart3 as ChartNoAxesCombined,
   PieChart as ChartPie,
@@ -106,7 +107,7 @@ const iconByKey = {
   stockLedger: BookCheck,
   stockValuation: Calculator,
   stockAging: Hourglass,
-  tax: FileText,
+  tax: BadgePercent,
   assets: Landmark,
   audit: ShieldCheck,
   analytics: BarChart3,

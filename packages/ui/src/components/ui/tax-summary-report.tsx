@@ -1,8 +1,9 @@
 import * as React from "react";
-import { BadgePercent, Calculator, FileText, Landmark, ReceiptText, RefreshCw, ShieldCheck } from "lucide-react";
+import { BadgePercent, Calculator, FileText, Landmark, ReceiptText, RefreshCw } from "lucide-react";
 import { Button } from "./button";
 import { Card, CardContent } from "./card";
 import { ReportsBackButton } from "../reports-back-button";
+import { ReportPageIcon } from "../report-page-icon";
 import type { VatRegisterSummary } from "./vat-register-report";
 import { ReportLoadingSkeleton } from "./report-loading-skeleton";
 
@@ -20,13 +21,9 @@ type Props = {
   withholdingRows?: Array<{ id: string; voucherNumber: string | null; voucherType: string; date: string; dateBs?: string | null; party?: { id: string; name: string } | null; account: { code: string; name: string }; rule: { code: string; name: string; rate: string } | null; base: string; amount: string }>;
   company: TaxSummaryCompany | null;
   profitBeforeTax: string | number | null;
-  from: string;
-  to: string;
   loading: boolean;
   error: string | null;
-  onFromChange: (value: string) => void;
-  onToChange: (value: string) => void;
-  onApply: () => void;
+  filterBar: React.ReactNode;
   onRetry: () => void;
   onBack: () => void;
   onDashboard: () => void;
@@ -76,8 +73,8 @@ function MetricCard({ title, icon: Icon, children, tone = "blue" }: { title: str
 }
 
 export function TaxSummaryReport({
-  data, withholding, withholdingRows = [], company, profitBeforeTax, from, to, loading, error,
-  onFromChange, onToChange, onApply, onRetry, onBack, onDashboard, onConfigure,
+  data, withholding, withholdingRows = [], company, profitBeforeTax, loading, error,
+  filterBar, onRetry, onBack, onDashboard, onConfigure,
 }: Props) {
   const vatApplicable = company?.taxRegistrationStatus === "vat_registered";
   const tdsApplicable = company?.tdsEnabled === true;
@@ -91,32 +88,26 @@ export function TaxSummaryReport({
       <ReportsBackButton onBack={onBack} onDestination={onDashboard} reportCategory="Taxation and Compliance" />
       <header className="flex flex-wrap items-center justify-between gap-4">
         <div className="flex items-center gap-3">
-          <span className="grid h-12 w-12 shrink-0 place-items-center rounded-2xl bg-primary/10 text-primary"><BadgePercent className="h-6 w-6" /></span>
+          <ReportPageIcon icon={BadgePercent} reportId="tax-summary" />
           <div><h1 className="text-2xl font-bold tracking-tight text-foreground">Tax Summary</h1><p className="mt-1 text-sm text-muted-foreground">VAT, TDS, and estimated income tax for the selected period.</p></div>
         </div>
         <Button type="button" variant="outline" onClick={onRetry} disabled={loading} className="gap-2"><RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} />Refresh</Button>
       </header>
     </div>
 
-    <form onSubmit={(event) => { event.preventDefault(); onApply(); }} className="sticky top-16 z-30 flex flex-col gap-3 rounded-2xl border border-border/70 bg-background/95 p-3 shadow-lg shadow-foreground/5 backdrop-blur sm:flex-row sm:items-end sm:px-4 print:hidden">
-      <div className="mr-auto hidden min-w-32 sm:block"><div className="text-xs font-bold uppercase tracking-wide text-muted-foreground">Report Period</div><div className="mt-1 text-sm font-semibold">Tax activity</div></div>
-      <label className="text-xs font-semibold text-muted-foreground">From<input type="date" aria-label="Period from" value={from} onChange={(event) => onFromChange(event.target.value)} className="mt-1 block h-10 rounded-lg border border-border bg-background px-3 text-sm text-foreground" /></label>
-      <label className="text-xs font-semibold text-muted-foreground">To<input type="date" aria-label="Period to" value={to} onChange={(event) => onToChange(event.target.value)} className="mt-1 block h-10 rounded-lg border border-border bg-background px-3 text-sm text-foreground" /></label>
-      <Button type="submit" disabled={loading} className="h-10">{loading ? "Loading…" : "Apply filters"}</Button>
-    </form>
+    <div className="sticky top-16 z-40 print:hidden">{filterBar}</div>
 
     {error && <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-destructive/30 bg-destructive/5 p-4 text-sm text-destructive"><span>{error}</span><Button type="button" variant="outline" onClick={onRetry} disabled={loading}>Retry</Button></div>}
     {loading && !company ? <ReportLoadingSkeleton label="tax summary" columns={6} summaryCards={4} /> : null}
 
-    {company && !loading && !vatApplicable && !tdsApplicable && incomeTaxEstimate === null && <Card className="border-dashed"><CardContent className="flex flex-col items-center gap-3 py-12 text-center"><ShieldCheck className="h-8 w-8 text-muted-foreground" /><div><h2 className="font-semibold">No tax sections configured</h2><p className="mt-1 max-w-xl text-sm text-muted-foreground">VAT is shown for VAT-registered businesses, TDS when enabled, and income tax after its method is set in Tax Configuration.</p></div><Button type="button" onClick={onConfigure}>Open Tax Configuration</Button></CardContent></Card>}
-
     {company && <>
       <section aria-label="Tax summary metrics" className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4 print:hidden">
-        {vatApplicable && <>
-          <MetricCard title="VAT activity · sales / purchases" icon={ReceiptText} tone="blue"><div className="grid grid-cols-2 gap-3"><div><div className="text-[11px] text-muted-foreground">Output VAT</div><div className="mt-1 whitespace-nowrap text-sm font-black tabular-nums text-foreground">{money(num(data?.totalSalesVat), currency)}</div></div><div><div className="text-[11px] text-muted-foreground">Input VAT recorded</div><div className="mt-1 whitespace-nowrap text-sm font-black tabular-nums text-foreground">{money(num(data?.totalPurchaseVat), currency)}</div></div></div></MetricCard>
-          <MetricCard title={netVat >= 0 ? "Net VAT payable" : "Net VAT credit"} icon={Landmark} tone={netVat > 0 ? "amber" : "green"}><div className="whitespace-nowrap text-xl font-black tabular-nums text-foreground">{money(Math.abs(netVat), currency)}</div><p className="mt-1 text-xs text-muted-foreground">Sales VAT less recorded purchase VAT. Claimable input credit may differ.</p></MetricCard>
-        </>}
-        {tdsApplicable && <MetricCard title={netTds >= 0 ? "Net TDS payable" : "Net TDS receivable"} icon={FileText} tone={netTds > 0 ? "amber" : "green"}><div className="whitespace-nowrap text-xl font-black tabular-nums text-foreground">{money(Math.abs(netTds), currency)}</div><div className="mt-2 grid grid-cols-2 gap-2 text-xs"><span className="text-muted-foreground">Payable outstanding <strong className="block text-foreground">{money(num(withholding?.payable), currency)}</strong></span><span className="text-muted-foreground">Receivable <strong className="block text-foreground">{money(num(withholding?.receivable), currency)}</strong></span></div></MetricCard>}
+        <MetricCard title="VAT payable · output tax" icon={ReceiptText} tone="amber"><div className="whitespace-nowrap text-xl font-black tabular-nums text-foreground">{vatApplicable ? money(num(data?.totalSalesVat), currency) : "—"}</div><p className="mt-1 text-xs text-muted-foreground">{vatApplicable ? "Sales VAT for this period." : "Not VAT registered."}</p></MetricCard>
+        <MetricCard title="VAT receivable · input tax" icon={ReceiptText} tone="blue"><div className="whitespace-nowrap text-xl font-black tabular-nums text-foreground">{vatApplicable ? money(num(data?.totalPurchaseVat), currency) : "—"}</div><p className="mt-1 text-xs text-muted-foreground">{vatApplicable ? "Recorded purchase VAT; statutory eligibility determines claimable credit." : "Not VAT registered."}</p></MetricCard>
+        <MetricCard title={netVat >= 0 ? "Net VAT payable" : "Net VAT receivable"} icon={Landmark} tone={vatApplicable ? (netVat > 0 ? "amber" : "green") : "blue"}><div className="whitespace-nowrap text-xl font-black tabular-nums text-foreground">{vatApplicable ? money(Math.abs(netVat), currency) : "—"}</div><p className="mt-1 text-xs text-muted-foreground">{vatApplicable ? "Output less recorded input VAT." : "Not VAT registered."}</p></MetricCard>
+        <MetricCard title="TDS payable" icon={FileText} tone="amber"><div className="whitespace-nowrap text-xl font-black tabular-nums text-foreground">{tdsApplicable ? money(num(withholding?.payable), currency) : "—"}</div><p className="mt-1 text-xs text-muted-foreground">{tdsApplicable ? "Outstanding tax withheld by the company." : "TDS is not enabled."}</p></MetricCard>
+        <MetricCard title="TDS receivable" icon={FileText} tone="blue"><div className="whitespace-nowrap text-xl font-black tabular-nums text-foreground">{tdsApplicable ? money(num(withholding?.receivable), currency) : "—"}</div><p className="mt-1 text-xs text-muted-foreground">{tdsApplicable ? "Tax withheld from the company." : "TDS is not enabled."}</p></MetricCard>
+        <MetricCard title={netTds >= 0 ? "Net TDS payable" : "Net TDS receivable"} icon={Landmark} tone={tdsApplicable ? (netTds > 0 ? "amber" : "green") : "blue"}><div className="whitespace-nowrap text-xl font-black tabular-nums text-foreground">{tdsApplicable ? money(Math.abs(netTds), currency) : "—"}</div><p className="mt-1 text-xs text-muted-foreground">{tdsApplicable ? "Payable less receivable." : "TDS is not enabled."}</p></MetricCard>
         {incomeTaxEstimate !== null ? <MetricCard title="Expected income tax · estimate" icon={Calculator} tone="blue"><div className="whitespace-nowrap text-xl font-black tabular-nums text-foreground">{money(incomeTaxEstimate, currency)}</div><p className="mt-1 text-xs text-muted-foreground">Applied to accounting profit before tax of {money(num(profitBeforeTax), currency)}.</p></MetricCard>
           : <MetricCard title="Expected income tax" icon={Calculator} tone="amber"><p className="text-sm font-semibold text-foreground">Choose a tax method</p><p className="mt-1 text-xs text-muted-foreground">PAN registration alone doesn’t set an income tax rate.</p><Button type="button" variant="link" className="mt-1 h-auto p-0" onClick={onConfigure}>Configure estimate</Button></MetricCard>}
       </section>

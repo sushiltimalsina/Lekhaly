@@ -5,12 +5,15 @@ import { useRouter } from "next/navigation";
 import NepaliDate from "nepali-date-converter";
 import { TaxSummaryReport } from "@lekhaly/ui";
 import type { VatRegisterSummary } from "@lekhaly/ui";
+import { Button } from "@lekhaly/ui";
+import AdvancedFilterBar, { type FilterValueState } from "@/components/app/advanced-filter-bar";
 import { getCompany } from "@/lib/api/auth";
 import { getProfitLoss } from "@/lib/api/reports";
 import { getVatSummary, getWithholdingRegister, getWithholdingSummary } from "@/lib/api/taxes";
 
 type CompanyTaxProfile = { taxRegistrationStatus?: string | null; tdsEnabled?: boolean; incomeTaxMethod?: string | null; incomeTaxCustomRate?: number | string | null; fiscalYearStartMonth?: number; baseCurrency?: string };
 const pad2 = (value: number) => String(value).padStart(2, "0");
+const inputDate = (value: Date | null | undefined) => value ? `${value.getFullYear()}-${pad2(value.getMonth() + 1)}-${pad2(value.getDate())}` : "";
 function fiscalYearRange(fiscalYearStartMonth = 4) {
   const currentBs = new NepaliDate(new Date()).format("YYYY-MM-DD", "en");
   const [year, month] = currentBs.split("-").map(Number);
@@ -39,6 +42,12 @@ export default function TaxSummaryPage() {
   const [loading, setLoading] = React.useState(false);
   const [initialized, setInitialized] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
+  const handleFilterChange = (state: FilterValueState) => {
+    const nextFrom = inputDate(state.dateRange?.from);
+    const nextTo = inputDate(state.dateRange?.to);
+    if (nextFrom) setFrom(nextFrom);
+    if (nextTo) setTo(nextTo);
+  };
 
   const load = React.useCallback(async (period: { from?: string; to?: string }) => {
     const profile = companyRef.current;
@@ -73,5 +82,6 @@ export default function TaxSummaryPage() {
     return () => { active = false; };
   }, [load]);
 
-  return <TaxSummaryReport data={data} withholding={withholding} withholdingRows={withholdingRows} company={company ? { ...company, currency: company.baseCurrency } : null} profitBeforeTax={profitBeforeTax} from={from} to={to} loading={loading || !initialized} error={error} onFromChange={setFrom} onToChange={setTo} onApply={() => void load({ from: from || undefined, to: to || undefined })} onRetry={() => void load({ from: from || undefined, to: to || undefined })} onBack={() => router.back()} onDashboard={() => router.push("/dashboard")} onConfigure={() => router.push("/configuration")} />;
+  const filterBar = <AdvancedFilterBar config={{ search: { enabled: false }, dateRange: { enabled: true, defaultRange: "this_year", allowCustom: true, allowComparison: false, rangeLabels: { this_year: "Current Fiscal Year" } }, filters: [], columns: [], theme: { accentColor: "orange", density: "comfortable", variant: "flat" } }} onChange={handleFilterChange} actions={<Button onClick={() => void load({ from: from || undefined, to: to || undefined })} disabled={loading || !initialized}>{loading ? "Loading…" : "Apply filters"}</Button>} className="w-full border-none bg-transparent p-0 shadow-none" />;
+  return <TaxSummaryReport data={data} withholding={withholding} withholdingRows={withholdingRows} company={company ? { ...company, currency: company.baseCurrency } : null} profitBeforeTax={profitBeforeTax} loading={loading || !initialized} error={error} filterBar={filterBar} onRetry={() => void load({ from: from || undefined, to: to || undefined })} onBack={() => router.push("/reports")} onDashboard={() => router.push("/dashboard")} onConfigure={() => router.push("/configuration")} />;
 }
