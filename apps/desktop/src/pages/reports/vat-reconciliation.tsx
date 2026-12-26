@@ -1,10 +1,12 @@
 import React from "react";
 import { useNavigate } from "react-router-dom";
-import { VatReconciliationReport, type VatReconciliationResponse, type VatReconciliationSource } from "@lekhaly/ui";
+import { VatReconciliationReport, type VatReconciliationColumn, type VatReconciliationResponse, type VatReconciliationSource } from "@lekhaly/ui";
 import AdvancedFilterBar, { type FilterValueState } from "@/components/app/advanced-filter-bar";
 import { getVatReconciliation } from "@/lib/api/reports";
 import { getCurrencySettings, subscribeUi } from "@/lib/store/ui";
 import { useSettings } from "@/lib/store/settings";
+import { useDateFormat } from "@/lib/date-format";
+import { getDateDisplay } from "@/lib/dates/display";
 
 const pad2 = (value: number) => String(value).padStart(2, "0");
 const inputDate = (value: Date | null | undefined) => value ? `${value.getFullYear()}-${pad2(value.getMonth() + 1)}-${pad2(value.getDate())}` : "";
@@ -17,11 +19,13 @@ export default function VatReconciliationPage() {
   const [error, setError] = React.useState<string | null>(null);
   const [searchQuery, setSearchQuery] = React.useState("");
   const [sourceFilter, setSourceFilter] = React.useState<"all" | VatReconciliationSource>("all");
+  const [visibleColumns, setVisibleColumns] = React.useState<VatReconciliationColumn[]>(["date", "voucher", "party", "account", "source", "role", "debit", "credit"]);
   const [from, setFrom] = React.useState("");
   const [to, setTo] = React.useState("");
   const [currencySettings, setCurrencySettings] = React.useState(() => getCurrencySettings());
   const [exportBusy, setExportBusy] = React.useState(false);
   const regionalSettings = useSettings();
+  const { dateFormat } = useDateFormat();
   React.useEffect(() => subscribeUi((settings) => setCurrencySettings({ currencyCode: settings.currencyCode, currencySymbol: settings.currencySymbol, numberFormat: settings.numberFormat })), []);
 
   const load = React.useCallback(async (period: { from?: string; to?: string }) => {
@@ -33,6 +37,7 @@ export default function VatReconciliationPage() {
 
   const handleFilterChange = (state: FilterValueState) => {
     setSearchQuery(state.search ?? "");
+    setVisibleColumns((state.visibleColumns as VatReconciliationColumn[] | undefined)?.length ? state.visibleColumns as VatReconciliationColumn[] : ["date", "voucher", "party", "account", "source", "role", "debit", "credit"]);
     const selected = state.filters.source;
     setSourceFilter((Array.isArray(selected) ? selected[0] : selected) || "all");
     const nextFrom = inputDate(state.dateRange?.from);
@@ -67,8 +72,13 @@ export default function VatReconciliationPage() {
       { value: "all", label: "All Sources" }, { value: "sales", label: "Sales VAT" }, { value: "purchase", label: "Purchase VAT" },
       { value: "expense", label: "Expense VAT" }, { value: "fixed_asset", label: "Fixed Asset VAT" }, { value: "other", label: "Other VAT" },
     ] }],
-    columns: [], theme: { accentColor: "orange", density: "comfortable", variant: "flat" },
+    columns: [
+      { key: "date", label: "Date", defaultVisible: true }, { key: "voucher", label: "Voucher Number", defaultVisible: true },
+      { key: "party", label: "Party", defaultVisible: true }, { key: "account", label: "Account", defaultVisible: true },
+      { key: "source", label: "Source", defaultVisible: true }, { key: "role", label: "Role", defaultVisible: true },
+      { key: "debit", label: "Debit", defaultVisible: true }, { key: "credit", label: "Credit", defaultVisible: true },
+    ], theme: { accentColor: "orange", density: "comfortable", variant: "flat" },
   }} onChange={handleFilterChange} className="w-full border-none bg-transparent p-0 shadow-none" />;
 
-  return <VatReconciliationReport data={data} loading={loading || !initialized} error={error} filterBar={filterBar} searchQuery={searchQuery} sourceFilter={sourceFilter} currencySymbol={currencySettings.currencySymbol} amountDisplay={regionalSettings.ledgerBalanceStyle} showCurrencySymbol={regionalSettings.ledgerShowCurrencySymbol} numberFormat={currencySettings.numberFormat} exportBusy={exportBusy} onExport={exportRows} onRetry={() => void load({ from: from || undefined, to: to || undefined })} onBack={() => navigate("/reports")} onDashboard={() => navigate("/dashboard")} />;
+  return <VatReconciliationReport data={data} loading={loading || !initialized} error={error} filterBar={filterBar} searchQuery={searchQuery} sourceFilter={sourceFilter} visibleColumns={visibleColumns} currencySymbol={currencySettings.currencySymbol} amountDisplay={regionalSettings.ledgerBalanceStyle} showCurrencySymbol={regionalSettings.ledgerShowCurrencySymbol} numberFormat={currencySettings.numberFormat} formatDate={(date) => getDateDisplay({ ad: date, format: dateFormat }).primary} exportBusy={exportBusy} onExport={exportRows} onVoucherClick={(id) => navigate(`/vouchers/view/${encodeURIComponent(id)}`)} onRetry={() => void load({ from: from || undefined, to: to || undefined })} onBack={() => navigate("/reports")} onDashboard={() => navigate("/dashboard")} />;
 }
