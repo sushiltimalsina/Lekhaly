@@ -8,20 +8,34 @@ import type {
   ProfitLossReportResponse,
   TrialBalanceReportResponse
 } from "@lekhaly/ui";
+import type { FixedAssetActivityInput, FixedAssetDetailsInput } from "@lekhaly/ui";
 
 export type FixedAssetRegisterRow = {
   id: string; name: string; purchaseDate: string; purchaseDateBs?: string | null; voucherId: string; voucherNumber?: string | null;
+  assetRecordId?: string | null; assetCode?: string | null; assetTag?: string | null; vin?: string | null; assetClass?: string | null;
+  availableForUseAt?: string | null; usefulLifeMonths?: number | null; depreciationMethod?: string; residualValue?: number; impairment?: number; scheduledDepreciation?: number; currentYearDepreciation?: number; custodian?: string | null;
+  depreciationSchedule?: Array<{ period: string; charge: number; accumulated: number; closingNetBookValue: number }>;
+  activities?: Array<{ id: string; activityType: string; effectiveDate: string; amount: number; fromLocation?: string | null; toLocation?: string | null; custodian?: string | null; note?: string | null; voucherId?: string | null }>;
   partyName?: string | null; category: string; accountId: string; accountCode: string; accountName: string; location?: string | null;
   status: "active" | "disposed"; disposalDate?: string | null; quantity: number; serialNumbers: string[];
   cost: number; accumulatedDepreciation: number; netBookValue: number; depreciationAllocation: "matched" | "unallocated";
 };
 export type FixedAssetRegisterData = {
   asOf: string; rows: FixedAssetRegisterRow[];
-  totals: { grossCost: number; accumulatedDepreciation: number; netBookValue: number; unallocatedDepreciation: number };
-  categories: string[]; locations: string[];
+  totals: { grossCost: number; accumulatedDepreciation: number; netBookValue: number; impairment?: number; unregisteredCount?: number; unallocatedDepreciation: number };
+  categories: string[]; locations: string[]; accounts: Array<{ id: string; code: string; name: string }>;
 };
-export async function getFixedAssetRegister(query?: { asOf?: string; q?: string; category?: string; location?: string; status?: "all" | "active" | "disposed" }) {
+export async function getFixedAssetRegister(query?: { asOf?: string; q?: string; category?: string; accountId?: string; location?: string; status?: "all" | "active" | "disposed" }) {
   return apiRequest<FixedAssetRegisterData>({ method: "GET", path: "/reports/fixed-asset-register", query });
+}
+export async function createFixedAsset(body: FixedAssetDetailsInput & { sourceLineId: string }) {
+  return apiRequest<{ id: string }>({ method: "POST", path: "/reports/fixed-asset-register/assets", body });
+}
+export async function updateFixedAsset(id: string, body: FixedAssetDetailsInput) {
+  return apiRequest<{ id: string }>({ method: "POST", path: `/reports/fixed-asset-register/assets/${encodeURIComponent(id)}/update`, body });
+}
+export async function createFixedAssetActivity(id: string, body: FixedAssetActivityInput) {
+  return apiRequest<{ id: string }>({ method: "POST", path: `/reports/fixed-asset-register/assets/${encodeURIComponent(id)}/activities`, body });
 }
 
 export type TrialBalanceReportParams = {

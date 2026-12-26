@@ -3,12 +3,14 @@
 import * as React from "react";
 import { useRouter } from "next/navigation";
 import AdvancedFilterBar, { type FilterValueState } from "@/components/app/advanced-filter-bar";
-import { getFixedAssetRegister, type FixedAssetRegisterData } from "@/lib/api/reports";
+import { getFixedAssetRegister, createFixedAsset, updateFixedAsset, createFixedAssetActivity, type FixedAssetRegisterData } from "@/lib/api/reports";
 import { getCurrencySettings, subscribeUi } from "@/lib/store/ui";
 import { useSettings } from "@/lib/store/settings";
 import { useDateFormat } from "@/lib/date-format";
 import { getDateDisplay } from "@/lib/dates/display";
 import { FixedAssetRegisterReport } from "@lekhaly/ui";
+import DualDateInput from "@/components/app/dual-date-input";
+import { adToBs } from "@/lib/dates/convert";
 
 const dateParam = (date: Date | null | undefined) => date ? `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}` : undefined;
 const filterValue = (value: unknown) => Array.isArray(value) ? String(value[0] ?? "") : String(value ?? "");
@@ -20,6 +22,7 @@ export default function FixedAssetRegisterPage() {
   const [search, setSearch] = React.useState("");
   const [category, setCategory] = React.useState("");
   const [location, setLocation] = React.useState("");
+  const [accountId, setAccountId] = React.useState("");
   const [status, setStatus] = React.useState<"all" | "active" | "disposed">("all");
   const [loading, setLoading] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
@@ -32,12 +35,12 @@ export default function FixedAssetRegisterPage() {
   React.useEffect(() => {
     let active = true;
     setLoading(true); setError(null);
-    void getFixedAssetRegister({ asOf, q: search || undefined, category: category || undefined, location: location || undefined, status })
+    void getFixedAssetRegister({ asOf, q: search || undefined, category: category || undefined, accountId: accountId || undefined, location: location || undefined, status })
       .then((data) => { if (active) setReport(data); })
       .catch((cause: any) => { if (active) { setError(cause?.message ?? "Could not load the fixed asset register."); setReport(null); } })
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
-  }, [asOf, category, location, search, status, refreshKey]);
+  }, [asOf, accountId, category, location, search, status, refreshKey]);
 
   const handleFilters = (state: FilterValueState) => {
     setSearch(state.search ?? "");
@@ -46,6 +49,7 @@ export default function FixedAssetRegisterPage() {
     const nextStatus = filterValue(state.filters.status);
     setStatus(nextStatus === "active" || nextStatus === "disposed" ? nextStatus : "all");
     setCategory(filterValue(state.filters.category));
+    setAccountId(filterValue(state.filters.accountId));
     setLocation(filterValue(state.filters.location));
   };
   const filterBar = <AdvancedFilterBar config={{
@@ -53,11 +57,13 @@ export default function FixedAssetRegisterPage() {
     dateRange: { enabled: true, defaultRange: "today", allowCustom: true, allowComparison: false, label: "As of" },
     filters: [
       { key: "status", label: "Asset Status", type: "select", priority: "primary", options: [{ value: "", label: "All Assets" }, { value: "active", label: "Active" }, { value: "disposed", label: "Disposed" }] },
-      { key: "category", label: "Asset Ledger Group", type: "select", searchable: true, options: [{ value: "", label: "All Asset Ledger Groups" }, ...(report?.categories ?? []).map((value) => ({ value, label: value }))] },
+      { key: "category", label: "Asset Class", type: "select", searchable: true, options: [{ value: "", label: "All Asset Classes" }, ...(report?.categories ?? []).map((value) => ({ value, label: value }))] },
+      { key: "accountId", label: "Account", type: "select", searchable: true, options: [{ value: "", label: "All Asset Accounts" }, ...(report?.accounts ?? []).map((account) => ({ value: account.id, label: `${account.code} · ${account.name}` }))] },
       { key: "location", label: "Location", type: "select", searchable: true, options: [{ value: "", label: "All Locations" }, ...(report?.locations ?? []).map((value) => ({ value, label: value }))] },
     ], columns: [], theme: { accentColor: "blue", density: "comfortable", variant: "flat" }
   }} columnsInFilterPanel filterPanelLabel="Filter Settings" onChange={handleFilters} className="w-full border-none bg-transparent p-0 shadow-none" />;
   const formatDate = (value: string) => getDateDisplay({ ad: value, format: dateFormat }).primary;
+  const AssetDateInput = ({ value, onChange }: { value: string; onChange: (value: string) => void }) => <DualDateInput value={{ ad: value, bs: value ? adToBs(value) : "" }} onChange={(next) => onChange(next.ad)} accentColor="bg-blue-600" />;
   const exportRows = async (format: "csv" | "xlsx" | "pdf", rows: string[][]) => {
     setExportBusy(true); setError(null);
     try {
@@ -70,5 +76,6 @@ export default function FixedAssetRegisterPage() {
     } catch (cause: any) { setError(cause?.message ?? "Could not export the fixed asset register."); }
     finally { setExportBusy(false); }
   };
-  return <FixedAssetRegisterReport data={report} filterBar={filterBar} loading={loading} error={error} currencySymbol={currency.currencySymbol} numberFormat={currency.numberFormat} showCurrencySymbol={regional.ledgerShowCurrencySymbol} formatDate={formatDate} onPrint={() => window.print()} onExport={exportRows} exportBusy={exportBusy} onVoucherClick={(id) => router.push(`/vouchers/${encodeURIComponent(id)}`)} onLedgerClick={(id) => router.push(`/reports/ledger?accountId=${encodeURIComponent(id)}`)} onRetry={() => setRefreshKey((current) => current + 1)} onBack={() => router.back()} onDashboard={() => router.push("/dashboard")} />;
+  const mutate = async (request: Promise<unknown>) => { await request; setRefreshKey((current) => current + 1); };
+  return <FixedAssetRegisterReport data={report} filterBar={filterBar} loading={loading} error={error} currencySymbol={currency.currencySymbol} numberFormat={currency.numberFormat} showCurrencySymbol={regional.ledgerShowCurrencySymbol} formatDate={formatDate} DateInput={AssetDateInput} onRegisterAsset={(sourceLineId, details) => mutate(createFixedAsset({ ...details, sourceLineId }))} onUpdateAsset={(assetId, details) => mutate(updateFixedAsset(assetId, details))} onAssetActivity={(assetId, activity) => mutate(createFixedAssetActivity(assetId, activity))} onPrint={() => window.print()} onExport={exportRows} exportBusy={exportBusy} onVoucherClick={(id) => router.push(`/vouchers/${encodeURIComponent(id)}`)} onLedgerClick={(id) => router.push(`/reports/ledger?accountId=${encodeURIComponent(id)}`)} onRetry={() => setRefreshKey((current) => current + 1)} onBack={() => router.back()} onDashboard={() => router.push("/dashboard")} />;
 }

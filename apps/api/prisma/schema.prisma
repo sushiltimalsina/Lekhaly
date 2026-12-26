@@ -306,6 +306,8 @@ model Company {
   vouchers                   Voucher[]
   settlementAllocations      VoucherSettlementAllocation[]
   voucherLines               VoucherLine[]
+  fixedAssets                FixedAsset[]
+  fixedAssetActivities        FixedAssetActivity[]
   voucherAttachments         VoucherAttachment[]
   devices                    Device[]
   auditLogs                  AuditLog[]
@@ -1109,6 +1111,7 @@ model Voucher {
   updatedAt DateTime @updatedAt
 
   lines                       VoucherLine[]
+  fixedAssetActivities        FixedAssetActivity[]
   settlementAllocationsFrom   VoucherSettlementAllocation[] @relation("SettlementAllocationSource")
   settlementAllocationsTo     VoucherSettlementAllocation[] @relation("SettlementAllocationTarget")
   openingBalanceDetails       PartyOpeningBalanceDetail[]
@@ -1793,11 +1796,61 @@ model VoucherLine {
   bankStatementLines    BankStatementLine[]
   reconciliationMatches ReconciliationMatch[]
   landedCostAllocations LandedCostAllocation[] @relation("LandedCostTargets")
+  fixedAsset            FixedAsset?
 
   @@index([originalLineId])
   @@index([companyId, accountId, createdAt])
   @@index([companyId, partyId, createdAt])
   @@index([warehouseId, binId])
+}
+
+model FixedAsset {
+  id                 String   @id @default(uuid())
+  companyId          String
+  company            Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  sourceLineId       String   @unique
+  sourceLine         VoucherLine @relation(fields: [sourceLineId], references: [id], onDelete: Restrict)
+  assetCode          String
+  assetName          String?
+  assetTag           String?
+  vin                String?
+  assetClass         String?
+  availableForUseAt  DateTime?
+  usefulLifeMonths   Int?
+  depreciationMethod String   @default("straight_line")
+  residualValue      Decimal  @default(0) @db.Decimal(14, 2)
+  location           String?
+  custodian          String?
+  status             String   @default("active")
+  disposedAt         DateTime?
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+  activities         FixedAssetActivity[]
+
+  @@unique([companyId, assetCode])
+  @@index([companyId, status])
+  @@index([companyId, location])
+}
+
+model FixedAssetActivity {
+  id            String   @id @default(uuid())
+  companyId     String
+  company       Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  assetId       String
+  asset         FixedAsset @relation(fields: [assetId], references: [id], onDelete: Cascade)
+  activityType  String
+  effectiveDate DateTime
+  amount        Decimal  @default(0) @db.Decimal(14, 2)
+  fromLocation  String?
+  toLocation    String?
+  custodian     String?
+  note          String?  @db.Text
+  voucherId     String?
+  voucher       Voucher? @relation(fields: [voucherId], references: [id], onDelete: SetNull)
+  createdAt     DateTime @default(now())
+
+  @@index([companyId, assetId, effectiveDate])
+  @@index([companyId, activityType, effectiveDate])
 }
 
 model VoucherAttachment {

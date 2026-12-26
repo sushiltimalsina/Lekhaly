@@ -1,5 +1,6 @@
 import { BadRequestException, Injectable, NotFoundException, UnprocessableEntityException } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
+import { randomUUID } from "node:crypto";
 import type { VoucherType } from "@prisma/client";
 import { PrismaService } from "../../common/prisma/prisma.service";
 import type {
@@ -7,6 +8,7 @@ import type {
   VoucherRegister, VoucherRegisterExportQuery, VoucherRegisterQuery, OrderRegister, OrderRegisterExportQuery, OrderRegisterQuery,
   FixedAssetRegisterQuery
 } from "./dto/operations-report.schemas";
+import type { FixedAssetCreate, FixedAssetUpdate, FixedAssetActivityInput } from "./dto/operations-report.schemas";
 import { assertReportExportRowLimit, encodeLargeReport, reportExportRowLimit, type ReportExportFormat } from "./report-table-export";
 import { forecastWindow, trailingMean } from "./reporting-forecast";
 import {
@@ -14,6 +16,7 @@ import {
 } from "./reporting-period";
 import type { ReportingPeriod } from "./reporting-period";
 import { voucherLineReportSearch, voucherReportSearch } from "./voucher-report-search";
+import { companyDateExclusiveCutoff } from "../../common/date/company-date-boundary";
 
 const zero = new Prisma.Decimal(0);
 const amounts = { debit: true, credit: true } as const;
@@ -137,7 +140,10 @@ export class OperationsReportsService {
   constructor(private readonly prisma: PrismaService) {}
 
   async fixedAssetRegister(companyId: string, query: FixedAssetRegisterQuery) {
-    const asOf = query.asOf ? new Date(`${query.asOf}T23:59:59.999Z`) : new Date();
+    const company = await this.prisma.company.findUnique({ where: { id: companyId }, select: { timezone: true, fiscalYearStartMonth: true } });
+    if (!company) throw new NotFoundException("Company not found");
+    const asOfLabel = query.asOf ?? accountingDateLabel(new Date(), company.timezone);
+    const asOf = new Date(companyDateExclusiveCutoff(new Date(`${asOfLabel}T00:00:00.000Z`), company.timezone).getTime() - 1);
     const chart = await this.prisma.chartOfAccount.findMany({ where: { companyId }, select: { id: true, code: true, name: true, type: true, parentId: true, isGroup: true, isPostable: true, controlPurpose: true } });
     const chartById = new Map(chart.map((account) => [account.id, account]));
     const fixedAssetGroups = chart.filter((account) => account.type === "asset" && account.isGroup &&
@@ -169,7 +175,7 @@ export class OperationsReportsService {
       return [account.id, category.name] as const;
     }));
     if (!assetAccountIds.length) {
-      return { asOf, rows: [], totals: { grossCost: 0, accumulatedDepreciation: 0, netBookValue: 0, unallocatedDepreciation: 0 }, categories: [], locations: [] };
+      return { asOf: asOfLabel, rows: [], totals: { grossCost: 0, accumulatedDepreciation: 0, netBookValue: 0, impairment: 0, unregisteredCount: 0, unallocatedDepreciation: 0 }, categories: [], locations: [], accounts: [] };
     }
     const postedThrough = { companyId, status: "posted" as const, voucherDate: { lte: asOf } };
     const assetLines = await this.prisma.voucherLine.findMany({
@@ -188,13 +194,15 @@ export class OperationsReportsService {
         select: { id: true, description: true, debit: true, credit: true, serialNumbers: true, account: { select: { name: true } }, voucher: { select: { voucherDate: true } } }
       }) : [];
     const toAmount = (value: Prisma.Decimal | null | undefined) => Number(value ?? 0);
-    const accumulatedDepreciation = depreciationLines.reduce((sum, line) => sum + toAmount(line.credit) - toAmount(line.debit), 0);
     const normalize = (value: string) => value.toLocaleLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
     const matchedDepreciationLineIds = new Set<string>();
     // A sales invoice can dispose of an asset, but it must never be treated as an acquisition.
     // In particular, do not let a receivable/control posting create an asset register row.
     const acquisitionVoucherTypes = new Set(["purchase", "payment", "journal", "opening"]);
+    const assetRecords = await this.prisma.fixedAsset.findMany({ where: { companyId }, include: { activities: { where: { effectiveDate: { lte: asOf } }, orderBy: { effectiveDate: "asc" } } } });
+    const recordBySourceLine = new Map(assetRecords.map((record) => [record.sourceLineId, record]));
     const acquisitions = assetLines.filter((line) => toAmount(line.debit) > 0 && acquisitionVoucherTypes.has(line.voucher.voucherType)).map((line) => {
+      const record = recordBySourceLine.get(line.id);
       const assetName = line.item?.name ?? line.description?.trim() ?? "Asset details not recorded";
       const identity = line.item?.id ?? normalize(line.description ?? assetName);
       const disposalLines = assetLines.filter((candidate) => toAmount(candidate.credit) > 0 && candidate.accountId === line.accountId &&
@@ -208,33 +216,141 @@ export class OperationsReportsService {
       });
       depreciationMatches.forEach((candidate) => matchedDepreciationLineIds.add(candidate.id));
       const lineDepreciation = depreciationMatches.reduce((sum, candidate) => sum + toAmount(candidate.credit) - toAmount(candidate.debit), 0);
+      const fiscalStartYear = Number(asOfLabel.slice(0, 4)) - (Number(asOfLabel.slice(5, 7)) < company.fiscalYearStartMonth ? 1 : 0);
+      const fiscalStart = new Date(Date.UTC(fiscalStartYear, company.fiscalYearStartMonth - 1, 1));
+      const currentYearDepreciation = depreciationMatches.filter((candidate) => candidate.voucher.voucherDate >= fiscalStart && candidate.voucher.voucherDate <= asOf)
+        .reduce((sum, candidate) => sum + toAmount(candidate.credit) - toAmount(candidate.debit), 0);
       const cost = Math.max(0, toAmount(line.debit) - disposedAmount);
+      const activityDisposal = record?.activities.find((activity) => activity.activityType === "disposal");
+      const activityImpairment = record?.activities.filter((activity) => activity.activityType === "impairment").reduce((sum, activity) => sum + toAmount(activity.amount), 0) ?? 0;
+      const latestTransfer = [...(record?.activities ?? [])].reverse().find((activity) => activity.activityType === "transfer");
+      const availableForUseAt = record?.availableForUseAt ?? line.voucher.voucherDate;
+      const lifeMonths = record?.usefulLifeMonths ?? null;
+      const elapsedMonths = Math.max(0, (asOf.getUTCFullYear() - availableForUseAt.getUTCFullYear()) * 12 + asOf.getUTCMonth() - availableForUseAt.getUTCMonth() + 1);
+      const scheduledDepreciation = lifeMonths ? Math.min(Math.max(0, cost - toAmount(record?.residualValue)), Math.max(0, cost - toAmount(record?.residualValue)) * Math.min(elapsedMonths, lifeMonths) / lifeMonths) : 0;
+      let scheduleAccumulated = 0;
+      const depreciableBase = Math.max(0, cost - toAmount(record?.residualValue));
+      const depreciationSchedule = lifeMonths ? Array.from({ length: lifeMonths }, (_, index) => {
+        const periodDate = new Date(availableForUseAt);
+        periodDate.setUTCMonth(periodDate.getUTCMonth() + index);
+        const remaining = Math.max(0, depreciableBase - scheduleAccumulated);
+        const charge = record?.depreciationMethod === "declining_balance"
+          ? Math.min(remaining, Math.max(0, cost - scheduleAccumulated) * 2 / lifeMonths)
+          : depreciableBase / lifeMonths;
+        scheduleAccumulated = Math.min(depreciableBase, scheduleAccumulated + charge);
+        return { period: periodDate, charge: Math.min(remaining, charge), accumulated: scheduleAccumulated, closingNetBookValue: Math.max(toAmount(record?.residualValue), cost - scheduleAccumulated) };
+      }) : [];
+      const totalDepreciation = lineDepreciation;
       return {
-        id: line.id, name: assetName, purchaseDate: line.voucher.voucherDate, purchaseDateBs: line.voucher.voucherDateBs,
+        id: line.id, name: record?.assetName ?? assetName, purchaseDate: line.voucher.voucherDate, purchaseDateBs: line.voucher.voucherDateBs,
+        assetRecordId: record?.id ?? null, assetCode: record?.assetCode ?? null, assetTag: record?.assetTag ?? null, vin: record?.vin ?? null,
+        assetClass: record?.assetClass ?? assetCategoryByAccountId.get(line.account.id) ?? line.account.name,
+        availableForUseAt, usefulLifeMonths: lifeMonths, depreciationMethod: record?.depreciationMethod ?? "straight_line",
+        residualValue: toAmount(record?.residualValue), impairment: activityImpairment, scheduledDepreciation, depreciationSchedule,
+        activities: record?.activities.map((activity) => ({ id: activity.id, activityType: activity.activityType, effectiveDate: activity.effectiveDate, amount: toAmount(activity.amount), fromLocation: activity.fromLocation, toLocation: activity.toLocation, custodian: activity.custodian, note: activity.note, voucherId: activity.voucherId })) ?? [],
         voucherId: line.voucher.id, voucherNumber: line.voucher.voucherNumber, partyName: line.voucher.party?.name ?? null,
         category: assetCategoryByAccountId.get(line.account.id) ?? line.account.name, accountId: line.account.id, accountCode: line.account.code, accountName: line.account.name,
-        location: line.warehouse?.name ?? null, status: disposedAmount >= toAmount(line.debit) ? "disposed" as const : "active" as const,
-        disposalDate: disposalLines.sort((a, b) => b.voucher.voucherDate.getTime() - a.voucher.voucherDate.getTime())[0]?.voucher.voucherDate ?? null,
+        location: latestTransfer?.toLocation ?? record?.location ?? line.warehouse?.name ?? null, custodian: latestTransfer?.custodian ?? record?.custodian ?? null,
+        status: (activityDisposal || disposedAmount >= toAmount(line.debit) ? "disposed" : "active") as "disposed" | "active",
+        disposalDate: activityDisposal?.effectiveDate ?? disposalLines.sort((a, b) => b.voucher.voucherDate.getTime() - a.voucher.voucherDate.getTime())[0]?.voucher.voucherDate ?? null,
         quantity: toAmount(line.qty) || 1, serialNumbers: line.serialNumbers, cost, accumulatedDepreciation: lineDepreciation,
-        netBookValue: Math.max(0, cost - lineDepreciation), depreciationAllocation: depreciationMatches.length ? "matched" as const : "unallocated" as const
+        currentYearDepreciation,
+        netBookValue: Math.max(0, cost - totalDepreciation - activityImpairment), depreciationAllocation: depreciationMatches.length ? "matched" as const : "unallocated" as const
       };
     });
     const search = query.q?.toLocaleLowerCase();
-    const grossCost = acquisitions.reduce((sum, row) => sum + row.cost, 0);
     const rows = acquisitions.filter((row) => {
       if (query.status && query.status !== "all" && row.status !== query.status) return false;
-      if (query.category && row.category !== query.category) return false;
+      if (query.category && row.assetClass !== query.category) return false;
+      if (query.accountId && row.accountId !== query.accountId) return false;
       if (query.location && (row.location ?? "Not recorded") !== query.location) return false;
-      return !search || [row.name, row.category, row.location ?? "", row.accountCode, row.accountName, row.voucherNumber ?? "", row.partyName ?? "", ...row.serialNumbers]
+      return !search || [row.name, row.assetCode ?? "", row.assetTag ?? "", row.vin ?? "", row.assetClass, row.location ?? "", row.accountCode, row.accountName, row.voucherNumber ?? "", row.partyName ?? "", ...row.serialNumbers]
         .some((value) => value.toLocaleLowerCase().includes(search));
     });
+    const grossCost = rows.reduce((sum, row) => sum + row.cost, 0);
+    const registerDepreciation = rows.reduce((sum, row) => sum + row.accumulatedDepreciation, 0);
+    const registerImpairment = rows.reduce((sum, row) => sum + row.impairment, 0);
     return {
-      asOf, rows,
-      totals: { grossCost, accumulatedDepreciation, netBookValue: grossCost - accumulatedDepreciation,
+      asOf: asOfLabel, rows,
+      totals: { grossCost, accumulatedDepreciation: registerDepreciation, netBookValue: rows.reduce((sum, row) => sum + row.netBookValue, 0), impairment: registerImpairment,
+        unregisteredCount: rows.filter((row) => !row.assetRecordId).length,
         unallocatedDepreciation: depreciationLines.filter((line) => !matchedDepreciationLineIds.has(line.id)).reduce((sum, line) => sum + toAmount(line.credit) - toAmount(line.debit), 0) },
-      categories: [...new Set(acquisitions.map((row) => row.category))].sort((a, b) => a.localeCompare(b)),
-      locations: [...new Set(acquisitions.map((row) => row.location ?? "Not recorded"))].sort((a, b) => a.localeCompare(b))
+      categories: [...new Set(acquisitions.map((row) => row.assetClass))].sort((a, b) => a.localeCompare(b)),
+      locations: [...new Set(acquisitions.map((row) => row.location ?? "Not recorded"))].sort((a, b) => a.localeCompare(b)),
+      accounts: [...new Map(assetAccounts.map((account) => [account.id, { id: account.id, code: account.code, name: account.name }])).values()].sort((a, b) => a.code.localeCompare(b.code))
     };
+  }
+
+  async createFixedAsset(companyId: string, input: FixedAssetCreate) {
+    const line = await this.prisma.voucherLine.findFirst({
+      where: { id: input.sourceLineId, companyId, debit: { gt: zero }, voucher: { companyId, status: "posted", voucherType: { in: ["purchase", "payment", "journal", "opening"] } } },
+      include: { account: { select: { id: true, type: true, isGroup: true, isPostable: true, parentId: true } }, voucher: { select: { voucherDate: true } } }
+    });
+    if (!line || line.account.type !== "asset" || line.account.isGroup || !line.account.isPostable) throw new UnprocessableEntityException("Choose a posted debit acquisition line from an asset ledger.");
+    const chart = await this.prisma.chartOfAccount.findMany({ where: { companyId }, select: { id: true, name: true, code: true, type: true, isGroup: true, parentId: true } });
+    const byId = new Map(chart.map((account) => [account.id, account]));
+    let parentId = line.account.parentId;
+    let valid = false;
+    while (parentId) {
+      const parent = byId.get(parentId);
+      if (!parent) break;
+      if (parent.type === "asset" && parent.isGroup && (parent.name.trim().toLowerCase() === "fixed assets" || parent.code === "1200")) { valid = true; break; }
+      parentId = parent.parentId;
+    }
+    if (!valid) throw new UnprocessableEntityException("The acquisition ledger must be under Assets → Fixed Assets.");
+    const id = randomUUID();
+    return this.prisma.fixedAsset.create({ data: {
+      companyId, sourceLineId: line.id, assetCode: input.assetCode ?? `FA-${id.slice(0, 8).toUpperCase()}`, assetName: input.assetName, assetTag: input.assetTag,
+      vin: input.vin, assetClass: input.assetClass, availableForUseAt: input.availableForUseAt ? new Date(`${input.availableForUseAt}T00:00:00.000Z`) : line.voucher.voucherDate,
+      usefulLifeMonths: input.usefulLifeMonths, depreciationMethod: input.depreciationMethod, residualValue: input.residualValue,
+      location: input.location, custodian: input.custodian
+    } });
+  }
+
+  async updateFixedAsset(companyId: string, id: string, input: FixedAssetUpdate) {
+    const asset = await this.prisma.fixedAsset.findFirst({ where: { id, companyId } });
+    if (!asset) throw new NotFoundException("Fixed asset not found");
+    const data: Prisma.FixedAssetUpdateInput = {};
+    if (input.assetTag !== undefined) data.assetTag = input.assetTag;
+    if (input.assetName !== undefined) data.assetName = input.assetName;
+    if (input.vin !== undefined) data.vin = input.vin;
+    if (input.assetClass !== undefined) data.assetClass = input.assetClass;
+    if (input.availableForUseAt !== undefined) data.availableForUseAt = new Date(`${input.availableForUseAt}T00:00:00.000Z`);
+    if (input.usefulLifeMonths !== undefined) data.usefulLifeMonths = input.usefulLifeMonths;
+    if (input.depreciationMethod !== undefined) data.depreciationMethod = input.depreciationMethod;
+    if (input.residualValue !== undefined) data.residualValue = input.residualValue;
+    if (input.location !== undefined) data.location = input.location;
+    if (input.custodian !== undefined) data.custodian = input.custodian;
+    return this.prisma.fixedAsset.update({ where: { id: asset.id }, data });
+  }
+
+  async createFixedAssetActivity(companyId: string, id: string, input: FixedAssetActivityInput) {
+    const asset = await this.prisma.fixedAsset.findFirst({ where: { id, companyId } });
+    if (!asset) throw new NotFoundException("Fixed asset not found");
+    if (asset.status === "disposed") throw new UnprocessableEntityException("A disposed asset cannot receive new activity.");
+    let voucherId = input.voucherId;
+    if (input.voucherNumber) {
+      const voucher = await this.prisma.voucher.findFirst({ where: { companyId, status: "posted", voucherNumber: input.voucherNumber }, select: { id: true } });
+      if (!voucher) throw new UnprocessableEntityException("Related voucher number must identify a posted voucher in this company.");
+      voucherId = voucher.id;
+    }
+    if (voucherId) {
+      const voucher = await this.prisma.voucher.findFirst({ where: { id: voucherId, companyId, status: "posted" }, select: { id: true } });
+      if (!voucher) throw new UnprocessableEntityException("Activity voucher must be posted in this company.");
+    }
+    const effectiveDate = new Date(`${input.effectiveDate}T00:00:00.000Z`);
+    return this.prisma.$transaction(async (db) => {
+      const activity = await db.fixedAssetActivity.create({ data: {
+        companyId, assetId: id, activityType: input.activityType, effectiveDate, amount: input.amount,
+        fromLocation: input.activityType === "transfer" ? asset.location : undefined, toLocation: input.toLocation,
+        custodian: input.custodian, note: input.note, voucherId
+      } });
+      const update: Prisma.FixedAssetUpdateInput = {};
+      if (input.activityType === "transfer") { update.location = input.toLocation; update.custodian = input.custodian; }
+      if (input.activityType === "disposal") { update.status = "disposed"; update.disposedAt = effectiveDate; }
+      if (Object.keys(update).length) await db.fixedAsset.update({ where: { id }, data: update });
+      return activity;
+    });
   }
 
   async expenseForecast(companyId: string, query: ForecastQuery) {

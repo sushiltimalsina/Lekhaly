@@ -1,0 +1,1 @@
+ALTER TABLE "FixedAsset" ADD COLUMN "assetName" TEXT;

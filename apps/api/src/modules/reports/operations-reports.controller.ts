@@ -11,14 +11,14 @@ import {
   ForecastQuerySchema, SalesReportSchema, SalesReportQuerySchema,
   StatementIdSchema, StockExpiryQuerySchema, StockHealthReportSchema, StockHealthQuerySchema, StockReportSchema, StockReportQuerySchema,
   VoucherRegisterExportSchema, VoucherRegisterQuerySchema, OrderRegisterSchema, OrderRegisterQuerySchema, OrderRegisterExportSchema,
-  FixedAssetRegisterQuerySchema
+  FixedAssetRegisterQuerySchema, FixedAssetCreateSchema, FixedAssetUpdateSchema, FixedAssetActivitySchema
 } from "./dto/operations-report.schemas";
 import type {
   AccountSummaryExportQuery, AccountSummaryQuery, AuditReportQuery, ControlReport, LedgerBook, LedgerBookExportQuery, LedgerBookQuery,
   PartyReportQuery, PurchaseReport, ReportPageQuery, ReportingPeriodQuery, ForecastQuery, SalesReport, SalesReportQuery,
   StockExpiryQuery, StockHealthReport, StockHealthQuery, StockReport, StockReportQuery,
   VoucherRegister, VoucherRegisterExportQuery, VoucherRegisterQuery, OperationsReportExportQuery,
-  OrderRegister, OrderRegisterQuery, OrderRegisterExportQuery, FixedAssetRegisterQuery
+  OrderRegister, OrderRegisterQuery, OrderRegisterExportQuery, FixedAssetRegisterQuery, FixedAssetCreate, FixedAssetUpdate, FixedAssetActivityInput
 } from "./dto/operations-report.schemas";
 import { OperationsReportsService } from "./operations-reports.service";
 import { SalesReportsService } from "./sales-reports.service";
@@ -90,6 +90,24 @@ export class OperationsReportsController {
     @Query(new ZodValidationPipe(FixedAssetRegisterQuerySchema)) query: FixedAssetRegisterQuery
   ) {
     return this.operations.fixedAssetRegister(user.companyId, query);
+  }
+
+  @Post("fixed-asset-register/assets")
+  @RequirePerm("voucher.draft.create")
+  createFixedAsset(@CurrentUser() user: AuthUser, @Body(new ZodValidationPipe(FixedAssetCreateSchema)) body: FixedAssetCreate) {
+    return this.operations.createFixedAsset(user.companyId, body);
+  }
+
+  @Post("fixed-asset-register/assets/:id/update")
+  @RequirePerm("voucher.draft.edit")
+  updateFixedAsset(@CurrentUser() user: AuthUser, @Param("id") id: string, @Body(new ZodValidationPipe(FixedAssetUpdateSchema)) body: FixedAssetUpdate) {
+    return this.operations.updateFixedAsset(user.companyId, id, body);
+  }
+
+  @Post("fixed-asset-register/assets/:id/activities")
+  @RequirePerm("voucher.draft.create")
+  createFixedAssetActivity(@CurrentUser() user: AuthUser, @Param("id") id: string, @Body(new ZodValidationPipe(FixedAssetActivitySchema)) body: FixedAssetActivityInput) {
+    return this.operations.createFixedAssetActivity(user.companyId, id, body);
   }
 
   @Get("inventory-reconciliation")

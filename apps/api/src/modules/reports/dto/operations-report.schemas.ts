@@ -65,9 +65,21 @@ export const FixedAssetRegisterQuerySchema = z.object({
   asOf: z.iso.date().optional(),
   q: z.string().trim().max(200).optional(),
   category: z.string().trim().max(120).optional(),
+  accountId: z.uuid().optional(),
   location: z.string().trim().max(120).optional(),
   status: z.enum(["all", "active", "disposed"]).default("all")
 });
+export const FixedAssetCreateSchema = z.object({
+  sourceLineId: z.uuid(), assetCode: z.string().trim().min(1).max(40).optional(), assetName: z.string().trim().max(200).optional(), assetTag: z.string().trim().max(80).optional(),
+  vin: z.string().trim().max(100).optional(), assetClass: z.string().trim().max(120).optional(), availableForUseAt: z.iso.date().optional(),
+  usefulLifeMonths: z.coerce.number().int().positive().max(1200).optional(), depreciationMethod: z.enum(["straight_line", "declining_balance"]).default("straight_line"),
+  residualValue: z.coerce.number().nonnegative().default(0), location: z.string().trim().max(120).optional(), custodian: z.string().trim().max(120).optional()
+}).strict();
+export const FixedAssetUpdateSchema = FixedAssetCreateSchema.omit({ sourceLineId: true, assetCode: true }).partial().strict();
+export const FixedAssetActivitySchema = z.object({
+  activityType: z.enum(["transfer", "disposal", "impairment", "depreciation"]), effectiveDate: z.iso.date(), amount: z.coerce.number().nonnegative().default(0),
+  toLocation: z.string().trim().max(120).optional(), custodian: z.string().trim().max(120).optional(), note: z.string().trim().max(1000).optional(), voucherId: z.uuid().optional(), voucherNumber: z.string().trim().max(80).optional()
+}).strict();
 
 export type ReportingPeriodQuery = z.infer<typeof ReportingPeriodSchema>;
 export type ReportPageQuery = z.infer<typeof ReportPageSchema>;
@@ -80,6 +92,9 @@ export type VoucherRegisterExportQuery = z.infer<typeof VoucherRegisterExportSch
 export type AccountSummaryQuery = z.infer<typeof AccountSummaryQuerySchema>;
 export type AccountSummaryExportQuery = z.infer<typeof AccountSummaryExportSchema>;
 export type FixedAssetRegisterQuery = z.infer<typeof FixedAssetRegisterQuerySchema>;
+export type FixedAssetCreate = z.infer<typeof FixedAssetCreateSchema>;
+export type FixedAssetUpdate = z.infer<typeof FixedAssetUpdateSchema>;
+export type FixedAssetActivityInput = z.infer<typeof FixedAssetActivitySchema>;
 
 export const SalesReportSchema = z.enum(["register", "returns", "by-customer", "by-product", "by-category", "monthly", "discounts", "profitability"]);
 export const TransactionRegisterSchema = z.enum(["register", "returns"]);
