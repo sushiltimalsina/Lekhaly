@@ -73,6 +73,7 @@ export const FixedAssetCreateSchema = z.object({
   sourceLineId: z.uuid(), assetCode: z.string().trim().min(1).max(40).optional(), assetName: z.string().trim().max(200).optional(), assetTag: z.string().trim().max(80).optional(),
   vin: z.string().trim().max(100).optional(), assetClass: z.string().trim().max(120).optional(), availableForUseAt: z.iso.date().optional(),
   usefulLifeMonths: z.coerce.number().int().positive().max(1200).optional(), depreciationMethod: z.enum(["straight_line", "declining_balance"]).default("straight_line"),
+  taxDepreciationClass: z.enum(["A", "B", "C", "D", "E"]).nullable().optional(), taxAccelerated: z.boolean().default(false),
   residualValue: z.coerce.number().nonnegative().default(0), location: z.string().trim().max(120).optional(), custodian: z.string().trim().max(120).optional()
 }).strict();
 export const FixedAssetUpdateSchema = FixedAssetCreateSchema.omit({ sourceLineId: true, assetCode: true }).partial().strict();

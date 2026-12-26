@@ -12,7 +12,7 @@ import type { FixedAssetActivityInput, FixedAssetDetailsInput } from "@lekhaly/u
 
 export type FixedAssetRegisterRow = {
   id: string; name: string; purchaseDate: string; purchaseDateBs?: string | null; voucherId: string; voucherNumber?: string | null;
-  assetRecordId?: string | null; assetCode?: string | null; assetTag?: string | null; vin?: string | null; assetClass?: string | null;
+  assetRecordId?: string | null; assetCode?: string | null; assetTag?: string | null; vin?: string | null; assetClass?: string | null; taxDepreciationClass?: string | null; taxAccelerated?: boolean;
   availableForUseAt?: string | null; usefulLifeMonths?: number | null; depreciationMethod?: string; residualValue?: number; impairment?: number; scheduledDepreciation?: number; currentYearDepreciation?: number; custodian?: string | null;
   depreciationSchedule?: Array<{ period: string; charge: number; accumulated: number; closingNetBookValue: number }>;
   activities?: Array<{ id: string; activityType: string; effectiveDate: string; amount: number; fromLocation?: string | null; toLocation?: string | null; custodian?: string | null; note?: string | null; voucherId?: string | null }>;
@@ -22,6 +22,7 @@ export type FixedAssetRegisterRow = {
 };
 export type FixedAssetRegisterData = {
   asOf: string; rows: FixedAssetRegisterRow[];
+  taxDepreciation?: { year: string; rows: Array<{ taxClass: string; asset: string; year: number; opening: number; additions: number; disposals: number; base: number; rate: number | null; depreciation: number; closing: number }>; history: Array<{ taxClass: string; asset: string; year: number; opening: number; additions: number; disposals: number; base: number; rate: number | null; depreciation: number; closing: number }>; unmappedCount: number };
   totals: { grossCost: number; accumulatedDepreciation: number; netBookValue: number; impairment?: number; unregisteredCount?: number; unallocatedDepreciation: number };
   categories: string[]; locations: string[]; accounts: Array<{ id: string; code: string; name: string }>;
 };

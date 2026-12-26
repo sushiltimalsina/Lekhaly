@@ -17,9 +17,91 @@ import {
 import type { ReportingPeriod } from "./reporting-period";
 import { voucherLineReportSearch, voucherReportSearch } from "./voucher-report-search";
 import { companyDateExclusiveCutoff } from "../../common/date/company-date-boundary";
+import { adToBsDate, parseBsDate } from "../../common/date/nepali-date";
 
 const zero = new Prisma.Decimal(0);
 const amounts = { debit: true, credit: true } as const;
+
+type TaxScheduleAsset = {
+  id: string; assetCode: string | null; name: string; cost: number; purchaseDate: Date; purchaseDateBs?: string | null;
+  availableForUseAt: Date; usefulLifeMonths: number | null; taxDepreciationClass: string | null; taxAccelerated: boolean;
+  activities: Array<{ activityType: string; effectiveDate: Date; amount: number }>;
+};
+
+function taxYearStart(bsDate: string) {
+  const { year, month } = parseBsDate(bsDate);
+  return month < 4 ? year - 1 : year;
+}
+
+function taxYearLabel(year: number) {
+  return `${year}/${String((year + 1) % 100).padStart(2, "0")}`;
+}
+
+function buildNepalTaxDepreciationSchedule(assets: TaxScheduleAsset[], asOfLabel: string) {
+  const asOfBs = adToBsDate(new Date(`${asOfLabel}T00:00:00.000Z`));
+  const asOfYear = taxYearStart(asOfBs);
+  const mapped = assets.filter((asset) => asset.taxDepreciationClass);
+  const rates: Record<string, number> = { A: 5, B: 25, C: 20, D: 15 };
+  const rows: Array<{ taxClass: string; asset: string; year: number; opening: number; additions: number; disposals: number; base: number; rate: number | null; depreciation: number; closing: number }> = [];
+  const yearsFor = (start: number) => Array.from({ length: Math.max(0, asOfYear - start + 1) }, (_, index) => start + index);
+
+  for (const taxClass of ["A", "B", "C", "D"]) {
+    for (const accelerated of [false, true]) {
+      const group = mapped.filter((asset) => asset.taxDepreciationClass === taxClass && asset.taxAccelerated === accelerated);
+      if (!group.length) continue;
+      const displayClass = accelerated ? `${taxClass} · accelerated` : taxClass;
+      const firstYear = Math.min(...group.map((asset) => taxYearStart(adToBsDate(asset.availableForUseAt > asset.purchaseDate ? asset.availableForUseAt : asset.purchaseDate))));
+      let closing = 0;
+      let deferredAddition = 0;
+      for (const year of yearsFor(firstYear)) {
+        const acquisitions = group.flatMap((asset) => {
+          const inUse = asset.availableForUseAt > asset.purchaseDate ? asset.availableForUseAt : asset.purchaseDate;
+          const bsDate = adToBsDate(inUse);
+          const acquiredYear = taxYearStart(bsDate);
+          if (acquiredYear !== year) return [];
+          const { month } = parseBsDate(bsDate);
+          const weight = month <= 9 ? 1 : month <= 12 ? 2 / 3 : 1 / 3;
+          return [{ weighted: asset.cost * weight, carry: asset.cost * (1 - weight) }];
+        });
+        const weightedAdditions = acquisitions.reduce((sum, entry) => sum + entry.weighted, 0);
+        const carriedAdditions = deferredAddition;
+        deferredAddition = acquisitions.reduce((sum, entry) => sum + entry.carry, 0);
+        const disposals = group.flatMap((asset) => asset.activities)
+          .filter((activity) => activity.activityType === "disposal" && taxYearStart(adToBsDate(activity.effectiveDate)) === year)
+          .reduce((sum, activity) => sum + activity.amount, 0);
+        const opening = closing;
+        const base = Math.max(0, opening + weightedAdditions + carriedAdditions - disposals);
+        const rate = rates[taxClass] * (accelerated ? 4 / 3 : 1);
+        const normalCharge = base * rate / 100;
+        const depreciation = normalCharge < 2000 && base > 0 ? base : normalCharge;
+        closing = Math.max(0, base - depreciation);
+        rows.push({ taxClass: displayClass, asset: `Class ${displayClass} pool`, year, opening, additions: weightedAdditions + carriedAdditions, disposals, base, rate, depreciation, closing });
+      }
+    }
+  }
+
+  for (const asset of mapped.filter((entry) => entry.taxDepreciationClass === "E")) {
+    if (!asset.usefulLifeMonths) continue;
+    const inUse = asset.availableForUseAt > asset.purchaseDate ? asset.availableForUseAt : asset.purchaseDate;
+    const firstYear = taxYearStart(adToBsDate(inUse));
+    const lifeYears = Math.max(0.5, Math.round(asset.usefulLifeMonths / 6) / 2);
+    let closing = asset.cost;
+    for (const year of yearsFor(firstYear)) {
+      const disposal = asset.activities.filter((activity) => activity.activityType === "disposal" && taxYearStart(adToBsDate(activity.effectiveDate)) === year).reduce((sum, activity) => sum + activity.amount, 0);
+      const base = Math.max(0, closing - disposal);
+      const depreciation = Math.min(base, asset.cost / lifeYears);
+      closing = Math.max(0, base - depreciation);
+      rows.push({ taxClass: "E", asset: asset.assetCode ?? asset.name, year, opening: year === firstYear ? asset.cost : Math.max(0, base - depreciation + disposal), additions: year === firstYear ? asset.cost : 0, disposals: disposal, base, rate: 100 / lifeYears, depreciation, closing });
+    }
+  }
+
+  return {
+    year: taxYearLabel(asOfYear),
+    rows: rows.filter((row) => row.year === asOfYear).sort((a, b) => a.taxClass.localeCompare(b.taxClass) || a.asset.localeCompare(b.asset)),
+    history: rows.sort((a, b) => a.year - b.year || a.taxClass.localeCompare(b.taxClass) || a.asset.localeCompare(b.asset)),
+    unmappedCount: assets.filter((asset) => !asset.taxDepreciationClass).length,
+  };
+}
 const ledgerAccountSelect = {
   id: true, code: true, name: true, type: true, parentId: true, controlPurpose: true,
   isGroup: true, isPostable: true
@@ -140,7 +222,7 @@ export class OperationsReportsService {
   constructor(private readonly prisma: PrismaService) {}
 
   async fixedAssetRegister(companyId: string, query: FixedAssetRegisterQuery) {
-    const company = await this.prisma.company.findUnique({ where: { id: companyId }, select: { timezone: true, fiscalYearStartMonth: true } });
+    const company = await this.prisma.company.findUnique({ where: { id: companyId }, select: { timezone: true, fiscalYearStartMonth: true, country: true } });
     if (!company) throw new NotFoundException("Company not found");
     const asOfLabel = query.asOf ?? accountingDateLabel(new Date(), company.timezone);
     const asOf = new Date(companyDateExclusiveCutoff(new Date(`${asOfLabel}T00:00:00.000Z`), company.timezone).getTime() - 1);
@@ -175,7 +257,7 @@ export class OperationsReportsService {
       return [account.id, category.name] as const;
     }));
     if (!assetAccountIds.length) {
-      return { asOf: asOfLabel, rows: [], totals: { grossCost: 0, accumulatedDepreciation: 0, netBookValue: 0, impairment: 0, unregisteredCount: 0, unallocatedDepreciation: 0 }, categories: [], locations: [], accounts: [] };
+      return { asOf: asOfLabel, rows: [], taxDepreciation: { year: taxYearLabel(taxYearStart(adToBsDate(new Date(`${asOfLabel}T00:00:00.000Z`)))), rows: [], history: [], unmappedCount: 0 }, totals: { grossCost: 0, accumulatedDepreciation: 0, netBookValue: 0, impairment: 0, unregisteredCount: 0, unallocatedDepreciation: 0 }, categories: [], locations: [], accounts: [] };
     }
     const postedThrough = { companyId, status: "posted" as const, voucherDate: { lte: asOf } };
     const assetLines = await this.prisma.voucherLine.findMany({
@@ -245,6 +327,7 @@ export class OperationsReportsService {
         id: line.id, name: record?.assetName ?? assetName, purchaseDate: line.voucher.voucherDate, purchaseDateBs: line.voucher.voucherDateBs,
         assetRecordId: record?.id ?? null, assetCode: record?.assetCode ?? null, assetTag: record?.assetTag ?? null, vin: record?.vin ?? null,
         assetClass: record?.assetClass ?? assetCategoryByAccountId.get(line.account.id) ?? line.account.name,
+        taxDepreciationClass: record?.taxDepreciationClass ?? null, taxAccelerated: record?.taxAccelerated ?? false, taxAcquisitionCost: toAmount(line.debit),
         availableForUseAt, usefulLifeMonths: lifeMonths, depreciationMethod: record?.depreciationMethod ?? "straight_line",
         residualValue: toAmount(record?.residualValue), impairment: activityImpairment, scheduledDepreciation, depreciationSchedule,
         activities: record?.activities.map((activity) => ({ id: activity.id, activityType: activity.activityType, effectiveDate: activity.effectiveDate, amount: toAmount(activity.amount), fromLocation: activity.fromLocation, toLocation: activity.toLocation, custodian: activity.custodian, note: activity.note, voucherId: activity.voucherId })) ?? [],
@@ -258,6 +341,14 @@ export class OperationsReportsService {
         netBookValue: Math.max(0, cost - totalDepreciation - activityImpairment), depreciationAllocation: depreciationMatches.length ? "matched" as const : "unallocated" as const
       };
     });
+    const taxDepreciation = company.country?.trim().toLowerCase() === "nepal"
+      ? buildNepalTaxDepreciationSchedule(acquisitions.map((asset) => ({
+        id: asset.id, assetCode: asset.assetCode, name: asset.name, cost: asset.taxAcquisitionCost, purchaseDate: asset.purchaseDate,
+        purchaseDateBs: asset.purchaseDateBs, availableForUseAt: asset.availableForUseAt, usefulLifeMonths: asset.usefulLifeMonths,
+        taxDepreciationClass: asset.taxDepreciationClass, taxAccelerated: asset.taxAccelerated,
+        activities: asset.activities.map((activity) => ({ activityType: activity.activityType, effectiveDate: activity.effectiveDate, amount: activity.amount }))
+      })), asOfLabel)
+      : { year: taxYearLabel(taxYearStart(adToBsDate(new Date(`${asOfLabel}T00:00:00.000Z`)))), rows: [], history: [], unmappedCount: 0 };
     const search = query.q?.toLocaleLowerCase();
     const rows = acquisitions.filter((row) => {
       if (query.status && query.status !== "all" && row.status !== query.status) return false;
@@ -271,7 +362,7 @@ export class OperationsReportsService {
     const registerDepreciation = rows.reduce((sum, row) => sum + row.accumulatedDepreciation, 0);
     const registerImpairment = rows.reduce((sum, row) => sum + row.impairment, 0);
     return {
-      asOf: asOfLabel, rows,
+      asOf: asOfLabel, rows, taxDepreciation,
       totals: { grossCost, accumulatedDepreciation: registerDepreciation, netBookValue: rows.reduce((sum, row) => sum + row.netBookValue, 0), impairment: registerImpairment,
         unregisteredCount: rows.filter((row) => !row.assetRecordId).length,
         unallocatedDepreciation: depreciationLines.filter((line) => !matchedDepreciationLineIds.has(line.id)).reduce((sum, line) => sum + toAmount(line.credit) - toAmount(line.debit), 0) },
@@ -303,7 +394,7 @@ export class OperationsReportsService {
       companyId, sourceLineId: line.id, assetCode: input.assetCode ?? `FA-${id.slice(0, 8).toUpperCase()}`, assetName: input.assetName, assetTag: input.assetTag,
       vin: input.vin, assetClass: input.assetClass, availableForUseAt: input.availableForUseAt ? new Date(`${input.availableForUseAt}T00:00:00.000Z`) : line.voucher.voucherDate,
       usefulLifeMonths: input.usefulLifeMonths, depreciationMethod: input.depreciationMethod, residualValue: input.residualValue,
-      location: input.location, custodian: input.custodian
+      location: input.location, custodian: input.custodian, taxDepreciationClass: input.taxDepreciationClass, taxAccelerated: input.taxAccelerated
     } });
   }
 
@@ -319,6 +410,8 @@ export class OperationsReportsService {
     if (input.usefulLifeMonths !== undefined) data.usefulLifeMonths = input.usefulLifeMonths;
     if (input.depreciationMethod !== undefined) data.depreciationMethod = input.depreciationMethod;
     if (input.residualValue !== undefined) data.residualValue = input.residualValue;
+    if (input.taxDepreciationClass !== undefined) data.taxDepreciationClass = input.taxDepreciationClass;
+    if (input.taxAccelerated !== undefined) data.taxAccelerated = input.taxAccelerated;
     if (input.location !== undefined) data.location = input.location;
     if (input.custodian !== undefined) data.custodian = input.custodian;
     return this.prisma.fixedAsset.update({ where: { id: asset.id }, data });

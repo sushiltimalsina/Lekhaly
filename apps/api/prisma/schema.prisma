@@ -1819,6 +1819,8 @@ model FixedAsset {
   usefulLifeMonths   Int?
   depreciationMethod String   @default("straight_line")
   residualValue      Decimal  @default(0) @db.Decimal(14, 2)
+  taxDepreciationClass String?
+  taxAccelerated      Boolean  @default(false)
   location           String?
   custodian          String?
   status             String   @default("active")
