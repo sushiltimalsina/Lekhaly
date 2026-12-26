@@ -11,6 +11,7 @@ export default function ReportsCenterPage() {
   const [inventoryEnabled, setInventoryEnabled] = React.useState<boolean | null>(null);
   const [inventoryError, setInventoryError] = React.useState<string>();
   const [tdsEnabled, setTdsEnabled] = React.useState<boolean | null>(null);
+  const [vatRegistered, setVatRegistered] = React.useState<boolean | null>(null);
   const handleBack = React.useCallback(() => {
     if (typeof window !== "undefined" && window.history.length > 1) router.back();
     else router.push("/dashboard");
@@ -33,7 +34,11 @@ export default function ReportsCenterPage() {
 
   React.useEffect(() => {
     let active = true;
-    getCompany().then((company) => { if (active) setTdsEnabled(company?.tdsEnabled === true); }).catch(() => { if (active) setTdsEnabled(false); });
+    getCompany().then((company) => {
+      if (!active) return;
+      setTdsEnabled(company?.tdsEnabled === true);
+      setVatRegistered(company?.taxRegistrationStatus === "vat_registered");
+    }).catch(() => { if (active) { setTdsEnabled(false); setVatRegistered(false); } });
     return () => { active = false; };
   }, []);
 
@@ -44,6 +49,7 @@ export default function ReportsCenterPage() {
       inventoryEnabled={inventoryEnabled}
       inventoryError={inventoryError}
       tdsEnabled={tdsEnabled}
+      vatRegistered={vatRegistered}
     />
   );
 }
