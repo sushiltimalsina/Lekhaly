@@ -3,7 +3,7 @@ import { ItemType, Prisma, VoucherStatus, VoucherType } from "@prisma/client";
 import type { AuthUser } from "../../common/auth/auth.types";
 import { PrismaService } from "../../common/prisma/prisma.service";
 import { InventoryService } from "../inventory/inventory.service";
-import { isCompanyVatRegistered, isVat13TaxCode } from "../../common/transactions/transaction-validation";
+import { isCompanyVatRegistered } from "../../common/transactions/transaction-validation";
 
 type ItemInput = {
   name?: string;
@@ -543,8 +543,8 @@ export class ItemsService {
         this.prisma.company.findUnique({ where: { id: companyId }, select: { taxRegistrationStatus: true } })
       ]);
       if (taxCodes.length !== taxCodeIds.length) throw new BadRequestException("Invalid tax code");
-      if (!isCompanyVatRegistered(company?.taxRegistrationStatus) && taxCodes.some((taxCode) => isVat13TaxCode(taxCode.name, taxCode.rate))) {
-        throw new BadRequestException("VAT 13% tax can be assigned to items only for a VAT-registered company.");
+      if (!isCompanyVatRegistered(company?.taxRegistrationStatus) && taxCodes.length) {
+        throw new BadRequestException("VAT tax codes can be assigned to items only for a VAT-registered company.");
       }
     }
 

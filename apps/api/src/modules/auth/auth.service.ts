@@ -935,6 +935,8 @@ export class AuthService {
         name: true,
         baseCurrency: true,
         taxRegistrationStatus: true,
+        incomeTaxMethod: true,
+        incomeTaxCustomRate: true,
         tdsEnabled: true,
         tdsPayableAccountId: true,
         tdsReceivableAccountId: true,
@@ -1095,6 +1097,8 @@ export class AuthService {
     name?: string;
     baseCurrency?: string;
     taxRegistrationStatus?: "unknown" | "vat_registered" | "pan_registered" | "pending" | "unregistered_business" | "unregistered_individual" | "foreign";
+    incomeTaxMethod?: "entity_general" | "entity_special_sector" | "resident_individual_2083_84" | "sole_proprietor_2083_84" | "custom_flat" | null;
+    incomeTaxCustomRate?: number | null;
     tdsEnabled?: boolean;
     tdsPayableAccountId?: string | null;
     tdsReceivableAccountId?: string | null;
@@ -1191,6 +1195,14 @@ export class AuthService {
       label: "Company"
     });
 
+    const incomeTaxMethod = dto.incomeTaxMethod === undefined ? company.incomeTaxMethod : dto.incomeTaxMethod;
+    const incomeTaxCustomRate = dto.incomeTaxCustomRate === undefined ? company.incomeTaxCustomRate : dto.incomeTaxCustomRate;
+    if (incomeTaxMethod === "custom_flat" && (incomeTaxCustomRate === null || incomeTaxCustomRate === undefined || Number(incomeTaxCustomRate) < 0 || Number(incomeTaxCustomRate) > 100)) {
+      throw new BadRequestException("Enter a custom income tax rate from 0% to 100%.");
+    }
+    if (incomeTaxMethod !== "custom_flat" && dto.incomeTaxCustomRate !== undefined && dto.incomeTaxCustomRate !== null) {
+      throw new BadRequestException("A custom income tax rate is only valid with the custom flat-rate method.");
+    }
     const tdsEnabled = dto.tdsEnabled ?? company.tdsEnabled;
     const tdsPayableAccountId = dto.tdsPayableAccountId === undefined ? company.tdsPayableAccountId : dto.tdsPayableAccountId;
     const tdsReceivableAccountId = dto.tdsReceivableAccountId === undefined ? company.tdsReceivableAccountId : dto.tdsReceivableAccountId;
@@ -1215,6 +1227,8 @@ export class AuthService {
         name: dto.name ?? undefined,
         baseCurrency: dto.baseCurrency ?? undefined,
         taxRegistrationStatus: dto.taxRegistrationStatus ?? undefined,
+        incomeTaxMethod: dto.incomeTaxMethod !== undefined ? dto.incomeTaxMethod : undefined,
+        incomeTaxCustomRate: dto.incomeTaxCustomRate !== undefined ? dto.incomeTaxCustomRate : undefined,
         tdsEnabled: dto.tdsEnabled ?? undefined,
         tdsPayableAccountId: dto.tdsPayableAccountId !== undefined ? dto.tdsPayableAccountId : undefined,
         tdsReceivableAccountId: dto.tdsReceivableAccountId !== undefined ? dto.tdsReceivableAccountId : undefined,
@@ -1295,6 +1309,8 @@ export class AuthService {
         name: true,
         baseCurrency: true,
         taxRegistrationStatus: true,
+        incomeTaxMethod: true,
+        incomeTaxCustomRate: true,
         tdsEnabled: true,
         tdsPayableAccountId: true,
         tdsReceivableAccountId: true,

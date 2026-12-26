@@ -5,7 +5,7 @@ import type { AuthUser } from "../../common/auth/auth.types";
 import { resolveAdDate } from "../../common/date/nepali-date";
 import { VouchersService } from "../vouchers/vouchers.service";
 import { lockCompanyPosting } from "../../common/transactions/posting-lock";
-import { isCompanyVatRegistered, isVat13TaxCode } from "../../common/transactions/transaction-validation";
+import { isCompanyVatRegistered } from "../../common/transactions/transaction-validation";
 
 @Injectable()
 export class TaxesService {
@@ -172,9 +172,13 @@ export class TaxesService {
       where: {
         companyId: user.companyId,
         withholdingRuleId: { not: null },
-        voucher: { status: "posted", ...(from || to ? { voucherDate: { ...(from ? { gte: from } : {}), ...(to ? { lte: to } : {}) } } : {}) }
+        voucher: { status: "posted", ...(to ? { voucherDate: { lte: to } } : {}) }
       },
-      select: { debit: true, credit: true, withholdingDirectionSnapshot: true, withholdingRule: { select: { direction: true, code: true, name: true } } }
+      select: { debit: true, credit: true, withholdingDirectionSnapshot: true, voucher: { select: { voucherDate: true } }, withholdingRule: { select: { direction: true, code: true, name: true } } }
+    });
+    const remittances = await this.prisma.tdsRemittance.findMany({
+      where: { companyId: user.companyId, status: "posted", ...(to ? { remittanceDate: { lte: to } } : {}) },
+      include: { allocations: { select: { amount: true } } }
     });
     let payable = new Prisma.Decimal(0);
     let receivable = new Prisma.Decimal(0);
@@ -183,7 +187,10 @@ export class TaxesService {
       if (direction === "withheld_by_company") payable = payable.add(row.credit).sub(row.debit);
       if (direction === "withheld_from_company") receivable = receivable.add(row.debit).sub(row.credit);
     }
-    return { payable: payable.toFixed(2), receivable: receivable.toFixed(2), netPayable: payable.sub(receivable).toFixed(2), entries: rows.length };
+    const remitted = remittances.flatMap((row) => row.allocations).reduce((sum, allocation) => sum.add(allocation.amount), new Prisma.Decimal(0));
+    payable = payable.sub(remitted);
+    const entries = from || to ? rows.filter((row) => (!from || row.voucher.voucherDate >= from) && (!to || row.voucher.voucherDate <= to)).length : rows.length;
+    return { payable: payable.toFixed(2), receivable: receivable.toFixed(2), netPayable: payable.sub(receivable).toFixed(2), entries };
   }
 
   async withholdingReconciliation(user: AuthUser, from?: Date, to?: Date) {
@@ -348,13 +355,7 @@ export class TaxesService {
     if (filters.isActive !== undefined) where.isActive = filters.isActive;
     if (filters.q) where.name = { contains: filters.q, mode: "insensitive" };
 
-    const [company, taxCodes] = await Promise.all([
-      this.prisma.company.findUnique({ where: { id: user.companyId }, select: { taxRegistrationStatus: true } }),
-      this.prisma.taxCode.findMany({ where, orderBy: [{ sortOrder: "asc" }, { name: "desc" }] })
-    ]);
-    return isCompanyVatRegistered(company?.taxRegistrationStatus)
-      ? taxCodes
-      : taxCodes.filter((taxCode) => !isVat13TaxCode(taxCode.name, taxCode.rate));
+    return this.prisma.taxCode.findMany({ where, orderBy: [{ sortOrder: "asc" }, { name: "asc" }] });
   }
 
   async updateSortOrder(user: AuthUser, data: { id: string; sortOrder: number }[]) {
@@ -375,7 +376,7 @@ export class TaxesService {
   }
 
   async create(user: AuthUser, input: any) {
-    if (isVat13TaxCode(input.name, input.rate) && input.isActive === true && !(await this.companyIsVatRegistered(user.companyId))) throw new BadRequestException("VAT 13% is available only to a VAT-registered company.");
+    if (input.isActive === true && !(await this.companyIsVatRegistered(user.companyId))) throw new BadRequestException("Active VAT codes are available only to a VAT-registered company.");
     await this.validateTaxMappings(user.companyId, input);
     return this.prisma.taxCode.create({
       data: {
@@ -395,10 +396,8 @@ export class TaxesService {
   async update(user: AuthUser, id: string, input: any) {
     const tax = await this.prisma.taxCode.findFirst({ where: { id, companyId: user.companyId } });
     if (!tax) throw new NotFoundException("Tax code not found");
-    const nextName = input.name ?? tax.name;
-    const nextRate = input.rate !== undefined ? input.rate : tax.rate;
     const nextActive = input.isActive ?? tax.isActive;
-    if (isVat13TaxCode(nextName, nextRate) && nextActive && !(await this.companyIsVatRegistered(user.companyId))) throw new BadRequestException("VAT 13% is available only to a VAT-registered company.");
+    if (nextActive && !(await this.companyIsVatRegistered(user.companyId))) throw new BadRequestException("Active VAT codes are available only to a VAT-registered company.");
     await this.validateTaxMappings(user.companyId, input, tax);
 
     return this.prisma.taxCode.update({

@@ -10,7 +10,7 @@ import {
   validateReturnSerials, type ReturnStockMode
 } from "../../common/transactions/return-allocation";
 import { lockCompanyPosting } from "../../common/transactions/posting-lock";
-import { deriveDueDate, isCompanyVatRegistered, isVat13TaxCode, isVatBillSundryName, requireImportedGoodsHsCode, validateRegistrationIdentifiers } from "../../common/transactions/transaction-validation";
+import { deriveDueDate, isCompanyVatRegistered, isVatBillSundryName, requireImportedGoodsHsCode, validateRegistrationIdentifiers } from "../../common/transactions/transaction-validation";
 import { requireMatchingFulfillment } from "../../common/transactions/fulfilled-quantity";
 import { identitySnapshot, itemSnapshot } from "../../common/transactions/document-snapshot";
 
@@ -235,8 +235,8 @@ export class InvoicesService {
       const dbTax = await db.taxCode.findMany({ where: { id: { in: taxCodeIds }, companyId } });
       if (dbTax.length !== taxCodeIds.length) throw new BadRequestException("Invalid tax code");
       const company = await db.company.findUnique({ where: { id: companyId }, select: { taxRegistrationStatus: true } });
-      if (!isCompanyVatRegistered(company?.taxRegistrationStatus) && dbTax.some((taxCode) => isVat13TaxCode(taxCode.name, taxCode.rate))) {
-        throw new BadRequestException("VAT 13% tax is available only to a VAT-registered company.");
+      if (!isCompanyVatRegistered(company?.taxRegistrationStatus) && dbTax.length) {
+        throw new BadRequestException("VAT tax codes are available only to a VAT-registered company.");
       }
     }
   }
@@ -516,7 +516,7 @@ export class InvoicesService {
       db.company.findUnique({ where: { id: user.companyId }, select: { taxRegistrationStatus: true } })
     ]);
     const companyHasVatRegistration = isCompanyVatRegistered(companyTax?.taxRegistrationStatus);
-    const canApplyItemTax = (tax: { name: string; rate: Prisma.Decimal }) => companyHasVatRegistration || !isVat13TaxCode(tax.name, tax.rate);
+    const canApplyItemTax = (_tax: { name: string; rate: Prisma.Decimal }) => companyHasVatRegistration;
 
     const explicitTaxMap = new Map(explicitTaxCodes.map((t) => [t.id, t]));
     const itemTaxMap = new Map<string, typeof explicitTaxCodes>();

@@ -12,7 +12,7 @@ import {
     storeIdempotentResponse
 } from "../../common/idempotency/idempotency";
 import { CreateQuotationSchema } from "./dto/quotation.schemas";
-import { isCompanyVatRegistered, isVat13TaxCode } from "../../common/transactions/transaction-validation";
+import { isCompanyVatRegistered } from "../../common/transactions/transaction-validation";
 import { lockCompanyPosting } from "../../common/transactions/posting-lock";
 
 @Injectable()
@@ -34,8 +34,8 @@ export class QuotationsService {
             const dbTax = await this.prisma.taxCode.findMany({ where: { id: { in: taxCodeIds }, companyId } });
             if (dbTax.length !== taxCodeIds.length) throw new BadRequestException("Invalid tax code");
             const company = await this.prisma.company.findUnique({ where: { id: companyId }, select: { taxRegistrationStatus: true } });
-            if (!isCompanyVatRegistered(company?.taxRegistrationStatus) && dbTax.some((taxCode) => isVat13TaxCode(taxCode.name, taxCode.rate))) {
-                throw new BadRequestException("VAT 13% tax is available only to a VAT-registered company.");
+            if (!isCompanyVatRegistered(company?.taxRegistrationStatus) && dbTax.length) {
+                throw new BadRequestException("VAT tax codes are available only to a VAT-registered company.");
             }
         }
     }

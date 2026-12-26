@@ -27,6 +27,14 @@ enum TaxRegistrationStatus {
   foreign
 }
 
+enum IncomeTaxMethod {
+  entity_general
+  entity_special_sector
+  resident_individual_2083_84
+  sole_proprietor_2083_84
+  custom_flat
+}
+
 enum ItemOrigin {
   unknown
   domestic
@@ -200,6 +208,8 @@ model Company {
   panNumber                        String?
   vatNumber                        String?
   taxRegistrationStatus            TaxRegistrationStatus @default(unknown)
+  incomeTaxMethod                  IncomeTaxMethod?
+  incomeTaxCustomRate              Decimal?              @db.Decimal(5, 2)
   tdsEnabled                       Boolean               @default(false)
   tdsPayableAccountId              String?
   tdsPayableAccount                ChartOfAccount?       @relation("CompanyTdsPayableAccount", fields: [tdsPayableAccountId], references: [id], onDelete: Restrict)

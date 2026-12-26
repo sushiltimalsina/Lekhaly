@@ -103,6 +103,8 @@ export const CompanySchema = z.object({
   name: z.string().trim().min(2).max(120).optional(),
   baseCurrency: z.string().trim().min(3).max(3).optional(),
   taxRegistrationStatus: z.enum(["unknown", "vat_registered", "pan_registered", "pending", "unregistered_business", "unregistered_individual", "foreign"]).optional(),
+  incomeTaxMethod: z.enum(["entity_general", "entity_special_sector", "resident_individual_2083_84", "sole_proprietor_2083_84", "custom_flat"]).nullable().optional(),
+  incomeTaxCustomRate: z.number().min(0).max(100).nullable().optional(),
   tdsEnabled: z.boolean().optional(),
   tdsPayableAccountId: z.string().uuid().nullable().optional(),
   tdsReceivableAccountId: z.string().uuid().nullable().optional(),

@@ -355,7 +355,7 @@ export const REPORT_REGISTRY: ReportDefinition[] = [
   {
     id: "tax-summary",
     title: "Tax Summary",
-    description: "Review tax totals available from recorded transactions.",
+    description: "Review VAT and TDS balances when enabled, plus an estimated income tax calculation from reported profit.",
     category: "Taxation and Compliance",
     path: "/reports/tax-summary",
     icon: "tax",

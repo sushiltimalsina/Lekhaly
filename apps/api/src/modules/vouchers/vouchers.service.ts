@@ -13,7 +13,7 @@ import { lockCompanyPosting, runSettlementTransaction } from "../../common/trans
 import { requireMatchingFulfillment } from "../../common/transactions/fulfilled-quantity";
 import { identitySnapshot, itemSnapshot } from "../../common/transactions/document-snapshot";
 import { purchaseVat } from "../../common/transactions/purchase-vat";
-import { deriveDueDate, isCompanyVatRegistered, isVat13TaxCode, isVat13TradeType, isVatBillSundryName, isVatRegistered, requireImportedGoodsHsCode, requireSupplierVatEvidence, validateRegistrationIdentifiers } from "../../common/transactions/transaction-validation";
+import { deriveDueDate, isCompanyVatRegistered, isVat13TradeType, isVatBillSundryName, isVatRegistered, requireImportedGoodsHsCode, requireSupplierVatEvidence, validateRegistrationIdentifiers } from "../../common/transactions/transaction-validation";
 import { CreateVoucherDraftSchema } from "./dto/voucher.schemas";
 
 type DraftInput = PurchaseReturnDetails & {
@@ -561,9 +561,9 @@ export class VouchersService {
     if (parties.length !== partyIds.size) throw new BadRequestException("Invalid party");
     if (items.length !== itemIds.size) throw new BadRequestException("Invalid item");
     if (taxCodes.length !== taxCodeIds.size) throw new BadRequestException("Invalid tax code");
-    if (taxCodes.some((taxCode) => isVat13TaxCode(taxCode.name, taxCode.rate))) {
+    if (taxCodes.length) {
       const company = await db.company.findUnique({ where: { id: companyId }, select: { taxRegistrationStatus: true } });
-      if (!isCompanyVatRegistered(company?.taxRegistrationStatus)) throw new BadRequestException("VAT 13% tax is available only to a VAT-registered company.");
+      if (!isCompanyVatRegistered(company?.taxRegistrationStatus)) throw new BadRequestException("VAT tax codes are available only to a VAT-registered company.");
     }
     if (withholdingRules.length !== withholdingRuleIds.size) throw new BadRequestException("Invalid or inactive withholding tax rule");
 
@@ -681,9 +681,9 @@ export class VouchersService {
     }
 
     const taxCodes = await db.taxCode.findMany({ where: { id: { in: taxCodeIds }, companyId } });
-    if (taxCodes.some((taxCode) => isVat13TaxCode(taxCode.name, taxCode.rate))) {
+    if (taxCodes.length) {
       const company = await db.company.findUnique({ where: { id: companyId }, select: { taxRegistrationStatus: true } });
-      if (!isCompanyVatRegistered(company?.taxRegistrationStatus)) throw new BadRequestException("VAT 13% tax is available only to a VAT-registered company.");
+      if (!isCompanyVatRegistered(company?.taxRegistrationStatus)) throw new BadRequestException("VAT tax codes are available only to a VAT-registered company.");
     }
     const sourceTaxes = originalPurchaseId ? await db.voucherLine.findMany({
       where: {

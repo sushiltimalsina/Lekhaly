@@ -15,7 +15,7 @@ import {
 
 import { VouchersService } from "../vouchers/vouchers.service";
 import { CreatePurchaseOrderSchema, type PurchaseOrderInput } from "./dto/purchase-order.schemas";
-import { isCompanyVatRegistered, isVat13TaxCode, isVat13TradeType } from "../../common/transactions/transaction-validation";
+import { isCompanyVatRegistered, isVat13TradeType } from "../../common/transactions/transaction-validation";
 
 @Injectable()
 export class PurchaseOrdersService {
@@ -105,7 +105,7 @@ export class PurchaseOrdersService {
             const price = new Prisma.Decimal(item.qty).mul(item.rate).toDecimalPlaces(2);
             const tax = item.taxCodeId ? taxMap.get(item.taxCodeId) : null;
             if (item.taxCodeId && !tax?.isActive) throw new BadRequestException("Select an active tax code");
-            if (!vatCompany && tax && isVat13TaxCode(tax.name, tax.rate)) throw new BadRequestException("VAT 13% tax is available only to a VAT-registered company.");
+            if (!vatCompany && tax) throw new BadRequestException("VAT tax codes are available only to a VAT-registered company.");
             const taxAmount = tax ? price.mul(tax.rate).div(tax.isInclusive ? tax.rate.add(100) : 100).toDecimalPlaces(2) : new Prisma.Decimal(0);
             const amount = tax?.isInclusive ? price.sub(taxAmount) : price;
             const expiry = item.expiryDate || item.expiryDateBs
