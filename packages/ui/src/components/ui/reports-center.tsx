@@ -14,6 +14,7 @@ import {
   Boxes,
   Calculator,
   CalendarDays,
+  ChartNoAxesColumnDecreasing,
   ClipboardList,
   ChevronRight,
   Clock,
@@ -67,6 +68,7 @@ type ReportsCenterProps = {
 const STORAGE_KEY = "lekhaly.reports-center.v1";
 const EMPTY_PREFERENCES: Preferences = { favorites: [], usage: {} };
 const REPORT_ORDER_BY_CATEGORY: Partial<Record<ReportCategory, string[]>> = {
+  "Fixed Assets & Depreciation": ["fixed-asset-register", "depreciation-schedule"],
   "Sales Reports": ["sales-register", "sales-return-register", "sales-order-register"],
   "Purchase Reports": ["purchase-register", "purchase-return-register", "purchase-order-register"],
   "Voucher Registers": [
@@ -120,6 +122,7 @@ const iconByKey = {
   taxCodeReport: FileDigit,
   tax: BadgePercent,
   assets: Landmark,
+  depreciationSchedule: ChartNoAxesColumnDecreasing,
   audit: ShieldCheck,
   analytics: BarChart3,
   currency: Activity,

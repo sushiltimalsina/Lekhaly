@@ -30,7 +30,7 @@ export const reportCategoryThemes: Record<ReportCategory, {
   "Receivables and Payables": { icon: ArrowLeftRight, foreground: "#FFFFFF", background: "#0891B2" },
   Inventory: { icon: Boxes, foreground: "#FFFFFF", background: "#0D9488" },
   "Taxation and Compliance": { icon: Landmark, foreground: "#FFFFFF", background: "#B45309" },
-  "Fixed Assets": { icon: Building2, foreground: "#FFFFFF", background: "#0369A1" },
+  "Fixed Assets & Depreciation": { icon: Building2, foreground: "#FFFFFF", background: "#0369A1" },
   "Audit and Controls": { icon: ShieldCheck, foreground: "#FFFFFF", background: "#BE123C" },
   "Business Analytics": { icon: PieChart, foreground: "#FFFFFF", background: "#9333EA" },
   "Foreign Currency": { icon: Coins, foreground: "#FFFFFF", background: "#A16207" },

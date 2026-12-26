@@ -8,7 +8,7 @@ export const REPORT_CATEGORIES = [
   "Receivables and Payables",
   "Inventory",
   "Taxation and Compliance",
-  "Fixed Assets",
+  "Fixed Assets & Depreciation",
   "Audit and Controls",
   "Business Analytics",
   "Foreign Currency",
@@ -28,7 +28,7 @@ export type ReportDefinition = {
     | "generalLedger" | "accountLedger" | "dayBook" | "cashBook" | "bankBook" | "cashBankMovements" | "expenseDetails" | "openingBalance" | "voucherRegister"
     | "receiptRegister" | "contraRegister" | "journalRegister" | "reversalRegister" | "voidedVouchers" | "unpostedVouchers"
     | "receivableSummary" | "payableSummary" | "partyAging"
-    | "stockSummary" | "stockLedger" | "stockValuation" | "stockAging" | "vatReconciliation" | "vatRegister" | "tdsRegister" | "taxCodeReport";
+    | "stockSummary" | "stockLedger" | "stockValuation" | "stockAging" | "vatReconciliation" | "vatRegister" | "tdsRegister" | "taxCodeReport" | "depreciationSchedule";
   availability: ReportAvailability;
   feature?: "inventory";
 };
@@ -374,9 +374,18 @@ export const REPORT_REGISTRY: ReportDefinition[] = [
     id: "fixed-asset-register",
     title: "Fixed Asset Register",
     description: "Review fixed asset additions, disposals, accumulated depreciation, and net book value.",
-    category: "Fixed Assets",
+    category: "Fixed Assets & Depreciation",
     path: "/reports/fixed-asset-register",
     icon: "assets",
+    availability: "available",
+  },
+  {
+    id: "depreciation-schedule",
+    title: "Depreciation Schedule",
+    description: "Review IFRS book depreciation and the Nepal IRD tax depreciation schedule by asset and income year.",
+    category: "Fixed Assets & Depreciation",
+    path: "/reports/fixed-asset-register?view=depreciation-schedule",
+    icon: "depreciationSchedule",
     availability: "available",
   },
   {

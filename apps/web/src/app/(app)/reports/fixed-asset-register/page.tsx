@@ -17,6 +17,7 @@ const filterValue = (value: unknown) => Array.isArray(value) ? String(value[0] ?
 
 export default function FixedAssetRegisterPage() {
   const router = useRouter();
+  const [openScheduleOnLoad, setOpenScheduleOnLoad] = React.useState(false);
   const [report, setReport] = React.useState<FixedAssetRegisterData | null>(null);
   const [asOf, setAsOf] = React.useState(() => dateParam(new Date())!);
   const [search, setSearch] = React.useState("");
@@ -31,6 +32,9 @@ export default function FixedAssetRegisterPage() {
   const [currency, setCurrency] = React.useState(() => getCurrencySettings());
   const regional = useSettings();
   const { dateFormat } = useDateFormat();
+  React.useEffect(() => {
+    setOpenScheduleOnLoad(new URLSearchParams(window.location.search).get("view") === "depreciation-schedule");
+  }, []);
   React.useEffect(() => subscribeUi((settings) => setCurrency({ currencyCode: settings.currencyCode, currencySymbol: settings.currencySymbol, numberFormat: settings.numberFormat })), []);
   React.useEffect(() => {
     let active = true;
@@ -77,5 +81,5 @@ export default function FixedAssetRegisterPage() {
     finally { setExportBusy(false); }
   };
   const mutate = async (request: Promise<unknown>) => { await request; setRefreshKey((current) => current + 1); };
-  return <FixedAssetRegisterReport data={report} filterBar={filterBar} loading={loading} error={error} currencySymbol={currency.currencySymbol} numberFormat={currency.numberFormat} showCurrencySymbol={regional.ledgerShowCurrencySymbol} formatDate={formatDate} DateInput={AssetDateInput} onRegisterAsset={(sourceLineId, details) => mutate(createFixedAsset({ ...details, sourceLineId }))} onUpdateAsset={(assetId, details) => mutate(updateFixedAsset(assetId, details))} onAssetActivity={(assetId, activity) => mutate(createFixedAssetActivity(assetId, activity))} onPrint={() => window.print()} onExport={exportRows} exportBusy={exportBusy} onVoucherClick={(id) => router.push(`/vouchers/${encodeURIComponent(id)}`)} onLedgerClick={(id) => router.push(`/reports/ledger?accountId=${encodeURIComponent(id)}`)} onRetry={() => setRefreshKey((current) => current + 1)} onBack={() => router.back()} onDashboard={() => router.push("/dashboard")} />;
+  return <FixedAssetRegisterReport data={report} filterBar={filterBar} loading={loading} error={error} currencySymbol={currency.currencySymbol} numberFormat={currency.numberFormat} showCurrencySymbol={regional.ledgerShowCurrencySymbol} formatDate={formatDate} DateInput={AssetDateInput} openScheduleOnLoad={openScheduleOnLoad} onRegisterAsset={(sourceLineId, details) => mutate(createFixedAsset({ ...details, sourceLineId }))} onUpdateAsset={(assetId, details) => mutate(updateFixedAsset(assetId, details))} onAssetActivity={(assetId, activity) => mutate(createFixedAssetActivity(assetId, activity))} onPrint={() => window.print()} onExport={exportRows} exportBusy={exportBusy} onVoucherClick={(id) => router.push(`/vouchers/${encodeURIComponent(id)}`)} onLedgerClick={(id) => router.push(`/reports/ledger?accountId=${encodeURIComponent(id)}`)} onRetry={() => setRefreshKey((current) => current + 1)} onBack={() => router.back()} onDashboard={() => router.push("/dashboard")} />;
 }
