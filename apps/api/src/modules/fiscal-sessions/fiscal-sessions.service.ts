@@ -54,7 +54,15 @@ export class FiscalSessionsService {
       tx.voucher.count({ where: { ...voucherScope, voucherType: VoucherType.payment } }),
       tx.voucher.count({ where: { ...voucherScope, voucherType: { in: [VoucherType.journal, VoucherType.opening] } } }),
       tx.voucher.count({ where: { ...voucherScope, voucherType: VoucherType.contra } }),
-      tx.voucher.count({ where: { ...voucherScope, voucherType: VoucherType.reversal } }),
+      tx.voucher.count({
+        where: {
+          ...voucherScope,
+          AND: [{ OR: [
+            { voucherType: VoucherType.reversal },
+            { voucherType: VoucherType.journal, memo: { startsWith: "Advance application " } },
+          ] }],
+        },
+      }),
       tx.quotation.count({ where: { companyId: session.companyId, quotationNo: { not: null }, date: { gte: session.startDate, lte: session.endDate } } }),
       tx.salesOrder.count({ where: { companyId: session.companyId, orderNo: { not: null }, date: { gte: session.startDate, lte: session.endDate } } }),
       tx.purchaseOrder.count({ where: { companyId: session.companyId, orderNo: { not: null }, date: { gte: session.startDate, lte: session.endDate } } }),

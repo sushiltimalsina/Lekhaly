@@ -139,6 +139,10 @@ export function VoucherNumbering({
         nextJournalNumber: companyForm.nextJournalNumber,
         journalSuffix: companyForm.journalSuffix,
 
+        reversalPrefix: companyForm.reversalPrefix,
+        nextReversalNumber: companyForm.nextReversalNumber,
+        reversalSuffix: companyForm.reversalSuffix,
+
         contraPrefix: companyForm.contraPrefix,
         nextContraNumber: companyForm.nextContraNumber,
         contraSuffix: companyForm.contraSuffix,

@@ -1567,7 +1567,8 @@ export class VouchersService {
       if (!advanceAccount) throw new BadRequestException("Advance account is unavailable");
       const sequence = session.nextReversalNumber;
       const prefix = session.reversalPrefix || "REV";
-      const suffix = session.reversalSuffix ? (session.reversalSuffix.startsWith("-") ? session.reversalSuffix : `-${session.reversalSuffix}`) : "";
+      const normalizedSuffix = normalizeFiscalYearSuffix(session.reversalSuffix, session.startDate, session.endDate);
+      const suffix = normalizedSuffix ? (normalizedSuffix.startsWith("-") ? normalizedSuffix : `-${normalizedSuffix}`) : "";
       const voucherNumber = `${prefix ? (prefix.endsWith("-") ? prefix : `${prefix}-`) : ""}${sequence}${suffix}`;
       const voucher = await tx.voucher.create({
         data: {
@@ -2868,7 +2869,8 @@ export class VouchersService {
       if (!session || session.isLocked) throw new BadRequestException("An active unlocked fiscal session is required for reversal");
       const reversalSequence = session.nextReversalNumber;
       const reversalPrefix = session.reversalPrefix || "REV";
-      const reversalSuffix = session.reversalSuffix ? (session.reversalSuffix.startsWith("-") ? session.reversalSuffix : `-${session.reversalSuffix}`) : "";
+      const normalizedReversalSuffix = normalizeFiscalYearSuffix(session.reversalSuffix, session.startDate, session.endDate);
+      const reversalSuffix = normalizedReversalSuffix ? (normalizedReversalSuffix.startsWith("-") ? normalizedReversalSuffix : `-${normalizedReversalSuffix}`) : "";
       const reversalNumber = `${reversalPrefix.endsWith("-") ? reversalPrefix : `${reversalPrefix}-`}${reversalSequence}${reversalSuffix}`;
 
       const reversal = await tx.voucher.create({

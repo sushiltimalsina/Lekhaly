@@ -647,6 +647,9 @@ export default function ConfigurationPage() {
         journalPrefix: companyForm.journalPrefix,
         nextJournalNumber: companyForm.nextJournalNumber,
         journalSuffix: companyForm.journalSuffix,
+        reversalPrefix: companyForm.reversalPrefix,
+        nextReversalNumber: companyForm.nextReversalNumber,
+        reversalSuffix: companyForm.reversalSuffix,
         contraPrefix: companyForm.contraPrefix,
         nextContraNumber: companyForm.nextContraNumber,
         contraSuffix: companyForm.contraSuffix,
@@ -1904,6 +1907,18 @@ export default function ConfigurationPage() {
                   onSeqChange={v => setCompanyForm({...companyForm, nextJournalNumber: v})}
                   onSuffixChange={v => setCompanyForm({...companyForm, journalSuffix: v})}
                   onSave={() => saveCompanySettings({ journalPrefix: companyForm.journalPrefix, nextJournalNumber: companyForm.nextJournalNumber, journalSuffix: companyForm.journalSuffix })}
+                />
+
+                <NumberingRow
+                  label="Reversal Voucher"
+                  locked={companyForm.numberingLocks?.reversal === true}
+                  prefix={companyForm.reversalPrefix}
+                  seq={companyForm.nextReversalNumber}
+                  suffix={companyForm.reversalSuffix}
+                  onPrefixChange={v => setCompanyForm({...companyForm, reversalPrefix: v.toUpperCase()})}
+                  onSeqChange={v => setCompanyForm({...companyForm, nextReversalNumber: v})}
+                  onSuffixChange={v => setCompanyForm({...companyForm, reversalSuffix: v})}
+                  onSave={() => saveCompanySettings({ reversalPrefix: companyForm.reversalPrefix, nextReversalNumber: companyForm.nextReversalNumber, reversalSuffix: companyForm.reversalSuffix })}
                 />
 
                 <NumberingRow
