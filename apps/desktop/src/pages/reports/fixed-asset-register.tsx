@@ -51,7 +51,7 @@ export default function FixedAssetRegisterPage() {
     dateRange: { enabled: true, defaultRange: "today", allowCustom: true, allowComparison: false, label: "As of" },
     filters: [
       { key: "status", label: "Asset Status", type: "select", priority: "primary", options: [{ value: "", label: "All Assets" }, { value: "active", label: "Active" }, { value: "disposed", label: "Disposed" }] },
-      { key: "category", label: "Category", type: "select", searchable: true, options: [{ value: "", label: "All Categories" }, ...(report?.categories ?? []).map((value) => ({ value, label: value }))] },
+      { key: "category", label: "Asset Ledger Group", type: "select", searchable: true, options: [{ value: "", label: "All Asset Ledger Groups" }, ...(report?.categories ?? []).map((value) => ({ value, label: value }))] },
       { key: "location", label: "Location", type: "select", searchable: true, options: [{ value: "", label: "All Locations" }, ...(report?.locations ?? []).map((value) => ({ value, label: value }))] },
     ], columns: [], theme: { accentColor: "blue", density: "comfortable", variant: "flat" }
   }} columnsInFilterPanel filterPanelLabel="Filter Settings" onChange={handleFilters} className="w-full border-none bg-transparent p-0 shadow-none" />;

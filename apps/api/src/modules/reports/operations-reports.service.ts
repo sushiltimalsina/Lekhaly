@@ -195,7 +195,7 @@ export class OperationsReportsService {
     // In particular, do not let a receivable/control posting create an asset register row.
     const acquisitionVoucherTypes = new Set(["purchase", "payment", "journal", "opening"]);
     const acquisitions = assetLines.filter((line) => toAmount(line.debit) > 0 && acquisitionVoucherTypes.has(line.voucher.voucherType)).map((line) => {
-      const assetName = line.item?.name ?? line.description?.trim() ?? line.account.name;
+      const assetName = line.item?.name ?? line.description?.trim() ?? "Asset details not recorded";
       const identity = line.item?.id ?? normalize(line.description ?? assetName);
       const disposalLines = assetLines.filter((candidate) => toAmount(candidate.credit) > 0 && candidate.accountId === line.accountId &&
         (line.item?.id ? candidate.item?.id === line.item.id : normalize(candidate.description ?? "") === identity));
