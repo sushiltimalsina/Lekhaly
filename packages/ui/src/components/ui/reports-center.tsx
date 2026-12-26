@@ -18,10 +18,10 @@ import {
   ChevronRight,
   Clock,
   Coins,
-  FileText,
   FileDigit,
   FileCheck2,
   FileMinus2,
+  FileText,
   History,
   Hourglass,
   HandCoins,
@@ -115,6 +115,7 @@ const iconByKey = {
   vatReconciliation: FileCheck2,
   vatRegister: FileDigit,
   tdsRegister: FileMinus2,
+  taxCodeReport: FileText,
   tax: BadgePercent,
   assets: Landmark,
   audit: ShieldCheck,
@@ -204,7 +205,7 @@ export function ReportsCenter({ navigate, onBack, inventoryEnabled, inventoryErr
         `${report.title} ${report.description} ${report.category}`.toLocaleLowerCase().includes(normalizedQuery);
       const matchesCategory = activeCategory === "All categories" || report.category === activeCategory;
       const matchesTds = report.id !== "tds-register" || tdsEnabled === true;
-      const matchesVat = !["vat-report", "vat-reconciliation"].includes(report.id) || vatRegistered === true;
+      const matchesVat = !["vat-report", "vat-reconciliation", "tax-code-report"].includes(report.id) || vatRegistered === true;
       const usage = preferences.usage[report.id];
       const matchesView = activeView === "all" ||
         (activeView === "favorites" && preferences.favorites.includes(report.id)) ||

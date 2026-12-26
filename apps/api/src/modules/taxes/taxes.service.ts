@@ -548,6 +548,26 @@ export class TaxesService {
     return { rows };
   }
 
+  async taxCodeReport(user: AuthUser, from?: Date, to?: Date, fromBs?: string, toBs?: string) {
+    const fromResolved = from || (fromBs ? resolveAdDate(undefined, fromBs).date : undefined);
+    const toResolved = to || (toBs ? resolveAdDate(undefined, toBs).date : undefined);
+    const [rows, company] = await Promise.all([
+      this.buildVatRegister(user.companyId, fromResolved, toResolved),
+      this.prisma.company.findUnique({ where: { id: user.companyId }, select: { taxRegistrationStatus: true } }),
+    ]);
+    const taxCodes = isCompanyVatRegistered(company?.taxRegistrationStatus)
+      ? await this.prisma.taxCode.findMany({
+        where: { companyId: user.companyId, isActive: true },
+        include: {
+          inputTaxAccount: { select: { id: true, code: true, name: true } },
+          outputTaxAccount: { select: { id: true, code: true, name: true } },
+        },
+        orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
+      })
+      : [];
+    return { taxCodes, rows };
+  }
+
   async vatSummary(user: AuthUser, from?: Date, to?: Date, fromBs?: string, toBs?: string) {
     const fromResolved = from || (fromBs ? resolveAdDate(undefined, fromBs).date : undefined);
     const toResolved = to || (toBs ? resolveAdDate(undefined, toBs).date : undefined);

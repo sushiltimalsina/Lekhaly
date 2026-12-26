@@ -145,6 +145,7 @@ import StockLedgerPage from "@/pages/reports/stock-ledger";
 import StockSummaryReportPage from "@/pages/reports/stock-summary";
 import StockValuationReportPage from "@/pages/reports/stock-valuation";
 import TaxSummaryPage from "@/pages/reports/tax-summary";
+import TaxCodeReportPage from "@/pages/reports/tax-codes";
 import TrialBalanceReportPage from "@/pages/reports/trial-balance";
 import VatPage from "@/pages/reports/vat";
 import VatReconciliationPage from "@/pages/reports/vat-reconciliation";
@@ -432,6 +433,7 @@ export default function App() {
                 <Route path="/reports/stock-summary" element={<StockSummaryReportPage />} />
                 <Route path="/reports/stock-valuation" element={<StockValuationReportPage />} />
                 <Route path="/reports/tax-summary" element={<TaxSummaryPage />} />
+                <Route path="/reports/tax-codes" element={<TaxCodeReportPage />} />
                 <Route path="/reports/trial-balance" element={<TrialBalanceReportPage />} />
                 <Route path="/reports/vat" element={<VatPage />} />
                 <Route path="/reports/vat-reconciliation" element={<VatReconciliationPage />} />

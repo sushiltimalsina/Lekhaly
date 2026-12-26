@@ -140,6 +140,12 @@ export class TaxesController {
     return this.taxes.vatReport(user, query.from, query.to, query.fromBs, query.toBs);
   }
 
+  @Get("reports/tax-codes")
+  @RequirePerm("reports.view")
+  taxCodeReport(@CurrentUser() user: AuthUser, @Query(new ZodValidationPipe(VatReportQuerySchema)) query: any) {
+    return this.taxes.taxCodeReport(user, query.from, query.to, query.fromBs, query.toBs);
+  }
+
   @Get("reports/vat/summary")
   @RequirePerm("reports.view")
   vatSummary(

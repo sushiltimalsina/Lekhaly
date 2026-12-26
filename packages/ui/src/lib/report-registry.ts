@@ -28,7 +28,7 @@ export type ReportDefinition = {
     | "generalLedger" | "accountLedger" | "dayBook" | "cashBook" | "bankBook" | "cashBankMovements" | "expenseDetails" | "openingBalance" | "voucherRegister"
     | "receiptRegister" | "contraRegister" | "journalRegister" | "reversalRegister" | "voidedVouchers" | "unpostedVouchers"
     | "receivableSummary" | "payableSummary" | "partyAging"
-    | "stockSummary" | "stockLedger" | "stockValuation" | "stockAging" | "vatReconciliation" | "vatRegister" | "tdsRegister";
+    | "stockSummary" | "stockLedger" | "stockValuation" | "stockAging" | "vatReconciliation" | "vatRegister" | "tdsRegister" | "taxCodeReport";
   availability: ReportAvailability;
   feature?: "inventory";
 };
@@ -341,6 +341,15 @@ export const REPORT_REGISTRY: ReportDefinition[] = [
     category: "Taxation and Compliance",
     path: "/reports/vat",
     icon: "vatRegister",
+    availability: "available",
+  },
+  {
+    id: "tax-code-report",
+    title: "Tax Code Report",
+    description: "Review the vouchers, tax totals, and mapped accounts for every active tax code.",
+    category: "Taxation and Compliance",
+    path: "/reports/tax-codes",
+    icon: "taxCodeReport",
     availability: "available",
   },
   {

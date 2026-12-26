@@ -1,6 +1,6 @@
 ﻿// apps/web/src/lib/api/taxes.ts
 import { apiRequest } from "./client";
-import type { TdsRegisterRow, VatRegisterRow, VatRegisterSummary } from "@lekhaly/ui";
+import type { TaxCodeReportData, TdsRegisterRow, VatRegisterRow, VatRegisterSummary } from "@lekhaly/ui";
 
 export type TaxCodeInput = {
   name: string;
@@ -93,6 +93,10 @@ export async function getVatReport(params?: Record<string, any>) {
     path: "/taxes/reports/vat",
     query: params,
   });
+}
+
+export async function getTaxCodeReport(params?: Record<string, any>) {
+  return apiRequest<TaxCodeReportData>({ method: "GET", path: "/taxes/reports/tax-codes", query: params });
 }
 
 export async function getVatSummary(params?: Record<string, any>) {
