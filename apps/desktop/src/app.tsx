@@ -148,6 +148,7 @@ import TaxSummaryPage from "@/pages/reports/tax-summary";
 import TrialBalanceReportPage from "@/pages/reports/trial-balance";
 import VatPage from "@/pages/reports/vat";
 import VatReconciliationPage from "@/pages/reports/vat-reconciliation";
+import TdsRegisterPage from "@/pages/reports/tds-register";
 import IntegrityPage from "@/pages/integrity";
 import AnomaliesPage from "@/pages/anomalies";
 
@@ -434,6 +435,7 @@ export default function App() {
                 <Route path="/reports/trial-balance" element={<TrialBalanceReportPage />} />
                 <Route path="/reports/vat" element={<VatPage />} />
                 <Route path="/reports/vat-reconciliation" element={<VatReconciliationPage />} />
+                <Route path="/reports/tds-register" element={<TdsRegisterPage />} />
 
                 {/* Fallback */}
                 <Route path="*" element={

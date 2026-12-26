@@ -28,7 +28,7 @@ export type ReportDefinition = {
     | "generalLedger" | "accountLedger" | "dayBook" | "cashBook" | "bankBook" | "cashBankMovements" | "expenseDetails" | "openingBalance" | "voucherRegister"
     | "receiptRegister" | "contraRegister" | "journalRegister" | "reversalRegister" | "voidedVouchers" | "unpostedVouchers"
     | "receivableSummary" | "payableSummary" | "partyAging"
-    | "stockSummary" | "stockLedger" | "stockValuation" | "stockAging" | "vatReconciliation" | "vatRegister";
+    | "stockSummary" | "stockLedger" | "stockValuation" | "stockAging" | "vatReconciliation" | "vatRegister" | "tdsRegister";
   availability: ReportAvailability;
   feature?: "inventory";
 };
@@ -359,6 +359,15 @@ export const REPORT_REGISTRY: ReportDefinition[] = [
     category: "Taxation and Compliance",
     path: "/reports/tax-summary",
     icon: "tax",
+    availability: "available",
+  },
+  {
+    id: "tds-register",
+    title: "TDS Register",
+    description: "Review tax deducted at source by voucher, party, or withholding account.",
+    category: "Taxation and Compliance",
+    path: "/reports/tds-register",
+    icon: "tdsRegister",
     availability: "available",
   },
   {

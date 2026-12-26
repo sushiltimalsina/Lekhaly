@@ -38,3 +38,4 @@ export * from "./components/ui/trading-account-report";
 export * from "./components/ui/vat-reconciliation-report";
 export * from "./components/ui/vat-register-report";
 export * from "./components/ui/tax-summary-report";
+export * from "./components/ui/tds-register-report";

@@ -1,6 +1,6 @@
 // apps/web/src/lib/api/taxes.ts
 import { apiRequest } from "./client";
-import type { VatRegisterRow, VatRegisterSummary } from "@lekhaly/ui";
+import type { TdsRegisterRow, VatRegisterRow, VatRegisterSummary } from "@lekhaly/ui";
 
 export type TaxCodeInput = {
   name: string;
@@ -110,5 +110,5 @@ export async function getWithholdingSummary(params?: Record<string, any>) {
 }
 
 export async function getWithholdingRegister(params?: Record<string, any>) {
-  return apiRequest<Array<{ id: string; voucherId: string; voucherNumber: string | null; voucherType: string; date: string; dateBs?: string | null; party?: { id: string; name: string } | null; account: { id: string; code: string; name: string }; rule: { id: string; code: string; name: string; rate: string; direction: string } | null; base: string; amount: string; direction: string | null }>>({ method: "GET", path: "/taxes/reports/withholding/register", query: params });
+  return apiRequest<TdsRegisterRow[]>({ method: "GET", path: "/taxes/reports/withholding/register", query: params });
 }
