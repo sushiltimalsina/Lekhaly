@@ -4,6 +4,7 @@ import { ReportPageIcon } from "../report-page-icon";
 import { useReportDownload } from "./report-download";
 import { getReportCategoryTheme } from "../../lib/report-category-themes";
 import { ReportLoadingSkeleton } from "./report-loading-skeleton";
+import { ReportsBackButton } from "../reports-back-button";
 
 export type CashFlowQuery = {
   from?: string;
@@ -48,16 +49,20 @@ export type CashFlowExportFile = { contentBase64: string; contentType: string; f
 
 const firstPage: CashFlowQuery = { page: 1, pageSize: 50 };
 
-export function CashFlowReportPage({ getReport, exportReport, authorizeExport }: {
+export function CashFlowReportPage({ getReport, exportReport, authorizeExport, filterBar, onBack, onDashboard, initialQuery, formatAmount, formatDate }: {
   getReport: (query: CashFlowQuery) => Promise<CashFlowReportResult>;
   exportReport: (query: CashFlowExportQuery, stepUpToken?: string) => Promise<CashFlowExportFile>;
   authorizeExport: (body: { code: string }) => Promise<{ stepUpToken: string }>;
+  filterBar?: React.ReactNode; onBack?: () => void; onDashboard?: () => void;
+  initialQuery?: Partial<CashFlowQuery>;
+  formatAmount?: (value: string, currency: string) => React.ReactNode; formatDate?: (value: string) => string;
 }) {
-  const [filters, setFilters] = React.useState(firstPage);
+  const initial = React.useMemo(() => ({ ...firstPage, ...initialQuery }), [initialQuery]);
+  const [filters, setFilters] = React.useState(initial);
   const [report, setReport] = React.useState<{ data: CashFlowReportResult; query: CashFlowQuery } | null>(null);
   const [loadError, setLoadError] = React.useState<string | null>(null);
   const [loading, setLoading] = React.useState(false);
-  const lastRequest = React.useRef(firstPage);
+  const lastRequest = React.useRef(initial);
   const exportAction = useReportDownload(exportReport, authorizeExport);
 
   const load = React.useCallback(async (query: CashFlowQuery) => {
@@ -73,7 +78,7 @@ export function CashFlowReportPage({ getReport, exportReport, authorizeExport }:
     }
   }, [getReport]);
 
-  React.useEffect(() => { void load(firstPage); }, [load]);
+  React.useEffect(() => { void load(initial); }, [load, initial]);
 
   return (
     <>
@@ -89,6 +94,11 @@ export function CashFlowReportPage({ getReport, exportReport, authorizeExport }:
         onExport={(format) => { if (report) void exportAction.download({ ...report.query, format }); }}
         onPageChange={(page) => { if (report) void load({ ...report.query, page }); }}
         onPrint={() => window.print()}
+        filterBar={filterBar}
+        onBack={onBack}
+        onDashboard={onDashboard}
+        formatAmount={formatAmount}
+        formatDate={formatDate}
       />
       {exportAction.feedback}
     </>
@@ -107,6 +117,11 @@ type Props = {
   onPrint: () => void;
   onExport: (format: ExportFormat) => void;
   exporting: boolean;
+  filterBar?: React.ReactNode;
+  onBack?: () => void;
+  onDashboard?: () => void;
+  formatAmount?: (value: string, currency: string) => React.ReactNode;
+  formatDate?: (value: string) => string;
 };
 
 function formatAmount(value: string, currency: string) {
@@ -118,22 +133,22 @@ function formatAmount(value: string, currency: string) {
   return sign === "-" ? `(${amount})` : amount;
 }
 
-function Amount({ value, currency }: { value: string; currency: string }) {
-  return <span className="font-mono tabular-nums">{formatAmount(value, currency)}</span>;
+function Amount({ value, currency, formatter }: { value: string; currency: string; formatter?: (value: string, currency: string) => React.ReactNode }) {
+  return <span className="font-mono tabular-nums">{formatter ? formatter(value, currency) : formatAmount(value, currency)}</span>;
 }
 
-function SummaryCard({ label, value, currency, tone }: { label: string; value: string; currency: string; tone?: "green" | "amber" }) {
+function SummaryCard({ label, value, currency, tone, formatter }: { label: string; value: string; currency: string; tone?: "green" | "amber"; formatter?: (value: string, currency: string) => React.ReactNode }) {
   return (
     <div className="rounded-xl border border-border/70 bg-card p-4 shadow-sm">
       <div className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{label}</div>
       <div className={`mt-2 text-lg font-bold tabular-nums ${tone === "green" ? "text-emerald-600 dark:text-emerald-400" : tone === "amber" ? "text-amber-700 dark:text-amber-300" : "text-foreground"}`}>
-        <Amount value={value} currency={currency} />
+        <Amount value={value} currency={currency} formatter={formatter} />
       </div>
     </div>
   );
 }
 
-export function CashFlowReport({ data, filters, loading, error, onFilterChange, onApply, onRetry, onPageChange, onPrint, onExport, exporting }: Props) {
+export function CashFlowReport({ data, filters, loading, error, onFilterChange, onApply, onRetry, onPageChange, onPrint, onExport, exporting, filterBar, onBack, onDashboard, formatAmount: formatMoney, formatDate }: Props) {
   const currency = data?.metadata.currency ?? "";
   const reportTheme = getReportCategoryTheme("cash-flow");
   const updateFilter = (key: keyof CashFlowQuery, value: string) => {
@@ -141,7 +156,8 @@ export function CashFlowReport({ data, filters, loading, error, onFilterChange, 
   };
 
   return (
-    <main className="space-y-6">
+    <main className="space-y-5">
+      {onBack && onDashboard ? <div className="print:hidden"><ReportsBackButton onBack={onBack} onDestination={onDashboard} reportCategory="Business Analytics" /></div> : null}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div>
           <h1 className="flex items-center gap-2 text-2xl font-semibold text-foreground" style={reportTheme ? { color: reportTheme.background } : undefined}>
@@ -161,7 +177,7 @@ export function CashFlowReport({ data, filters, loading, error, onFilterChange, 
         </div>
       </div>
 
-      <form className="grid gap-3 rounded-xl border border-border bg-card p-4 sm:grid-cols-2 lg:grid-cols-5 print:hidden" onSubmit={(event) => { event.preventDefault(); onApply(); }}>
+      {filterBar ? <div className="print:hidden">{filterBar}</div> : <form className="grid gap-3 rounded-xl border border-border bg-card p-4 sm:grid-cols-2 lg:grid-cols-5 print:hidden" onSubmit={(event) => { event.preventDefault(); onApply(); }}>
         <label className="text-sm text-muted-foreground">From
           <input type="date" aria-label="Period from" value={filters.from ?? ""} onChange={(event) => updateFilter("from", event.target.value)} className="mt-1 block w-full rounded-lg border border-border bg-background px-3 py-2 text-foreground" />
         </label>
@@ -175,7 +191,7 @@ export function CashFlowReport({ data, filters, loading, error, onFilterChange, 
           <input type="date" aria-label="Comparison to" value={filters.compareTo ?? ""} onChange={(event) => updateFilter("compareTo", event.target.value)} className="mt-1 block w-full rounded-lg border border-border bg-background px-3 py-2 text-foreground" />
         </label>
         <button type="submit" disabled={loading} className="self-end rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground disabled:opacity-60">{loading ? "Loading…" : "Apply filters"}</button>
-      </form>
+      </form>}
 
       {error ? (
         <section role="alert" className="flex items-center justify-between gap-3 rounded-xl border border-destructive/30 bg-destructive/5 p-4 text-sm text-destructive">
@@ -188,14 +204,14 @@ export function CashFlowReport({ data, filters, loading, error, onFilterChange, 
       {data ? (
         <>
           <section aria-label="Cash flow totals" className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-            <SummaryCard label="Opening cash" value={data.openingCash} currency={currency} />
-            <SummaryCard label="Net movement" value={data.netMovement} currency={currency} tone="green" />
-            <SummaryCard label="Closing cash" value={data.closingCash} currency={currency} tone="green" />
-            <SummaryCard label="Reconciliation difference" value={data.reconciliationDifference} currency={currency} tone={data.reconciliationDifference === "0" ? undefined : "amber"} />
-            <SummaryCard label="Operating" value={data.totals.operating} currency={currency} />
-            <SummaryCard label="Investing" value={data.totals.investing} currency={currency} />
-            <SummaryCard label="Financing" value={data.totals.financing} currency={currency} />
-            <SummaryCard label="Unclassified" value={data.totals.unclassified} currency={currency} tone={data.totals.unclassified === "0" ? undefined : "amber"} />
+            <SummaryCard label="Opening cash" value={data.openingCash} currency={currency} formatter={formatMoney} />
+            <SummaryCard label="Net movement" value={data.netMovement} currency={currency} tone="green" formatter={formatMoney} />
+            <SummaryCard label="Closing cash" value={data.closingCash} currency={currency} tone="green" formatter={formatMoney} />
+            <SummaryCard label="Reconciliation difference" value={data.reconciliationDifference} currency={currency} tone={data.reconciliationDifference === "0" ? undefined : "amber"} formatter={formatMoney} />
+            <SummaryCard label="Operating" value={data.totals.operating} currency={currency} formatter={formatMoney} />
+            <SummaryCard label="Investing" value={data.totals.investing} currency={currency} formatter={formatMoney} />
+            <SummaryCard label="Financing" value={data.totals.financing} currency={currency} formatter={formatMoney} />
+            <SummaryCard label="Unclassified" value={data.totals.unclassified} currency={currency} tone={data.totals.unclassified === "0" ? undefined : "amber"} formatter={formatMoney} />
           </section>
 
           {data.reconciliationDifference !== "0" ? (
@@ -220,10 +236,10 @@ export function CashFlowReport({ data, filters, loading, error, onFilterChange, 
                   <thead className="bg-muted/50 text-xs uppercase text-muted-foreground"><tr><th className="px-4 py-3">Date</th><th className="px-4 py-3">Voucher</th><th className="px-4 py-3">Activity</th><th className="px-4 py-3 text-right">Amount</th><th className="px-4 py-3">Review note</th></tr></thead>
                   <tbody>{data.rows.map((row) => (
                     <tr key={row.voucherId} className="border-t border-border align-top">
-                      <td className="px-4 py-3">{row.accountingDate}</td>
+                      <td className="px-4 py-3">{formatDate ? formatDate(row.accountingDate) : row.accountingDate}</td>
                       <td className="px-4 py-3"><span className="font-medium">{row.voucherNumber ?? "—"}</span><span className="ml-2 text-xs text-muted-foreground">{row.voucherType.replace(/_/g, " ")}</span>{row.reversalOfVoucherId ? <span className="block text-xs text-muted-foreground">Reversal of {row.reversalOfVoucherId}</span> : null}</td>
                       <td className="px-4 py-3">{row.allocations.map((allocation, index) => <div key={`${row.voucherId}-${index}`} className="capitalize">{allocation.category.replace(/([A-Z])/g, " $1")}</div>)}</td>
-                      <td className="px-4 py-3 text-right">{row.allocations.map((allocation, index) => <div key={`${row.voucherId}-${index}`}><Amount value={allocation.amount} currency={currency} /></div>)}</td>
+                      <td className="px-4 py-3 text-right">{row.allocations.map((allocation, index) => <div key={`${row.voucherId}-${index}`}><Amount value={allocation.amount} currency={currency} formatter={formatMoney} /></div>)}</td>
                       <td className="px-4 py-3 text-amber-800 dark:text-amber-200">{row.exception ?? "—"}</td>
                     </tr>
                   ))}</tbody>
@@ -243,10 +259,10 @@ export function CashFlowReport({ data, filters, loading, error, onFilterChange, 
             <section aria-label="Comparison period" className="rounded-xl border border-border bg-card p-4">
               <h2 className="font-semibold">Comparison period · {data.comparison.metadata.from ?? "Open"} – {data.comparison.metadata.to ?? "Current"}</h2>
               <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-                <SummaryCard label="Opening cash" value={data.comparison.openingCash} currency={data.comparison.metadata.currency} />
-                <SummaryCard label="Net movement" value={data.comparison.netMovement} currency={data.comparison.metadata.currency} />
-                <SummaryCard label="Closing cash" value={data.comparison.closingCash} currency={data.comparison.metadata.currency} />
-                <SummaryCard label="Reconciliation difference" value={data.comparison.reconciliationDifference} currency={data.comparison.metadata.currency} />
+                <SummaryCard label="Opening cash" value={data.comparison.openingCash} currency={data.comparison.metadata.currency} formatter={formatMoney} />
+                <SummaryCard label="Net movement" value={data.comparison.netMovement} currency={data.comparison.metadata.currency} formatter={formatMoney} />
+                <SummaryCard label="Closing cash" value={data.comparison.closingCash} currency={data.comparison.metadata.currency} formatter={formatMoney} />
+                <SummaryCard label="Reconciliation difference" value={data.comparison.reconciliationDifference} currency={data.comparison.metadata.currency} formatter={formatMoney} />
               </div>
             </section>
           ) : null}

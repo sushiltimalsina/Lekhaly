@@ -413,6 +413,7 @@ export class OperationsReportsController {
   }
 
   @Get("voucher-registers/:register")
+  @RequirePerm("reports.view")
   voucherRegister(
     @CurrentUser() user: AuthUser,
     @Param("register", new ZodValidationPipe(RegisterSchema)) register: VoucherRegister,

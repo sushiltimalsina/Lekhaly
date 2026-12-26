@@ -134,7 +134,7 @@ import PayableSummaryPage from "@/pages/reports/payable-summary";
 import ProfitLossPage from "@/pages/reports/pl";
 import PurchaseRegisterPage from "@/pages/reports/purchase-register";
 import PurchaseReturnRegisterPage from "@/pages/reports/purchase-return-register";
-import RatiosPage from "@/pages/reports/ratios";
+import { DesktopChangesInEquityPage, DesktopForeignCurrencyPage, DesktopPerformanceRatiosPage, DesktopSalesProfitabilityPage } from "@/pages/reports/financial-analysis";
 import ReceivableSummaryPage from "@/pages/reports/receivable-summary";
 import SalesRegisterPage from "@/pages/reports/sales-register";
 import SalesOrderRegisterPage from "@/pages/reports/sales-orders";
@@ -423,7 +423,10 @@ export default function App() {
                 <Route path="/reports/pl" element={<ProfitLossPage />} />
                 <Route path="/reports/purchase-register" element={<PurchaseRegisterPage />} />
                 <Route path="/reports/purchase-return-register" element={<PurchaseReturnRegisterPage />} />
-                <Route path="/reports/ratios" element={<RatiosPage />} />
+                <Route path="/reports/ratios" element={<DesktopPerformanceRatiosPage />} />
+                <Route path="/reports/changes-in-equity" element={<DesktopChangesInEquityPage />} />
+                <Route path="/reports/sales-profitability" element={<DesktopSalesProfitabilityPage />} />
+                <Route path="/reports/foreign-currency" element={<DesktopForeignCurrencyPage />} />
                 <Route path="/reports/receivable-summary" element={<ReceivableSummaryPage />} />
                 <Route path="/reports/sales-register" element={<SalesRegisterPage />} />
                 <Route path="/reports/sales-orders" element={<SalesOrderRegisterPage />} />

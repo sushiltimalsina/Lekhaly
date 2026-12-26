@@ -1411,6 +1411,40 @@ export class ReportsService {
     };
   }
 
+  async changesInEquity(companyId: string, filters: ProfitLossFilters) {
+    const company = await this.getCompany(companyId);
+    const period = await resolveProfitLossPeriod(this.prisma, company, filters);
+    const end = period.range.to ?? companyLocalDate(company.timezone || "Asia/Kathmandu");
+    const start = period.range.from ?? new Date(end.getTime());
+    const openingDate = new Date(start);
+    openingDate.setUTCDate(openingDate.getUTCDate() - 1);
+    const [opening, closing] = await Promise.all([
+      this.balanceSheetSnapshot(companyId, company, openingDate),
+      this.balanceSheetSnapshot(companyId, company, end)
+    ]);
+    const equityRows = (snapshot: typeof opening) => snapshot.rows
+      .filter((row) => row.type === "equity" && !row.isGroup)
+      .map((row) => ({ id: row.accountId ?? row.calculatedKind ?? row.name, code: row.accountCode, name: row.name, amount: row.balance }));
+    const before = equityRows(opening);
+    const after = equityRows(closing);
+    const openingById = new Map(before.map((row) => [row.id, row]));
+    const closingById = new Map(after.map((row) => [row.id, row]));
+    const ids = [...new Set([...openingById.keys(), ...closingById.keys()])];
+    const zero = new Prisma.Decimal(0);
+    const rows = ids.map((id) => {
+      const prior = openingById.get(id); const current = closingById.get(id);
+      return { accountId: current?.id ?? prior?.id ?? id, accountCode: current?.code ?? prior?.code ?? null,
+        name: current?.name ?? prior?.name ?? "Equity", opening: prior?.amount ?? zero,
+        movement: (current?.amount ?? zero).sub(prior?.amount ?? zero), closing: current?.amount ?? zero };
+    }).sort((a, b) => (a.accountCode ?? "").localeCompare(b.accountCode ?? "") || a.name.localeCompare(b.name));
+    const total = (key: "opening" | "movement" | "closing") => rows.reduce((sum, row) => sum.add(row[key]), zero);
+    const openingTotal = total("opening"); const closingTotal = total("closing");
+    return { metadata: { companyName: company.name, currency: company.baseCurrency, from: start, to: end },
+      basis: "Posted equity-ledger balances and untransferred reported profit or loss; OCI and owner transaction classifications depend on ledger mapping.",
+      rows, totals: { opening: openingTotal, movement: total("movement"), closing: closingTotal },
+      reconciliationDifference: closingTotal.sub(openingTotal).sub(total("movement")) };
+  }
+
   async partyAging(companyId: string, filters: PartyAgingFilters) {
     const asOf = filters.asOf
       || (filters.asOfBs ? resolveAdDate(undefined, filters.asOfBs).date : undefined)

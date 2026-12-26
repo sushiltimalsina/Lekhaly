@@ -258,6 +258,21 @@ export async function getCashFlow(params: CashFlowQuery) {
   });
 }
 
+export async function getChangesInEquity(params?: Record<string, any>) {
+  return apiRequest<any>({ method: "GET", path: "/reports/changes-in-equity", query: params });
+}
+export async function exportChangesInEquity(body: Record<string, any>, stepUpToken?: string) {
+  return apiRequest<{ contentBase64: string; contentType: string; fileName: string }>({ method: "POST", path: "/reports/changes-in-equity/export", body,
+    ...(stepUpToken ? { auth: false, headers: { Authorization: `Bearer ${stepUpToken}` } } : {}) });
+}
+export async function getSalesProfitability(params: Record<string, any>) {
+  return apiRequest<any>({ method: "GET", path: "/reports/sales/profitability", query: params });
+}
+export async function exportSalesProfitability(body: Record<string, any>, stepUpToken?: string) {
+  return apiRequest<{ contentBase64: string; contentType: string; fileName: string }>({ method: "POST", path: "/reports/sales/profitability/export", body,
+    ...(stepUpToken ? { auth: false, headers: { Authorization: `Bearer ${stepUpToken}` } } : {}) });
+}
+
 export async function exportCashFlow(body: CashFlowQuery & { format: "csv" | "xlsx" | "pdf" }, stepUpToken?: string) {
   return apiRequest<{ contentBase64: string; contentType: string; fileName: string }>({
     method: "POST",

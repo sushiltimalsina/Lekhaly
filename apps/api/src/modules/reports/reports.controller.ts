@@ -67,6 +67,27 @@ export class ReportsController {
     return this.reports.profitAndLoss(user.companyId, query);
   }
 
+  @Get("changes-in-equity")
+  @RequirePerm("reports.view")
+  changesInEquity(@CurrentUser() user: AuthUser, @Query(new ZodValidationPipe(ProfitLossQuerySchema)) query: any) {
+    return this.reports.changesInEquity(user.companyId, query);
+  }
+
+  @Post("changes-in-equity/export")
+  @Audit({ entityType: "report_export" })
+  @RequirePerm("reports.view", "export.pdf")
+  @RequireStep("sensitive")
+  async exportChangesInEquity(@CurrentUser() user: AuthUser, @Body(new ZodValidationPipe(ProfitLossQuerySchema.extend({ format: z.enum(["csv", "xlsx", "pdf"]) }))) body: any) {
+    const { format, ...filters } = body;
+    const report = await this.reports.changesInEquity(user.companyId, filters);
+    const table = [["Changes in Equity"], ["Company", report.metadata.companyName], ["Currency", report.metadata.currency], ["From", report.metadata.from?.toISOString().slice(0, 10) ?? "Open"], ["To", report.metadata.to?.toISOString().slice(0, 10) ?? "Current"],
+      ["Account Code", "Equity Account", "Opening Balance", "Movement", "Closing Balance"],
+      ...report.rows.map((row) => [row.accountCode ?? "", row.name, row.opening.toString(), row.movement.toString(), row.closing.toString()]),
+      ["Total", "", report.totals.opening, report.totals.movement, report.totals.closing]];
+    return { report: "changes-in-equity", format, fileName: `changes-in-equity-${report.metadata.to}.${format}`, metadata: report.metadata,
+      ...await encodeLargeReport(format, "Changes in Equity", table, "Ledger Book") };
+  }
+
   @Post("expenses-details/export")
   @Audit({ entityType: "report_export" })
   @RequirePerm("reports.view", "export.pdf")
