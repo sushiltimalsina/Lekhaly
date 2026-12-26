@@ -344,15 +344,6 @@ export const REPORT_REGISTRY: ReportDefinition[] = [
     availability: "available",
   },
   {
-    id: "tax-code-report",
-    title: "Tax Code Report",
-    description: "Review the vouchers, tax totals, and mapped accounts for every active tax code.",
-    category: "Taxation and Compliance",
-    path: "/reports/tax-codes",
-    icon: "taxCodeReport",
-    availability: "available",
-  },
-  {
     id: "vat-reconciliation",
     title: "VAT Reconciliation",
     description: "Compare VAT register activity with mapped tax GL accounts; internal accounting review, not a statutory filing.",

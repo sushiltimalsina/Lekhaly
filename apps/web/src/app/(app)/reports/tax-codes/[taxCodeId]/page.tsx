@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { useRouter } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import { TaxCodeReport, type TaxCodeReportData } from "@lekhaly/ui";
 import AdvancedFilterBar, { type FilterValueState } from "@/components/app/advanced-filter-bar";
 import { getTaxCodeReport } from "@/lib/api/taxes";
@@ -15,12 +15,13 @@ const inputDate = (value: Date | null | undefined) => value ? `${value.getFullYe
 
 export default function TaxCodeReportPage() {
   const router = useRouter();
+  const params = useParams<{ taxCodeId: string }>();
+  const selectedTaxCodeId = params.taxCodeId;
   const [data, setData] = React.useState<TaxCodeReportData | null>(null);
   const [loading, setLoading] = React.useState(false);
   const [initialized, setInitialized] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
   const [searchQuery, setSearchQuery] = React.useState("");
-  const [selectedTaxCodeId, setSelectedTaxCodeId] = React.useState("all");
   const [from, setFrom] = React.useState("");
   const [to, setTo] = React.useState("");
   const [currencySettings, setCurrencySettings] = React.useState(() => getCurrencySettings());
@@ -39,7 +40,6 @@ export default function TaxCodeReportPage() {
 
   const handleFilterChange = (state: FilterValueState) => {
     setSearchQuery(state.search ?? "");
-    setSelectedTaxCodeId(String((Array.isArray(state.filters.taxCode) ? state.filters.taxCode[0] : state.filters.taxCode) || "all"));
     const nextFrom = inputDate(state.dateRange?.from);
     const nextTo = inputDate(state.dateRange?.to);
     if (nextFrom && nextTo && (nextFrom !== from || nextTo !== to)) {
@@ -50,17 +50,19 @@ export default function TaxCodeReportPage() {
   const exportRows = async (format: "csv" | "xlsx" | "pdf", rows: string[][]) => {
     setExportBusy(true); setError(null);
     try {
+      const codeName = data?.taxCodes.find((code) => code.id === selectedTaxCodeId)?.name ?? "Tax Code";
+      const fileBase = `tax-${codeName.toLocaleLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "")}-report`;
       if (format === "csv") {
         const csv = rows.map((row) => row.map((cell) => `"${cell.replace(/"/g, '""')}"`).join(",")).join("\n");
         const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
-        const link = document.createElement("a"); link.href = url; link.download = "tax-code-report.csv"; link.click(); URL.revokeObjectURL(url); return;
+        const link = document.createElement("a"); link.href = url; link.download = `${fileBase}.csv`; link.click(); URL.revokeObjectURL(url); return;
       }
       if (format === "xlsx") {
         const XLSX = await import("xlsx"); const workbook = XLSX.utils.book_new();
-        XLSX.utils.book_append_sheet(workbook, XLSX.utils.aoa_to_sheet(rows), "Tax Code Report"); XLSX.writeFile(workbook, "tax-code-report.xlsx"); return;
+        XLSX.utils.book_append_sheet(workbook, XLSX.utils.aoa_to_sheet(rows), `${codeName} Report`.slice(0, 31)); XLSX.writeFile(workbook, `${fileBase}.xlsx`); return;
       }
       const [{ default: jsPDF }, { default: autoTable }] = await Promise.all([import("jspdf"), import("jspdf-autotable")]);
-      const pdf = new jsPDF({ orientation: "landscape" }); pdf.text("Tax Code Report", 14, 16); autoTable(pdf, { head: [rows[0] ?? []], body: rows.slice(1), startY: 22 }); pdf.save("tax-code-report.pdf");
+      const pdf = new jsPDF({ orientation: "landscape" }); pdf.text(`${codeName} Report`, 14, 16); autoTable(pdf, { head: [rows[0] ?? []], body: rows.slice(1), startY: 22 }); pdf.save(`${fileBase}.pdf`);
     } catch (cause) { setError(cause instanceof Error ? cause.message : "Could not export the tax code report."); }
     finally { setExportBusy(false); }
   };
@@ -68,9 +70,7 @@ export default function TaxCodeReportPage() {
   const filterBar = <AdvancedFilterBar config={{
     search: { enabled: true, placeholder: "Search vouchers, parties, tax codes, or accounts..." },
     dateRange: { enabled: true, defaultRange: "this_year", allowCustom: true, allowComparison: false, rangeLabels: { this_year: "Current Fiscal Year" } },
-    defaultValues: { taxCode: "all" },
-    filters: [{ key: "taxCode", label: "Tax Code", type: "select", priority: "primary", searchable: true, options: [{ value: "all", label: "All Active Tax Codes" }, ...(data?.taxCodes ?? []).map((code) => ({ value: code.id, label: `${code.name} · ${code.rate}%` }))] }],
-    columns: [], theme: { accentColor: "orange", density: "comfortable", variant: "flat" },
+    filters: [], columns: [], theme: { accentColor: "orange", density: "comfortable", variant: "flat" },
   }} onChange={handleFilterChange} className="w-full border-none bg-transparent p-0 shadow-none" />;
 
   return <TaxCodeReport data={data} filterBar={filterBar} searchQuery={searchQuery} selectedTaxCodeId={selectedTaxCodeId} currencySymbol={currencySettings.currencySymbol} numberFormat={currencySettings.numberFormat} showCurrencySymbol={regionalSettings.ledgerShowCurrencySymbol} formatDate={(date) => getDateDisplay({ ad: date, format: dateFormat }).primary} loading={loading || !initialized} error={error} exportBusy={exportBusy} onExport={exportRows} onVoucherClick={(id) => router.push(`/vouchers/${encodeURIComponent(id)}`)} onLedgerClick={(id) => router.push(`/reports/ledger?accountId=${encodeURIComponent(id)}`)} onRetry={() => void load({ from: from || undefined, to: to || undefined })} onBack={() => router.push("/reports")} onDashboard={() => router.push("/dashboard")} />;

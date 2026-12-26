@@ -568,6 +568,16 @@ export class TaxesService {
     return { taxCodes, rows };
   }
 
+  async listReportableTaxCodes(user: AuthUser) {
+    const company = await this.prisma.company.findUnique({ where: { id: user.companyId }, select: { taxRegistrationStatus: true } });
+    if (!isCompanyVatRegistered(company?.taxRegistrationStatus)) return [];
+    return this.prisma.taxCode.findMany({
+      where: { companyId: user.companyId, isActive: true },
+      select: { id: true, name: true, rate: true },
+      orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
+    });
+  }
+
   async vatSummary(user: AuthUser, from?: Date, to?: Date, fromBs?: string, toBs?: string) {
     const fromResolved = from || (fromBs ? resolveAdDate(undefined, fromBs).date : undefined);
     const toResolved = to || (toBs ? resolveAdDate(undefined, toBs).date : undefined);

@@ -146,6 +146,12 @@ export class TaxesController {
     return this.taxes.taxCodeReport(user, query.from, query.to, query.fromBs, query.toBs);
   }
 
+  @Get("reports/tax-codes/list")
+  @RequirePerm("reports.view")
+  reportableTaxCodes(@CurrentUser() user: AuthUser) {
+    return this.taxes.listReportableTaxCodes(user);
+  }
+
   @Get("reports/vat/summary")
   @RequirePerm("reports.view")
   vatSummary(

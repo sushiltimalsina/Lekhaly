@@ -48,6 +48,7 @@ import { ReportPageIcon } from "../report-page-icon";
 import { Button } from "./button";
 import { Card, CardContent } from "./card";
 import { Input } from "./input";
+import type { TaxCodeReportListItem } from "./tax-code-report";
 
 type UsageRecord = { count: number; lastVisitedAt: string };
 type Preferences = { favorites: string[]; usage: Record<string, UsageRecord> };
@@ -60,6 +61,7 @@ type ReportsCenterProps = {
   inventoryError?: string;
   tdsEnabled: boolean | null;
   vatRegistered: boolean | null;
+  taxCodes: TaxCodeReportListItem[];
 };
 
 const STORAGE_KEY = "lekhaly.reports-center.v1";
@@ -135,7 +137,7 @@ function readPreferences(): { preferences: Preferences; error?: string } {
     if (!stored) return { preferences: EMPTY_PREFERENCES };
     const value = JSON.parse(stored) as Partial<Preferences>;
     const favorites = Array.isArray(value.favorites)
-      ? value.favorites.filter((id): id is string => typeof id === "string" && REPORT_REGISTRY.some((report) => report.id === id))
+      ? value.favorites.filter((id): id is string => typeof id === "string" && (REPORT_REGISTRY.some((report) => report.id === id) || id.startsWith("tax-code:")))
       : [];
     const usage = value.usage && typeof value.usage === "object" ? value.usage : {};
     return {
@@ -143,7 +145,7 @@ function readPreferences(): { preferences: Preferences; error?: string } {
         favorites,
         usage: Object.fromEntries(
           Object.entries(usage)
-            .filter(([id, record]) => REPORT_REGISTRY.some((report) => report.id === id) &&
+            .filter(([id, record]) => (REPORT_REGISTRY.some((report) => report.id === id) || id.startsWith("tax-code:")) &&
               typeof record?.count === "number" && Number.isFinite(record.count) &&
               typeof record.lastVisitedAt === "string")
             .map(([id, record]) => [id, { count: record.count, lastVisitedAt: record.lastVisitedAt }])
@@ -174,13 +176,25 @@ function statusStyle(report: ReportDefinition, inventoryEnabled: boolean | null)
   return "border-border bg-muted/60 text-muted-foreground";
 }
 
-export function ReportsCenter({ navigate, onBack, inventoryEnabled, inventoryError, tdsEnabled, vatRegistered }: ReportsCenterProps) {
+export function ReportsCenter({ navigate, onBack, inventoryEnabled, inventoryError, tdsEnabled, vatRegistered, taxCodes }: ReportsCenterProps) {
   const [preferences, setPreferences] = React.useState<Preferences>(EMPTY_PREFERENCES);
   const [preferencesReady, setPreferencesReady] = React.useState(false);
   const [preferencesError, setPreferencesError] = React.useState<string>();
   const [query, setQuery] = React.useState("");
   const [activeCategory, setActiveCategory] = React.useState<string>("All categories");
   const [activeView, setActiveView] = React.useState<ReportView>("all");
+  const reports = React.useMemo<ReportDefinition[]>(() => [
+    ...REPORT_REGISTRY,
+    ...taxCodes.map((code) => ({
+      id: `tax-code:${code.id}`,
+      title: `${code.name} Report`,
+      description: `Review ${code.name} voucher amounts, collected and paid totals, and mapped tax accounts.`,
+      category: "Taxation and Compliance" as const,
+      path: `/reports/tax-codes/${encodeURIComponent(code.id)}`,
+      icon: "taxCodeReport" as const,
+      availability: "available" as const,
+    })),
+  ], [taxCodes]);
 
   React.useEffect(() => {
     const result = readPreferences();
@@ -200,12 +214,12 @@ export function ReportsCenter({ navigate, onBack, inventoryEnabled, inventoryErr
 
   const visibleReports = React.useMemo(() => {
     const normalizedQuery = query.trim().toLocaleLowerCase();
-    return REPORT_REGISTRY.filter((report) => {
+    return reports.filter((report) => {
       const matchesQuery = !normalizedQuery ||
         `${report.title} ${report.description} ${report.category}`.toLocaleLowerCase().includes(normalizedQuery);
       const matchesCategory = activeCategory === "All categories" || report.category === activeCategory;
       const matchesTds = report.id !== "tds-register" || tdsEnabled === true;
-      const matchesVat = !["vat-report", "vat-reconciliation", "tax-code-report"].includes(report.id) || vatRegistered === true;
+      const matchesVat = !["vat-report", "vat-reconciliation"].includes(report.id) || vatRegistered === true;
       const usage = preferences.usage[report.id];
       const matchesView = activeView === "all" ||
         (activeView === "favorites" && preferences.favorites.includes(report.id)) ||
@@ -213,7 +227,7 @@ export function ReportsCenter({ navigate, onBack, inventoryEnabled, inventoryErr
         (activeView === "frequent" && (usage?.count ?? 0) >= 3);
       return matchesQuery && matchesCategory && matchesView && matchesTds && matchesVat;
     });
-  }, [activeCategory, activeView, preferences, query, tdsEnabled, vatRegistered]);
+  }, [activeCategory, activeView, preferences, query, tdsEnabled, vatRegistered, reports]);
 
   const toggleFavorite = (reportId: string) => {
     setPreferences((current) => ({

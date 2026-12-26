@@ -433,7 +433,7 @@ export default function App() {
                 <Route path="/reports/stock-summary" element={<StockSummaryReportPage />} />
                 <Route path="/reports/stock-valuation" element={<StockValuationReportPage />} />
                 <Route path="/reports/tax-summary" element={<TaxSummaryPage />} />
-                <Route path="/reports/tax-codes" element={<TaxCodeReportPage />} />
+                <Route path="/reports/tax-codes/:taxCodeId" element={<TaxCodeReportPage />} />
                 <Route path="/reports/trial-balance" element={<TrialBalanceReportPage />} />
                 <Route path="/reports/vat" element={<VatPage />} />
                 <Route path="/reports/vat-reconciliation" element={<VatReconciliationPage />} />
