@@ -7,6 +7,7 @@ import { TaxSummaryReport } from "@lekhaly/ui";
 import type { VatRegisterSummary } from "@lekhaly/ui";
 import { Button } from "@lekhaly/ui";
 import AdvancedFilterBar, { type FilterValueState } from "@/components/app/advanced-filter-bar";
+import { getCurrencySettings, subscribeUi } from "@/lib/store/ui";
 import { getCompany } from "@/lib/api/auth";
 import { getProfitLoss } from "@/lib/api/reports";
 import { getVatSummary, getWithholdingRegister, getWithholdingSummary } from "@/lib/api/taxes";
@@ -42,6 +43,8 @@ export default function TaxSummaryPage() {
   const [loading, setLoading] = React.useState(false);
   const [initialized, setInitialized] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
+  const [currencySymbol, setCurrencySymbol] = React.useState(() => getCurrencySettings().currencySymbol);
+  React.useEffect(() => subscribeUi((settings) => setCurrencySymbol(settings.currencySymbol)), []);
   const handleFilterChange = (state: FilterValueState) => {
     const nextFrom = inputDate(state.dateRange?.from);
     const nextTo = inputDate(state.dateRange?.to);
@@ -83,5 +86,5 @@ export default function TaxSummaryPage() {
   }, [load]);
 
   const filterBar = <AdvancedFilterBar config={{ search: { enabled: false }, dateRange: { enabled: true, defaultRange: "this_year", allowCustom: true, allowComparison: false, rangeLabels: { this_year: "Current Fiscal Year" } }, filters: [], columns: [], theme: { accentColor: "orange", density: "comfortable", variant: "flat" } }} onChange={handleFilterChange} actions={<Button onClick={() => void load({ from: from || undefined, to: to || undefined })} disabled={loading || !initialized}>{loading ? "Loading…" : "Apply filters"}</Button>} className="w-full border-none bg-transparent p-0 shadow-none" />;
-  return <TaxSummaryReport data={data} withholding={withholding} withholdingRows={withholdingRows} company={company ? { ...company, currency: company.baseCurrency } : null} profitBeforeTax={profitBeforeTax} loading={loading || !initialized} error={error} filterBar={filterBar} onRetry={() => void load({ from: from || undefined, to: to || undefined })} onBack={() => router.push("/reports")} onDashboard={() => router.push("/dashboard")} onConfigure={() => router.push("/configuration")} />;
+  return <TaxSummaryReport data={data} withholding={withholding} withholdingRows={withholdingRows} company={company ? { ...company, currency: currencySymbol } : null} profitBeforeTax={profitBeforeTax} loading={loading || !initialized} error={error} filterBar={filterBar} onRetry={() => void load({ from: from || undefined, to: to || undefined })} onBack={() => router.push("/reports")} onDashboard={() => router.push("/dashboard")} onConfigure={() => router.push("/configuration")} />;
 }
