@@ -28,7 +28,7 @@ export type ReportDefinition = {
     | "generalLedger" | "accountLedger" | "dayBook" | "cashBook" | "bankBook" | "cashBankMovements" | "expenseDetails" | "openingBalance" | "voucherRegister"
     | "receiptRegister" | "contraRegister" | "journalRegister" | "reversalRegister" | "voidedVouchers" | "unpostedVouchers"
     | "receivableSummary" | "payableSummary" | "partyAging"
-    | "stockSummary" | "stockLedger" | "stockValuation" | "stockAging";
+    | "stockSummary" | "stockLedger" | "stockValuation" | "stockAging" | "vatReconciliation";
   availability: ReportAvailability;
   feature?: "inventory";
 };
@@ -349,7 +349,7 @@ export const REPORT_REGISTRY: ReportDefinition[] = [
     description: "Compare VAT register activity with mapped tax GL accounts; internal accounting review, not a statutory filing.",
     category: "Taxation and Compliance",
     path: "/reports/vat-reconciliation",
-    icon: "tax",
+    icon: "vatReconciliation",
     availability: "available",
   },
   {

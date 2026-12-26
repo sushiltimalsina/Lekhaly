@@ -53,7 +53,14 @@ export class VatReconciliationReportService {
         _sum: { debit: true, credit: true }
       }), db.voucherLine.findMany({
         where: { companyId, accountId: { in: accounts.map((account) => account.id) }, voucher: movement },
-        select: { accountId: true, voucherId: true, debit: true, credit: true, voucher: { select: { voucherNumber: true } } },
+        select: {
+          accountId: true, voucherId: true, debit: true, credit: true,
+          voucher: { select: {
+            voucherNumber: true, voucherDate: true, voucherType: true, memo: true, purchaseDocumentKind: true,
+            party: { select: { name: true } },
+            lines: { select: { account: { select: { name: true, type: true } }, item: { select: { name: true, group: { select: { name: true } } } } } }
+          } }
+        },
         orderBy: [{ voucher: { voucherDate: "asc" } }, { lineNo: "asc" }]
       })]) : [[], []];
       const sums = new Map(grouped.map((row) => [row.accountId, row._sum]));
@@ -66,7 +73,14 @@ export class VatReconciliationReportService {
           account, role: input && output ? "ambiguous" : input ? "input" : "output", debit, credit,
           details: ledgerDetails.filter((line) => line.accountId === account.id).map((line) => ({
             voucherId: line.voucherId, voucherNumber: line.voucher.voucherNumber,
-            debit: line.debit, credit: line.credit
+            date: line.voucher.voucherDate, voucherType: line.voucher.voucherType,
+            partyName: line.voucher.party?.name ?? null, memo: line.voucher.memo,
+            debit: line.debit, credit: line.credit,
+            source: line.voucher.voucherType === "sales_invoice" || line.voucher.voucherType === "sales_return" ? "sales"
+              : line.voucher.voucherType === "purchase" || line.voucher.voucherType === "purchase_return"
+                ? line.voucher.lines.some((entry) => entry.account.type === "asset" && /fixed|property|plant|equipment|vehicle|furniture/i.test(`${entry.account.name} ${entry.item?.name ?? ""} ${entry.item?.group?.name ?? ""}`)) ? "fixed_asset"
+                  : line.voucher.lines.some((entry) => entry.account.type === "expense") ? "expense" : "purchase"
+                : "other"
           }))
         };
       }).sort((a, b) => a.account.code.localeCompare(b.account.code));
