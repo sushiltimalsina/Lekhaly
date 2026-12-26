@@ -13,6 +13,7 @@ import { MoneyText } from "@/components/app/money";
 import { archiveWithholdingTaxRule as archiveTdsRule, createTax, createWithholdingTaxRule, deleteTax, listTaxes, listWithholdingTaxRules, updateTax, updateWithholdingTaxRule, type TaxCodeInput, type WithholdingTaxRule, type WithholdingTaxRuleInput } from "@/lib/api/taxes";
 
 type TaxCode = TaxCodeInput & { id: string; isActive?: boolean };
+type TaxMappingMode = "input" | "output" | "both";
 type IncomeTaxMethod = "entity_general" | "entity_special_sector" | "resident_individual_2083_84" | "sole_proprietor_2083_84" | "custom_flat";
 const empty: TaxCodeInput = { name: "", rate: 13, treatment: "standard", legalReference: "", isInclusive: false, isActive: false, inputTaxAccountId: "", outputTaxAccountId: "" };
 const emptyRule: WithholdingTaxRuleInput = { code: "", name: "", appliesTo: "payment", direction: "withheld_by_company", calculationBase: "net_before_vat", triggerEvent: "payment", legalReference: "", applicableCategories: [], rate: 0, threshold: 0, effectiveFrom: new Date().toISOString().slice(0, 10), effectiveTo: null, payableAccountId: "", receivableAccountId: "", isActive: false };
@@ -23,6 +24,7 @@ export function TaxConfigurationPanel({ taxRegistrationStatus = "unknown", initi
   const [rules, setRules] = React.useState<WithholdingTaxRule[]>([]);
   const [accounts, setAccounts] = React.useState<AccountRecord[]>([]);
   const [draft, setDraft] = React.useState<TaxCodeInput>(empty);
+  const [mappingMode, setMappingMode] = React.useState<TaxMappingMode>("both");
   const [editing, setEditing] = React.useState<string | null>(null);
   const [open, setOpen] = React.useState(false);
   const [ruleOpen, setRuleOpen] = React.useState(false);
@@ -113,15 +115,17 @@ export function TaxConfigurationPanel({ taxRegistrationStatus = "unknown", initi
 
   const startEdit = (code: TaxCode) => {
     setDraft({ name: code.name, rate: Number(code.rate), treatment: code.treatment ?? "standard", legalReference: code.legalReference ?? "", isInclusive: Boolean(code.isInclusive), isActive: code.isActive !== false, inputTaxAccountId: code.inputTaxAccountId ?? "", outputTaxAccountId: code.outputTaxAccountId ?? "" });
+    setMappingMode(code.inputTaxAccountId && code.outputTaxAccountId ? "both" : code.inputTaxAccountId ? "input" : code.outputTaxAccountId ? "output" : "both");
     setEditing(code.id); setOpen(true); setMessage("");
   };
-  const reset = () => { setDraft(empty); setEditing(null); setMessage(""); };
+  const reset = () => { setDraft(empty); setMappingMode("both"); setEditing(null); setMessage(""); };
   const save = async (event: React.FormEvent) => {
     event.preventDefault();
     if (!draft.name.trim() || !Number.isFinite(Number(draft.rate)) || Number(draft.rate) < 0 || Number(draft.rate) > 100) { setMessage("Enter a tax name and a valid rate from 0 to 100%."); return; }
+    if ((mappingMode === "input" && !draft.inputTaxAccountId) || (mappingMode === "output" && !draft.outputTaxAccountId) || (mappingMode === "both" && (!draft.inputTaxAccountId || !draft.outputTaxAccountId))) { setMessage("Choose the tax ledger mapping required by the selected Input, Output, or Both type."); return; }
     setBusy(true); setMessage("");
     try {
-      const body = { ...draft, name: draft.name.trim(), rate: Number(draft.rate), isActive: Boolean(draft.isActive), inputTaxAccountId: draft.inputTaxAccountId || undefined, outputTaxAccountId: draft.outputTaxAccountId || undefined };
+      const body = { ...draft, name: draft.name.trim(), rate: Number(draft.rate), isActive: Boolean(draft.isActive), inputTaxAccountId: mappingMode === "output" ? null : draft.inputTaxAccountId || null, outputTaxAccountId: mappingMode === "input" ? null : draft.outputTaxAccountId || null };
       if (editing) await updateTax(editing, body); else await createTax(body);
       await refresh(); reset(); setOpen(false);
     } catch (error: any) { setMessage(error?.message ?? "Could not save the tax code."); } finally { setBusy(false); }
@@ -216,7 +220,7 @@ export function TaxConfigurationPanel({ taxRegistrationStatus = "unknown", initi
   };
   const taxAccounts = accounts.filter((account) => account.isPostable !== false && account.isGroup !== true);
   const visibleTdsRules = rules.filter((rule) => rule.isActive === (ruleTab === "active"));
-  const accountName = (id?: string) => id ? accounts.find((account) => account.id === id)?.name ?? "Unmapped" : "Not mapped";
+  const accountName = (id?: string | null) => id ? accounts.find((account) => account.id === id)?.name ?? "Unmapped" : "Not mapped";
   const openLedgerAccount = (type: "asset" | "liability") => { setAccountCreateType(type); setAccountCreateOpen(true); };
   const handleLedgerAccountCreated = async (created: AccountRecord) => {
     setAccounts((current) => [...current.filter((account) => account.id !== created.id), created]);
@@ -236,7 +240,7 @@ export function TaxConfigurationPanel({ taxRegistrationStatus = "unknown", initi
     </CardHeader>
     {sectionExpanded && <CardContent className="space-y-4">
       {message && <p role="alert" className="rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">{message}</p>}
-      <div className="rounded-xl border border-blue-500/20 bg-blue-500/5 p-4 text-sm text-muted-foreground"><p><strong className="text-foreground">VAT registration and income tax are separate.</strong> PAN identifies a taxpayer; it does not itself set an income tax rate or make a business VAT registered. Select VAT registration from the company’s IRD status. Nepal’s standard VAT rate is 13%; zero-rated supplies remain distinct from exempt supplies. The FY 2083/84 5% rate is limited to specified supplies, including qualifying ride-sharing transport and electricity; it is not a general reduced rate.</p><p className="mt-2">For VAT-registered businesses, standard-rated codes need mapped input and output VAT ledgers. Input VAT is only a potential credit when statutory invoice and eligibility requirements are met. Use the actual supply’s legal treatment and effective date when configuring a code.</p></div>
+      <div className="rounded-xl border border-blue-500/20 bg-blue-500/5 p-4 text-sm text-muted-foreground"><p><strong className="text-foreground">VAT registration and income tax are separate.</strong> PAN identifies a taxpayer; it does not itself set an income tax rate or make a business VAT registered. Select VAT registration from the company’s IRD status. Nepal’s standard VAT rate is 13%; zero-rated supplies remain distinct from exempt supplies. The FY 2083/84 5% rate is limited to specified supplies, including qualifying ride-sharing transport and electricity; it is not a general reduced rate.</p><p className="mt-2">Choose whether this tax code posts to an input tax ledger, an output tax ledger, or both. Input tax accounts must be asset ledgers; output tax accounts must be liability ledgers. Input VAT is only a potential credit when statutory invoice and eligibility requirements are met. Use the actual supply’s legal treatment and effective date when configuring a code.</p></div>
       <section className="space-y-4 rounded-2xl border bg-card/40 p-4" aria-labelledby="income-tax-estimate-title">
         <div className="flex items-start gap-3"><span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-primary/10 text-primary"><Calculator className="h-4 w-4" /></span><div><h3 id="income-tax-estimate-title" className="font-semibold">Income tax estimate</h3><p className="mt-1 text-sm text-muted-foreground">Choose the tax method that matches the legal entity and business activity. PAN-only status does not determine this method.</p></div></div>
         <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(220px,0.7fr)]">
@@ -257,8 +261,9 @@ export function TaxConfigurationPanel({ taxRegistrationStatus = "unknown", initi
             <label className="space-y-1 text-sm font-medium">Verified legal reference<Input value={draft.legalReference ?? ""} onChange={(event) => setDraft((value) => ({ ...value, legalReference: event.target.value }))} placeholder="Add the verified reference for this treatment" /></label>
             <label className="flex items-center gap-2 rounded-lg border px-3 py-2.5 text-sm"><input type="checkbox" checked={Boolean(draft.isInclusive)} onChange={(event) => setDraft((value) => ({ ...value, isInclusive: event.target.checked }))} className="h-4 w-4 accent-primary" />Tax included in entered price</label>
             <label className="flex items-center gap-2 rounded-lg border px-3 py-2.5 text-sm"><input type="checkbox" checked={Boolean(draft.isActive)} disabled={taxRegistrationStatus !== "vat_registered" && !draft.isActive} onChange={(event) => setDraft((value) => ({ ...value, isActive: event.target.checked }))} className="h-4 w-4 accent-primary" />Enable this tax code{taxRegistrationStatus !== "vat_registered" ? " · VAT registration required" : ""}</label>
-            <label className="space-y-1 text-sm font-medium">Input Tax Account<select value={draft.inputTaxAccountId ?? ""} onChange={(event) => setDraft((value) => ({ ...value, inputTaxAccountId: event.target.value }))} className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm"><option value="">Not mapped</option>{taxAccounts.map((account) => <option key={account.id} value={account.id}>{account.code} � {account.name}</option>)}</select></label>
-            <label className="space-y-1 text-sm font-medium">Output Tax Account<select value={draft.outputTaxAccountId ?? ""} onChange={(event) => setDraft((value) => ({ ...value, outputTaxAccountId: event.target.value }))} className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm"><option value="">Not mapped</option>{taxAccounts.map((account) => <option key={account.id} value={account.id}>{account.code} � {account.name}</option>)}</select></label>
+            <label className="space-y-1 text-sm font-medium">Tax Mapping Type<select value={mappingMode} onChange={(event) => { const mode = event.target.value as TaxMappingMode; setMappingMode(mode); setDraft((value) => ({ ...value, inputTaxAccountId: mode === "output" ? "" : value.inputTaxAccountId, outputTaxAccountId: mode === "input" ? "" : value.outputTaxAccountId })); }} className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm"><option value="input">Input Only</option><option value="output">Output Only</option><option value="both">Input and Output</option></select></label>
+{(mappingMode === "input" || mappingMode === "both") && <label className="space-y-1 text-sm font-medium">Input Tax Account<select value={draft.inputTaxAccountId ?? ""} onChange={(event) => setDraft((value) => ({ ...value, inputTaxAccountId: event.target.value }))} className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm"><option value="">Select input tax ledger</option>{taxAccounts.filter((account) => account.type === "asset").map((account) => <option key={account.id} value={account.id}>{account.code} - {account.name}</option>)}</select></label>}
+{(mappingMode === "output" || mappingMode === "both") && <label className="space-y-1 text-sm font-medium">Output Tax Account<select value={draft.outputTaxAccountId ?? ""} onChange={(event) => setDraft((value) => ({ ...value, outputTaxAccountId: event.target.value }))} className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm"><option value="">Select output tax ledger</option>{taxAccounts.filter((account) => account.type === "liability").map((account) => <option key={account.id} value={account.id}>{account.code} - {account.name}</option>)}</select></label>}
           </div>
           <div className="flex justify-end gap-2 border-t pt-4"><Button type="button" variant="outline" onClick={() => { reset(); setOpen(false); }}>Cancel</Button><Button type="submit" disabled={busy || !draft.name.trim()}><Save className="mr-2 h-4 w-4" />{busy ? "Saving�" : editing ? "Save Changes" : "Create Tax Code"}</Button></div>
         </form>

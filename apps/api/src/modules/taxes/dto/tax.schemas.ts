@@ -7,8 +7,8 @@ const TaxCodeFields = z.object({
   legalReference: z.string().trim().max(240).optional().nullable(),
   isInclusive: z.boolean().optional(),
   isActive: z.boolean().optional(),
-  inputTaxAccountId: z.string().uuid().optional(),
-  outputTaxAccountId: z.string().uuid().optional()
+  inputTaxAccountId: z.string().uuid().optional().nullable(),
+  outputTaxAccountId: z.string().uuid().optional().nullable()
 });
 export const TaxCodeSchema = TaxCodeFields.superRefine((value, context) => {
   if (value.treatment !== "standard" && value.rate !== 0) {

@@ -161,8 +161,8 @@ export class TaxesService {
       if (inputId && accounts.find((account) => account.id === inputId)?.type !== "asset") throw new BadRequestException("The input tax account must be an asset account.");
       if (outputId && accounts.find((account) => account.id === outputId)?.type !== "liability") throw new BadRequestException("The output tax account must be a liability account.");
     }
-    if (active && treatment === "standard" && rate > 0 && (!inputId || !outputId)) {
-      throw new BadRequestException("Standard-rated tax codes require mapped input (asset) and output (liability) accounts before they can be enabled.");
+    if (active && treatment === "standard" && rate > 0 && !inputId && !outputId) {
+      throw new BadRequestException("Map an input tax account, an output tax account, or both before enabling this standard-rated tax code.");
     }
     if (treatment !== "standard" && rate !== 0) throw new BadRequestException("Zero-rated and exempt tax treatments must have a 0% rate.");
   }
@@ -409,8 +409,8 @@ export class TaxesService {
         legalReference: input.legalReference === undefined ? tax.legalReference : input.legalReference?.trim() || null,
         isInclusive: input.isInclusive ?? tax.isInclusive,
         isActive: input.isActive ?? tax.isActive,
-        inputTaxAccountId: input.inputTaxAccountId ?? tax.inputTaxAccountId,
-        outputTaxAccountId: input.outputTaxAccountId ?? tax.outputTaxAccountId
+        inputTaxAccountId: input.inputTaxAccountId === undefined ? tax.inputTaxAccountId : input.inputTaxAccountId,
+        outputTaxAccountId: input.outputTaxAccountId === undefined ? tax.outputTaxAccountId : input.outputTaxAccountId
       }
     });
   }

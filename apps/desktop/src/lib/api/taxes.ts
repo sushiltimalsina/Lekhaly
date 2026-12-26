@@ -9,8 +9,8 @@ export type TaxCodeInput = {
   legalReference?: string | null;
   isInclusive?: boolean;
   isActive?: boolean;
-  inputTaxAccountId?: string;
-  outputTaxAccountId?: string;
+  inputTaxAccountId?: string | null;
+  outputTaxAccountId?: string | null;
 };
 
 export type WithholdingTaxRule = {
