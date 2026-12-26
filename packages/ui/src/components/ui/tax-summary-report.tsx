@@ -1,7 +1,8 @@
 import * as React from "react";
-import { BadgePercent, Calculator, FileText, Landmark, ReceiptText, RefreshCw } from "lucide-react";
+import { BadgePercent, Calculator, ChevronDown, Download, FileDown, FileSpreadsheet, FileText, Landmark, Printer, ReceiptText } from "lucide-react";
 import { Button } from "./button";
 import { Card, CardContent } from "./card";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "./dropdown-menu";
 import { ReportsBackButton } from "../reports-back-button";
 import { ReportPageIcon } from "../report-page-icon";
 import type { VatRegisterSummary } from "./vat-register-report";
@@ -13,17 +14,22 @@ export type TaxSummaryCompany = {
   incomeTaxMethod?: string | null;
   incomeTaxCustomRate?: number | string | null;
   currency?: string | null;
+  numberFormat?: "en-IN" | "en-US";
 };
 
 type Props = {
   data: VatRegisterSummary | null;
   withholding?: { payable: string; receivable: string; netPayable: string; entries: number } | null;
-  withholdingRows?: Array<{ id: string; voucherNumber: string | null; voucherType: string; date: string; dateBs?: string | null; party?: { id: string; name: string } | null; account: { code: string; name: string }; rule: { code: string; name: string; rate: string } | null; base: string; amount: string }>;
   company: TaxSummaryCompany | null;
   profitBeforeTax: string | number | null;
   loading: boolean;
   error: string | null;
   filterBar: React.ReactNode;
+  amountDisplay: "brackets" | "dr-cr";
+  showCurrencySymbol: boolean;
+  searchQuery: string;
+  exportBusy?: boolean;
+  onExport: (format: "csv" | "xlsx" | "pdf", rows: string[][]) => void | Promise<void>;
   onRetry: () => void;
   onBack: () => void;
   onDashboard: () => void;
@@ -31,8 +37,6 @@ type Props = {
 };
 
 const num = (value: unknown) => Number(value ?? 0);
-const inr = (value: number) => value.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-
 function estimateIncomeTax(profit: number, method: string | null | undefined, customRate: number) {
   const income = Math.max(0, profit);
   if (method === "entity_general") return income * 0.25;
@@ -58,8 +62,10 @@ function estimateIncomeTax(profit: number, method: string | null | undefined, cu
   return tax;
 }
 
-function money(value: number, currency: string) {
-  return `${currency} ${inr(value)}`;
+function balance(value: number, currency: string, format: "brackets" | "dr-cr", numberFormat: "en-IN" | "en-US", showCurrencySymbol: boolean) {
+  const formatted = new Intl.NumberFormat(numberFormat, { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(Math.abs(value));
+  const amount = showCurrencySymbol && currency ? `${currency} ${formatted}` : formatted;
+  return format === "brackets" ? (value < 0 ? `(${amount})` : amount) : `${amount} ${value < 0 ? "Cr" : "Dr"}`;
 }
 
 function MetricCard({ title, icon: Icon, children, tone = "blue" }: { title: string; icon: React.ElementType; children: React.ReactNode; tone?: "blue" | "green" | "amber" | "red" }) {
@@ -73,25 +79,54 @@ function MetricCard({ title, icon: Icon, children, tone = "blue" }: { title: str
 }
 
 export function TaxSummaryReport({
-  data, withholding, withholdingRows = [], company, profitBeforeTax, loading, error,
-  filterBar, onRetry, onBack, onDashboard, onConfigure,
+  data, withholding, company, profitBeforeTax, loading, error, filterBar, amountDisplay,
+  showCurrencySymbol, searchQuery, exportBusy = false, onExport, onRetry, onBack, onDashboard, onConfigure,
 }: Props) {
   const vatApplicable = company?.taxRegistrationStatus === "vat_registered";
   const tdsApplicable = company?.tdsEnabled === true;
   const currency = company?.currency || "NPR";
+  const numberFormat = company?.numberFormat || "en-IN";
   const incomeTaxEstimate = estimateIncomeTax(num(profitBeforeTax), company?.incomeTaxMethod, num(company?.incomeTaxCustomRate));
   const netVat = num(data?.netVat);
   const netTds = num(withholding?.netPayable);
+  const query = searchQuery.trim().toLocaleLowerCase();
+  const matches = (...labels: string[]) => !query || labels.some((label) => label.toLocaleLowerCase().includes(query));
+  const vatPayable = -num(data?.totalSalesVat);
+  const vatReceivable = num(data?.totalPurchaseVat);
+  const tdsPayable = -num(withholding?.payable);
+  const tdsReceivable = num(withholding?.receivable);
+  const incomeTaxPayable = -num(incomeTaxEstimate);
+  const exportRows: string[][] = [["Tax Summary", "Balance"]];
+  if (vatApplicable) {
+    if (matches("vat payable")) exportRows.push(["VAT Payable", balance(vatPayable, currency, amountDisplay, numberFormat, showCurrencySymbol)]);
+    if (matches("vat receivable")) exportRows.push(["VAT Receivable", balance(vatReceivable, currency, amountDisplay, numberFormat, showCurrencySymbol)]);
+    if (matches("net vat payable", "net vat receivable")) exportRows.push([netVat >= 0 ? "Net VAT Payable" : "Net VAT Receivable", balance(-netVat, currency, amountDisplay, numberFormat, showCurrencySymbol)]);
+  }
+  if (tdsApplicable) {
+    if (matches("tds payable")) exportRows.push(["TDS Payable", balance(tdsPayable, currency, amountDisplay, numberFormat, showCurrencySymbol)]);
+    if (matches("tds receivable")) exportRows.push(["TDS Receivable", balance(tdsReceivable, currency, amountDisplay, numberFormat, showCurrencySymbol)]);
+    if (matches("net tds payable", "net tds receivable")) exportRows.push([netTds >= 0 ? "Net TDS Payable" : "Net TDS Receivable", balance(-netTds, currency, amountDisplay, numberFormat, showCurrencySymbol)]);
+  }
+  if (matches("income tax", "estimated tax")) exportRows.push(["Income Tax Payable (P&L Estimate)", incomeTaxEstimate === null ? "Configure an income tax method" : balance(incomeTaxPayable, currency, amountDisplay, numberFormat, showCurrencySymbol)]);
+  const hasVisiblePanel = exportRows.length > 1;
+  const plainMoney = (value: number) => `${showCurrencySymbol && currency ? `${currency} ` : ""}${new Intl.NumberFormat(numberFormat, { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(Math.abs(value))}`;
 
   return <main className="space-y-5">
     <div className="space-y-4">
-      <ReportsBackButton onBack={onBack} onDestination={onDashboard} reportCategory="Taxation and Compliance" />
+      <div className="print:hidden"><ReportsBackButton onBack={onBack} onDestination={onDashboard} reportCategory="Taxation and Compliance" /></div>
       <header className="flex flex-wrap items-center justify-between gap-4">
         <div className="flex items-center gap-3">
           <ReportPageIcon icon={BadgePercent} reportId="tax-summary" />
-          <div><h1 className="text-2xl font-bold tracking-tight text-foreground">Tax Summary</h1><p className="mt-1 text-sm text-muted-foreground">Estimated income tax and applicable VAT or TDS balances for the selected period.</p></div>
+          <div><h1 className="text-2xl font-bold tracking-tight text-foreground">Tax Summary</h1><p className="mt-1 text-sm text-muted-foreground">VAT, TDS, and income tax balances for the selected period.</p></div>
         </div>
-        <Button type="button" variant="outline" onClick={onRetry} disabled={loading} className="gap-2"><RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} />Refresh</Button>
+        <div className="flex items-center gap-2 print:hidden">
+          <Button type="button" variant="outline" onClick={() => window.print()} disabled={loading}><Printer className="mr-2 h-4 w-4" />Print</Button>
+          <DropdownMenu><DropdownMenuTrigger asChild><Button type="button" disabled={loading || exportBusy}>{exportBusy ? "Exporting…" : "Export"}<Download className="ml-2 h-4 w-4" /><ChevronDown className="ml-1 h-4 w-4" /></Button></DropdownMenuTrigger><DropdownMenuContent align="end" width={180}>
+            <DropdownMenuItem onClick={() => void onExport("pdf", exportRows)}><FileDown className="mr-2 h-4 w-4" />PDF</DropdownMenuItem>
+            <DropdownMenuItem onClick={() => void onExport("xlsx", exportRows)}><FileSpreadsheet className="mr-2 h-4 w-4" />Excel</DropdownMenuItem>
+            <DropdownMenuItem onClick={() => void onExport("csv", exportRows)}><FileDown className="mr-2 h-4 w-4" />CSV</DropdownMenuItem>
+          </DropdownMenuContent></DropdownMenu>
+        </div>
       </header>
     </div>
 
@@ -101,34 +136,26 @@ export function TaxSummaryReport({
     {loading && !company ? <ReportLoadingSkeleton label="tax summary" columns={6} summaryCards={4} /> : null}
 
     {company && <>
-      {vatApplicable && <section aria-label="VAT summary" className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4 print:hidden">
-        <MetricCard title="VAT Register" icon={ReceiptText} tone="blue"><div className="space-y-2 text-sm"><div className="flex justify-between gap-2"><span className="text-muted-foreground">Sales VAT</span><strong className="whitespace-nowrap tabular-nums text-foreground">{money(num(data?.totalSalesVat), currency)}</strong></div><div className="flex justify-between gap-2"><span className="text-muted-foreground">Purchase VAT</span><strong className="whitespace-nowrap tabular-nums text-foreground">{money(num(data?.totalPurchaseVat), currency)}</strong></div></div></MetricCard>
-        <MetricCard title="VAT Payable" icon={ReceiptText} tone="amber"><div className="whitespace-nowrap text-xl font-black tabular-nums text-foreground">{money(num(data?.totalSalesVat), currency)}</div><p className="mt-1 text-xs text-muted-foreground">Output tax on sales for this period.</p></MetricCard>
-        <MetricCard title="VAT Receivable" icon={ReceiptText} tone="blue"><div className="whitespace-nowrap text-xl font-black tabular-nums text-foreground">{money(num(data?.totalPurchaseVat), currency)}</div><p className="mt-1 text-xs text-muted-foreground">Recorded input VAT; statutory eligibility determines claimable credit.</p></MetricCard>
-        <MetricCard title={netVat >= 0 ? "Net VAT Payable" : "Net VAT Receivable"} icon={Landmark} tone={netVat > 0 ? "amber" : "green"}><div className="whitespace-nowrap text-xl font-black tabular-nums text-foreground">{money(Math.abs(netVat), currency)}</div><p className="mt-1 text-xs text-muted-foreground">Output less recorded input VAT.</p></MetricCard>
+      {vatApplicable && (matches("vat payable") || matches("vat receivable") || matches("net vat")) && <section aria-label="VAT balances" className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+        {matches("vat payable") && <MetricCard title="VAT Payable" icon={ReceiptText} tone="amber"><div className="whitespace-nowrap text-xl font-black tabular-nums text-foreground">{balance(vatPayable, currency, amountDisplay, numberFormat, showCurrencySymbol)}</div></MetricCard>}
+        {matches("vat receivable") && <MetricCard title="VAT Receivable" icon={ReceiptText} tone="blue"><div className="whitespace-nowrap text-xl font-black tabular-nums text-foreground">{balance(vatReceivable, currency, amountDisplay, numberFormat, showCurrencySymbol)}</div></MetricCard>}
+        {matches("net vat") && <MetricCard title={netVat >= 0 ? "Net VAT Payable" : "Net VAT Receivable"} icon={Landmark} tone={netVat > 0 ? "amber" : "green"}><div className="whitespace-nowrap text-xl font-black tabular-nums text-foreground">{balance(-netVat, currency, amountDisplay, numberFormat, showCurrencySymbol)}</div></MetricCard>}
       </section>}
 
-      {tdsApplicable && <section aria-label="TDS summary and income tax estimate" className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5 print:hidden">
-        <MetricCard title="TDS Payable" icon={FileText} tone="amber"><div className="whitespace-nowrap text-xl font-black tabular-nums text-foreground">{money(num(withholding?.payable), currency)}</div><p className="mt-1 text-xs text-muted-foreground">Outstanding tax withheld by the company.</p></MetricCard>
-        <div className="xl:col-span-2">{incomeTaxEstimate !== null ? <MetricCard title="Expected Income Tax · Estimate" icon={Calculator} tone="blue"><div className="whitespace-nowrap text-xl font-black tabular-nums text-foreground">{money(incomeTaxEstimate, currency)}</div><p className="mt-1 text-xs text-muted-foreground">Applied to accounting profit before tax of {money(num(profitBeforeTax), currency)}.</p></MetricCard>
-          : <MetricCard title="Expected Income Tax" icon={Calculator} tone="amber"><p className="text-sm font-semibold text-foreground">Choose a tax method</p><p className="mt-1 text-xs text-muted-foreground">PAN registration alone doesn’t set an income tax rate.</p><Button type="button" variant="link" className="mt-1 h-auto p-0" onClick={onConfigure}>Configure estimate</Button></MetricCard>}</div>
-        <MetricCard title="TDS Receivable" icon={FileText} tone="blue"><div className="whitespace-nowrap text-xl font-black tabular-nums text-foreground">{money(num(withholding?.receivable), currency)}</div><p className="mt-1 text-xs text-muted-foreground">Tax withheld from the company.</p></MetricCard>
-        <MetricCard title={netTds >= 0 ? "Net TDS Payable" : "Net TDS Receivable"} icon={Landmark} tone={netTds > 0 ? "amber" : "green"}><div className="whitespace-nowrap text-xl font-black tabular-nums text-foreground">{money(Math.abs(netTds), currency)}</div><p className="mt-1 text-xs text-muted-foreground">Payable less receivable.</p></MetricCard>
+      {tdsApplicable && (matches("tds payable") || matches("tds receivable") || matches("net tds")) && <section aria-label="TDS balances" className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+        {matches("tds payable") && <MetricCard title="TDS Payable" icon={FileText} tone="amber"><div className="whitespace-nowrap text-xl font-black tabular-nums text-foreground">{balance(tdsPayable, currency, amountDisplay, numberFormat, showCurrencySymbol)}</div></MetricCard>}
+        {matches("tds receivable") && <MetricCard title="TDS Receivable" icon={FileText} tone="blue"><div className="whitespace-nowrap text-xl font-black tabular-nums text-foreground">{balance(tdsReceivable, currency, amountDisplay, numberFormat, showCurrencySymbol)}</div></MetricCard>}
+        {matches("net tds") && <MetricCard title={netTds >= 0 ? "Net TDS Payable" : "Net TDS Receivable"} icon={Landmark} tone={netTds > 0 ? "amber" : "green"}><div className="whitespace-nowrap text-xl font-black tabular-nums text-foreground">{balance(-netTds, currency, amountDisplay, numberFormat, showCurrencySymbol)}</div></MetricCard>}
       </section>}
 
-      {!tdsApplicable && <section aria-label="Expected income tax" className={`grid gap-3 print:hidden ${vatApplicable ? "xl:grid-cols-4" : "mx-auto w-full max-w-2xl"}`}>
-        <div className={vatApplicable ? "xl:col-start-2 xl:col-span-2" : ""}>
-          {incomeTaxEstimate !== null ? <MetricCard title="Expected Income Tax · Estimate" icon={Calculator} tone="blue"><div className="whitespace-nowrap text-xl font-black tabular-nums text-foreground">{money(incomeTaxEstimate, currency)}</div><p className="mt-1 text-xs text-muted-foreground">Applied to accounting profit before tax of {money(num(profitBeforeTax), currency)}.</p></MetricCard>
-          : <MetricCard title="Expected income tax" icon={Calculator} tone="amber"><p className="text-sm font-semibold text-foreground">Choose a tax method</p><p className="mt-1 text-xs text-muted-foreground">PAN registration alone doesn’t set an income tax rate.</p><Button type="button" variant="link" className="mt-1 h-auto p-0" onClick={onConfigure}>Configure estimate</Button></MetricCard>}
-        </div>
+      {matches("income tax", "estimated tax") && <section aria-label="Income tax estimate" className="mx-auto w-full max-w-3xl">
+        <MetricCard title="Income Tax Payable · P&L Estimate" icon={Calculator} tone={incomeTaxEstimate === null ? "amber" : "blue"}>
+          {incomeTaxEstimate !== null ? <><div className="whitespace-nowrap text-xl font-black tabular-nums text-foreground">{balance(incomeTaxPayable, currency, amountDisplay, numberFormat, showCurrencySymbol)}</div><p className="mt-1 text-xs text-muted-foreground">Calculated from P&L profit before tax of {plainMoney(num(profitBeforeTax))}.</p></> : <><p className="text-sm font-semibold text-foreground">Choose an income tax method</p><p className="mt-1 text-xs text-muted-foreground">PAN registration alone doesn’t determine the applicable income tax method.</p><Button type="button" variant="link" className="mt-1 h-auto p-0" onClick={onConfigure}>Configure income tax</Button></>}
+          <p className="mt-3 border-t border-border/60 pt-3 text-xs leading-relaxed text-muted-foreground"><strong className="text-foreground">Planning estimate only.</strong> Accounting profit can differ from taxable income. This estimate excludes adjustments, deductions, advances or credits, concessions, and qualifying turnover-based or presumptive schemes. Confirm the applicable fiscal-year schedule before relying on it.</p>
+        </MetricCard>
       </section>}
 
-      {incomeTaxEstimate !== null && <section className="flex items-start gap-3 rounded-2xl border border-amber-500/20 bg-amber-500/5 p-4 text-sm text-muted-foreground"><Calculator className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" /><p><strong className="text-foreground">Planning estimate only.</strong> Accounting profit is not the same as taxable income. The estimate excludes tax adjustments, deductions, advances/credits, concessions, and any qualifying turnover-based or presumptive scheme. Confirm the applicable fiscal-year schedule before relying on it.</p></section>}
-
-      {tdsApplicable && <Card className="overflow-hidden border-border/50 shadow-xl shadow-foreground/5" aria-label="TDS register">
-        <div className="border-b border-border/60 px-5 py-4"><h2 className="font-semibold">Posted TDS activity</h2><p className="mt-1 text-sm text-muted-foreground">Posted withholding for the selected period · {withholding?.entries ?? 0} entries. Draft vouchers are excluded.</p></div>
-        <div className="overflow-x-auto"><table className="w-full min-w-[820px] text-sm"><thead className="bg-muted/40 text-left text-xs uppercase tracking-wide text-muted-foreground"><tr><th className="px-4 py-3">Date</th><th className="px-4 py-3">Voucher</th><th className="px-4 py-3">Party</th><th className="px-4 py-3">TDS rule</th><th className="px-4 py-3 text-right">Base</th><th className="px-4 py-3 text-right">Withheld</th><th className="px-4 py-3">Ledger</th></tr></thead><tbody>{withholdingRows.map((row) => <tr key={row.id} className="border-t border-border"><td className="px-4 py-3 tabular-nums">{row.dateBs || new Date(row.date).toLocaleDateString()}</td><td className="px-4 py-3 font-medium">{row.voucherNumber || row.voucherType}</td><td className="px-4 py-3">{row.party?.name || "—"}</td><td className="px-4 py-3">{row.rule ? `${row.rule.code} · ${row.rule.name} (${row.rule.rate}%)` : "—"}</td><td className="px-4 py-3 text-right tabular-nums">{money(num(row.base), currency)}</td><td className="px-4 py-3 text-right font-semibold tabular-nums">{money(num(row.amount), currency)}</td><td className="px-4 py-3">{row.account.code} · {row.account.name}</td></tr>)}{withholdingRows.length === 0 && <tr><td colSpan={7} className="px-4 py-8 text-center text-muted-foreground">No posted TDS entries for this period.</td></tr>}</tbody></table></div>
-      </Card>}
+      {!hasVisiblePanel && <p role="status" className="rounded-xl border border-border bg-card p-5 text-sm text-muted-foreground">No tax panels match “{searchQuery}”.</p>}
     </>}
   </main>;
 }
