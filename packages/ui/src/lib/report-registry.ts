@@ -28,7 +28,7 @@ export type ReportDefinition = {
     | "generalLedger" | "accountLedger" | "dayBook" | "cashBook" | "bankBook" | "cashBankMovements" | "expenseDetails" | "openingBalance" | "voucherRegister"
     | "receiptRegister" | "contraRegister" | "journalRegister" | "reversalRegister" | "voidedVouchers" | "unpostedVouchers"
     | "receivableSummary" | "payableSummary" | "partyAging"
-    | "stockSummary" | "stockLedger" | "stockValuation" | "stockAging" | "vatReconciliation";
+    | "stockSummary" | "stockLedger" | "stockValuation" | "stockAging" | "vatReconciliation" | "vatRegister";
   availability: ReportAvailability;
   feature?: "inventory";
 };
@@ -337,10 +337,10 @@ export const REPORT_REGISTRY: ReportDefinition[] = [
   {
     id: "vat-report",
     title: "VAT Report",
-    description: "Review recorded VAT transactions and totals.",
+    description: "Review posted VAT by document, tax treatment, taxable base, and mapped VAT account.",
     category: "Taxation and Compliance",
     path: "/reports/vat",
-    icon: "tax",
+    icon: "vatRegister",
     availability: "available",
   },
   {

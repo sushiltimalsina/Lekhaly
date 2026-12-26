@@ -434,6 +434,15 @@ export class TaxesService {
     const voucherDate = from || to ? { gte: from, lte: to } : undefined;
     const recordedRows = await this.prisma.vatRegisterLine.findMany({
       where: { companyId, voucher: { status: "posted", voucherDate } },
+      include: {
+        party: { select: { id: true, name: true } },
+        taxCode: { select: { id: true, name: true, rate: true, treatment: true, inputTaxAccountId: true, outputTaxAccountId: true } },
+        voucher: { select: {
+          voucherNumber: true, voucherDate: true, voucherType: true,
+          party: { select: { id: true, name: true } },
+          lines: { select: { taxCodeId: true, taxAmount: true, account: { select: { id: true, name: true, type: true } }, item: { select: { name: true, group: { select: { name: true } } } } } }
+        } }
+      },
       orderBy: [{ date: "asc" }, { id: "asc" }]
     });
     const where: Prisma.VoucherLineWhereInput = {
@@ -447,7 +456,13 @@ export class TaxesService {
 
     const lines = await this.prisma.voucherLine.findMany({
       where,
-      include: { voucher: true, taxCode: true }
+      include: {
+        voucher: { include: {
+          party: { select: { id: true, name: true } },
+          lines: { select: { taxCodeId: true, taxAmount: true, account: { select: { id: true, name: true, type: true } }, item: { select: { name: true, group: { select: { name: true } } } } } }
+        } },
+        taxCode: true, account: { select: { name: true, type: true } }
+      }
     });
 
     const legacyRows = lines.flatMap((line) => {
@@ -466,10 +481,64 @@ export class TaxesService {
         taxableAmount: isReturn ? value.neg() : value,
         vatAmount: isReturn ? line.taxAmount.neg() : line.taxAmount,
         type,
-        taxCodeId: line.taxCodeId
+        taxCodeId: line.taxCodeId,
+        taxCode: line.taxCode,
+        inputTaxAccountIdSnapshot: line.taxCode?.inputTaxAccountId ?? null,
+        outputTaxAccountIdSnapshot: line.taxCode?.outputTaxAccountId ?? null,
+        rateSnapshot: line.taxCode?.rate ?? null,
+        treatmentSnapshot: line.taxCode?.treatment ?? null,
+        taxCodeNameSnapshot: line.taxCode?.name ?? null,
+        voucher: line.voucher,
+        party: line.voucher.party,
+        sourceAccount: line.account
       }];
     });
-    return [...recordedRows, ...legacyRows].sort((a, b) => a.date.getTime() - b.date.getTime());
+    const rawRows = [
+      ...recordedRows.map((row) => ({ ...row, sourceAccount: null })),
+      ...legacyRows
+    ];
+    const mappedAccountIds = [...new Set(rawRows.flatMap((row) => {
+      const accountId = row.type === "sales"
+        ? row.outputTaxAccountIdSnapshot ?? row.taxCode?.outputTaxAccountId
+        : row.inputTaxAccountIdSnapshot ?? row.taxCode?.inputTaxAccountId;
+      return accountId ? [accountId] : [];
+    }))];
+    const mappedAccounts = mappedAccountIds.length ? await this.prisma.chartOfAccount.findMany({
+      where: { companyId, id: { in: mappedAccountIds } }, select: { id: true, code: true, name: true }
+    }) : [];
+    const accountById = new Map(mappedAccounts.map((account) => [account.id, account]));
+    const classifySource = (voucherType: string, voucherLines: Array<{ taxCodeId: string | null; taxAmount: Prisma.Decimal; account: { id: string; name: string; type: string }; item: { name: string; group: { name: string } | null } | null }>, taxCodeId: string | null, vatAmount: Prisma.Decimal, mappedAccountId: string | null) => {
+      if (voucherType === "sales_invoice" || voucherType === "sales_return") return "sales";
+      if (voucherType !== "purchase" && voucherType !== "purchase_return") return "other";
+      const matchingLines = voucherLines.filter((entry) => entry.taxCodeId === taxCodeId && entry.account.id !== mappedAccountId && entry.taxAmount.abs().equals(vatAmount.abs()));
+      const sourceLines = matchingLines.length ? matchingLines : voucherLines.filter((entry) => entry.account.id !== mappedAccountId);
+      const fixedAsset = sourceLines.some((entry) => entry.account.type === "asset" && /fixed|property|plant|equipment|vehicle|furniture/i.test(`${entry.account.name} ${entry.item?.name ?? ""} ${entry.item?.group?.name ?? ""}`));
+      if (fixedAsset) return "fixed_asset";
+      if (sourceLines.some((entry) => entry.account.type === "expense")) return "expense";
+      return "purchase";
+    };
+    return rawRows.map((row) => {
+      const accountId = row.type === "sales"
+        ? row.outputTaxAccountIdSnapshot ?? row.taxCode?.outputTaxAccountId ?? null
+        : row.inputTaxAccountIdSnapshot ?? row.taxCode?.inputTaxAccountId ?? null;
+      return {
+        id: "id" in row ? row.id : undefined,
+        voucherId: row.voucherId,
+        documentNumber: row.voucher.voucherNumber,
+        date: row.date,
+        partyId: row.partyId,
+        partyName: row.party?.name ?? row.voucher.party?.name ?? null,
+        taxableAmount: row.taxableAmount,
+        vatAmount: row.vatAmount,
+        type: row.type,
+        source: classifySource(row.voucher.voucherType, row.voucher.lines, row.taxCodeId, row.vatAmount, accountId),
+        taxCodeId: row.taxCodeId,
+        taxCodeName: row.taxCodeNameSnapshot ?? row.taxCode?.name ?? null,
+        treatment: row.treatmentSnapshot ?? row.taxCode?.treatment ?? null,
+        rate: row.rateSnapshot ?? row.taxCode?.rate ?? null,
+        mappedVatAccount: accountId ? accountById.get(accountId) ?? null : null
+      };
+    }).sort((a, b) => a.date.getTime() - b.date.getTime() || (a.documentNumber ?? "").localeCompare(b.documentNumber ?? ""));
   }
 
   async vatReport(user: AuthUser, from?: Date, to?: Date, fromBs?: string, toBs?: string) {
