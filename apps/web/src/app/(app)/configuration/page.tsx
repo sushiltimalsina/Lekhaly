@@ -412,8 +412,9 @@ function ConfigurationContent() {
         mobileNumber: companyForm.mobileNumber,
         email: companyForm.email,
         ownerName: companyForm.ownerName,
-        panNumber: companyForm.panNumber,
-        vatNumber: companyForm.vatNumber,
+        panNumber: companyTaxNumber || null,
+        panVatNumber: companyTaxNumber || null,
+        vatNumber: companyForm.taxRegistrationStatus === "vat_registered" ? companyTaxNumber || null : null,
         taxRegistrationStatus: companyForm.taxRegistrationStatus,
         panRegistrationDate: apiDateTime(companyForm.panRegistrationDate),
         vatEffectiveDate: apiDateTime(companyForm.vatEffectiveDate),
@@ -620,10 +621,11 @@ function ConfigurationContent() {
   ].every((value) => typeof value === "string" && value.trim().length > 0);
   const fiscalYearDatesComplete = Boolean(fiscalYearStartDate.bs && fiscalYearEndDate.bs && fiscalYearStartDate.ad <= fiscalYearEndDate.ad);
   const taxStatusClassified = ["vat_registered", "pan_registered", "pending", "unregistered_business"].includes(companyForm.taxRegistrationStatus);
+  const companyTaxNumber = String(companyForm.panNumber || companyForm.panVatNumber || companyForm.vatNumber || "").trim();
   const companyTaxFieldsComplete = companyForm.taxRegistrationStatus === "vat_registered"
-    ? Boolean(/^\d{9}$/.test(String(companyForm.panNumber || companyForm.vatNumber || "").trim()) && companyForm.panRegistrationDate && companyForm.vatEffectiveDate)
+    ? Boolean(/^\d{9}$/.test(companyTaxNumber) && companyForm.panRegistrationDate && companyForm.vatEffectiveDate)
     : companyForm.taxRegistrationStatus === "pan_registered"
-      ? Boolean(/^\d{9}$/.test(String(companyForm.panNumber || companyForm.panVatNumber || "").trim()) && companyForm.panRegistrationDate)
+      ? Boolean(/^\d{9}$/.test(companyTaxNumber) && companyForm.panRegistrationDate)
       : true;
   const fiscalYearInvoiceSuffix = fiscalYearDatesComplete
     ? `${fiscalYearStartDate.bs.slice(2, 4)}/${fiscalYearEndDate.bs.slice(2, 4)}`
@@ -632,6 +634,9 @@ function ConfigurationContent() {
     ? formatVoucherNumber(companyForm.invoicePrefix || "SI", companyForm.nextInvoiceNumber ?? 1, fiscalYearInvoiceSuffix)
     : "--";
   const companyAddressComplete = companySetupFieldsComplete && taxStatusClassified && companyTaxFieldsComplete && Number.isInteger(companyForm.ward) && companyForm.ward > 0 && fiscalYearDatesComplete;
+  const companyIdentityComplete = [companyForm.name, companyForm.legalStructure, companyForm.ownerName].every((value) => typeof value === "string" && value.trim().length > 0);
+  const companyLocationAndFiscalComplete = Boolean(companyForm.province && companyForm.district && companyForm.localLevel && Number.isInteger(companyForm.ward) && companyForm.ward > 0 && fiscalYearDatesComplete);
+  const companyContactComplete = Boolean(companyForm.email);
   const selectedProvince = NEPAL_ADDRESS_DATA.find((province) => province.name === companyForm.province);
   const selectedDistrict = selectedProvince?.districts.find((district) => district.name === companyForm.district);
   const selectedLocalLevel = selectedDistrict?.localLevels.find((localLevel) => localLevel.name === companyForm.localLevel);
@@ -692,13 +697,37 @@ function ConfigurationContent() {
             </span>
           </span>
         </button>
+        {company?.onboardingCompleted && <span className="hidden rounded-full border border-emerald-500/30 bg-emerald-500/10 px-3 py-1 text-xs font-medium text-emerald-700 sm:inline-flex dark:text-emerald-400">Profile active</span>}
         {!company?.onboardingCompleted && (
           <Button type="button" onClick={completeOnboarding} disabled={busy || loading || !companyAddressComplete}>
-            {busy ? "Saving..." : "Complete Setup"}
+            {busy ? "Saving..." : "Complete company setup"}
           </Button>
         )}
         </div>
         {companyExpanded && <div className="space-y-5 px-5 pb-5 sm:px-6 sm:pb-6">
+          <div className="rounded-2xl border border-primary/15 bg-gradient-to-br from-primary/[0.06] via-card to-card p-4 sm:p-5">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <h2 className="text-sm font-semibold">Company setup at a glance</h2>
+                <p className="mt-1 text-xs text-muted-foreground">Keep these details together so invoices and reports stay consistent.</p>
+              </div>
+              {!company?.onboardingCompleted && <span className={`rounded-full px-2.5 py-1 text-xs font-medium ${companyAddressComplete ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400" : "bg-muted text-muted-foreground"}`}>{companyAddressComplete ? "Ready to finish" : "In progress"}</span>}
+            </div>
+            <div className="mt-4 grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
+              {[
+                { label: "Company details", complete: companyIdentityComplete },
+                { label: "Tax registration", complete: taxStatusClassified && companyTaxFieldsComplete },
+                { label: "Address & fiscal year", complete: companyLocationAndFiscalComplete },
+                { label: "Contact information", complete: companyContactComplete },
+              ].map(({ label, complete }) => (
+                <div key={label} className="flex items-center gap-2 rounded-lg border border-border/70 bg-background/70 px-3 py-2.5">
+                  <span aria-hidden="true" className={`h-2 w-2 shrink-0 rounded-full ${complete ? "bg-emerald-500" : "bg-muted-foreground/40"}`} />
+                  <span className="min-w-0 flex-1 text-xs font-medium">{label}</span>
+                  <span className={`text-[11px] ${complete ? "text-emerald-700 dark:text-emerald-400" : "text-muted-foreground"}`}>{complete ? "Ready" : "To do"}</span>
+                </div>
+              ))}
+            </div>
+          </div>
           <div className="grid gap-4 sm:grid-cols-2">
             <details open className="sm:col-span-2 rounded-xl border">
               <summary className="cursor-pointer px-4 py-3 text-sm font-semibold">Company Information</summary>
@@ -731,24 +760,45 @@ function ConfigurationContent() {
                   <span className="text-xs text-muted-foreground">Preserved legacy status: {companyForm.taxRegistrationStatus || "Unclassified"}</span>
                 ) : null}
               </div>
-              <div className="inline-grid w-full grid-cols-2 rounded-xl border bg-muted/20 p-1 sm:w-auto sm:grid-cols-4" role="radiogroup" aria-label="Tax registration status">
+              <div className="grid gap-2 sm:grid-cols-2" role="radiogroup" aria-label="Tax registration status">
                 {[
-                  ["vat_registered", "VAT Registered"],
-                  ["pan_registered", "PAN Only"],
-                  ["pending", "Pending"],
-                  ["unregistered_business", "Unregistered"],
-                ].map(([value, label]) => (
+                  ["vat_registered", "VAT registered", "Your PAN remains the same; VAT registration is a separate status."],
+                  ["pan_registered", "PAN only", "Enter your PAN now; you can switch to VAT later without re-entering it."],
+                  ["pending", "Registration pending", "Add the registration number and dates once registration is complete."],
+                  ["unregistered_business", "Not registered", "Update this status whenever your business registration changes."],
+                ].map(([value, label, description]) => (
                   <button key={value} type="button" role="radio" aria-checked={companyForm.taxRegistrationStatus === value}
-                    onClick={() => setCompanyForm((current: any) => ({ ...current, taxRegistrationStatus: value, ...(value === "pan_registered" ? { vatNumber: "" } : {}) }))}
-                    className={`h-9 rounded-lg px-3 text-xs font-semibold transition ${companyForm.taxRegistrationStatus === value ? "bg-background shadow-sm text-primary" : "text-muted-foreground"}`}>
-                    {label}
+                    onClick={() => {
+                      setCompanyForm((current: any) => {
+                        const taxNumber = String(current.panNumber || current.panVatNumber || current.vatNumber || "").trim();
+                        return {
+                          ...current,
+                          taxRegistrationStatus: value,
+                          panNumber: taxNumber,
+                          panVatNumber: taxNumber,
+                          vatNumber: value === "vat_registered" ? taxNumber : "",
+                        };
+                      });
+                      if (value === "vat_registered") setAdditionalTaxExpanded(true);
+                    }}
+                    className={`min-h-16 rounded-xl border p-3 text-left transition ${companyForm.taxRegistrationStatus === value ? "border-primary bg-primary/5 ring-1 ring-primary/20" : "border-border bg-card hover:border-primary/40"}`}>
+                    <span className={`block text-sm font-semibold ${companyForm.taxRegistrationStatus === value ? "text-primary" : "text-foreground"}`}>{label}</span>
+                    <span className="mt-1 block text-xs font-normal text-muted-foreground">{description}</span>
                   </button>
                 ))}
               </div>
               {!company?.onboardingCompleted && !taxStatusClassified && <p className="text-xs text-amber-700 sm:col-span-2">Choose a tax registration status before completing company setup.</p>}
               {companyForm.legalStructure?.includes("Foreign") && <p className="text-xs text-muted-foreground">Foreign legal structure is independent of local tax registration status.</p>}
             </div>
-            {companyForm.taxRegistrationStatus === "vat_registered" ? <div className="space-y-2 sm:col-span-2"><label htmlFor="company-pan-vat" className="text-sm font-medium">PAN / VAT Number <span className="text-destructive">*</span></label><Input id="company-pan-vat" required pattern="[0-9]{9}" minLength={9} maxLength={9} inputMode="numeric" title="Enter the 9-digit Nepal PAN / VAT number" className="h-11" placeholder="Enter the company’s single PAN / VAT number" value={companyForm.panNumber ?? companyForm.panVatNumber ?? companyForm.vatNumber ?? ""} onChange={(event) => setCompanyForm((current: any) => ({ ...current, panNumber: event.target.value, vatNumber: event.target.value, panVatNumber: event.target.value }))} /><p className="text-xs text-muted-foreground">Nepal uses the same number for PAN and VAT; VAT registration is a separate status.</p></div> : companyForm.taxRegistrationStatus === "pan_registered" ? <div className="space-y-2 sm:col-span-2"><label htmlFor="company-pan" className="text-sm font-medium">PAN Number <span className="text-destructive">*</span></label><Input id="company-pan" required pattern="[0-9]{9}" minLength={9} maxLength={9} inputMode="numeric" title="Enter the 9-digit Nepal PAN number" className="h-11" placeholder="Enter PAN number" value={companyForm.panNumber ?? companyForm.panVatNumber ?? ""} onChange={(event) => setCompanyForm((current: any) => ({ ...current, panNumber: event.target.value, vatNumber: "", panVatNumber: event.target.value }))} /></div> : null}
+            {(companyForm.taxRegistrationStatus === "vat_registered" || companyForm.taxRegistrationStatus === "pan_registered") && <div className="space-y-2 rounded-xl border border-primary/15 bg-primary/[0.03] p-4 sm:col-span-2">
+              <label htmlFor="company-pan-vat" className="text-sm font-semibold">{companyForm.taxRegistrationStatus === "vat_registered" ? "PAN / VAT number" : "PAN number"} <span className="text-destructive">*</span></label>
+              <Input id="company-pan-vat" required pattern="[0-9]{9}" minLength={9} maxLength={9} inputMode="numeric" title="Enter the 9-digit Nepal PAN / VAT number" className="h-11" placeholder="Enter 9-digit number" value={companyForm.panNumber || companyForm.panVatNumber || companyForm.vatNumber || ""} onChange={(event) => {
+                const taxNumber = event.target.value.replace(/\D/g, "").slice(0, 9);
+                setCompanyForm((current: any) => ({ ...current, panNumber: taxNumber, panVatNumber: taxNumber, vatNumber: current.taxRegistrationStatus === "vat_registered" ? taxNumber : "" }));
+                if (companyForm.taxRegistrationStatus === "vat_registered" && taxNumber.length === 9) setAdditionalTaxExpanded(true);
+              }} />
+              <p className="text-xs text-muted-foreground">In Nepal, your 9-digit PAN stays the same when you register for VAT. Enter it once; VAT registration only adds its effective date.</p>
+            </div>}
             <div className="sm:col-span-2 rounded-xl border">
               <button type="button" className="flex w-full items-center justify-between px-4 py-3 text-left" onClick={() => setAdditionalTaxExpanded((open) => !open)} aria-expanded={additionalTaxExpanded}>
                 <span className="text-sm font-semibold">Additional Tax Details</span>
@@ -916,8 +966,9 @@ function ConfigurationContent() {
               mobileNumber: companyForm.mobileNumber,
               email: companyForm.email?.trim() || null,
               ownerName: companyForm.ownerName,
-              panNumber: companyForm.panNumber,
-              vatNumber: companyForm.vatNumber,
+              panNumber: companyTaxNumber || null,
+              panVatNumber: companyTaxNumber || null,
+              vatNumber: companyForm.taxRegistrationStatus === "vat_registered" ? companyTaxNumber || null : null,
               taxRegistrationStatus: companyForm.taxRegistrationStatus,
               tradeName: companyForm.tradeName, legalStructure: companyForm.legalStructure, businessActivity: companyForm.businessActivity, website: companyForm.website || null,
               country: companyForm.country || null,
