@@ -151,7 +151,8 @@ export class OperationsReportsService {
       }
       return false;
     };
-    const fixedAssetLedgers = chart.filter((account) => account.type === "asset" && !account.isGroup && account.isPostable && isUnderFixedAssets(account.id));
+    const fixedAssetLedgers = chart.filter((account) => account.type === "asset" && !account.isGroup && account.isPostable &&
+      ["fixed_asset", "general_asset", "general"].includes(account.controlPurpose ?? "general") && isUnderFixedAssets(account.id));
     const depreciationAccounts = fixedAssetLedgers.filter((account) => /accumulated depreciation|depreciation reserve/i.test(account.name));
     const assetAccounts = fixedAssetLedgers.filter((account) => !depreciationAccounts.some((depreciation) => depreciation.id === account.id));
     const assetAccountIds = assetAccounts.map((account) => account.id);
@@ -187,11 +188,13 @@ export class OperationsReportsService {
         select: { id: true, description: true, debit: true, credit: true, serialNumbers: true, account: { select: { name: true } }, voucher: { select: { voucherDate: true } } }
       }) : [];
     const toAmount = (value: Prisma.Decimal | null | undefined) => Number(value ?? 0);
-    const grossCost = assetLines.reduce((sum, line) => sum + toAmount(line.debit) - toAmount(line.credit), 0);
     const accumulatedDepreciation = depreciationLines.reduce((sum, line) => sum + toAmount(line.credit) - toAmount(line.debit), 0);
     const normalize = (value: string) => value.toLocaleLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
     const matchedDepreciationLineIds = new Set<string>();
-    const acquisitions = assetLines.filter((line) => toAmount(line.debit) > 0).map((line) => {
+    // A sales invoice can dispose of an asset, but it must never be treated as an acquisition.
+    // In particular, do not let a receivable/control posting create an asset register row.
+    const acquisitionVoucherTypes = new Set(["purchase", "payment", "journal", "opening"]);
+    const acquisitions = assetLines.filter((line) => toAmount(line.debit) > 0 && acquisitionVoucherTypes.has(line.voucher.voucherType)).map((line) => {
       const assetName = line.item?.name ?? line.description?.trim() ?? line.account.name;
       const identity = line.item?.id ?? normalize(line.description ?? assetName);
       const disposalLines = assetLines.filter((candidate) => toAmount(candidate.credit) > 0 && candidate.accountId === line.accountId &&
@@ -217,6 +220,7 @@ export class OperationsReportsService {
       };
     });
     const search = query.q?.toLocaleLowerCase();
+    const grossCost = acquisitions.reduce((sum, row) => sum + row.cost, 0);
     const rows = acquisitions.filter((row) => {
       if (query.status && query.status !== "all" && row.status !== query.status) return false;
       if (query.category && row.category !== query.category) return false;
