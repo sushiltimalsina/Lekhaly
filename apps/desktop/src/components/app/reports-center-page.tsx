@@ -2,11 +2,13 @@ import * as React from "react";
 import { ReportsCenter } from "@lekhaly/ui";
 import { useNavigate } from "react-router-dom";
 import { getInventorySettings } from "@/lib/api/inventory";
+import { getCompany } from "@/lib/api/auth";
 
 export default function ReportsCenterPage() {
   const navigate = useNavigate();
   const [inventoryEnabled, setInventoryEnabled] = React.useState<boolean | null>(null);
   const [inventoryError, setInventoryError] = React.useState<string>();
+  const [tdsEnabled, setTdsEnabled] = React.useState<boolean | null>(null);
   const handleBack = React.useCallback(() => {
     if (typeof window !== "undefined" && window.history.length > 1) navigate(-1);
     else navigate("/dashboard");
@@ -27,12 +29,19 @@ export default function ReportsCenterPage() {
     };
   }, []);
 
+  React.useEffect(() => {
+    let active = true;
+    getCompany().then((company) => { if (active) setTdsEnabled(company?.tdsEnabled === true); }).catch(() => { if (active) setTdsEnabled(false); });
+    return () => { active = false; };
+  }, []);
+
   return (
     <ReportsCenter
       navigate={(path) => navigate(path)}
       onBack={handleBack}
       inventoryEnabled={inventoryEnabled}
       inventoryError={inventoryError}
+      tdsEnabled={tdsEnabled}
     />
   );
 }

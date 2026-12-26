@@ -58,6 +58,7 @@ type ReportsCenterProps = {
   onBack: () => void;
   inventoryEnabled: boolean | null;
   inventoryError?: string;
+  tdsEnabled: boolean | null;
 };
 
 const STORAGE_KEY = "lekhaly.reports-center.v1";
@@ -171,7 +172,7 @@ function statusStyle(report: ReportDefinition, inventoryEnabled: boolean | null)
   return "border-border bg-muted/60 text-muted-foreground";
 }
 
-export function ReportsCenter({ navigate, onBack, inventoryEnabled, inventoryError }: ReportsCenterProps) {
+export function ReportsCenter({ navigate, onBack, inventoryEnabled, inventoryError, tdsEnabled }: ReportsCenterProps) {
   const [preferences, setPreferences] = React.useState<Preferences>(EMPTY_PREFERENCES);
   const [preferencesReady, setPreferencesReady] = React.useState(false);
   const [preferencesError, setPreferencesError] = React.useState<string>();
@@ -201,14 +202,15 @@ export function ReportsCenter({ navigate, onBack, inventoryEnabled, inventoryErr
       const matchesQuery = !normalizedQuery ||
         `${report.title} ${report.description} ${report.category}`.toLocaleLowerCase().includes(normalizedQuery);
       const matchesCategory = activeCategory === "All categories" || report.category === activeCategory;
+      const matchesTds = report.id !== "tds-register" || tdsEnabled === true;
       const usage = preferences.usage[report.id];
       const matchesView = activeView === "all" ||
         (activeView === "favorites" && preferences.favorites.includes(report.id)) ||
         (activeView === "recent" && Boolean(usage)) ||
         (activeView === "frequent" && (usage?.count ?? 0) >= 3);
-      return matchesQuery && matchesCategory && matchesView;
+      return matchesQuery && matchesCategory && matchesView && matchesTds;
     });
-  }, [activeCategory, activeView, preferences, query]);
+  }, [activeCategory, activeView, preferences, query, tdsEnabled]);
 
   const toggleFavorite = (reportId: string) => {
     setPreferences((current) => ({
