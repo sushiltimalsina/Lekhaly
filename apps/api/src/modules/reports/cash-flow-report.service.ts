@@ -264,18 +264,21 @@ export class CashFlowReportService {
     const profitAfterTax = profitLines.reduce((sum, line) => sum.add(line.account.type === "income" ? line.credit.sub(line.debit) : line.credit.sub(line.debit)), zero);
     const depreciation = profitLines.filter((line) => line.account.type === "expense" && /depreciation|amortization|amortisation/i.test(line.account.name))
       .reduce((sum, line) => sum.add(line.debit.sub(line.credit)), zero);
-    const wc = { receivables: zero, inventory: zero, payables: zero, taxPayable: zero, otherCurrentLiabilities: zero };
+    const wc = { receivables: zero, inventory: zero, payables: zero, taxPayable: zero, otherCurrentAssets: zero, otherCurrentLiabilities: zero };
     for (const account of accounts) {
       const opening = balanceAt(openingBalances, account);
       const closing = opening.add(balanceAt(closingBalances, account));
       const change = closing.sub(opening);
-      if (account.controlPurpose === "trade_receivable" || account.controlPurpose === "customer_advance") wc.receivables = wc.receivables.sub(change);
+      if (account.controlPurpose === "trade_receivable") wc.receivables = wc.receivables.sub(change);
+      else if (account.controlPurpose === "customer_advance") wc.payables = wc.payables.add(change);
       else if (account.controlPurpose === "inventory") wc.inventory = wc.inventory.sub(change);
-      else if (account.controlPurpose === "trade_payable" || account.controlPurpose === "supplier_advance") wc.payables = wc.payables.add(change);
+      else if (account.controlPurpose === "trade_payable") wc.payables = wc.payables.add(change);
+      else if (account.controlPurpose === "supplier_advance") wc.otherCurrentAssets = wc.otherCurrentAssets.sub(change);
       else if (account.type === "liability" && /tax|vat|tds/i.test(account.name)) wc.taxPayable = wc.taxPayable.add(change);
+      else if (account.balanceSheetClass === "current" && account.type === "asset" && !cashPurposes.includes(account.controlPurpose)) wc.otherCurrentAssets = wc.otherCurrentAssets.sub(change);
       else if (account.type === "liability" && account.balanceSheetClass === "current" && !/loan|borrow|lease/i.test(account.name)) wc.otherCurrentLiabilities = wc.otherCurrentLiabilities.add(change);
     }
-    const operating = profitAfterTax.add(depreciation).add(wc.receivables).add(wc.inventory).add(wc.payables).add(wc.taxPayable).add(wc.otherCurrentLiabilities);
+    const operating = profitAfterTax.add(depreciation).add(wc.receivables).add(wc.inventory).add(wc.payables).add(wc.taxPayable).add(wc.otherCurrentAssets).add(wc.otherCurrentLiabilities);
     const totals = { ...direct.totals, operating };
     const netMovement = operating.add(totals.investing).add(totals.financing).add(totals.unclassified).add(totals.openingAdjustment);
     const lines = [
@@ -285,6 +288,7 @@ export class CashFlowReportService {
       { label: "Change in inventory", amount: wc.inventory },
       { label: "Change in trade payables and advances", amount: wc.payables },
       { label: "Change in tax payable", amount: wc.taxPayable },
+      { label: "Change in other current assets", amount: wc.otherCurrentAssets },
       { label: "Change in other current liabilities", amount: wc.otherCurrentLiabilities },
       { label: "Net cash from operating activities", amount: operating },
       { label: "Net cash from investing activities", amount: totals.investing },
