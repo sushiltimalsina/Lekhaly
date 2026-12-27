@@ -34,13 +34,39 @@ const tradingVoucherTypes: VoucherType[] = ["sales_invoice", "sales_return", "pu
 type Counterpart = {
   accountId: string;
   controlPurpose: CoaControlPurpose;
+  accountName: string;
+  accountCode: string | null;
+  accountType: string;
   amount: Prisma.Decimal;
 };
 
 type CashFlowAllocation = {
   category: Category;
   amount: Prisma.Decimal;
+  accountId?: string;
+  accountName?: string;
+  accountCode?: string | null;
+  label?: string;
 };
+
+function directActivityLabel(counterpart: Counterpart): string {
+  const inflow = counterpart.amount.isPositive();
+  const name = counterpart.accountName.trim() || "other account";
+  switch (counterpart.controlPurpose) {
+    case "trade_receivable": return inflow ? "Cash received from customers" : "Customer refunds and settlements";
+    case "trade_payable": return inflow ? "Supplier refunds and settlements" : "Cash paid to suppliers";
+    case "fixed_asset": return inflow ? "Proceeds from sale of fixed assets" : "Purchase of property and equipment";
+    case "customer_advance": return inflow ? "Customer advances received" : "Customer advances refunded";
+    case "supplier_advance": return inflow ? "Supplier advances returned" : "Supplier advances paid";
+    default:
+      if (counterpart.accountType === "equity") return inflow ? "Capital contributions" : "Distributions to owners";
+      if (counterpart.accountType === "expense") return inflow ? `Expense refunds received · ${name}` : `Cash paid for ${name}`;
+      if (counterpart.accountType === "income") return inflow ? `Cash received from ${name}` : `Income refunds · ${name}`;
+      if (/tax|vat|tds/i.test(name)) return inflow ? "Tax refunds received" : "Income tax paid";
+      if (/loan|borrow|lease/i.test(name)) return inflow ? "Proceeds from borrowings" : "Repayment of loan principal";
+      return `${inflow ? "Other cash received" : "Other cash paid"} · ${name}`;
+  }
+}
 
 type CashFlowDetailRow = {
   voucherId: string;
@@ -82,7 +108,11 @@ function classifyMovements(
   }
   const allocations = effective.map((entry) => ({
     category: classify(entry, voucherType, mapping),
-    amount: entry.amount
+    amount: entry.amount,
+    accountId: entry.accountId,
+    accountName: entry.accountName,
+    accountCode: entry.accountCode,
+    label: directActivityLabel(entry)
   }));
   const tags = new Set(allocations.map((entry) => entry.category));
   if (tags.size > 1 && allocations.some((entry) => entry.amount.isPositive() !== cash.isPositive())) {
@@ -201,6 +231,8 @@ export class CashFlowReportService {
       ["Period", periodName, "Company", report.metadata.companyName, "Currency", report.metadata.currency],
       ["Opening cash", report.openingCash],
       ...Object.entries(report.totals).map(([category, amount]) => [category, amount]),
+      ["Direct method", "Particulars", "Account", "Account code", "Activity", "Amount"],
+      ...report.activityLines.map((line) => ["Direct method", line.label, line.accountName, line.accountCode, line.category, line.amount]),
       ...( "indirect" in report ? [["Indirect method", "Particulars", "Amount"], ...report.indirect.lines.map((line) => ["Indirect method", line.label, line.amount])] : []),
       ["Net movement", report.netMovement],
       ["Closing cash", report.closingCash],
@@ -351,7 +383,7 @@ export class CashFlowReportService {
             accountId: true,
             debit: true,
             credit: true,
-            account: { select: { type: true, controlPurpose: true, isGroup: true, isPostable: true } }
+            account: { select: { type: true, name: true, code: true, controlPurpose: true, isGroup: true, isPostable: true } }
           }
         }
       }
@@ -367,17 +399,21 @@ export class CashFlowReportService {
     let internalTransferCount = 0;
     let exceptionCount = 0;
     const detail: CashFlowDetailRow[] = [];
+    const activityLineTotals = new Map<string, { category: Category; label: string; accountId: string; accountName: string; accountCode: string | null; amount: Prisma.Decimal }>();
     for (const voucher of vouchers) {
       let cash = zero;
       const counterparts: Counterpart[] = [];
       for (const line of voucher.lines) {
-        const { type, controlPurpose, isGroup, isPostable } = line.account;
+        const { type, controlPurpose, isGroup, isPostable, name, code } = line.account;
         if (type === "asset" && isPostable && !isGroup && cashPurposes.includes(controlPurpose)) {
           cash = cash.add(line.debit).sub(line.credit);
         } else {
           counterparts.push({
             accountId: line.accountId,
             controlPurpose,
+            accountName: name,
+            accountCode: code,
+            accountType: type,
             amount: line.credit.sub(line.debit)
           });
         }
@@ -391,7 +427,21 @@ export class CashFlowReportService {
         continue;
       }
       if (exception) exceptionCount++;
-      for (const allocation of allocations) totals[allocation.category] = totals[allocation.category].add(allocation.amount);
+      for (const allocation of allocations) {
+        totals[allocation.category] = totals[allocation.category].add(allocation.amount);
+        if (allocation.accountId && allocation.label && allocation.accountName !== undefined) {
+          const key = `${allocation.category}:${allocation.accountId}:${allocation.label}`;
+          const current = activityLineTotals.get(key);
+          activityLineTotals.set(key, {
+            category: allocation.category,
+            label: allocation.label,
+            accountId: allocation.accountId,
+            accountName: allocation.accountName,
+            accountCode: allocation.accountCode ?? null,
+            amount: (current?.amount ?? zero).add(allocation.amount)
+          });
+        }
+      }
       detail.push({
         voucherId: voucher.id,
         voucherNumber: voucher.voucherNumber,
@@ -414,6 +464,7 @@ export class CashFlowReportService {
     return {
       metadata: reportingMetadata(period),
       totals,
+      activityLines: [...activityLineTotals.values()].sort((left, right) => categories.indexOf(left.category) - categories.indexOf(right.category) || left.label.localeCompare(right.label)),
       openingCash,
       netMovement,
       classifiedNetMovement,

@@ -380,6 +380,10 @@ run("Reporting API on PostgreSQL", () => {
       method: "both", openingCash: "100", netMovement: "34.75", closingCash: "134.75",
       reconciliationDifference: "0", exceptionCount: 1, internalTransferCount: 1,
       totals: { operating: "41.25", investing: "-15.5", financing: "0", unclassified: "9", openingAdjustment: "0" },
+      activityLines: expect.arrayContaining([
+        expect.objectContaining({ category: "operating", label: "Cash received from customers", amount: "41.25" }),
+        expect.objectContaining({ category: "investing", label: "Purchase of property and equipment", amount: "-15.5" })
+      ]),
       indirect: {
         profitAfterTax: "0",
         depreciation: "0",
@@ -699,6 +703,8 @@ run("Reporting API on PostgreSQL", () => {
     const csv = await post("export").send(body).expect(201);
     const csvText = Buffer.from(csv.body.contentBase64, "base64").toString("utf8");
     expect(csvText).toContain('"Closing cash",134.75');
+    expect(csvText).toContain('"Cash received from customers"');
+    expect(csvText).toContain('"Purchase of property and equipment"');
     expect(csvText).toContain('"\'=TEST"');
     expect(csvText).toContain('"investing",-15.50');
 
@@ -706,6 +712,7 @@ run("Reporting API on PostgreSQL", () => {
     const workbook = XLSX.read(Buffer.from(xlsx.body.contentBase64, "base64"), { type: "buffer" });
     const data = Object.values(workbook.Sheets["Cash Flow"]);
     expect(data).toContainEqual(expect.objectContaining({ t: "s", v: "=TEST" }));
+    expect(data).toContainEqual(expect.objectContaining({ t: "s", v: "Cash received from customers" }));
     expect(data.some((cell) => cell?.f)).toBe(false);
     expect(data).toContainEqual(expect.objectContaining({ t: "s", v: "134.75" }));
 
