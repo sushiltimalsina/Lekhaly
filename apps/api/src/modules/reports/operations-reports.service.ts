@@ -24,6 +24,7 @@ const amounts = { debit: true, credit: true } as const;
 
 type TaxScheduleAsset = {
   id: string; assetCode: string | null; name: string; cost: number; purchaseDate: Date; purchaseDateBs?: string | null;
+  accountId: string; accountCode: string; accountName: string;
   availableForUseAt: Date; usefulLifeMonths: number | null; taxDepreciationClass: string | null; taxAccelerated: boolean;
   activities: Array<{ activityType: string; effectiveDate: Date; amount: number }>;
 };
@@ -42,7 +43,7 @@ function buildNepalTaxDepreciationSchedule(assets: TaxScheduleAsset[], asOfLabel
   const asOfYear = taxYearStart(asOfBs);
   const mapped = assets.filter((asset) => asset.taxDepreciationClass);
   const rates: Record<string, number> = { A: 5, B: 25, C: 20, D: 15 };
-  const rows: Array<{ taxClass: string; asset: string; year: number; opening: number; additions: number; additionsUpToPoush: number; additionsMaghChaitra: number; additionsBaisakhAshadh: number; disposals: number; base: number; rate: number | null; depreciation: number; closing: number }> = [];
+  const rows: Array<{ taxClass: string; asset: string; ledgers: Array<{ id: string; code: string; name: string }>; year: number; opening: number; additions: number; additionsUpToPoush: number; additionsMaghChaitra: number; additionsBaisakhAshadh: number; disposals: number; base: number; rate: number | null; depreciation: number; closing: number }> = [];
   const yearsFor = (start: number) => Array.from({ length: Math.max(0, asOfYear - start + 1) }, (_, index) => start + index);
 
   for (const taxClass of ["A", "B", "C", "D"]) {
@@ -80,7 +81,8 @@ function buildNepalTaxDepreciationSchedule(assets: TaxScheduleAsset[], asOfLabel
         const normalCharge = base * rate / 100;
         const depreciation = normalCharge < 2000 && base > 0 ? base : normalCharge;
         closing = Math.max(0, opening + additions - disposals - depreciation);
-        rows.push({ taxClass: displayClass, asset: `Class ${displayClass} pool`, year, opening, additions, additionsUpToPoush, additionsMaghChaitra, additionsBaisakhAshadh, disposals, base, rate, depreciation, closing });
+        const ledgers = [...new Map(group.map((asset) => [asset.accountId, { id: asset.accountId, code: asset.accountCode, name: asset.accountName }])).values()].sort((a, b) => a.code.localeCompare(b.code));
+        rows.push({ taxClass: displayClass, asset: `Class ${displayClass} pool`, ledgers, year, opening, additions, additionsUpToPoush, additionsMaghChaitra, additionsBaisakhAshadh, disposals, base, rate, depreciation, closing });
       }
     }
   }
@@ -100,7 +102,7 @@ function buildNepalTaxDepreciationSchedule(assets: TaxScheduleAsset[], asOfLabel
       const bsInUse = adToBsDate(inUse);
       const { year: bsYear, month } = parseBsDate(bsInUse);
       const bucket = taxYearStart(bsInUse) === year ? (bsYear === year && month >= 4 && month <= 9 ? "upToPoush" : bsYear === year && month >= 10 ? "maghChaitra" : "baisakhAshadh") : null;
-      rows.push({ taxClass: "E", asset: asset.assetCode ?? asset.name, year, opening, additions: firstYearAddition, additionsUpToPoush: bucket === "upToPoush" ? firstYearAddition : 0, additionsMaghChaitra: bucket === "maghChaitra" ? firstYearAddition : 0, additionsBaisakhAshadh: bucket === "baisakhAshadh" ? firstYearAddition : 0, disposals: disposal, base, rate: 100 / lifeYears, depreciation, closing });
+      rows.push({ taxClass: "E", asset: asset.assetCode ?? asset.name, ledgers: [{ id: asset.accountId, code: asset.accountCode, name: asset.accountName }], year, opening, additions: firstYearAddition, additionsUpToPoush: bucket === "upToPoush" ? firstYearAddition : 0, additionsMaghChaitra: bucket === "maghChaitra" ? firstYearAddition : 0, additionsBaisakhAshadh: bucket === "baisakhAshadh" ? firstYearAddition : 0, disposals: disposal, base, rate: 100 / lifeYears, depreciation, closing });
       opening = closing;
     }
   }
@@ -354,6 +356,7 @@ export class OperationsReportsService {
     const taxDepreciation = company.country?.trim().toLowerCase() === "nepal"
       ? buildNepalTaxDepreciationSchedule(acquisitions.map((asset) => ({
         id: asset.id, assetCode: asset.assetCode, name: asset.name, cost: asset.taxAcquisitionCost, purchaseDate: asset.purchaseDate,
+        accountId: asset.accountId, accountCode: asset.accountCode, accountName: asset.accountName,
         purchaseDateBs: asset.purchaseDateBs, availableForUseAt: asset.availableForUseAt, usefulLifeMonths: asset.usefulLifeMonths,
         taxDepreciationClass: asset.taxDepreciationClass, taxAccelerated: asset.taxAccelerated,
         activities: asset.activities.map((activity) => ({ activityType: activity.activityType, effectiveDate: activity.effectiveDate, amount: activity.amount }))
