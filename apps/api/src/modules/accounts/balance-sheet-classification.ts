@@ -1,22 +1,10 @@
-import type { BalanceSheetClass, CoaControlPurpose, CoaType } from "@prisma/client";
+import type { BalanceSheetClass } from "@prisma/client";
 
 type Account = {
   id: string;
   parentId: string | null;
-  type: CoaType;
+  type: string;
   balanceSheetClass: BalanceSheetClass | null;
-  controlPurpose: CoaControlPurpose;
-};
-
-const purposeDefaults: Partial<Record<CoaControlPurpose, BalanceSheetClass>> = {
-  cash: "current_quick",
-  bank: "current_quick",
-  trade_receivable: "current_quick",
-  inventory: "current",
-  supplier_advance: "current",
-  fixed_asset: "non_current",
-  trade_payable: "current",
-  customer_advance: "current"
 };
 
 export function resolveBalanceSheetClass(account: Account, accounts: ReadonlyMap<string, Account>) {
@@ -35,6 +23,5 @@ export function resolveBalanceSheetClass(account: Account, accounts: ReadonlyMap
     node = node.parentId ? accounts.get(node.parentId) : undefined;
   }
 
-  const classification = purposeDefaults[account.controlPurpose] ?? null;
-  return { classification, source: classification ? "purpose" as const : null };
+  return { classification: null, source: null };
 }

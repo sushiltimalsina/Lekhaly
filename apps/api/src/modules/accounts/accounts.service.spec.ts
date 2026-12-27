@@ -47,10 +47,13 @@ describe("AccountsService", () => {
   });
 
   it("rejects a trade payable purpose on an asset account", async () => {
-    await expect(service.create({ companyId: "company-1" } as any, {
+    prisma.$transaction.mockImplementation((callback: any) => callback({
+      $queryRaw: jest.fn(), $executeRaw: jest.fn(),
+      chartOfAccount: { findUnique: jest.fn().mockResolvedValue(null), create: jest.fn() }
+    }));
+    await expect(service.create({ companyId: "company-1", perms: ["masters.write"] } as any, {
       name: "Wrong trade account", type: "asset", controlPurpose: "trade_payable", isGroup: false
     } as any)).rejects.toThrow("Accounting purpose is incompatible with the financial type");
-    expect(prisma.$transaction).not.toHaveBeenCalled();
   });
 
   it("inherits a configured purpose through nested groups without relying on names or codes", async () => {
@@ -73,6 +76,47 @@ describe("AccountsService", () => {
     } as any);
     expect(created.controlPurpose).toBe("trade_receivable");
     expect(created.purposeOverride).toBe(false);
+  });
+
+  it("inherits Financial Type from the selected group when the client omits or sends a stale type", async () => {
+    const tx = {
+      $queryRaw: jest.fn(), $executeRaw: jest.fn(),
+      chartOfAccount: {
+        findFirst: jest.fn().mockResolvedValue({ id: "income-group", parentId: null, level: 0, type: "income", isGroup: true, controlPurpose: "general_income", purposeOverride: false }),
+        findUnique: jest.fn().mockResolvedValue(null),
+        create: jest.fn(({ data }: any) => Promise.resolve(data))
+      }
+    };
+    prisma.$transaction.mockImplementation((callback: any) => callback(tx));
+    const user = { companyId: "company-1" } as any;
+
+    const omittedType = await service.create(user, { name: "Sales", parentId: "income-group", isGroup: false } as any);
+    const staleType = await service.create(user, { name: "Other sales", parentId: "income-group", type: "expense", isGroup: false } as any);
+
+    expect(omittedType.type).toBe("income");
+    expect(staleType.type).toBe("income");
+  });
+
+  it("filters account pickers using the inherited hierarchy type for legacy ledgers", async () => {
+    prisma.chartOfAccount.findMany.mockResolvedValue([
+      { id: "income-root", companyId: "company-1", code: "4000", name: "Income", type: "income", parentId: null, isGroup: true, isActive: true },
+      { id: "legacy-subgroup", companyId: "company-1", code: "4101", name: "Custom Sales", type: "expense", parentId: "income-root", isGroup: true, isActive: true },
+      { id: "legacy-sales", companyId: "company-1", code: "4111", name: "Sales Ledger", type: "expense", parentId: "legacy-subgroup", isGroup: false, isActive: true }
+    ]);
+
+    const accounts = await service.list({ companyId: "company-1" } as any, { type: "income", isActive: true });
+
+    expect(accounts.map((account: any) => [account.id, account.type])).toEqual([
+      ["income-root", "income"], ["legacy-subgroup", "income"], ["legacy-sales", "income"]
+    ]);
+  });
+
+  it("protects system-owned default groups from deletion", async () => {
+    prisma.chartOfAccount.findFirst.mockResolvedValue({
+      id: "assets-root", companyId: "company-1", systemKey: "root.assets",
+      _count: { children: 0, voucherLines: 0, incomeItems: 0, expenseItems: 0, inputTaxCodes: 0, outputTaxCodes: 0, bankAccounts: 0, partyReceivables: 0, partyPayables: 0, invoices: 0, billSundries: 0, invoiceSundries: 0, quotationSundries: 0, salesOrderSundries: 0, purchaseOrderSundries: 0 }
+    });
+    await expect(service.remove({ companyId: "company-1" } as any, "assets-root")).rejects.toThrow("Standard chart-of-accounts groups cannot be deleted");
   });
 
   it("does not guess a specialized purpose for an unconfigured group", async () => {

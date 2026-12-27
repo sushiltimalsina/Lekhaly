@@ -57,11 +57,11 @@ export class AccountsService {
   private async validateParent(
     companyId: string,
     parentId: string | null | undefined,
-    type: string,
+    requestedType: CoaType | undefined,
     id?: string,
     db: PrismaService | Prisma.TransactionClient = this.prisma
   ) {
-    if (!parentId) return { parentId: null, level: 0, parentCode: undefined, parentLevel: null, ancestors: [] as { controlPurpose: CoaControlPurpose; purposeOverride: boolean }[] };
+    if (!parentId) return { parentId: null, level: 0, parentCode: undefined, parentLevel: null, type: requestedType, ancestors: [] as { controlPurpose: CoaControlPurpose; purposeOverride: boolean }[] };
     if (id && parentId === id) throw new BadRequestException("Account cannot be its own parent");
     const parent = await db.chartOfAccount.findFirst({
       where: { id: parentId, companyId }
@@ -69,7 +69,6 @@ export class AccountsService {
     if (!parent) throw new BadRequestException("Invalid parent account");
     if (!parent.isGroup) throw new BadRequestException("Parent account must be a group");
     if (parent.isActive === false) throw new BadRequestException("Parent account group must be active");
-    if (parent.type !== type) throw new BadRequestException("Parent and child accounts must have the same type");
 
     const ancestors: { controlPurpose: CoaControlPurpose; purposeOverride: boolean }[] = [parent];
     const visited = new Set<string>([parentId]);
@@ -80,14 +79,14 @@ export class AccountsService {
       visited.add(ancestorId);
       const ancestor = await db.chartOfAccount.findFirst({
         where: { id: ancestorId, companyId },
-        select: { parentId: true, controlPurpose: true, purposeOverride: true }
+        select: { parentId: true, controlPurpose: true, purposeOverride: true, type: true, systemKey: true, reportSection: true }
       });
       if (!ancestor) throw new BadRequestException("Invalid account hierarchy");
       ancestors.push(ancestor);
       ancestorId = ancestor?.parentId ?? null;
     }
 
-    return { parentId, level: parent.level + 1, parentCode: parent.code, parentLevel: parent.level, ancestors };
+    return { parentId, level: parent.level + 1, parentCode: parent.code, parentLevel: parent.level, type: parent.type as CoaType, ancestors };
   }
 
   private async nextAvailableAccountCode(
@@ -152,26 +151,19 @@ export class AccountsService {
     }
   }
 
-  async create(user: AuthUser, input: Prisma.ChartOfAccountCreateInput) {
-    const type = input.type as CoaType;
-    this.validateBalanceSheetClass(type, input.balanceSheetClass);
+  async create(user: AuthUser, input: Omit<Prisma.ChartOfAccountCreateInput, "type"> & { type?: CoaType }) {
     const isGroup = input.isGroup ?? false;
     const isContra = (input as any).isContra ?? false;
     const requestedPurpose = (input as any).controlPurpose as CoaControlPurpose | undefined;
     const overrideRequested = (input as any).purposeOverride === true || ((input as any).purposeOverride === undefined && requestedPurpose !== undefined);
     if (overrideRequested && !requestedPurpose) throw new BadRequestException("Choose an accounting purpose for this explicit override");
-    if (overrideRequested && requestedPurpose) assertCompatiblePurpose(type, requestedPurpose);
     if (overrideRequested && !user.perms?.includes("masters.write")) throw new BadRequestException("Accounting purpose override requires masters.write permission");
-    const tdsAssignment = await this.prisma.$transaction(async (tx) => this.validateTdsAssignment(tx, user.companyId, type, isGroup, Boolean((input as any).tdsApplicable), (input as any).tdsRuleId));
-    if (isContra && (isGroup || (type !== CoaType.income && type !== CoaType.expense))) {
-      throw new BadRequestException("Contra accounts must be income or expense ledgers");
-    }
     const requestedCode = typeof (input as any).code === "string" ? (input as any).code.trim() : "";
 
     try {
       return await this.prisma.$transaction(async (tx) => {
         await lockCompanyPosting(tx, user.companyId);
-        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${user.companyId}), hashtext(${type}))`;
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${user.companyId}), hashtext('coa'))`;
         if (requestedCode) {
           const existing = await tx.chartOfAccount.findUnique({
             where: { companyId_code: { companyId: user.companyId, code: requestedCode } },
@@ -179,7 +171,16 @@ export class AccountsService {
           });
           if (existing) throw new BadRequestException(`Account code ${requestedCode} is already in use.`);
         }
-        const parent = await this.validateParent(user.companyId, (input as any).parentId, type, undefined, tx);
+        const requestedType = (input as any).parentId ? undefined : input.type;
+        const parent = await this.validateParent(user.companyId, (input as any).parentId, requestedType, undefined, tx);
+        const type = parent.type ?? input.type;
+        if (!type) throw new BadRequestException("Select a parent group; a top-level account also requires its financial type.");
+        this.validateBalanceSheetClass(type, input.balanceSheetClass);
+        if (overrideRequested && requestedPurpose) assertCompatiblePurpose(type, requestedPurpose);
+        if (isContra && (isGroup || (type !== CoaType.income && type !== CoaType.expense))) {
+          throw new BadRequestException("Contra accounts must be income or expense ledgers");
+        }
+        const tdsAssignment = await this.validateTdsAssignment(tx, user.companyId, type, isGroup, Boolean((input as any).tdsApplicable), (input as any).tdsRuleId);
         const controlPurpose = overrideRequested ? requestedPurpose! : inheritedPurpose(type, parent.ancestors);
         const code = requestedCode || await this.nextAvailableAccountCode(tx, user.companyId, type, parent);
 
@@ -226,17 +227,19 @@ export class AccountsService {
     const account = await tx.chartOfAccount.findFirst({ where: { id, companyId: user.companyId } });
     if (!account) throw new NotFoundException("Account not found");
     const parentId = Object.prototype.hasOwnProperty.call(input, "parentId") ? (input as any).parentId : account.parentId;
-    const type = (input as any).type ?? account.type;
+    const requestedType = (input as any).type as CoaType | undefined;
     const balanceSheetClass = input.balanceSheetClass as typeof account.balanceSheetClass | undefined;
     const nextBalanceSheetClass = balanceSheetClass === undefined ? account.balanceSheetClass : balanceSheetClass;
-    this.validateBalanceSheetClass(type, nextBalanceSheetClass);
+    const requestedTypeOrExisting = requestedType ?? account.type;
     if (balanceSheetClass !== undefined && Object.keys(input).length === 1) {
       if (balanceSheetClass === account.balanceSheetClass) return account;
       const updated = await tx.chartOfAccount.update({ where: { id }, data: { balanceSheetClass } });
       await this.auditBalanceSheetClassChange(tx, user, id);
       return updated;
     }
-    const parent = await this.validateParent(user.companyId, parentId, type, id, tx);
+    const parent = await this.validateParent(user.companyId, parentId, parentId ? undefined : requestedTypeOrExisting, id, tx);
+    const type = (parent.type ?? requestedTypeOrExisting) as CoaType;
+    this.validateBalanceSheetClass(type, nextBalanceSheetClass);
     const isGroup = (input as any).isGroup ?? account.isGroup;
     const isContra = (input as any).isContra ?? account.isContra;
     const tdsAssignment = await this.validateTdsAssignment(tx, user.companyId, type, isGroup, (input as any).tdsApplicable ?? account.tdsApplicable, (input as any).tdsApplicable === false ? null : (input as any).tdsRuleId ?? account.tdsRuleId);
@@ -253,6 +256,9 @@ export class AccountsService {
       : inheritedPurpose(type, parent.ancestors);
     if (isContra && (isGroup || (type !== CoaType.income && type !== CoaType.expense))) {
       throw new BadRequestException("Contra accounts must be income or expense ledgers");
+    }
+    if (account.systemKey && (type !== account.type || parentId !== account.parentId || !isGroup)) {
+      throw new BadRequestException("Standard chart-of-accounts groups are protected from reclassification or moving.");
     }
     if (account.isGroup && type !== account.type) {
       const childCount = await tx.chartOfAccount.count({ where: { companyId: user.companyId, parentId: id } });
@@ -358,9 +364,9 @@ export class AccountsService {
     const byId = new Map(accounts.map((account) => [account.id, account]));
     return {
       canConfigure: user.perms?.includes("masters.write") ?? false,
-      accounts: accounts.map(({ controlPurpose, ...account }) => ({
+      accounts: accounts.map(({ controlPurpose: _controlPurpose, ...account }) => ({
         ...account,
-        ...resolveBalanceSheetClass({ ...account, controlPurpose }, byId)
+        ...resolveBalanceSheetClass(account, byId)
       }))
     };
   }
@@ -373,23 +379,31 @@ export class AccountsService {
 
   async list(user: AuthUser, filters: { type?: string; isActive?: boolean; q?: string; skip?: number; take?: number; includeBalance?: boolean }) {
     const hiddenCodes = await this.accountsHiddenByTaxConfiguration(user.companyId);
-    const where: Prisma.ChartOfAccountWhereInput = { companyId: user.companyId, code: { notIn: hiddenCodes } };
-    if (filters.type) {
-      where.type = filters.type as any;
-    }
-    if (filters.isActive !== undefined) {
-      where.isActive = filters.isActive;
-    }
-    if (filters.q) {
-      where.name = { contains: filters.q, mode: "insensitive" };
-    }
-
-    const accounts = await this.prisma.chartOfAccount.findMany({
-      where,
-      orderBy: { code: "desc" },
-      skip: filters.skip ? Number(filters.skip) : 0,
-      take: filters.take ? Number(filters.take) : 1000
+    const sourceAccounts = await this.prisma.chartOfAccount.findMany({
+      where: { companyId: user.companyId, code: { notIn: hiddenCodes } },
+      orderBy: { code: "desc" }
     });
+    const byId = new Map(sourceAccounts.map((account) => [account.id, account]));
+    const classified = sourceAccounts.map((account) => {
+      let parentId = account.parentId;
+      let inheritedType: CoaType | null = null;
+      const visited = new Set<string>();
+      while (parentId && !visited.has(parentId)) {
+        visited.add(parentId);
+        const parent = byId.get(parentId);
+        if (!parent) break;
+        if (parent.isGroup) inheritedType = parent.type;
+        parentId = parent.parentId;
+      }
+      return inheritedType ? { ...account, type: inheritedType } : account;
+    }).filter((account) =>
+      (!filters.type || account.type === filters.type) &&
+      (filters.isActive === undefined || account.isActive === filters.isActive) &&
+      (!filters.q || account.name.toLocaleLowerCase().includes(filters.q.toLocaleLowerCase()))
+    );
+    const skip = filters.skip ? Number(filters.skip) : 0;
+    const take = filters.take ? Number(filters.take) : 1000;
+    const accounts = classified.slice(skip, skip + take);
 
     if (filters.includeBalance || String(filters.includeBalance) === 'true') {
       const accountIds = accounts.map(a => a.id);
@@ -449,6 +463,7 @@ export class AccountsService {
       },
     });
     if (!account) throw new NotFoundException("Account not found");
+    if (account.systemKey) throw new BadRequestException("Standard chart-of-accounts groups cannot be deleted.");
     if (account._count.children > 0) throw new BadRequestException("Remove or move child accounts before removing this group");
 
     const { children: _children, ...references } = account._count;
@@ -517,7 +532,9 @@ export class AccountsService {
           "isPostable",
           "isContra",
           "controlPurpose",
-          "purposeOverride"
+          "purposeOverride",
+          "systemKey",
+          "reportSection"
         FROM "ChartOfAccount"
         WHERE "companyId" = ${user.companyId} AND "isActive" = true
       ),
@@ -543,6 +560,8 @@ export class AccountsService {
           h."isContra",
           h."controlPurpose",
           h."purposeOverride",
+          h."systemKey",
+          h."reportSection",
           COALESCE(b.balance, 0) as direct_balance
         FROM coa_hierarchy h
         LEFT JOIN balances b ON h.id = b."accountId"
@@ -577,16 +596,31 @@ export class AccountsService {
         t."isContra",
         t."controlPurpose",
         t."purposeOverride",
+        t."systemKey",
+        t."reportSection",
         t.direct_balance,
         SUM(r.direct_balance) as total_balance
       FROM tree_balances t
       JOIN rolled_up_balances r ON t.id = r.id
       GROUP BY
-        t.id, t."parentId", t.name, t.code, t.type, t."isGroup", t.level, t."isContra", t."controlPurpose", t."purposeOverride", t.direct_balance
+        t.id, t."parentId", t.name, t.code, t.type, t."isGroup", t.level, t."isContra", t."controlPurpose", t."purposeOverride", t."systemKey", t."reportSection", t.direct_balance
       ORDER BY t.code DESC;
     `;
 
     const hiddenCodes = await this.accountsHiddenByTaxConfiguration(user.companyId);
-    return results.filter((account) => !hiddenCodes.includes(account.code));
+    const byId = new Map(results.map((account) => [account.id, account]));
+    return results.filter((account) => !hiddenCodes.includes(account.code)).map((account) => {
+      let parentId = account.parentId;
+      let inheritedType: CoaType | null = null;
+      const visited = new Set<string>();
+      while (parentId && !visited.has(parentId)) {
+        visited.add(parentId);
+        const parent = byId.get(parentId);
+        if (!parent) break;
+        if (parent.isGroup) inheritedType = parent.type;
+        parentId = parent.parentId;
+      }
+      return inheritedType ? { ...account, type: inheritedType } : account;
+    });
   }
 }

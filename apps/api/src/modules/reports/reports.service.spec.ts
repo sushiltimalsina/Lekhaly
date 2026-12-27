@@ -123,7 +123,7 @@ describe("ReportsService export", () => {
 
   it("reconciles gross sales, contra-revenue, and a legacy return across the Trial Balance and P&L", async () => {
     const accounts = [
-      { id: "operations", code: "4100", name: "Revenue from Operations", type: "income", isGroup: true, level: 1 },
+      { id: "operations", code: "4100", name: "Revenue from Operations", type: "income", isGroup: true, level: 1, reportSection: "operating_income" },
       { id: "sales", code: "4110", name: "Sales", type: "income", parentId: "operations" },
       { id: "discounts", code: "4120", name: "Sales Discount Given", type: "income", parentId: "operations", isContra: true },
       { id: "returns", code: "4130", name: "Sales Returns", type: "income", parentId: "operations", isContra: true },
@@ -394,14 +394,14 @@ describe("ReportsService export", () => {
       }
     ]);
     prisma.chartOfAccount.findMany.mockResolvedValue([
-      { id: "income-root", parentId: null, name: "Income", code: "4000", level: 0 },
-      { id: "revenue", parentId: "income-root", name: "Revenue from Operations", code: "4100", level: 1 },
-      { id: "other-income", parentId: "income-root", name: "Other Income", code: "4200", level: 1 },
-      { id: "expense-root", parentId: null, name: "Expenses", code: "5000", level: 0 },
-      { id: "cost-of-sales", parentId: "expense-root", name: "Cost of Sales", code: "5100", level: 1 },
-      { id: "operating-expenses", parentId: "expense-root", name: "Operating Expenses", code: "5200", level: 1 },
-      { id: "finance-costs", parentId: "expense-root", name: "Finance Costs", code: "5300", level: 1 },
-      { id: "tax-expenses", parentId: "expense-root", name: "Tax Expenses", code: "5400", level: 1 }
+      { id: "income-root", parentId: null, name: "Income", code: "4000", level: 0, type: "income", isGroup: true, reportSection: null },
+      { id: "revenue", parentId: "income-root", name: "Revenue from Operations", code: "4100", level: 1, type: "income", isGroup: true, reportSection: "operating_income" },
+      { id: "other-income", parentId: "income-root", name: "Other Income", code: "4200", level: 1, type: "income", isGroup: true, reportSection: "other_income" },
+      { id: "expense-root", parentId: null, name: "Expenses", code: "5000", level: 0, type: "expense", isGroup: true, reportSection: null },
+      { id: "cost-of-sales", parentId: "expense-root", name: "Cost of Sales", code: "5100", level: 1, type: "expense", isGroup: true, reportSection: "cost_of_sales" },
+      { id: "operating-expenses", parentId: "expense-root", name: "Operating Expenses", code: "5200", level: 1, type: "expense", isGroup: true, reportSection: "operating_expenses" },
+      { id: "finance-costs", parentId: "expense-root", name: "Finance Costs", code: "5300", level: 1, type: "expense", isGroup: true, reportSection: "finance_costs" },
+      { id: "tax-expenses", parentId: "expense-root", name: "Tax Expenses", code: "5400", level: 1, type: "expense", isGroup: true, reportSection: "income_tax" }
     ]);
 
     const result = await service.profitAndLoss("company-1", {
@@ -456,6 +456,31 @@ describe("ReportsService export", () => {
       Account: "Net Profit",
       Amount: 560
     }));
+  });
+
+  it("uses inherited type and report section for stale ledgers and contra-sales groups", async () => {
+    prisma.voucherLine.findMany.mockResolvedValue([
+      { accountId: "sales", voucher: sale, debit: new Prisma.Decimal(0), credit: new Prisma.Decimal(100), account: { code: "4111", name: "Sales ledger", type: "expense", parentId: "custom-sales" } },
+      { accountId: "returns", voucher: sale, debit: new Prisma.Decimal(10), credit: new Prisma.Decimal(0), account: { code: "4121", name: "Return ledger", type: "expense", parentId: "returns-group" } },
+      { accountId: "cogs", voucher: sale, debit: new Prisma.Decimal(30), credit: new Prisma.Decimal(0), account: { code: "5111", name: "COGS ledger", type: "income", parentId: "costs" } }
+    ]);
+    prisma.chartOfAccount.findMany.mockResolvedValue([
+      { id: "income", parentId: null, name: "Income", code: "4000", type: "income", isGroup: true, reportSection: null },
+      { id: "revenue", parentId: "income", name: "Revenue from Operations", code: "4100", type: "income", isGroup: true, reportSection: "operating_income" },
+      { id: "custom-sales", parentId: "revenue", name: "Custom Sales", code: "4101", type: "expense", isGroup: true, reportSection: null },
+      { id: "returns-group", parentId: "revenue", name: "Sales Returns", code: "4120", type: "income", isGroup: true, reportSection: "sales_returns" },
+      { id: "expenses", parentId: null, name: "Expenses", code: "5000", type: "expense", isGroup: true, reportSection: null },
+      { id: "costs", parentId: "expenses", name: "Cost of Sales", code: "5100", type: "expense", isGroup: true, reportSection: "cost_of_sales" }
+    ]);
+
+    const result = await service.profitAndLoss("company-1", {});
+    expect(result.rows).toEqual(expect.arrayContaining([
+      expect.objectContaining({ accountId: "sales", type: "income", section: "income", amount: new Prisma.Decimal(100) }),
+      expect.objectContaining({ accountId: "returns", type: "income", isContra: true, kind: "sales-return", amount: new Prisma.Decimal(-10) }),
+      expect.objectContaining({ accountId: "cogs", type: "expense", section: "cogs", amount: new Prisma.Decimal(30) })
+    ]));
+    expect(result.totalRevenue.toString()).toBe("90");
+    expect(result.grossProfit.toString()).toBe("60");
   });
 
   it("shows sales returns separately from gross sales and deducts them once in CSV and Excel", async () => {
@@ -742,8 +767,9 @@ describe("ReportsService export", () => {
 
     const accounts = [
       { id: "assets", code: "1000", name: "Assets", type: "asset", parentId: null, isGroup: true, isPostable: false, isActive: true, level: 0, isContra: false },
-      { id: "cash", code: "1010", name: "Cash", type: "asset", parentId: "assets", isGroup: false, isPostable: true, isActive: true, level: 1, isContra: false },
-      { id: "payable", code: "2000", name: "Payables", type: "liability", parentId: null, isGroup: false, isPostable: true, isActive: true, level: 0, isContra: false },
+      { id: "cash", code: "1010", name: "Cash", type: "liability", parentId: "assets", isGroup: false, isPostable: true, isActive: true, level: 1, isContra: false, controlPurpose: "cash" },
+      { id: "current-liabilities", code: "3100", name: "Current Liabilities", type: "liability", parentId: null, isGroup: true, isPostable: false, isActive: true, level: 0, isContra: false, balanceSheetClass: "current" },
+      { id: "payable", code: "3111", name: "Payables", type: "liability", parentId: "current-liabilities", isGroup: false, isPostable: true, isActive: true, level: 1, isContra: false },
       { id: "capital", code: "3000", name: "Capital", type: "equity", parentId: null, isGroup: false, isPostable: true, isActive: true, level: 0, isContra: false },
       { id: "sales", type: "income" },
       { id: "rent", type: "expense" }
@@ -802,6 +828,7 @@ describe("ReportsService export", () => {
 
     expect(report.asOf).toEqual(new Date("2026-06-30T00:00:00.000Z"));
     expect(report.rows.find((row) => row.accountId === "assets")?.subtotal.toString()).toBe("1000");
+    expect(report.rows.find((row) => row.accountId === "cash")?.type).toBe("asset");
     expect(report.totals.assets.toString()).toBe("1000");
     expect(report.totals.liabilities.toString()).toBe("200");
     expect(report.totals.equity.toString()).toBe("720");

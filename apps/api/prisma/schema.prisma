@@ -78,6 +78,17 @@ enum CoaControlPurpose {
   supplier_advance
 }
 
+enum CoaReportSection {
+  operating_income
+  other_income
+  cost_of_sales
+  operating_expenses
+  finance_costs
+  income_tax
+  sales_returns
+  sales_discounts
+}
+
 enum VoucherType {
   sales_invoice
   sales_return
@@ -543,6 +554,8 @@ model ChartOfAccount {
   code              String
   name              String
   type              CoaType
+  systemKey         String?
+  reportSection     CoaReportSection?
   balanceSheetClass BalanceSheetClass?
   controlPurpose    CoaControlPurpose  @default(general)
   purposeOverride   Boolean            @default(false)
@@ -588,6 +601,7 @@ model ChartOfAccount {
   purchaseOrderSundries      PurchaseOrderSundry[]
 
   @@unique([companyId, code])
+  @@unique([companyId, systemKey])
   @@index([companyId, type])
   @@index([tdsRuleId])
 }

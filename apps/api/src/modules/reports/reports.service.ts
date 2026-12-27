@@ -3,7 +3,6 @@ import { Prisma, type BalanceSheetClass, type Company, type ReportingFramework }
 import { PrismaService } from "../../common/prisma/prisma.service";
 import { SALES_RETURN_RECLASSIFICATION } from "../../common/transactions/sales-return-reclassification";
 import { adToBsDate, bsFiscalYearRange, getCurrentBsDate, resolveAdDate } from "../../common/date/nepali-date";
-import { SALES_RETURNS_ACCOUNT_NAMES } from "../accounts/coa-seeder.service";
 import { resolveBalanceSheetClass } from "../accounts/balance-sheet-classification";
 import { saveReportingFramework } from "../../common/transactions/reporting-framework";
 import { OutboxService } from "../outbox/outbox.service";
@@ -130,10 +129,6 @@ function postedVoucherScope(companyId: string): Prisma.VoucherWhereInput {
   };
 }
 
-function isOperatingRevenueHeading(name: string) {
-  return /\b(revenue from operations|operating revenue|operating income)\b/i.test(name);
-}
-
 const returnVoucherSelection = {
   voucherType: true,
   source: true,
@@ -168,21 +163,11 @@ function classifyTrialBalanceActivity(activity: TrialBalanceActivity): TrialBala
   };
 }
 
-function profitLossSection(type: "income" | "expense", name: string, groupPath: string[]): ProfitLossSection {
-  if (type === "expense" && /\bincome tax\b/i.test(name)) return "tax";
-  for (const category of [...groupPath, name]) {
-    if (type === "income") {
-      if (isOperatingRevenueHeading(category)) return "income";
-      if (/\b(other income|interest income|finance income)\b/i.test(category)) return "other-income";
-    } else {
-      if (/\b(cost of sales|cost of goods sold|direct costs?|cogs)\b/i.test(category)) return "cogs";
-      if (/\b(financ(?:e|ing) costs?|interest expense|loan interest)\b/i.test(category)) return "finance-costs";
-      if (/\bincome tax\b/i.test(category)) return "tax";
-      if (/\b(operating expenses|administrative expenses|distribution costs|selling expenses)\b/i.test(category)) {
-        return "expense";
-      }
-    }
-  }
+function profitLossSection(type: "income" | "expense", section: string | null | undefined): ProfitLossSection {
+  if (section === "other_income") return "other-income";
+  if (section === "cost_of_sales") return "cogs";
+  if (section === "finance_costs") return "finance-costs";
+  if (section === "income_tax") return "tax";
   return type === "income" ? "income" : "expense";
 }
 
@@ -720,6 +705,7 @@ export class ReportsService {
           code: true,
           name: true,
           type: true,
+          reportSection: true,
           parentId: true,
           isGroup: true,
           isPostable: true,
@@ -753,7 +739,22 @@ export class ReportsService {
       isPostable: boolean;
       isActive: boolean;
       level: number;
+      reportSection: string | null;
     };
+    const trialBalanceAccountsById = new Map(accounts.map((account) => [account.id, account]));
+    const trialBalanceAccounts = accounts.map((account) => {
+      let parentId = account.parentId;
+      let inheritedType: string | null = null;
+      const visited = new Set<string>();
+      while (parentId && !visited.has(parentId)) {
+        visited.add(parentId);
+        const parent = trialBalanceAccountsById.get(parentId);
+        if (!parent) break;
+        if (parent.isGroup) inheritedType = parent.type;
+        parentId = parent.parentId;
+      }
+      return inheritedType ? { ...account, type: inheritedType } : account;
+    });
     const zero = () => new Prisma.Decimal(0);
     const emptyActivity = (): TrialBalanceActivity => ({
       openingDebitGross: zero(), openingCreditGross: zero(), movementDebit: zero(), movementCredit: zero()
@@ -769,7 +770,7 @@ export class ReportsService {
     };
     const balances = new Map<string, Balance>();
     const legacyReturnsByAccount = new Map<string, TrialBalanceActivity>();
-    for (const account of accounts) {
+    for (const account of trialBalanceAccounts) {
       balances.set(account.id, {
         accountId: account.id,
         accountCode: account.code,
@@ -780,6 +781,7 @@ export class ReportsService {
         isPostable: account.isPostable,
         isActive: account.isActive,
         level: account.level,
+        reportSection: account.reportSection,
         ...emptyActivity()
       });
     }
@@ -792,6 +794,7 @@ export class ReportsService {
           accountCode: line.account.code,
           accountName: line.account.name,
           accountType: line.account.type,
+          reportSection: line.account.reportSection ?? null,
           parentId: line.account.parentId ?? null,
           isGroup: line.account.isGroup ?? false,
           isPostable: line.account.isPostable ?? true,
@@ -819,6 +822,7 @@ export class ReportsService {
           accountCode: row.accountCode,
           accountName: row.accountName,
           accountType: row.accountType,
+          reportSection: row.reportSection,
           parentId: row.parentId,
           isGroup: row.isGroup,
           isPostable: row.isPostable,
@@ -874,7 +878,7 @@ export class ReportsService {
     const rowsWithSubtotals = rows.map((row) => {
       const subtotal = subtotalFor(row, new Set());
       const notes: TrialBalanceNotes = {};
-      if (row.isGroup && row.accountType === "income" && (row.accountCode === "4100" || isOperatingRevenueHeading(row.accountName))) {
+      if (row.isGroup && row.accountType === "income" && row.reportSection === "operating_income") {
         notes.revenueNet = {
           opening: subtotal.openingCredit.sub(subtotal.openingDebit),
           movement: subtotal.movementCredit.sub(subtotal.movementDebit),
@@ -934,7 +938,7 @@ export class ReportsService {
       this.prisma.voucherLine.findMany({
         where: {
           companyId,
-          account: { companyId, type: { in: ["income", "expense"] } },
+          account: { companyId },
           voucher: {
             ...postedVoucherScope(companyId),
             NOT: [{ voucherType: "opening" }, { reversalOfVoucher: { voucherType: "opening" } }],
@@ -947,45 +951,40 @@ export class ReportsService {
         }
       }),
       this.prisma.chartOfAccount.findMany({
-        where: { companyId, type: { in: ["income", "expense"] }, isGroup: true },
-        select: { id: true, parentId: true, name: true, code: true, level: true }
+        where: { companyId },
+        select: { id: true, parentId: true, name: true, code: true, level: true, type: true, isGroup: true, reportSection: true }
       })
     ]);
 
-    const groupsById = new Map(groups.map((group) => [group.id, group]));
-    const groupPathFor = (parentId: string | null) => {
-      const path: string[] = [];
-      let currentId = parentId;
-      const visited = new Set<string>();
-
-      while (currentId && !visited.has(currentId)) {
-        visited.add(currentId);
-        const group = groupsById.get(currentId);
-        if (!group) break;
-        path.push(group.name);
-        currentId = group.parentId;
-      }
-
-      return path;
-    };
+    const accountsById = new Map(groups.map((account) => [account.id, account]));
     const accountGroupFor = (parentId: string | null) => {
-      return parentId ? groupsById.get(parentId) : undefined;
+      return parentId ? accountsById.get(parentId) : undefined;
     };
-    const reportingGroupFor = (parentId: string | null) => {
-      let currentId = parentId;
-      let fallback: (typeof groups)[number] | undefined;
+    const reportSectionFor = (account: { parentId: string | null; reportSection: string | null }) => {
+      if (account.reportSection) return account.reportSection;
+      let currentId = account.parentId;
       const visited = new Set<string>();
-
       while (currentId && !visited.has(currentId)) {
         visited.add(currentId);
-        const group = groupsById.get(currentId);
+        const group = accountsById.get(currentId);
         if (!group) break;
-        if (group.level === 1) return group;
-        if (group.level > 0) fallback = group;
+        if (group.reportSection) return group.reportSection;
         currentId = group.parentId;
       }
-
-      return fallback;
+      return null;
+    };
+    const financialTypeFor = (account: { type: string; parentId: string | null }) => {
+      let currentId = account.parentId;
+      let inheritedType: string | null = null;
+      const visited = new Set<string>();
+      while (currentId && !visited.has(currentId)) {
+        visited.add(currentId);
+        const group = accountsById.get(currentId);
+        if (!group) break;
+        if (group.isGroup) inheritedType = group.type;
+        currentId = group.parentId;
+      }
+      return inheritedType ?? account.type;
     };
 
     const byRow = new Map<string, {
@@ -1001,16 +1000,17 @@ export class ReportsService {
     }>();
 
     for (const line of lines) {
-      if (line.account.type !== "income" && line.account.type !== "expense") continue;
-      const group = reportingGroupFor(line.account.parentId);
+      const type = financialTypeFor(line.account);
+      if (type !== "income" && type !== "expense") continue;
       const accountGroup = accountGroupFor(line.account.parentId);
-      const section = profitLossSection(line.account.type, line.account.name, groupPathFor(line.account.parentId));
-      const amount = line.account.type === "income"
+      const section = profitLossSection(type, reportSectionFor(line.account));
+      const amount = type === "income"
         ? line.credit.sub(line.debit)
         : line.debit.sub(line.credit);
-      const isSalesReturnsAccount = line.account.type === "income" && line.account.isContra &&
-        SALES_RETURNS_ACCOUNT_NAMES.some((name) => name.toLowerCase() === line.account.name.toLowerCase());
-      const legacyReturn = isLegacySalesReturn(line);
+      const reportSection = reportSectionFor(line.account);
+      const isContra = line.account.isContra || reportSection === "sales_returns" || reportSection === "sales_discounts";
+      const isSalesReturnsAccount = type === "income" && reportSection === "sales_returns";
+      const legacyReturn = isLegacySalesReturn({ ...line, account: { ...line.account, type } });
       const rowKey = legacyReturn ? `${line.accountId}:sales-return` : line.accountId;
       const current = byRow.get(rowKey);
 
@@ -1021,10 +1021,10 @@ export class ReportsService {
           accountId: line.accountId,
           accountCode: line.account.code,
           name: legacyReturn ? `Sales Returns (${line.account.name})` : line.account.name,
-          type: line.account.type,
+          type,
           section,
-          groupName: accountGroup?.name ?? group?.name,
-          isContra: line.account.isContra,
+          groupName: accountGroup?.name,
+          isContra,
           ...(isSalesReturnsAccount || legacyReturn ? { kind: "sales-return" } : {}),
           amount
         });
@@ -1144,9 +1144,26 @@ export class ReportsService {
       })
     ]);
 
-    const accountById = new Map(accounts.map((account) => [account.id, account]));
+    // Resolve type through the full parent chain so old custom subgroups inherit
+    // from their configured root even if a stored subgroup type is stale.
+    const storedAccountsById = new Map(accounts.map((account) => [account.id, account]));
+    const effectiveTypeFor = (account: (typeof accounts)[number]) => {
+      let parentId = account.parentId;
+      let inheritedType: string | null = null;
+      const visited = new Set<string>();
+      while (parentId && !visited.has(parentId)) {
+        visited.add(parentId);
+        const parent = storedAccountsById.get(parentId);
+        if (!parent) break;
+        if (parent.isGroup) inheritedType = parent.type;
+        parentId = parent.parentId;
+      }
+      return inheritedType ?? account.type;
+    };
+    const effectiveAccounts = accounts.map((account) => ({ ...account, type: effectiveTypeFor(account) }));
+    const accountById = new Map(effectiveAccounts.map((account) => [account.id, account]));
     const balances = new Map<string, Prisma.Decimal>(
-      accounts.map((account) => [account.id, new Prisma.Decimal(0)])
+      effectiveAccounts.map((account) => [account.id, new Prisma.Decimal(0)])
     );
     let currentPeriodProfit = new Prisma.Decimal(0);
     let priorPeriodProfit = new Prisma.Decimal(0);
@@ -1168,7 +1185,7 @@ export class ReportsService {
     }
 
     const childrenByParent = new Map<string, string[]>();
-    for (const account of accounts) {
+    for (const account of effectiveAccounts) {
       if (!account.parentId) continue;
       const parent = accountById.get(account.parentId);
       if (!parent || parent.type !== account.type) continue;
@@ -1184,7 +1201,7 @@ export class ReportsService {
         balances.get(accountId) ?? new Prisma.Decimal(0)
       );
     };
-    const rows: BalanceSheetRow[] = accounts.filter((account) => account.type !== "income" && account.type !== "expense").map((account) => {
+    const rows: BalanceSheetRow[] = effectiveAccounts.filter((account) => account.type !== "income" && account.type !== "expense").map((account) => {
       const balance = balances.get(account.id) ?? new Prisma.Decimal(0);
       const { classification } = resolveBalanceSheetClass(account, accountById);
       return {
@@ -1212,7 +1229,7 @@ export class ReportsService {
       };
     });
 
-    const sumType = (type: string) => accounts
+    const sumType = (type: string) => effectiveAccounts
       .filter((account) => account.type === type)
       .reduce((sum, account) => sum.add(balances.get(account.id) ?? new Prisma.Decimal(0)), new Prisma.Decimal(0));
     const totalAssets = sumType("asset");

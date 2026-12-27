@@ -17,6 +17,10 @@ describe("CoaSeederService purpose inheritance", () => {
     for (const [code, purpose] of [["1110", "cash"], ["1112", "bank"], ["1120", "trade_receivable"], ["1130", "inventory"], ["1160", "supplier_advance"], ["1210", "fixed_asset"], ["3110", "trade_payable"], ["3140", "customer_advance"]]) {
       expect(calls.find((call) => call.create.code === code)?.create).toMatchObject({ controlPurpose: purpose, purposeOverride: true, isGroup: true });
     }
+    expect(calls.find((call) => call.create.code === "1000")?.create).toMatchObject({ systemKey: "root.assets", type: "asset", isGroup: true });
+    expect(calls.find((call) => call.create.code === "4100")?.create).toMatchObject({ systemKey: "income.operating", reportSection: "operating_income" });
+    expect(calls.find((call) => call.create.code === "5100")?.create).toMatchObject({ systemKey: "expenses.cost_of_sales", reportSection: "cost_of_sales" });
+    expect(calls.find((call) => call.create.code === "5300")?.create).toMatchObject({ systemKey: "expenses.finance_costs", reportSection: "finance_costs" });
     for (const [code, purpose] of [["1111", "cash"], ["1121", "trade_receivable"], ["1131", "inventory"], ["1161", "supplier_advance"], ["1211", "fixed_asset"], ["3111", "trade_payable"], ["3141", "customer_advance"]]) {
       expect(calls.find((call) => call.create.code === code)?.create).toMatchObject({ controlPurpose: purpose, purposeOverride: false, isGroup: false });
     }

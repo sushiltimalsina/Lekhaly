@@ -301,6 +301,6 @@ export function TaxConfigurationPanel({ taxRegistrationStatus = "unknown", initi
         </div>}
       </section>
     </CardContent>}
-      <AddAccountGroupDialog open={accountCreateOpen} mode="account" onClose={() => setAccountCreateOpen(false)} onSuccess={handleLedgerAccountCreated} initialType={accountCreateType} showPostCreateActions={false} parentOptions={accounts.filter((account) => account.isGroup && account.type === accountCreateType).map(({ id, name, code, type, parentId, controlPurpose, purposeOverride }) => ({ id, name, code, type, parentId, controlPurpose, purposeOverride }))} />
+      <AddAccountGroupDialog open={accountCreateOpen} mode="account" onClose={() => setAccountCreateOpen(false)} onSuccess={handleLedgerAccountCreated} initialType={accountCreateType} showPostCreateActions={false} parentOptions={accounts.filter((account) => account.isGroup && account.type === accountCreateType).map(({ id, name, code, type, parentId }) => ({ id, name, code, type, parentId }))} />
   </Card>;
 }

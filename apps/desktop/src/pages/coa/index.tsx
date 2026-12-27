@@ -226,7 +226,6 @@ export default function CoaPage() {
                     Group
                   </span>
                 )}
-                {r.isGroup && !r.purposeOverride && (r.controlPurpose ?? "general").startsWith("general") && <span title="This group has only a general inherited role. Set a specialized purpose on the group if its child ledgers belong to a specific accounting workflow." className="ml-1 inline-flex rounded-md border border-amber-300/60 bg-amber-50 px-1.5 py-0.5 text-[9px] font-bold uppercase text-amber-800 dark:border-amber-700/50 dark:bg-amber-950/30 dark:text-amber-200">Purpose setup</span>}
               </button>
             ) : (
               <button type="button" onClick={() => navigate(`/reports/ledger?accountId=${encodeURIComponent(r.id)}`)} className="flex min-w-0 items-center gap-2 text-left text-sm font-medium text-slate-700 hover:text-primary dark:text-slate-300 dark:hover:text-primary">
@@ -390,7 +389,7 @@ export default function CoaPage() {
         onSuccess={handleAccountCreated}
         initialType={editingAccount?.type ?? "asset"}
         editingAccount={editingAccount?.isGroup ? editingAccount : undefined}
-        parentOptions={accounts.filter(a => a.isGroup).map(({ id, name, code, type, parentId, controlPurpose, purposeOverride }) => ({ id, name, code, type, parentId, controlPurpose, purposeOverride }))}
+        parentOptions={accounts.filter(a => a.isGroup).map(({ id, name, code, type, parentId }) => ({ id, name, code, type, parentId }))}
       />
       <AddAccountGroupDialog
         open={dialogMode === "account" && (!editingAccount || !editingAccount.isGroup)}
@@ -400,7 +399,7 @@ export default function CoaPage() {
         initialType={editingAccount?.type ?? "asset"}
         initialParentId={editingAccount?.parentId ?? undefined}
         editingAccount={editingAccount && !editingAccount.isGroup ? editingAccount : undefined}
-        parentOptions={accounts.filter(a => a.isGroup).map(({ id, name, code, type, parentId, controlPurpose, purposeOverride }) => ({ id, name, code, type, parentId, controlPurpose, purposeOverride }))}
+        parentOptions={accounts.filter(a => a.isGroup).map(({ id, name, code, type, parentId }) => ({ id, name, code, type, parentId }))}
       />
     </div>
   );

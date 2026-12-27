@@ -19,24 +19,9 @@ type AccountGroupInput = {
     isContra: boolean;
     tdsApplicable: boolean;
     tdsRuleId: string;
-    controlPurpose: "general" | "general_asset" | "general_liability" | "general_income" | "general_expense" | "cash" | "bank" | "inventory" | "fixed_asset" | "trade_receivable" | "trade_payable" | "customer_advance" | "supplier_advance";
 };
 
-type ParentGroupOption = { id: string; name: string; code: string; type: AccountType; parentId?: string | null; controlPurpose?: AccountGroupInput["controlPurpose"]; purposeOverride?: boolean };
-
-const PURPOSE_LABELS: Record<AccountGroupInput["controlPurpose"], string> = {
-    general: "General", general_asset: "General asset", general_liability: "General liability", general_income: "General income", general_expense: "General expense",
-    cash: "Cash", bank: "Bank", inventory: "Inventory", fixed_asset: "Fixed asset", trade_receivable: "Trade receivable control", trade_payable: "Trade payable control", customer_advance: "Customer advance control", supplier_advance: "Supplier advance control",
-};
-function resolveParentPurpose(options: ParentGroupOption[], parentId: string | null | undefined, type: AccountType) {
-    let current = options.find(option => option.id === parentId);
-    while (current) {
-        if (current.purposeOverride || (current.controlPurpose && current.controlPurpose !== "general")) return { purpose: current.controlPurpose ?? "general", source: current, configured: true };
-        current = current.parentId ? options.find(option => option.id === current!.parentId) : undefined;
-    }
-    const fallback = ({ asset: "general_asset", liability: "general_liability", equity: "general", income: "general_income", expense: "general_expense" } as const)[type];
-    return { purpose: fallback as AccountGroupInput["controlPurpose"], source: undefined, configured: false };
-}
+type ParentGroupOption = { id: string; name: string; code: string; type: AccountType; parentId?: string | null };
 
 function getGroupPath(options: ParentGroupOption[], type: AccountType, parentId?: string | null) {
     const path: string[] = [];
@@ -76,13 +61,10 @@ export default function AddAccountGroupDialog({ open, mode, onClose, onSuccess, 
         isContra: false,
         tdsApplicable: false,
         tdsRuleId: "",
-        controlPurpose: "general",
     });
     const [subgroupPath, setSubgroupPath] = React.useState<string[]>([]);
-    const [ledgerGroupPath, setLedgerGroupPath] = React.useState<string[]>([]);
     const matchingRoot = parentOptions.find(option => option.type === form.type && option.parentId == null);
     const selectedParentGroup = parentOptions.find(option => option.id === form.parentId);
-    const inherited = resolveParentPurpose(parentOptions, form.parentId, form.type);
     const subgroupSelectors: { label: string; options: ParentGroupOption[]; valueId: string }[] = [];
     if (isGroup && !isEditing && matchingRoot) {
         let parentId = matchingRoot.id;
@@ -99,24 +81,7 @@ export default function AddAccountGroupDialog({ open, mode, onClose, onSuccess, 
             parentId = valueId;
         }
     }
-    const ledgerGroupSelectors: { label: string; options: ParentGroupOption[]; valueId: string }[] = [];
-    if (!isGroup && matchingRoot) {
-        let parentId = matchingRoot.id;
-        for (let depth = 0; depth <= parentOptions.length; depth += 1) {
-            const options = parentOptions.filter(option => option.type === form.type && option.parentId === parentId);
-            if (!options.length) break;
-            const valueId = ledgerGroupPath[depth] ?? "";
-            ledgerGroupSelectors.push({
-                label: depth === 0 ? "Account Group" : `Subgroup under ${parentOptions.find(option => option.id === parentId)?.name ?? "selected group"}`,
-                options,
-                valueId,
-            });
-            if (!valueId) break;
-            parentId = valueId;
-        }
-    }
     const [saving, setSaving] = React.useState(false);
-    const [purposeOverride, setPurposeOverride] = React.useState(false);
     const [error, setError] = React.useState<string | null>(null);
     const [createGroupOpen, setCreateGroupOpen] = React.useState(false);
     const [createdGroup, setCreatedGroup] = React.useState<any>(null);
@@ -146,7 +111,6 @@ export default function AddAccountGroupDialog({ open, mode, onClose, onSuccess, 
             isContra: Boolean(editingAccount.isContra),
             tdsApplicable: Boolean(editingAccount.tdsApplicable),
             tdsRuleId: editingAccount.tdsRuleId ?? "",
-            controlPurpose: editingAccount.controlPurpose ?? "general",
         } : {
             code: "",
             name: "",
@@ -156,12 +120,9 @@ export default function AddAccountGroupDialog({ open, mode, onClose, onSuccess, 
             isContra: false,
             tdsApplicable: false,
             tdsRuleId: "",
-            controlPurpose: "general",
         });
         setSubgroupPath(isGroup && editingAccount ? getGroupPath(parentOptions, editingAccount.type, editingAccount.parentId) : []);
-        setLedgerGroupPath(!isGroup ? getGroupPath(parentOptions, editingAccount?.type ?? initialType, editingAccount?.parentId ?? initialParentId) : []);
         setError(null);
-        setPurposeOverride(Boolean(editingAccount?.purposeOverride));
         setCreatedGroup(null);
         setCreateLedgerOpen(false);
         return () => {
@@ -197,8 +158,6 @@ export default function AddAccountGroupDialog({ open, mode, onClose, onSuccess, 
                 path: isEditing ? `/accounts/${encodeURIComponent(editingAccount!.id)}` : "/accounts",
                 body: {
                     ...form,
-                    controlPurpose: purposeOverride ? form.controlPurpose : undefined,
-                    purposeOverride,
                     isGroup,
                     isPostable: !isGroup,
                     name: form.name.trim(),
@@ -220,7 +179,6 @@ export default function AddAccountGroupDialog({ open, mode, onClose, onSuccess, 
                 isContra: false,
                 tdsApplicable: false,
                 tdsRuleId: "",
-                controlPurpose: "general",
             });
         } catch (err: any) {
             setError(err?.message ?? `Failed to create ${mode}`);
@@ -315,53 +273,7 @@ export default function AddAccountGroupDialog({ open, mode, onClose, onSuccess, 
                                 <Input value={form.code} onChange={e => setForm({ ...form, code: e.target.value })} placeholder="Generated automatically when blank" className="h-12 rounded-2xl bg-slate-50 border-none dark:bg-slate-900 focus-visible:ring-indigo-500/20" />
                             </label>
                         </>
-                    ) : (
-                        <label className="space-y-1.5 block">
-                            <span className="text-[10px] font-black text-slate-500 ml-1 uppercase tracking-widest">Financial Type</span>
-                            <div className="relative">
-                                <select
-                                    autoFocus
-                                    value={form.type}
-                                    onChange={e => {
-                                        const type = e.target.value as AccountGroupInput["type"];
-                                        setForm({ ...form, type, parentId: null, isContra: type === "income" || type === "expense" ? form.isContra : false, tdsApplicable: (type === "income" || type === "expense") ? form.tdsApplicable : false, tdsRuleId: (type === "income" || type === "expense") ? form.tdsRuleId : "",
-                                            controlPurpose: "general" });
-                                        setLedgerGroupPath([]);
-                                    }}
-                                    disabled={Boolean(initialParentId)}
-                                    className="h-12 w-full appearance-none rounded-2xl bg-slate-50 border-none dark:bg-slate-900 px-4 text-sm font-medium outline-none focus:ring-2 focus:ring-indigo-500/20 transition-all cursor-pointer"
-                                >
-                                    {typeChoices.map(option => (
-                                        <option key={option.value} value={option.value}>{option.label}</option>
-                                    ))}
-                                </select>
-                                <ChevronDown className="absolute right-4 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400 pointer-events-none" />
-                            </div>
-                        </label>
-                    )}
-
-                    <details className="rounded-xl border border-border/60 px-4 py-3">
-                        <summary className="cursor-pointer text-sm font-semibold">Accounting classification</summary>
-                        {!isGroup ? <div className="mt-3 space-y-3">
-                            <p className="text-sm text-muted-foreground">Inherited purpose: <strong className="text-foreground">{PURPOSE_LABELS[inherited.purpose]}</strong>{inherited.source ? ` · from ${inherited.source.code} ${inherited.source.name}` : " · financial type default"}.</p>
-                            {(!inherited.source || inherited.purpose.startsWith("general")) && <p className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-800 dark:text-amber-200">This group currently has a general role. If it is meant for cash, bank, inventory, fixed assets, receivables, payables, or advances, configure the group once so all child ledgers inherit it.</p>}
-                            <label className="flex items-start gap-2 text-xs text-muted-foreground"><input type="checkbox" checked={purposeOverride} onChange={event => setPurposeOverride(event.target.checked)} className="mt-0.5"/><span>Keep an explicit purpose when this ledger differs from its group or its mapping must stay fixed for posted history.</span></label>
-                            {purposeOverride && <select value={form.controlPurpose} onChange={event => setForm(current => ({ ...current, controlPurpose: event.target.value as AccountGroupInput["controlPurpose"] }))} className="h-12 w-full rounded-2xl bg-slate-50 dark:bg-slate-900 px-4 text-sm">
-                                <option value={form.type === "asset" ? "general_asset" : form.type === "liability" ? "general_liability" : form.type === "income" ? "general_income" : form.type === "expense" ? "general_expense" : "general"}>General {form.type}</option>
-                                {form.type === "asset" && <><option value="cash">Cash</option><option value="bank">Bank</option><option value="inventory">Inventory</option><option value="fixed_asset">Fixed asset</option><option value="trade_receivable">Trade receivable control</option><option value="supplier_advance">Supplier advance control</option></>}
-                                {form.type === "liability" && <><option value="trade_payable">Trade payable control</option><option value="customer_advance">Customer advance control</option></>}
-                            </select>}
-                        </div> : <div className="mt-3 space-y-3">
-                            <p className="text-sm text-muted-foreground">{inherited.source ? <>This group inherits <strong className="text-foreground">{PURPOSE_LABELS[inherited.purpose]}</strong> from {inherited.source.name}.</> : <>This group inherits the general {form.type} role by default.</>}</p>
-                            <label className="flex items-start gap-2 text-xs text-muted-foreground"><input type="checkbox" checked={purposeOverride} onChange={event => setPurposeOverride(event.target.checked)} className="mt-0.5"/><span>Configure a distinct accounting role for this group. Child ledgers will inherit it automatically.</span></label>
-                            {purposeOverride && <select value={form.controlPurpose} onChange={event => setForm(current => ({ ...current, controlPurpose: event.target.value as AccountGroupInput["controlPurpose"] }))} className="h-12 w-full rounded-2xl bg-slate-50 dark:bg-slate-900 px-4 text-sm">
-                                <option value={form.type === "asset" ? "general_asset" : form.type === "liability" ? "general_liability" : form.type === "income" ? "general_income" : form.type === "expense" ? "general_expense" : "general"}>General {form.type}</option>
-                                {form.type === "asset" && <><option value="cash">Cash</option><option value="bank">Bank</option><option value="inventory">Inventory</option><option value="fixed_asset">Fixed asset</option><option value="trade_receivable">Trade receivable control</option><option value="supplier_advance">Supplier advance control</option></>}
-                                {form.type === "liability" && <><option value="trade_payable">Trade payable control</option><option value="customer_advance">Customer advance control</option></>}
-                            </select>}
-                        </div>}
-                        <p className="mt-2 text-xs text-muted-foreground">Purpose changes are permission checked and may be blocked when posted history depends on the current classification.</p>
-                    </details>
+                    ) : null}
 
                     {!isGroup && (form.type === "income" || form.type === "expense") && (
                         <div className="space-y-3 rounded-xl border border-border/60 px-4 py-3">
@@ -399,33 +311,30 @@ export default function AddAccountGroupDialog({ open, mode, onClose, onSuccess, 
                                     Add new
                                 </button>
                             </div>
-                            {ledgerGroupSelectors.map((selector, depth) => (
-                                <div key={`${selector.label}-${depth}`} className="space-y-1.5">
-                                    <span className="ml-1 block text-[10px] font-black uppercase tracking-widest text-slate-500">{selector.label}</span>
-                                    <SearchableSelect
-                                        options={selector.options}
-                                        valueId={selector.valueId}
-                                        onChange={id => {
-                                            setLedgerGroupPath(current => [...current.slice(0, depth), id]);
-                                            setForm(current => ({ ...current, parentId: id || null }));
-                                        }}
-                                        getLabel={group => `${group.code} · ${group.name}`}
-                                        menuZIndex={10020}
-                                        placeholder={`Search ${form.type} groups...`}
-                                        emptyText={`No ${form.type} groups found`}
-                                        buttonClassName="h-12 rounded-2xl border-none bg-slate-50 dark:bg-slate-900 shadow-none focus-visible:ring-2 focus-visible:ring-emerald-500/20"
-                                    />
-                                </div>
-                            ))}
+                            <SearchableSelect
+                                options={parentOptions}
+                                valueId={form.parentId ?? ""}
+                                onChange={id => {
+                                    const group = parentOptions.find(option => option.id === id);
+                                    const nextType = group?.type ?? form.type;
+                                    setForm(current => ({
+                                        ...current,
+                                        parentId: id || null,
+                                        type: nextType,
+                                        isContra: nextType === "income" || nextType === "expense" ? current.isContra : false,
+                                        tdsApplicable: nextType === current.type ? current.tdsApplicable : false,
+                                        tdsRuleId: nextType === current.type ? current.tdsRuleId : "",
+                                    }));
+                                }}
+                                getLabel={group => `${group.code} · ${group.name}`}
+                                menuZIndex={10020}
+                                placeholder="Search account groups..."
+                                emptyText="No account groups found"
+                                buttonClassName="h-12 rounded-2xl border-none bg-slate-50 dark:bg-slate-900 shadow-none focus-visible:ring-2 focus-visible:ring-emerald-500/20"
+                            />
                         </div>
                     )}
 
-                    {!isGroup && (
-                        <div className={cn("rounded-xl border px-4 py-3 text-xs", inherited.purpose.startsWith("general") ? "border-amber-500/30 bg-amber-500/10 text-amber-900 dark:text-amber-200" : "border-border/60 bg-muted/20 text-muted-foreground")}>
-                            <strong className="text-foreground">Inherited purpose: {PURPOSE_LABELS[inherited.purpose]}</strong>{inherited.source ? ` · from ${inherited.source.code} ${inherited.source.name}` : " · financial type default"}.
-                            {inherited.purpose.startsWith("general") && <span className="block mt-1">If this group is meant for a specific workflow, configure its role once on the group. Names are never used to guess a role.</span>}
-                        </div>
-                    )}
 
                     {!isGroup && (
                         <label className="space-y-1.5 block">
@@ -479,7 +388,6 @@ export default function AddAccountGroupDialog({ open, mode, onClose, onSuccess, 
                     parentOptions={parentOptions}
                     onClose={() => setCreateGroupOpen(false)}
                     onSuccess={async group => {
-                        setLedgerGroupPath(getGroupPath([...parentOptions, group], group.type, group.id));
                         setForm(current => ({ ...current, type: group.type, parentId: group.id }));
                         setCreateGroupOpen(false);
                         await onSuccess(group);

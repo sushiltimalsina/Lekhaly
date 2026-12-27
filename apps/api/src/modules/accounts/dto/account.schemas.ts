@@ -3,7 +3,7 @@ import { z } from "zod";
 const AccountFields = z.object({
   code: z.string().trim().min(2).max(16).optional(),
   name: z.string().trim().min(2).max(120),
-  type: z.enum(["asset", "liability", "equity", "income", "expense"]),
+  type: z.enum(["asset", "liability", "equity", "income", "expense"]).optional(),
   balanceSheetClass: z.enum(["current", "current_quick", "non_current"]).nullish(),
   controlPurpose: z.enum(["general", "general_asset", "general_liability", "general_income", "general_expense", "cash", "bank", "inventory", "fixed_asset", "trade_receivable", "trade_payable", "customer_advance", "supplier_advance"]).optional(),
   purposeOverride: z.boolean().optional(),
@@ -17,7 +17,7 @@ const AccountFields = z.object({
 });
 
 export const CreateAccountSchema = AccountFields.refine(
-  account => account.isContra !== true || account.type === "income" || account.type === "expense",
+  account => account.isContra !== true || account.type === undefined || account.type === "income" || account.type === "expense",
   { message: "Contra accounts must be income or expense accounts", path: ["isContra"] }
 );
 
