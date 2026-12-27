@@ -167,6 +167,11 @@ export default function CoaGroupDetailPage() {
 
       {group && (
         <>
+          <div className={cn("rounded-xl border px-4 py-3 text-sm", !group.purposeOverride && (group.controlPurpose ?? "general").startsWith("general") ? "border-amber-500/30 bg-amber-500/10 text-amber-900 dark:text-amber-200" : "border-border/60 bg-card text-muted-foreground")}>
+            {group.purposeOverride
+              ? <>Configured accounting role: <strong className="text-foreground">{purposeLabel(group.controlPurpose)}</strong>. New child ledgers inherit this role; referenced ledgers keep their existing mappings.</>
+              : <>Inherited accounting role: <strong className="text-foreground">{purposeLabel(group.controlPurpose)}</strong>. If this group is intended for a specific workflow such as bank, inventory, fixed assets, receivables, payables, or advances, edit the group in Chart of Accounts and configure its role once. The system does not infer roles from account names.</>}
+          </div>
           <section className="grid gap-3 sm:grid-cols-2">
             <div className="rounded-xl border border-border/60 bg-card p-4">
               <div className="flex items-center gap-2 text-xs font-semibold uppercase text-muted-foreground"><FolderTree className="h-4 w-4" />Accounts in group</div>
@@ -209,4 +214,8 @@ function getDescendants(accounts: AccountRecord[], parentId: string): GroupRow[]
 
 function typeLabel(type: AccountType) {
   return ({ asset: "Assets", liability: "Liabilities", equity: "Equity", income: "Income", expense: "Expenses" })[type];
+}
+
+function purposeLabel(purpose?: AccountRecord["controlPurpose"]) {
+  return ({ general: "General", general_asset: "General asset", general_liability: "General liability", general_income: "General income", general_expense: "General expense", cash: "Cash", bank: "Bank", inventory: "Inventory", fixed_asset: "Fixed asset", trade_receivable: "Trade receivable control", trade_payable: "Trade payable control", customer_advance: "Customer advance control", supplier_advance: "Supplier advance control" } as Record<string, string>)[purpose ?? "general"] ?? "General";
 }

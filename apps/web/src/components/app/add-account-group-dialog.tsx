@@ -22,7 +22,21 @@ type AccountGroupInput = {
     controlPurpose: "general" | "general_asset" | "general_liability" | "general_income" | "general_expense" | "cash" | "bank" | "inventory" | "fixed_asset" | "trade_receivable" | "trade_payable" | "customer_advance" | "supplier_advance";
 };
 
-type ParentGroupOption = { id: string; name: string; code: string; type: AccountType; parentId?: string | null; controlPurpose?: AccountGroupInput["controlPurpose"] };
+type ParentGroupOption = { id: string; name: string; code: string; type: AccountType; parentId?: string | null; controlPurpose?: AccountGroupInput["controlPurpose"]; purposeOverride?: boolean };
+
+const PURPOSE_LABELS: Record<AccountGroupInput["controlPurpose"], string> = {
+    general: "General", general_asset: "General asset", general_liability: "General liability", general_income: "General income", general_expense: "General expense",
+    cash: "Cash", bank: "Bank", inventory: "Inventory", fixed_asset: "Fixed asset", trade_receivable: "Trade receivable control", trade_payable: "Trade payable control", customer_advance: "Customer advance control", supplier_advance: "Supplier advance control",
+};
+function resolveParentPurpose(options: ParentGroupOption[], parentId: string | null | undefined, type: AccountType) {
+    let current = options.find(option => option.id === parentId);
+    while (current) {
+        if (current.purposeOverride || (current.controlPurpose && current.controlPurpose !== "general")) return { purpose: current.controlPurpose ?? "general", source: current, configured: true };
+        current = current.parentId ? options.find(option => option.id === current!.parentId) : undefined;
+    }
+    const fallback = ({ asset: "general_asset", liability: "general_liability", equity: "general", income: "general_income", expense: "general_expense" } as const)[type];
+    return { purpose: fallback as AccountGroupInput["controlPurpose"], source: undefined, configured: false };
+}
 
 function getGroupPath(options: ParentGroupOption[], type: AccountType, parentId?: string | null) {
     const path: string[] = [];
@@ -68,6 +82,7 @@ export default function AddAccountGroupDialog({ open, mode, onClose, onSuccess, 
     const [ledgerGroupPath, setLedgerGroupPath] = React.useState<string[]>([]);
     const matchingRoot = parentOptions.find(option => option.type === form.type && option.parentId == null);
     const selectedParentGroup = parentOptions.find(option => option.id === form.parentId);
+    const inherited = resolveParentPurpose(parentOptions, form.parentId, form.type);
     const subgroupSelectors: { label: string; options: ParentGroupOption[]; valueId: string }[] = [];
     if (isGroup && !isEditing && matchingRoot) {
         let parentId = matchingRoot.id;
@@ -146,7 +161,7 @@ export default function AddAccountGroupDialog({ open, mode, onClose, onSuccess, 
         setSubgroupPath(isGroup && editingAccount ? getGroupPath(parentOptions, editingAccount.type, editingAccount.parentId) : []);
         setLedgerGroupPath(!isGroup ? getGroupPath(parentOptions, editingAccount?.type ?? initialType, editingAccount?.parentId ?? initialParentId) : []);
         setError(null);
-        setPurposeOverride(false);
+        setPurposeOverride(Boolean(editingAccount?.purposeOverride));
         setCreatedGroup(null);
         setCreateLedgerOpen(false);
         return () => {
@@ -183,6 +198,7 @@ export default function AddAccountGroupDialog({ open, mode, onClose, onSuccess, 
                 body: {
                     ...form,
                     controlPurpose: purposeOverride ? form.controlPurpose : undefined,
+                    purposeOverride,
                     isGroup,
                     isPostable: !isGroup,
                     name: form.name.trim(),
@@ -325,20 +341,26 @@ export default function AddAccountGroupDialog({ open, mode, onClose, onSuccess, 
                     )}
 
                     <details className="rounded-xl border border-border/60 px-4 py-3">
-                        <summary className="cursor-pointer text-sm font-semibold">Advanced Settings</summary>
-                        <label className="mt-3 block space-y-1.5">
-                            <span className="text-xs font-semibold">Accounting Purpose</span>
-                            <select value={purposeOverride ? form.controlPurpose : "auto"} onChange={event => {
-                                setPurposeOverride(event.target.value !== "auto");
-                                if (event.target.value !== "auto") setForm(current => ({ ...current, controlPurpose: event.target.value as AccountGroupInput["controlPurpose"] }));
-                            }} className="h-12 w-full rounded-2xl bg-slate-50 dark:bg-slate-900 px-4 text-sm">
-                                <option value="auto">Automatic from account group</option>
+                        <summary className="cursor-pointer text-sm font-semibold">Accounting classification</summary>
+                        {!isGroup ? <div className="mt-3 space-y-3">
+                            <p className="text-sm text-muted-foreground">Inherited purpose: <strong className="text-foreground">{PURPOSE_LABELS[inherited.purpose]}</strong>{inherited.source ? ` · from ${inherited.source.code} ${inherited.source.name}` : " · financial type default"}.</p>
+                            {(!inherited.source || inherited.purpose.startsWith("general")) && <p className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-800 dark:text-amber-200">This group currently has a general role. If it is meant for cash, bank, inventory, fixed assets, receivables, payables, or advances, configure the group once so all child ledgers inherit it.</p>}
+                            <label className="flex items-start gap-2 text-xs text-muted-foreground"><input type="checkbox" checked={purposeOverride} onChange={event => setPurposeOverride(event.target.checked)} className="mt-0.5"/><span>Keep an explicit purpose when this ledger differs from its group or its mapping must stay fixed for posted history.</span></label>
+                            {purposeOverride && <select value={form.controlPurpose} onChange={event => setForm(current => ({ ...current, controlPurpose: event.target.value as AccountGroupInput["controlPurpose"] }))} className="h-12 w-full rounded-2xl bg-slate-50 dark:bg-slate-900 px-4 text-sm">
                                 <option value={form.type === "asset" ? "general_asset" : form.type === "liability" ? "general_liability" : form.type === "income" ? "general_income" : form.type === "expense" ? "general_expense" : "general"}>General {form.type}</option>
                                 {form.type === "asset" && <><option value="cash">Cash</option><option value="bank">Bank</option><option value="inventory">Inventory</option><option value="fixed_asset">Fixed asset</option><option value="trade_receivable">Trade receivable control</option><option value="supplier_advance">Supplier advance control</option></>}
                                 {form.type === "liability" && <><option value="trade_payable">Trade payable control</option><option value="customer_advance">Customer advance control</option></>}
-                            </select>
-                            <span className="block text-xs text-muted-foreground">Automatic purpose follows the selected group. Existing transaction history restricts changes.</span>
-                        </label>
+                            </select>}
+                        </div> : <div className="mt-3 space-y-3">
+                            <p className="text-sm text-muted-foreground">{inherited.source ? <>This group inherits <strong className="text-foreground">{PURPOSE_LABELS[inherited.purpose]}</strong> from {inherited.source.name}.</> : <>This group inherits the general {form.type} role by default.</>}</p>
+                            <label className="flex items-start gap-2 text-xs text-muted-foreground"><input type="checkbox" checked={purposeOverride} onChange={event => setPurposeOverride(event.target.checked)} className="mt-0.5"/><span>Configure a distinct accounting role for this group. Child ledgers will inherit it automatically.</span></label>
+                            {purposeOverride && <select value={form.controlPurpose} onChange={event => setForm(current => ({ ...current, controlPurpose: event.target.value as AccountGroupInput["controlPurpose"] }))} className="h-12 w-full rounded-2xl bg-slate-50 dark:bg-slate-900 px-4 text-sm">
+                                <option value={form.type === "asset" ? "general_asset" : form.type === "liability" ? "general_liability" : form.type === "income" ? "general_income" : form.type === "expense" ? "general_expense" : "general"}>General {form.type}</option>
+                                {form.type === "asset" && <><option value="cash">Cash</option><option value="bank">Bank</option><option value="inventory">Inventory</option><option value="fixed_asset">Fixed asset</option><option value="trade_receivable">Trade receivable control</option><option value="supplier_advance">Supplier advance control</option></>}
+                                {form.type === "liability" && <><option value="trade_payable">Trade payable control</option><option value="customer_advance">Customer advance control</option></>}
+                            </select>}
+                        </div>}
+                        <p className="mt-2 text-xs text-muted-foreground">Purpose changes are permission checked and may be blocked when posted history depends on the current classification.</p>
                     </details>
 
                     {!isGroup && (form.type === "income" || form.type === "expense") && (
@@ -395,6 +417,13 @@ export default function AddAccountGroupDialog({ open, mode, onClose, onSuccess, 
                                     />
                                 </div>
                             ))}
+                        </div>
+                    )}
+
+                    {!isGroup && (
+                        <div className={cn("rounded-xl border px-4 py-3 text-xs", inherited.purpose.startsWith("general") ? "border-amber-500/30 bg-amber-500/10 text-amber-900 dark:text-amber-200" : "border-border/60 bg-muted/20 text-muted-foreground")}>
+                            <strong className="text-foreground">Inherited purpose: {PURPOSE_LABELS[inherited.purpose]}</strong>{inherited.source ? ` · from ${inherited.source.code} ${inherited.source.name}` : " · financial type default"}.
+                            {inherited.purpose.startsWith("general") && <span className="block mt-1">If this group is meant for a specific workflow, configure its role once on the group. Names are never used to guess a role.</span>}
                         </div>
                     )}
 

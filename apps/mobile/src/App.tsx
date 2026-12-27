@@ -4536,7 +4536,7 @@ function TransactionSheet({ visible, onClose, kind, calendar, language, devanaga
     account.isActive !== false &&
     account.isPostable !== false &&
     account.code !== "1121" &&
-    (/cash|bank/i.test(account.name || "") || /^111/.test(String(account.code || "")))
+    (account.controlPurpose === "cash" || account.controlPurpose === "bank")
   );
   const expenseAccounts = accounts.filter((account) =>
     account.type === "expense" && account.isActive !== false && account.isPostable !== false

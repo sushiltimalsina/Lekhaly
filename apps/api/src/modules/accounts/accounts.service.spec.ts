@@ -75,6 +75,26 @@ describe("AccountsService", () => {
     expect(created.purposeOverride).toBe(false);
   });
 
+  it("does not guess a specialized purpose for an unconfigured group", async () => {
+    const tx = {
+      $queryRaw: jest.fn(), $executeRaw: jest.fn(),
+      chartOfAccount: {
+        findFirst: jest.fn().mockResolvedValue({ id: "generic", parentId: null, code: "1112", level: 2, type: "asset", isGroup: true, controlPurpose: "general_asset", purposeOverride: false }),
+        findUnique: jest.fn().mockResolvedValue(null),
+        create: jest.fn(({ data }: any) => Promise.resolve(data))
+      }
+    };
+    prisma.$transaction.mockImplementation((callback: any) => callback(tx));
+
+    const created = await service.create({ companyId: "company-1" } as any, {
+      name: "ABC Bank", type: "asset", parentId: "generic", isGroup: false
+    } as any);
+
+    expect(created.controlPurpose).toBe("general_asset");
+    expect(created.purposeOverride).toBe(false);
+    expect(tx.bankAccount).toBeUndefined();
+  });
+
   it("registers a newly created bank-purpose ledger for the Bank Book", async () => {
     const tx = {
       $queryRaw: jest.fn(),
@@ -146,6 +166,66 @@ describe("AccountsService", () => {
     expect(tx.chartOfAccount.findFirst).toHaveBeenCalledTimes(1);
     expect(tx.chartOfAccount.update).toHaveBeenCalledWith({ where: { id: account.id }, data: { balanceSheetClass: null } });
     expect(tx.auditLog.create).toHaveBeenCalledWith({ data: expect.objectContaining({ action: "balance_sheet_class_changed", entityId: account.id }) });
+  });
+
+  it("clears an exceptional purpose override and resumes inheriting the parent group", async () => {
+    const account = {
+      id: "ledger-1", companyId: "company-1", parentId: "bank-group", type: "asset", level: 2,
+      isGroup: false, isContra: false, balanceSheetClass: null, tdsApplicable: false, tdsRuleId: null,
+      controlPurpose: "bank", purposeOverride: true, isActive: true
+    };
+    const tx = {
+      $queryRaw: jest.fn(),
+      chartOfAccount: {
+        findFirst: jest.fn()
+          .mockResolvedValueOnce(account)
+          .mockResolvedValueOnce({ id: "bank-group", parentId: null, level: 1, type: "asset", isGroup: true, isActive: true, controlPurpose: "bank", purposeOverride: true }),
+        update: jest.fn().mockResolvedValue({ ...account, purposeOverride: false })
+      },
+      bankAccount: { upsert: jest.fn() },
+      auditLog: { create: jest.fn() }
+    };
+    prisma.$transaction.mockImplementation((callback: any) => callback(tx));
+
+    await service.update({ sub: "user-1", companyId: "company-1", perms: ["masters.write"] } as any, account.id, { purposeOverride: false } as any);
+
+    expect(tx.chartOfAccount.update).toHaveBeenCalledWith({
+      where: { id: account.id },
+      data: expect.objectContaining({ controlPurpose: "bank", purposeOverride: false })
+    });
+    expect(tx.auditLog.create).toHaveBeenCalledWith({ data: expect.objectContaining({ action: "account_purpose_or_parent_changed", entityId: account.id }) });
+  });
+
+  it("configures a group without rewriting purpose mappings of referenced descendants", async () => {
+    const group = {
+      id: "group-1", companyId: "company-1", parentId: null, type: "asset", level: 0,
+      isGroup: true, isContra: false, balanceSheetClass: null, tdsApplicable: false, tdsRuleId: null,
+      controlPurpose: "general_asset", purposeOverride: false, isActive: true
+    };
+    const zeroRefs = { _count: { voucherLines: 0, incomeItems: 0, expenseItems: 0, inputTaxCodes: 0, outputTaxCodes: 0, bankAccounts: 0, partyReceivables: 0, partyPayables: 0, invoices: 0, billSundries: 0, invoiceSundries: 0, quotationSundries: 0, salesOrderSundries: 0, purchaseOrderSundries: 0 } };
+    const tx = {
+      $queryRaw: jest.fn(),
+      chartOfAccount: {
+        findFirst: jest.fn()
+          .mockResolvedValueOnce(group)
+          .mockResolvedValueOnce(zeroRefs)
+          .mockResolvedValueOnce(zeroRefs)
+          .mockResolvedValueOnce({ _count: { ...zeroRefs._count, voucherLines: 5 } }),
+        findMany: jest.fn().mockResolvedValue([{ id: "ledger-1", parentId: "group-1", controlPurpose: "general_asset", purposeOverride: false }]),
+        update: jest.fn(({ where, data }: any) => Promise.resolve({ id: where.id, ...data }))
+      },
+      auditLog: { create: jest.fn() }
+    };
+    prisma.$transaction.mockImplementation((callback: any) => callback(tx));
+
+    await service.update({ sub: "user-1", companyId: "company-1", perms: ["masters.write"] } as any, group.id, { controlPurpose: "bank" } as any);
+
+    expect(tx.chartOfAccount.update).toHaveBeenCalledWith({
+      where: { id: "ledger-1" }, data: { controlPurpose: "general_asset", purposeOverride: true }
+    });
+    expect(tx.chartOfAccount.update).toHaveBeenCalledWith({
+      where: { id: group.id }, data: expect.objectContaining({ controlPurpose: "bank", purposeOverride: true })
+    });
   });
 
   it("rejects moving an account under one of its descendants", async () => {

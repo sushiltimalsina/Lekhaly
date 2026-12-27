@@ -1,5 +1,5 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from "@nestjs/common";
-import { Prisma } from "@prisma/client";
+import { CoaControlPurpose, Prisma } from "@prisma/client";
 import { PrismaService } from "../../common/prisma/prisma.service";
 import type { AuthUser } from "../../common/auth/auth.types";
 import { resolveAdDate } from "../../common/date/nepali-date";
@@ -440,7 +440,7 @@ export class TaxesService {
         voucher: { select: {
           voucherNumber: true, voucherDate: true, voucherType: true,
           party: { select: { id: true, name: true } },
-          lines: { select: { taxCodeId: true, taxAmount: true, account: { select: { id: true, name: true, type: true } }, item: { select: { name: true, group: { select: { name: true } } } } } }
+          lines: { select: { taxCodeId: true, taxAmount: true, account: { select: { id: true, name: true, type: true, controlPurpose: true } }, item: { select: { name: true, group: { select: { name: true } } } } } }
         } }
       },
       orderBy: [{ date: "asc" }, { id: "asc" }]
@@ -459,7 +459,7 @@ export class TaxesService {
       include: {
         voucher: { include: {
           party: { select: { id: true, name: true } },
-          lines: { select: { taxCodeId: true, taxAmount: true, account: { select: { id: true, name: true, type: true } }, item: { select: { name: true, group: { select: { name: true } } } } } }
+          lines: { select: { taxCodeId: true, taxAmount: true, account: { select: { id: true, name: true, type: true, controlPurpose: true } }, item: { select: { name: true, group: { select: { name: true } } } } } }
         } },
         taxCode: true, account: { select: { name: true, type: true } }
       }
@@ -507,12 +507,12 @@ export class TaxesService {
       where: { companyId, id: { in: mappedAccountIds } }, select: { id: true, code: true, name: true }
     }) : [];
     const accountById = new Map(mappedAccounts.map((account) => [account.id, account]));
-    const classifySource = (voucherType: string, voucherLines: Array<{ taxCodeId: string | null; taxAmount: Prisma.Decimal; account: { id: string; name: string; type: string }; item: { name: string; group: { name: string } | null } | null }>, taxCodeId: string | null, vatAmount: Prisma.Decimal, mappedAccountId: string | null) => {
+    const classifySource = (voucherType: string, voucherLines: Array<{ taxCodeId: string | null; taxAmount: Prisma.Decimal; account: { id: string; name: string; type: string; controlPurpose: CoaControlPurpose }; item: { name: string; group: { name: string } | null } | null }>, taxCodeId: string | null, vatAmount: Prisma.Decimal, mappedAccountId: string | null) => {
       if (voucherType === "sales_invoice" || voucherType === "sales_return") return "sales";
       if (voucherType !== "purchase" && voucherType !== "purchase_return") return "other";
       const matchingLines = voucherLines.filter((entry) => entry.taxCodeId === taxCodeId && entry.account.id !== mappedAccountId && entry.taxAmount.abs().equals(vatAmount.abs()));
       const sourceLines = matchingLines.length ? matchingLines : voucherLines.filter((entry) => entry.account.id !== mappedAccountId);
-      const fixedAsset = sourceLines.some((entry) => entry.account.type === "asset" && /fixed|property|plant|equipment|vehicle|furniture/i.test(`${entry.account.name} ${entry.item?.name ?? ""} ${entry.item?.group?.name ?? ""}`));
+      const fixedAsset = sourceLines.some((entry) => entry.account.type === "asset" && (entry.account.controlPurpose === "fixed_asset" || /fixed|property|plant|equipment|vehicle|furniture/i.test(`${entry.account.name} ${entry.item?.name ?? ""} ${entry.item?.group?.name ?? ""}`)));
       if (fixedAsset) return "fixed_asset";
       if (sourceLines.some((entry) => entry.account.type === "expense")) return "expense";
       return "purchase";

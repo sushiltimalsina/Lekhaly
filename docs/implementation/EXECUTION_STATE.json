@@ -190,7 +190,10 @@
                                          "api_production_build_current":  "Nest API build completed after company-profile permission enforcement and emitted apps/api/dist/src/main.js.",
                                          "prisma_client_current":  "Generated successfully after adding VoucherSettlementAllocation.reversalDate.",
                                          "prisma_validation_current":  "Passed with isolated disposable test DATABASE_URL; no database connection performed.",
-                                         "api_typescript_current":  "tsc --noEmit --incremental false -p tsconfig.json completed without diagnostics."
+                                         "api_typescript_current":  "tsc --noEmit --incremental false -p tsconfig.json completed without diagnostics.",
+                                         "coa_purpose_inheritance_current":  "16/16 across 2 focused API suites: group/child inheritance, exceptional override and clear, permission enforcement, no name-based guessing, referenced-descendant mapping preservation, custom group preservation and legacy leaf seeding compatibility.",
+                                         "coa_purpose_api_build_current":  "Nest production build passed after final implementation changes.",
+                                         "coa_purpose_frontend_current":  "Web TypeScript and Mobile TypeScript passed; Desktop TypeScript and production build passed with non-blocking mixed Tauri import and large-chunk warnings."
                                      },
     "latest_commit_reference":  "263feba0",
     "latest_migration_status":  "68 migration directories are present, including 20261209130000_voucher_settlement_reversal_date. Prisma schema validates; migration has not been applied because isolated PostgreSQL is unreachable.",
@@ -219,7 +222,8 @@
     "work_in_progress":  [
                              "Approved settlement policy is implemented: explicit invoice allocations, due-date FIFO, remainder to unaged opening balance, authorized direct-unaged allocation, and excess retained as unapplied credit/advance. Opening details remain subledger-only; PostgreSQL and live browser tests verify the flow.",
                              "PM04 opening and settlement flows reconcile to GL in isolated PostgreSQL; authenticated web acceptance verifies directory/profile, opening detail, FIFO and direct-unaged allocation. CSV export and profile duplicate/credit-limit warnings are verified on web/desktop; PDF, live desktop transactions, create-time duplicate checks and broader tenant/permission checks remain.",
-                             "F18/F19 advance balances are classified, but advance application/reclassification workflow is not implemented. Design and verify balanced customer-liability/supplier-asset reclassification, audited reversal and GL/subledger reconciliation before marking complete."
+                             "F18/F19 advance balances are classified, but advance application/reclassification workflow is not implemented. Design and verify balanced customer-liability/supplier-asset reclassification, audited reversal and GL/subledger reconciliation before marking complete.",
+                             "PM03 purpose inheritance implementation is complete in code with 16/16 focused tests; no migration was needed because purpose fields already exist. Guarded PostgreSQL acceptance remains blocked by unavailable isolated DB."
                          ],
     "current_verification_blockers":  [
                                           "Docker engine pipe denied; 127.0.0.1:55432 unreachable. Guarded PostgreSQL attempt failed before scenario assertions; 25 DB tests were skipped in the separate no-database run."

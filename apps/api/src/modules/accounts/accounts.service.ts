@@ -157,10 +157,12 @@ export class AccountsService {
     this.validateBalanceSheetClass(type, input.balanceSheetClass);
     const isGroup = input.isGroup ?? false;
     const isContra = (input as any).isContra ?? false;
-    const tdsAssignment = await this.prisma.$transaction(async (tx) => this.validateTdsAssignment(tx, user.companyId, type, isGroup, Boolean((input as any).tdsApplicable), (input as any).tdsRuleId));
     const requestedPurpose = (input as any).controlPurpose as CoaControlPurpose | undefined;
-    if (requestedPurpose) assertCompatiblePurpose(type, requestedPurpose);
-    if (requestedPurpose && !user.perms?.includes("masters.write")) throw new BadRequestException("Accounting purpose override requires masters.write permission");
+    const overrideRequested = (input as any).purposeOverride === true || ((input as any).purposeOverride === undefined && requestedPurpose !== undefined);
+    if (overrideRequested && !requestedPurpose) throw new BadRequestException("Choose an accounting purpose for this explicit override");
+    if (overrideRequested && requestedPurpose) assertCompatiblePurpose(type, requestedPurpose);
+    if (overrideRequested && !user.perms?.includes("masters.write")) throw new BadRequestException("Accounting purpose override requires masters.write permission");
+    const tdsAssignment = await this.prisma.$transaction(async (tx) => this.validateTdsAssignment(tx, user.companyId, type, isGroup, Boolean((input as any).tdsApplicable), (input as any).tdsRuleId));
     if (isContra && (isGroup || (type !== CoaType.income && type !== CoaType.expense))) {
       throw new BadRequestException("Contra accounts must be income or expense ledgers");
     }
@@ -178,7 +180,7 @@ export class AccountsService {
           if (existing) throw new BadRequestException(`Account code ${requestedCode} is already in use.`);
         }
         const parent = await this.validateParent(user.companyId, (input as any).parentId, type, undefined, tx);
-        const controlPurpose = requestedPurpose ?? inheritedPurpose(type, parent.ancestors);
+        const controlPurpose = overrideRequested ? requestedPurpose! : inheritedPurpose(type, parent.ancestors);
         const code = requestedCode || await this.nextAvailableAccountCode(tx, user.companyId, type, parent);
 
         const created = await tx.chartOfAccount.create({
@@ -195,7 +197,7 @@ export class AccountsService {
             isContra,
             ...tdsAssignment,
             controlPurpose,
-            purposeOverride: Boolean(requestedPurpose),
+            purposeOverride: overrideRequested,
             isActive: input.isActive ?? true
           }
         });
@@ -239,10 +241,16 @@ export class AccountsService {
     const isContra = (input as any).isContra ?? account.isContra;
     const tdsAssignment = await this.validateTdsAssignment(tx, user.companyId, type, isGroup, (input as any).tdsApplicable ?? account.tdsApplicable, (input as any).tdsApplicable === false ? null : (input as any).tdsRuleId ?? account.tdsRuleId);
     const requestedPurpose = (input as any).controlPurpose as CoaControlPurpose | undefined;
-    if (requestedPurpose) assertCompatiblePurpose(type, requestedPurpose);
-    if (requestedPurpose && !user.perms?.includes("masters.write")) throw new BadRequestException("Accounting purpose override requires masters.write permission");
-    const purposeOverride = requestedPurpose !== undefined ? true : account.purposeOverride;
-    const controlPurpose = requestedPurpose ?? (purposeOverride ? account.controlPurpose : inheritedPurpose(type, parent.ancestors));
+    const hasOverrideIntent = Object.prototype.hasOwnProperty.call(input, "purposeOverride");
+    const purposeOverride = hasOverrideIntent
+      ? Boolean((input as any).purposeOverride)
+      : requestedPurpose !== undefined ? true : account.purposeOverride;
+    if (purposeOverride && !requestedPurpose && !account.purposeOverride) throw new BadRequestException("Choose an accounting purpose for this explicit override");
+    if (purposeOverride && requestedPurpose) assertCompatiblePurpose(type, requestedPurpose);
+    if ((purposeOverride !== account.purposeOverride || (purposeOverride && requestedPurpose !== undefined)) && !user.perms?.includes("masters.write")) throw new BadRequestException("Accounting purpose override requires masters.write permission");
+    const controlPurpose = purposeOverride
+      ? requestedPurpose ?? account.controlPurpose
+      : inheritedPurpose(type, parent.ancestors);
     if (isContra && (isGroup || (type !== CoaType.income && type !== CoaType.expense))) {
       throw new BadRequestException("Contra accounts must be income or expense ledgers");
     }
@@ -263,7 +271,8 @@ export class AccountsService {
     }
 
     let descendantsToReclassify: { id: string; parentId: string | null; controlPurpose: CoaControlPurpose; purposeOverride: boolean }[] = [];
-    if (account.isGroup && (controlPurpose !== account.controlPurpose || parentId !== account.parentId || type !== account.type)) {
+    const referencedDescendantIds = new Set<string>();
+    if (account.isGroup && (controlPurpose !== account.controlPurpose || purposeOverride !== account.purposeOverride || parentId !== account.parentId || type !== account.type)) {
       const descendants = await tx.chartOfAccount.findMany({ where: { companyId: user.companyId }, select: { id: true, parentId: true, controlPurpose: true, purposeOverride: true } });
       const affected = new Set([id]);
       for (let changed = true; changed;) {
@@ -272,7 +281,7 @@ export class AccountsService {
       }
       for (const descendantId of affected) {
         const refs = await this.getReferenceCounts(user.companyId, descendantId, tx);
-        if (Object.values(refs ?? {}).some(count => count > 0)) throw new BadRequestException("Group purpose or parent cannot change with referenced descendants; use an authorized reclassification workflow");
+        if (Object.values(refs ?? {}).some(count => count > 0)) referencedDescendantIds.add(descendantId);
       }
       descendantsToReclassify = descendants.filter(child => child.id !== id && child.parentId && affected.has(child.parentId));
     }
@@ -302,8 +311,13 @@ export class AccountsService {
       if (index < 0) throw new BadRequestException("Invalid account hierarchy");
       const [child] = pending.splice(index, 1);
       const inherited = child.purposeOverride ? child.controlPurpose : resolved.get(child.parentId!)!;
-      resolved.set(child.id, inherited);
-      if (!child.purposeOverride && child.controlPurpose !== inherited) {
+      const preserveMappedPurpose = referencedDescendantIds.has(child.id) && !child.purposeOverride && child.controlPurpose !== inherited;
+      const effective = preserveMappedPurpose ? child.controlPurpose : inherited;
+      resolved.set(child.id, effective);
+      if (preserveMappedPurpose) {
+        // Keep referenced ledger mappings stable; future child ledgers inherit the new group role.
+        await tx.chartOfAccount.update({ where: { id: child.id }, data: { controlPurpose: child.controlPurpose, purposeOverride: true } });
+      } else if (!child.purposeOverride && child.controlPurpose !== inherited) {
         await tx.chartOfAccount.update({ where: { id: child.id }, data: { controlPurpose: inherited } });
       }
     }
@@ -314,7 +328,7 @@ export class AccountsService {
         update: { bankName: updated.name }
       });
     }
-    if (controlPurpose !== account.controlPurpose || parentId !== account.parentId) {
+    if (controlPurpose !== account.controlPurpose || purposeOverride !== account.purposeOverride || parentId !== account.parentId) {
       await tx.auditLog.create({ data: { companyId: user.companyId, actorType: "user", actorUserId: user.sub, action: "account_purpose_or_parent_changed", entityType: "ChartOfAccount", entityId: id } });
     }
     if (nextBalanceSheetClass !== account.balanceSheetClass) {
@@ -501,7 +515,9 @@ export class AccountsService {
           "isGroup",
           level,
           "isPostable",
-          "isContra"
+          "isContra",
+          "controlPurpose",
+          "purposeOverride"
         FROM "ChartOfAccount"
         WHERE "companyId" = ${user.companyId} AND "isActive" = true
       ),
@@ -525,6 +541,8 @@ export class AccountsService {
           h."isGroup",
           h.level,
           h."isContra",
+          h."controlPurpose",
+          h."purposeOverride",
           COALESCE(b.balance, 0) as direct_balance
         FROM coa_hierarchy h
         LEFT JOIN balances b ON h.id = b."accountId"
@@ -557,12 +575,14 @@ export class AccountsService {
         t."isGroup",
         t.level,
         t."isContra",
+        t."controlPurpose",
+        t."purposeOverride",
         t.direct_balance,
         SUM(r.direct_balance) as total_balance
       FROM tree_balances t
       JOIN rolled_up_balances r ON t.id = r.id
       GROUP BY
-        t.id, t."parentId", t.name, t.code, t.type, t."isGroup", t.level, t."isContra", t.direct_balance
+        t.id, t."parentId", t.name, t.code, t.type, t."isGroup", t.level, t."isContra", t."controlPurpose", t."purposeOverride", t.direct_balance
       ORDER BY t.code DESC;
     `;
 

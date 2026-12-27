@@ -60,9 +60,8 @@ export class InventoryService {
         isActive: true,
         isPostable: true,
         OR: [
-          { code: "1130" },
-          { code: "1200" },
-          { name: { contains: "Inventory", mode: "insensitive" } }
+          { controlPurpose: "inventory" },
+          { code: "1130", controlPurpose: { in: ["general", "general_asset"] }, purposeOverride: false }
         ]
       },
       orderBy: [{ code: "asc" }, { name: "asc" }],
@@ -75,30 +74,38 @@ export class InventoryService {
 
   private async createInventoryAssetAccount(companyId: string, tx?: Prisma.TransactionClient) {
     const db = (tx ?? this.prisma) as any;
+    const inventoryGroup = await db.chartOfAccount.findFirst({
+      where: { companyId, type: CoaType.asset, isGroup: true, isActive: true, controlPurpose: "inventory" },
+      orderBy: [{ code: "asc" }],
+      select: { id: true, level: true }
+    });
     const currentAssets = await db.chartOfAccount.findFirst({
       where: {
         companyId,
         type: CoaType.asset,
         isGroup: true,
-        OR: [{ code: "1100" }, { name: { contains: "Current Assets", mode: "insensitive" } }]
+        code: "1100"
       },
       orderBy: [{ code: "asc" }],
       select: { id: true, level: true }
     });
+    const parent = inventoryGroup ?? currentAssets;
 
     const existing1130 = await db.chartOfAccount.findFirst({
       where: { companyId, code: "1130" },
-      select: { id: true, isGroup: true, type: true }
+      select: { id: true, isGroup: true, type: true, controlPurpose: true, purposeOverride: true }
     });
-    if (existing1130 && !existing1130.isGroup && existing1130.type === CoaType.asset) {
+    if (existing1130 && !existing1130.isGroup && existing1130.type === CoaType.asset && (!existing1130.purposeOverride || existing1130.controlPurpose === "inventory")) {
       const account = await db.chartOfAccount.update({
         where: { id: existing1130.id },
         data: {
           name: "Inventory",
+          controlPurpose: "inventory",
+          purposeOverride: !inventoryGroup,
           isActive: true,
           isPostable: true,
-          parentId: currentAssets?.id ?? null,
-          level: currentAssets ? (currentAssets.level ?? 1) + 1 : 0
+          parentId: parent?.id ?? null,
+          level: parent ? (parent.level ?? 1) + 1 : 0
         },
         select: { id: true }
       });
@@ -112,11 +119,13 @@ export class InventoryService {
         code,
         name: "Inventory",
         type: CoaType.asset,
-        parentId: currentAssets?.id ?? null,
+        controlPurpose: "inventory",
+        purposeOverride: !inventoryGroup,
+        parentId: parent?.id ?? null,
         isGroup: false,
         isPostable: true,
         isActive: true,
-        level: currentAssets ? (currentAssets.level ?? 1) + 1 : 0
+        level: parent ? (parent.level ?? 1) + 1 : 0
       },
       select: { id: true }
     });

@@ -241,7 +241,7 @@ export class OperationsReportsService {
     const chart = await this.prisma.chartOfAccount.findMany({ where: { companyId }, select: { id: true, code: true, name: true, type: true, parentId: true, isGroup: true, isPostable: true, controlPurpose: true } });
     const chartById = new Map(chart.map((account) => [account.id, account]));
     const fixedAssetGroups = chart.filter((account) => account.type === "asset" && account.isGroup &&
-      (account.name.trim().toLocaleLowerCase() === "fixed assets" || account.code === "1200"));
+      (account.controlPurpose === "fixed_asset" || account.name.trim().toLocaleLowerCase() === "fixed assets" || (account.code === "1200" && account.name.trim().toLocaleLowerCase() !== "non-current assets")));
     const fixedAssetGroupIds = new Set(fixedAssetGroups.map((account) => account.id));
     const isUnderFixedAssets = (accountId: string) => {
       let parentId = chartById.get(accountId)?.parentId ?? null;
@@ -391,14 +391,14 @@ export class OperationsReportsService {
       include: { account: { select: { id: true, type: true, isGroup: true, isPostable: true, parentId: true } }, voucher: { select: { voucherDate: true } } }
     });
     if (!line || line.account.type !== "asset" || line.account.isGroup || !line.account.isPostable) throw new UnprocessableEntityException("Choose a posted debit acquisition line from an asset ledger.");
-    const chart = await this.prisma.chartOfAccount.findMany({ where: { companyId }, select: { id: true, name: true, code: true, type: true, isGroup: true, parentId: true } });
+    const chart = await this.prisma.chartOfAccount.findMany({ where: { companyId }, select: { id: true, name: true, code: true, type: true, isGroup: true, parentId: true, controlPurpose: true } });
     const byId = new Map(chart.map((account) => [account.id, account]));
     let parentId = line.account.parentId;
     let valid = false;
     while (parentId) {
       const parent = byId.get(parentId);
       if (!parent) break;
-      if (parent.type === "asset" && parent.isGroup && (parent.name.trim().toLowerCase() === "fixed assets" || parent.code === "1200")) { valid = true; break; }
+      if (parent.type === "asset" && parent.isGroup && (parent.controlPurpose === "fixed_asset" || parent.name.trim().toLowerCase() === "fixed assets" || (parent.code === "1200" && parent.name.trim().toLowerCase() !== "non-current assets"))) { valid = true; break; }
       parentId = parent.parentId;
     }
     if (!valid) throw new UnprocessableEntityException("The acquisition ledger must be under Assets → Fixed Assets.");

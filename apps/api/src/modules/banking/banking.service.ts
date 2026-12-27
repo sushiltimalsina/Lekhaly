@@ -1,6 +1,7 @@
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
 import { PrismaService } from "../../common/prisma/prisma.service";
+import { inheritedPurpose } from "../accounts/account-purpose";
 import type { AuthUser } from "../../common/auth/auth.types";
 import { resolveAdDate } from "../../common/date/nepali-date";
 import { createHash } from "crypto";
@@ -21,6 +22,8 @@ export class BankingService {
     if (account.type !== "asset") {
       throw new BadRequestException("Bank account must be an asset account");
     }
+    if (!account.isPostable || account.isGroup) throw new BadRequestException("Choose an active postable asset ledger for a bank account");
+    if (account.isActive === false) throw new BadRequestException("Bank account ledger must be active");
     return account;
   }
 
@@ -30,9 +33,22 @@ export class BankingService {
   ) {
     await this.ensureBankAccount(user, input.accountId);
     return this.prisma.$transaction(async (tx) => {
-      await tx.chartOfAccount.update({
-        where: { id: input.accountId }, data: { controlPurpose: "bank", purposeOverride: true }
-      });
+      const account = await tx.chartOfAccount.findFirst({ where: { id: input.accountId, companyId: user.companyId } });
+      if (!account) throw new BadRequestException("Account not found");
+      const ancestors: Array<{ controlPurpose: any; purposeOverride: boolean }> = [];
+      let parentId = account.parentId;
+      while (parentId) {
+        const parent = await tx.chartOfAccount.findFirst({ where: { id: parentId, companyId: user.companyId }, select: { parentId: true, controlPurpose: true, purposeOverride: true } });
+        if (!parent) break;
+        ancestors.push(parent);
+        parentId = parent.parentId;
+      }
+      const inherited = inheritedPurpose(account.type, ancestors);
+      const purposeOverride = account.purposeOverride ? account.controlPurpose !== "bank" : inherited !== "bank";
+      if (account.controlPurpose !== "bank" || account.purposeOverride !== purposeOverride) {
+        await tx.chartOfAccount.update({ where: { id: input.accountId }, data: { controlPurpose: "bank", purposeOverride } });
+        await tx.auditLog.create({ data: { companyId: user.companyId, actorType: "user", actorUserId: user.sub, action: "account_purpose_or_parent_changed", entityType: "ChartOfAccount", entityId: input.accountId } });
+      }
       return tx.bankAccount.create({
         data: {
           companyId: user.companyId,
