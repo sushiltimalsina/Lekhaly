@@ -101,7 +101,6 @@ export function CashFlowReportPage({ getReport, exportReport, authorizeExport, f
         onApply={() => void load({ ...filters, page: 1 })}
         onRetry={() => void load(lastRequest.current)}
         onExport={(format) => { if (report) void exportAction.download({ ...report.query, format }); }}
-        onPageChange={(page) => { if (report) void load({ ...report.query, page }); }}
         onPrint={() => window.print()}
         filterBar={filterBar}
         onBack={onBack}
@@ -122,7 +121,6 @@ type Props = {
   onFilterChange: (filters: CashFlowQuery) => void;
   onApply: () => void;
   onRetry: () => void;
-  onPageChange: (page: number) => void;
   onPrint: () => void;
   onExport: (format: ExportFormat) => void;
   exporting: boolean;
@@ -157,7 +155,7 @@ function SummaryCard({ label, value, currency, tone, formatter }: { label: strin
   );
 }
 
-export function CashFlowReport({ data, filters, loading, error, onFilterChange, onApply, onRetry, onPageChange, onPrint, onExport, exporting, filterBar, onBack, onDashboard, formatAmount: formatMoney, formatDate }: Props) {
+export function CashFlowReport({ data, filters, loading, error, onFilterChange, onApply, onRetry, onPrint, onExport, exporting, filterBar, onBack, onDashboard, formatAmount: formatMoney, formatDate }: Props) {
   const currency = data?.metadata.currency ?? "";
   const [methodView, setMethodView] = React.useState<"direct" | "indirect" | "both">("both");
   const reportTheme = getReportCategoryTheme("cash-flow");
@@ -272,41 +270,6 @@ export function CashFlowReport({ data, filters, loading, error, onFilterChange, 
             </div>
             {Number(data.indirect.reconciliationDifference) !== 0 ? <p role="alert" className="border-t border-amber-500/30 bg-amber-500/10 p-3 text-sm text-amber-900 dark:text-amber-100">Indirect operating adjustments differ from the direct cash movement by <Amount value={data.indirect.reconciliationDifference} currency={currency} formatter={formatMoney} />. Review unmapped noncash and working-capital accounts.</p> : null}
           </section> : null}
-
-          <section className="overflow-hidden rounded-xl border border-border bg-card">
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border p-4 text-sm">
-              <span className="font-medium">{data.metadata.companyName} · {data.metadata.from ?? "Open"} – {data.metadata.to ?? "Current"}</span>
-              <span className="text-muted-foreground">{data.exceptionCount} classification exception(s) · {data.internalTransferCount} internal transfer(s)</span>
-            </div>
-            {data.exceptionCount > 0 ? (
-              <p role="status" className="border-b border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm text-amber-900 dark:text-amber-100">Review the flagged rows below. The report does not infer missing activity classifications.</p>
-            ) : null}
-            {data.rows.length === 0 ? (
-              <p className="p-6 text-sm text-muted-foreground">No posted cash movements were returned for this period.</p>
-            ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full min-w-[760px] text-left text-sm">
-                  <thead className="bg-muted/50 text-xs uppercase text-muted-foreground"><tr><th className="px-4 py-3">Date</th><th className="px-4 py-3">Voucher</th><th className="px-4 py-3">Activity</th><th className="px-4 py-3 text-right">Amount</th><th className="px-4 py-3">Review note</th></tr></thead>
-                  <tbody>{data.rows.map((row) => (
-                    <tr key={row.voucherId} className="border-t border-border align-top">
-                      <td className="px-4 py-3">{formatDate ? formatDate(row.accountingDate) : row.accountingDate}</td>
-                      <td className="px-4 py-3"><span className="font-medium">{row.voucherNumber ?? "—"}</span><span className="ml-2 text-xs text-muted-foreground">{row.voucherType.replace(/_/g, " ")}</span>{row.reversalOfVoucherId ? <span className="block text-xs text-muted-foreground">Reversal of {row.reversalOfVoucherId}</span> : null}</td>
-                      <td className="px-4 py-3">{row.allocations.map((allocation, index) => <div key={`${row.voucherId}-${index}`} className="capitalize">{allocation.category.replace(/([A-Z])/g, " $1")}</div>)}</td>
-                      <td className="px-4 py-3 text-right">{row.allocations.map((allocation, index) => <div key={`${row.voucherId}-${index}`}><Amount value={allocation.amount} currency={currency} formatter={formatMoney} /></div>)}</td>
-                      <td className="px-4 py-3 text-amber-800 dark:text-amber-200">{row.exception ?? "—"}</td>
-                    </tr>
-                  ))}</tbody>
-                </table>
-              </div>
-            )}
-            <div className="flex items-center justify-between border-t border-border p-3 text-sm print:hidden">
-              <span className="text-muted-foreground">Page {data.pagination.page} of {Math.max(1, Math.ceil(data.pagination.total / data.pagination.pageSize))} · {data.pagination.total} rows</span>
-              <div className="flex gap-2">
-                <button type="button" onClick={() => onPageChange(data.pagination.page - 1)} disabled={loading || data.pagination.page <= 1} className="rounded-lg border border-border px-3 py-1.5 disabled:opacity-50">Previous</button>
-                <button type="button" onClick={() => onPageChange(data.pagination.page + 1)} disabled={loading || data.pagination.page * data.pagination.pageSize >= data.pagination.total} className="rounded-lg border border-border px-3 py-1.5 disabled:opacity-50">Next</button>
-              </div>
-            </div>
-          </section>
 
           {data.comparison ? (
             <section aria-label="Comparison period" className="rounded-xl border border-border bg-card p-4">
