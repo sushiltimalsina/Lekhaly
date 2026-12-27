@@ -10,6 +10,18 @@ import { assertCompatiblePurpose, inheritedPurpose } from "./account-purpose";
 export class AccountsService {
   constructor(private prisma: PrismaService) { }
 
+  private async accountsHiddenByTaxConfiguration(companyId: string) {
+    if (!this.prisma.company?.findUnique) return [];
+    const company = await this.prisma.company.findUnique({
+      where: { id: companyId },
+      select: { taxRegistrationStatus: true, tdsEnabled: true }
+    });
+    const hiddenCodes: string[] = [];
+    if (company?.taxRegistrationStatus !== "vat_registered") hiddenCodes.push("1122", "3112", "1140", "3120");
+    if (!company?.tdsEnabled) hiddenCodes.push("1150", "3130");
+    return hiddenCodes;
+  }
+
   private async validateTdsAssignment(db: Prisma.TransactionClient, companyId: string, type: CoaType, isGroup: boolean, tdsApplicable: boolean, tdsRuleId?: string | null) {
     if (!tdsApplicable) return { tdsApplicable: false, tdsRuleId: null };
     if (isGroup || (type !== CoaType.expense && type !== CoaType.income)) throw new BadRequestException("TDS can be enabled only on an expense or income ledger.");
@@ -320,8 +332,9 @@ export class AccountsService {
   }
 
   async listBalanceSheetClassifications(user: AuthUser) {
+    const hiddenCodes = await this.accountsHiddenByTaxConfiguration(user.companyId);
     const accounts = await this.prisma.chartOfAccount.findMany({
-      where: { companyId: user.companyId, type: { in: ["asset", "liability"] } },
+      where: { companyId: user.companyId, type: { in: ["asset", "liability"] }, code: { notIn: hiddenCodes } },
       select: {
         id: true, code: true, name: true, type: true, parentId: true, isGroup: true,
         isActive: true, balanceSheetClass: true, controlPurpose: true
@@ -345,7 +358,8 @@ export class AccountsService {
   }
 
   async list(user: AuthUser, filters: { type?: string; isActive?: boolean; q?: string; skip?: number; take?: number; includeBalance?: boolean }) {
-    const where: Prisma.ChartOfAccountWhereInput = { companyId: user.companyId };
+    const hiddenCodes = await this.accountsHiddenByTaxConfiguration(user.companyId);
+    const where: Prisma.ChartOfAccountWhereInput = { companyId: user.companyId, code: { notIn: hiddenCodes } };
     if (filters.type) {
       where.type = filters.type as any;
     }
@@ -552,6 +566,7 @@ export class AccountsService {
       ORDER BY t.code DESC;
     `;
 
-    return results;
+    const hiddenCodes = await this.accountsHiddenByTaxConfiguration(user.companyId);
+    return results.filter((account) => !hiddenCodes.includes(account.code));
   }
 }

@@ -41,12 +41,12 @@ export class VatReconciliationReportService {
       }
 
       const accounts = await db.chartOfAccount.findMany({
-        where: { companyId, OR: [{ code: { in: ["1122", "3112"] } }, { id: { in: [...new Set([...inputIds, ...outputIds])] } }] },
+        where: { companyId, OR: [{ code: { in: ["1122", "3112", "1140", "3120"] } }, { id: { in: [...new Set([...inputIds, ...outputIds])] } }] },
         select: { id: true, code: true, name: true }, orderBy: [{ code: "asc" }, { name: "asc" }]
       });
       for (const account of accounts) {
-        if (account.code === "1122") inputIds.add(account.id);
-        if (account.code === "3112") outputIds.add(account.id);
+        if (account.code === "1122" || account.code === "1140") inputIds.add(account.id);
+        if (account.code === "3112" || account.code === "3120") outputIds.add(account.id);
       }
       const accountById = new Map(accounts.map((account) => [account.id, account]));
       const ledgerLines = accounts.length ? await db.voucherLine.findMany({

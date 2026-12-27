@@ -650,7 +650,9 @@ export class AuthService {
 
   private async createDefaultMasterData(tx: Prisma.TransactionClient, companyId: string) {
     // Create default NFRS-compliant Chart of Accounts
-    const coa = await this.coaSeeder.seedNfrs(tx, companyId);
+    const companyTax = await tx.company.findUnique({ where: { id: companyId }, select: { taxRegistrationStatus: true, tdsEnabled: true } });
+    const vatRegistered = companyTax?.taxRegistrationStatus === "vat_registered";
+    const coa = await this.coaSeeder.seedNfrs(tx, companyId, { vatRegistered, tdsEnabled: companyTax?.tdsEnabled });
     const {
       vatReceivable,
       vatPayable,
@@ -665,15 +667,14 @@ export class AuthService {
         name: "VAT 13%",
         rate: 13.0,
         isInclusive: false,
-        isActive: false,
-        inputTaxAccountId: vatReceivable.id,
-        outputTaxAccountId: vatPayable.id
+        isActive: vatRegistered,
+        inputTaxAccountId: vatReceivable?.id ?? null,
+        outputTaxAccountId: vatPayable?.id ?? null
       }
     });
 
     // Create default Bill Sundries (Discount, Shipping, etc.)
-    await tx.billSundry.createMany({
-      data: [
+    const defaultSundries = [
         {
           companyId,
           name: "Discount",
@@ -682,14 +683,14 @@ export class AuthService {
           accountId: discountGiven.id,
           isActive: true
         },
-        {
+        ...(vatPayable ? [{
           companyId,
           name: "VAT",
           type: "add",
           rate: 13,
           accountId: vatPayable.id,
           isActive: true
-        },
+        }] : []),
         {
           companyId,
           name: "Round Off",
@@ -698,7 +699,9 @@ export class AuthService {
           accountId: sales.id,
           isActive: true
         }
-      ],
+      ];
+    await tx.billSundry.createMany({
+      data: defaultSundries,
       skipDuplicates: true
     });
 
@@ -1204,11 +1207,8 @@ export class AuthService {
       throw new BadRequestException("A custom income tax rate is only valid with the custom flat-rate method.");
     }
     const tdsEnabled = dto.tdsEnabled ?? company.tdsEnabled;
-    const tdsPayableAccountId = dto.tdsPayableAccountId === undefined ? company.tdsPayableAccountId : dto.tdsPayableAccountId;
-    const tdsReceivableAccountId = dto.tdsReceivableAccountId === undefined ? company.tdsReceivableAccountId : dto.tdsReceivableAccountId;
-    if (tdsEnabled && (!tdsPayableAccountId || !tdsReceivableAccountId)) {
-      throw new BadRequestException("Map both TDS payable and TDS receivable accounts before enabling TDS.");
-    }
+    let tdsPayableAccountId = dto.tdsPayableAccountId === undefined ? company.tdsPayableAccountId : dto.tdsPayableAccountId;
+    let tdsReceivableAccountId = dto.tdsReceivableAccountId === undefined ? company.tdsReceivableAccountId : dto.tdsReceivableAccountId;
     const tdsAccountIds = [tdsPayableAccountId, tdsReceivableAccountId].filter(Boolean) as string[];
     if (tdsAccountIds.length) {
       const mapped = await this.prisma.chartOfAccount.findMany({
@@ -1221,6 +1221,54 @@ export class AuthService {
     }
 
     return this.prisma.$transaction(async (tx) => {
+      const vatRegistered = (dto.taxRegistrationStatus ?? company.taxRegistrationStatus) === "vat_registered";
+      if (vatRegistered || tdsEnabled) {
+        const defaults = await this.coaSeeder.seedNfrs(tx, user.companyId, { vatRegistered, tdsEnabled });
+        if (defaults.vatReceivable && defaults.vatPayable) {
+          await tx.taxCode.updateMany({
+            where: { companyId: user.companyId, name: { equals: "VAT 13%", mode: "insensitive" } },
+            data: {
+              inputTaxAccountId: defaults.vatReceivable.id,
+              outputTaxAccountId: defaults.vatPayable.id,
+              isActive: vatRegistered
+            }
+          });
+          if (vatRegistered) {
+            await tx.billSundry.createMany({
+              data: [{ companyId: user.companyId, name: "VAT", type: "add", rate: 13, accountId: defaults.vatPayable.id, isActive: true }],
+              skipDuplicates: true
+            });
+            await tx.billSundry.updateMany({
+              where: { companyId: user.companyId, name: { equals: "VAT", mode: "insensitive" } },
+              data: { accountId: defaults.vatPayable.id, isActive: true }
+            });
+          }
+        }
+        if (tdsEnabled) {
+          tdsPayableAccountId ??= defaults.tdsPayable?.id ?? null;
+          tdsReceivableAccountId ??= defaults.tdsReceivable?.id ?? null;
+          if (!tdsPayableAccountId || !tdsReceivableAccountId) {
+            throw new BadRequestException("Default TDS accounts could not be created. Choose active payable and receivable accounts.");
+          }
+          const mapped = await tx.chartOfAccount.findMany({
+            where: { companyId: user.companyId, id: { in: [tdsPayableAccountId, tdsReceivableAccountId] }, isActive: true, isPostable: true },
+            select: { id: true, type: true }
+          });
+          if (mapped.length !== new Set([tdsPayableAccountId, tdsReceivableAccountId]).size) throw new BadRequestException("TDS mappings must use active, postable accounts belonging to this company.");
+          if (mapped.find((account) => account.id === tdsPayableAccountId)?.type !== "liability") throw new BadRequestException("The TDS payable account must be a liability account.");
+          if (mapped.find((account) => account.id === tdsReceivableAccountId)?.type !== "asset") throw new BadRequestException("The TDS receivable account must be an asset account.");
+        }
+      }
+      if (!vatRegistered && dto.taxRegistrationStatus !== undefined) {
+        await tx.taxCode.updateMany({
+          where: { companyId: user.companyId, name: { equals: "VAT 13%", mode: "insensitive" } },
+          data: { isActive: false }
+        });
+        await tx.billSundry.updateMany({
+          where: { companyId: user.companyId, name: { equals: "VAT", mode: "insensitive" } },
+          data: { isActive: false }
+        });
+      }
       const updated = await tx.company.update({
       where: { id: user.companyId },
       data: {
