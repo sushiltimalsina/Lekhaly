@@ -5,7 +5,7 @@
   "compilerOptions": {
     "deleteOutDir": true,
     "assets": [
-      { "include": "modules/reports/fonts/*", "outDir": "dist/src" }
+      { "include": "modules/reports/fonts/*", "outDir": "dist" }
     ]
   }
 }
