@@ -78,7 +78,7 @@ export function CashFlowReportPage({ getReport, exportReport, authorizeExport, f
     }
   }, [getReport]);
 
-  React.useEffect(() => { void load(initial); }, [load, initial]);
+  React.useEffect(() => { setFilters(initial); void load(initial); }, [load, initial]);
 
   return (
     <>
@@ -164,7 +164,7 @@ export function CashFlowReport({ data, filters, loading, error, onFilterChange, 
             <ReportPageIcon icon={Banknote} reportId="cash-flow" />
             Cash Flow Statement
           </h1>
-          <p className="mt-1 text-sm text-muted-foreground">Direct cash movements from posted ledger activity. Unclassified movements are shown separately.</p>
+          <p className="mt-1 text-sm text-muted-foreground">Cash generated and used during the selected period. Operating cash flows use the direct method and posted ledger activity.</p>
         </div>
         <div className="flex flex-wrap gap-2 print:hidden">
           <button type="button" onClick={onPrint} className="rounded-lg border border-border px-3 py-2 text-sm">Print</button>
@@ -203,22 +203,44 @@ export function CashFlowReport({ data, filters, loading, error, onFilterChange, 
 
       {data ? (
         <>
-          <section aria-label="Cash flow totals" className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-            <SummaryCard label="Opening cash" value={data.openingCash} currency={currency} formatter={formatMoney} />
-            <SummaryCard label="Net movement" value={data.netMovement} currency={currency} tone="green" formatter={formatMoney} />
-            <SummaryCard label="Closing cash" value={data.closingCash} currency={currency} tone="green" formatter={formatMoney} />
-            <SummaryCard label="Reconciliation difference" value={data.reconciliationDifference} currency={currency} tone={data.reconciliationDifference === "0" ? undefined : "amber"} formatter={formatMoney} />
-            <SummaryCard label="Operating" value={data.totals.operating} currency={currency} formatter={formatMoney} />
-            <SummaryCard label="Investing" value={data.totals.investing} currency={currency} formatter={formatMoney} />
-            <SummaryCard label="Financing" value={data.totals.financing} currency={currency} formatter={formatMoney} />
-            <SummaryCard label="Unclassified" value={data.totals.unclassified} currency={currency} tone={data.totals.unclassified === "0" ? undefined : "amber"} formatter={formatMoney} />
+          <section aria-label="Cash flow totals" className="grid gap-3 rounded-xl border border-border bg-card p-4 sm:grid-cols-3">
+            <div><div className="text-xs font-semibold text-muted-foreground">Cash at the beginning of the period</div><div className="mt-1 text-lg font-bold"><Amount value={data.openingCash} currency={currency} formatter={formatMoney} /></div></div>
+            <div className="border-y border-border py-3 sm:border-x sm:border-y-0 sm:px-4 sm:py-0"><div className="text-xs font-semibold text-muted-foreground">Net change in cash</div><div className={`mt-1 text-lg font-bold ${data.netMovement.startsWith("-") ? "text-red-500" : "text-emerald-500"}`}><Amount value={data.netMovement} currency={currency} formatter={formatMoney} /></div></div>
+            <div><div className="text-xs font-semibold text-muted-foreground">Cash at the end of the period</div><div className="mt-1 text-lg font-bold"><Amount value={data.closingCash} currency={currency} formatter={formatMoney} /></div></div>
           </section>
 
-          {data.reconciliationDifference !== "0" ? (
+          {Number(data.reconciliationDifference) !== 0 ? (
             <div role="alert" className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-4 text-sm text-amber-900 dark:text-amber-100">
               Ledger cash movement and classified activity totals do not reconcile. Review unclassified rows and opening adjustments before relying on this report.
             </div>
           ) : null}
+
+          <section className="overflow-hidden rounded-xl border border-border bg-card">
+            <div className="flex items-center justify-between gap-3 border-b border-border bg-muted/30 px-4 py-3 text-sm font-semibold">
+              <span>Particulars</span>
+              <span>{data.metadata.from && data.metadata.to ? `${formatDate ? formatDate(data.metadata.from) : data.metadata.from} – ${formatDate ? formatDate(data.metadata.to) : data.metadata.to}` : "Selected period"} ({currency})</span>
+            </div>
+            <div className="divide-y divide-border text-sm">
+              {([
+                ["Operating activities", data.totals.operating, "heading"],
+                ["Net cash from operating activities", data.totals.operating, "total"],
+                ["Investing activities", data.totals.investing, "heading"],
+                ["Net cash used in investing activities", data.totals.investing, "total"],
+                ["Financing activities", data.totals.financing, "heading"],
+                ["Net cash from financing activities", data.totals.financing, "total"],
+                ...(data.totals.openingAdjustment !== "0" && data.totals.openingAdjustment !== "0.00" ? [["Opening balance adjustments", data.totals.openingAdjustment, "normal"] as [string, string, string]] : []),
+                ...(data.totals.unclassified !== "0" && data.totals.unclassified !== "0.00" ? [["Unclassified cash movements", data.totals.unclassified, "normal"] as [string, string, string]] : []),
+                ["Net change in cash", data.netMovement, "total"],
+                ["Cash at the beginning of the period", data.openingCash, "normal"],
+                ["Cash at the end of the period", data.closingCash, "grand"]
+              ] as Array<[string, string, string]>).map(([label, amount, kind], index) => (
+                <div key={`${label}-${index}`} className={`flex items-center justify-between gap-4 px-4 py-2.5 ${kind === "heading" ? "bg-muted/30 font-semibold" : kind === "total" ? "bg-muted/50 font-semibold" : kind === "grand" ? "bg-primary/10 font-bold" : ""}`}>
+                  <span className={kind === "total" ? "pl-5" : ""}>{label}</span>
+                  {kind !== "heading" ? <Amount value={amount} currency={currency} formatter={formatMoney} /> : null}
+                </div>
+              ))}
+            </div>
+          </section>
 
           <section className="overflow-hidden rounded-xl border border-border bg-card">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border p-4 text-sm">
