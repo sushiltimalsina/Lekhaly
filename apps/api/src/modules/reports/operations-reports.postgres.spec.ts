@@ -374,14 +374,24 @@ run("Reporting API on PostgreSQL", () => {
     expect(drill.body.totals.closingBalance).toBe("109");
   });
 
-  it("reconciles the direct cash flow and reports unknown classification until a mapping is supplied", async () => {
+  it("reconciles direct and indirect cash flow and reports unknown classification until a mapping is supplied", async () => {
     const response = await get("cash-flow?" + period + "&compareFrom=2026-07-01&compareTo=2026-07-01").expect(200);
     expect(response.body).toMatchObject({
-      method: "direct", openingCash: "100", netMovement: "34.75", closingCash: "134.75",
+      method: "both", openingCash: "100", netMovement: "34.75", closingCash: "134.75",
       reconciliationDifference: "0", exceptionCount: 1, internalTransferCount: 1,
       totals: { operating: "41.25", investing: "-15.5", financing: "0", unclassified: "9", openingAdjustment: "0" },
+      indirect: {
+        profitAfterTax: "0",
+        depreciation: "0",
+        totals: { operating: "41.25", investing: "-15.5", financing: "0", unclassified: "9", openingAdjustment: "0" },
+        netMovement: "34.75",
+        reconciliationDifference: "0"
+      },
       comparison: { openingCash: "134.75", closingCash: "96.5", reconciliationDifference: "0" }
     });
+    const cashLedger = await get("ledger-books/account?" + period + "&accountId=" + cashId).expect(200);
+    const bankLedger = await get("ledger-books/account?" + period + "&accountId=" + bankId).expect(200);
+    expect(Number(cashLedger.body.totals.closingBalance) + Number(bankLedger.body.totals.closingBalance)).toBe(Number(response.body.closingCash));
     const classified = await get("cash-flow?" + period + "&financingAccountIds=" + capitalId).expect(200);
     expect(classified.body.exceptionCount).toBe(0);
     expect(classified.body.totals.financing).toBe("9");
