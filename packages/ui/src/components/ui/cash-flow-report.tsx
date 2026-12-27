@@ -1,10 +1,12 @@
 import * as React from "react";
-import { Banknote } from "lucide-react";
+import { Banknote, ChevronDown, Download, FileDown, FileSpreadsheet, Printer } from "lucide-react";
 import { ReportPageIcon } from "../report-page-icon";
 import { useReportDownload } from "./report-download";
 import { getReportCategoryTheme } from "../../lib/report-category-themes";
 import { ReportLoadingSkeleton } from "./report-loading-skeleton";
 import { ReportsBackButton } from "../reports-back-button";
+import { Button } from "./button";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "./dropdown-menu";
 
 export type CashFlowQuery = {
   from?: string;
@@ -175,17 +177,16 @@ export function CashFlowReport({ data, filters, loading, error, onFilterChange, 
           <p className="mt-1 text-sm text-muted-foreground">Cash generated and used during the selected period. Operating cash flows use the direct method and posted ledger activity.</p>
         </div>
         <div className="flex flex-wrap gap-2 print:hidden">
-          <button type="button" onClick={onPrint} className="rounded-lg border border-border px-3 py-2 text-sm">Print</button>
-          {(["csv", "xlsx", "pdf"] as const).map((format) => (
-            <button key={format} type="button" disabled={!data || loading || exporting} onClick={() => onExport(format)}
-              className="rounded-lg border border-border px-3 py-2 text-sm uppercase disabled:opacity-50">
-              {exporting ? "Exporting…" : format}
-            </button>
-          ))}
+          <Button type="button" variant="outline" disabled={!data || loading} onClick={onPrint}><Printer className="mr-2 h-4 w-4" />Print</Button>
+          <DropdownMenu><DropdownMenuTrigger asChild><Button type="button" disabled={!data || loading || exporting}>{exporting ? "Exporting..." : "Export"}<Download className="ml-2 h-4 w-4" /><ChevronDown className="ml-1 h-4 w-4" /></Button></DropdownMenuTrigger><DropdownMenuContent align="end" width={180}>
+            <DropdownMenuItem onClick={() => onExport("pdf")}><FileDown className="mr-2 h-4 w-4" />PDF</DropdownMenuItem>
+            <DropdownMenuItem onClick={() => onExport("xlsx")}><FileSpreadsheet className="mr-2 h-4 w-4" />Excel</DropdownMenuItem>
+            <DropdownMenuItem onClick={() => onExport("csv")}><FileDown className="mr-2 h-4 w-4" />CSV</DropdownMenuItem>
+          </DropdownMenuContent></DropdownMenu>
         </div>
       </div>
 
-      {filterBar ? <div className="print:hidden">{filterBar}</div> : <form className="grid gap-3 rounded-xl border border-border bg-card p-4 sm:grid-cols-2 lg:grid-cols-5 print:hidden" onSubmit={(event) => { event.preventDefault(); onApply(); }}>
+      {filterBar ? <div className="flex flex-wrap items-center justify-between gap-3 print:hidden"><div className="min-w-[260px] flex-1">{filterBar}</div><div role="group" aria-label="Cash flow method" className="inline-flex shrink-0 rounded-lg border border-border bg-card p-1">{(["direct", "indirect", "both"] as const).map((view) => <button key={view} type="button" aria-pressed={methodView === view} onClick={() => setMethodView(view)} className={`rounded-md px-3 py-2 text-sm capitalize ${methodView === view ? "bg-primary text-primary-foreground" : "text-muted-foreground"}`}>{view === "both" ? "Both methods" : `${view} method`}</button>)}</div></div> : <form className="grid gap-3 rounded-xl border border-border bg-card p-4 sm:grid-cols-2 lg:grid-cols-5 print:hidden" onSubmit={(event) => { event.preventDefault(); onApply(); }}>
         <label className="text-sm text-muted-foreground">From
           <input type="date" aria-label="Period from" value={filters.from ?? ""} onChange={(event) => updateFilter("from", event.target.value)} className="mt-1 block w-full rounded-lg border border-border bg-background px-3 py-2 text-foreground" />
         </label>
@@ -211,16 +212,10 @@ export function CashFlowReport({ data, filters, loading, error, onFilterChange, 
 
       {data ? (
         <>
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card p-3 print:hidden">
-            <div><div className="text-sm font-semibold">Operating cash flow presentation</div><div className="text-xs text-muted-foreground">Both views use the same selected period; indirect-to-cash differences are flagged for review.</div></div>
-            <div role="group" aria-label="Cash flow method" className="inline-flex rounded-lg border border-border p-1">
-              {(["direct", "indirect", "both"] as const).map((view) => <button key={view} type="button" aria-pressed={methodView === view} onClick={() => setMethodView(view)} className={`rounded-md px-3 py-1.5 text-sm capitalize ${methodView === view ? "bg-primary text-primary-foreground" : "text-muted-foreground"}`}>{view === "both" ? "Both methods" : `${view} method`}</button>)}
-            </div>
-          </div>
           <section aria-label="Cash flow totals" className="grid gap-3 rounded-xl border border-border bg-card p-4 sm:grid-cols-3">
-            <div><div className="text-xs font-semibold text-muted-foreground">Cash at the beginning of the period</div><div className="mt-1 text-lg font-bold"><Amount value={data.openingCash} currency={currency} formatter={formatMoney} /></div></div>
+            <div><div className="text-xs font-semibold text-muted-foreground">Opening balance</div><div className="mt-1 text-lg font-bold"><Amount value={data.openingCash} currency={currency} formatter={formatMoney} /></div></div>
             <div className="border-y border-border py-3 sm:border-x sm:border-y-0 sm:px-4 sm:py-0"><div className="text-xs font-semibold text-muted-foreground">Net change in cash</div><div className={`mt-1 text-lg font-bold ${data.netMovement.startsWith("-") ? "text-red-500" : "text-emerald-500"}`}><Amount value={data.netMovement} currency={currency} formatter={formatMoney} /></div></div>
-            <div><div className="text-xs font-semibold text-muted-foreground">Cash at the end of the period</div><div className="mt-1 text-lg font-bold"><Amount value={data.closingCash} currency={currency} formatter={formatMoney} /></div></div>
+            <div><div className="text-xs font-semibold text-muted-foreground">Closing balance</div><div className="mt-1 text-lg font-bold"><Amount value={data.closingCash} currency={currency} formatter={formatMoney} /></div></div>
           </section>
 
           {Number(data.reconciliationDifference) !== 0 ? (
@@ -245,8 +240,8 @@ export function CashFlowReport({ data, filters, loading, error, onFilterChange, 
                 ...(data.totals.openingAdjustment !== "0" && data.totals.openingAdjustment !== "0.00" ? [["Opening balance adjustments", data.totals.openingAdjustment, "normal"] as [string, string, string]] : []),
                 ...(data.totals.unclassified !== "0" && data.totals.unclassified !== "0.00" ? [["Unclassified cash movements", data.totals.unclassified, "normal"] as [string, string, string]] : []),
                 ["Net change in cash", data.netMovement, "total"],
-                ["Cash at the beginning of the period", data.openingCash, "normal"],
-                ["Cash at the end of the period", data.closingCash, "grand"]
+                ["Opening balance", data.openingCash, "normal"],
+                ["Closing balance", data.closingCash, "grand"]
               ] as Array<[string, string, string]>).map(([label, amount, kind], index) => (
                 <div key={`${label}-${index}`} className={`flex items-center justify-between gap-4 px-4 py-2.5 ${kind === "heading" ? "bg-muted/30 font-semibold" : kind === "total" ? "bg-muted/50 font-semibold" : kind === "grand" ? "bg-primary/10 font-bold" : ""}`}>
                   <span className={kind === "total" ? "pl-5" : ""}>{label}</span>
@@ -265,8 +260,8 @@ export function CashFlowReport({ data, filters, loading, error, onFilterChange, 
               <div className="bg-muted/30 px-4 py-2.5 font-semibold">Investing activities</div><div className="flex items-center justify-between px-4 py-2.5 pl-9"><span>Net cash from investing activities</span><Amount value={data.indirect.totals.investing} currency={currency} formatter={formatMoney} /></div>
               <div className="bg-muted/30 px-4 py-2.5 font-semibold">Financing activities</div><div className="flex items-center justify-between px-4 py-2.5 pl-9"><span>Net cash from financing activities</span><Amount value={data.indirect.totals.financing} currency={currency} formatter={formatMoney} /></div>
               <div className="flex items-center justify-between bg-muted/50 px-4 py-2.5 font-semibold"><span>Net change in cash</span><Amount value={data.indirect.netMovement} currency={currency} formatter={formatMoney} /></div>
-              <div className="flex items-center justify-between px-4 py-2.5"><span>Cash at the beginning of the period</span><Amount value={data.openingCash} currency={currency} formatter={formatMoney} /></div>
-              <div className="flex items-center justify-between bg-primary/10 px-4 py-2.5 font-bold"><span>Cash at the end of the period</span><Amount value={data.closingCash} currency={currency} formatter={formatMoney} /></div>
+              <div className="flex items-center justify-between px-4 py-2.5"><span>Opening balance</span><Amount value={data.openingCash} currency={currency} formatter={formatMoney} /></div>
+              <div className="flex items-center justify-between bg-primary/10 px-4 py-2.5 font-bold"><span>Closing balance</span><Amount value={data.closingCash} currency={currency} formatter={formatMoney} /></div>
             </div>
             {Number(data.indirect.reconciliationDifference) !== 0 ? <p role="alert" className="border-t border-amber-500/30 bg-amber-500/10 p-3 text-sm text-amber-900 dark:text-amber-100">Indirect operating adjustments differ from the direct cash movement by <Amount value={data.indirect.reconciliationDifference} currency={currency} formatter={formatMoney} />. Review unmapped noncash and working-capital accounts.</p> : null}
           </section> : null}
