@@ -27,7 +27,7 @@ export type ReportDefinition = {
     | "profitLoss" | "balanceSheet" | "trialBalance" | "tradingAccount" | "cashFlowStatement" | "changesInEquity"
     | "generalLedger" | "accountLedger" | "dayBook" | "cashBook" | "bankBook" | "cashBankMovements" | "expenseDetails" | "openingBalance" | "voucherRegister"
     | "receiptRegister" | "contraRegister" | "journalRegister" | "reversalRegister" | "voidedVouchers" | "unpostedVouchers"
-    | "receivableSummary" | "payableSummary" | "partyAging"
+    | "receivableSummary" | "payableSummary" | "partyAging" | "performanceRatios" | "salesProfitability"
     | "stockSummary" | "stockLedger" | "stockValuation" | "stockAging" | "vatReconciliation" | "vatRegister" | "tdsRegister" | "taxCodeReport" | "depreciationSchedule";
   availability: ReportAvailability;
   feature?: "inventory";
@@ -422,7 +422,7 @@ export const REPORT_REGISTRY: ReportDefinition[] = [
     description: "Review period profitability and period-end liquidity and leverage measures from posted statements.",
     category: "Business Analytics",
     path: "/reports/ratios",
-    icon: "analytics",
+    icon: "performanceRatios",
     availability: "available",
   },
   {
@@ -431,7 +431,7 @@ export const REPORT_REGISTRY: ReportDefinition[] = [
     description: "Review posted sales revenue, cost of sales, and gross profit by invoice and currency.",
     category: "Business Analytics",
     path: "/reports/sales-profitability",
-    icon: "analytics",
+    icon: "salesProfitability",
     availability: "available",
   },
   {

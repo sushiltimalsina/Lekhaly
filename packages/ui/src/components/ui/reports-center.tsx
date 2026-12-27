@@ -4,7 +4,7 @@ import {
   AlertCircle,
   BadgePercent,
   BarChart3,
-  BarChart3 as ChartNoAxesCombined,
+  ChartNoAxesCombined,
   PieChart as ChartPie,
   ArrowLeftRight,
   Banknote,
@@ -131,6 +131,8 @@ const iconByKey = {
   trialBalance: Table2,
   tradingAccount: ArrowLeftRight,
   cashFlowStatement: Banknote,
+  performanceRatios: ChartNoAxesCombined,
+  salesProfitability: Coins,
   changesInEquity: ChartPie,
 } as const;
 
