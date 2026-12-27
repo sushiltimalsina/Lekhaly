@@ -169,7 +169,7 @@ export default function CoaPage() {
           "inline-flex items-center rounded-full px-3 py-1 text-[10px] font-black uppercase tracking-[0.1em] border shadow-sm",
           r.type === 'asset' ? "bg-blue-50 text-blue-700 border-blue-100 dark:bg-blue-900/20 dark:text-blue-400 dark:border-blue-800/50" :
             r.type === 'liability' ? "bg-orange-50 text-orange-700 border-orange-100 dark:bg-orange-900/20 dark:text-orange-400 dark:border-orange-800/50" :
-              r.type === 'income' ? "bg-green-100 text-green-900 border-green-300 dark:bg-green-950/50 dark:text-green-300 dark:border-green-800/60" :
+              r.type === 'income' ? "bg-lime-100 text-lime-900 border-lime-300 dark:bg-lime-950/50 dark:text-lime-300 dark:border-lime-800/60" :
                 r.type === 'expense' ? "bg-red-50 text-red-700 border-red-100 dark:bg-red-900/20 dark:text-red-400 dark:border-red-800/50" :
                   "bg-indigo-50 text-indigo-700 border-indigo-100 dark:bg-indigo-900/20 dark:text-indigo-400 dark:border-indigo-800/50"
         )}>
@@ -215,7 +215,7 @@ export default function CoaPage() {
               "h-2.5 w-2.5 rounded-full ring-4 shadow-sm",
               r.type === 'asset' ? "bg-blue-500 ring-blue-500/10" :
                 r.type === 'liability' ? "bg-orange-500 ring-orange-500/10" :
-                  r.type === 'income' ? "bg-green-700 ring-green-700/15 dark:bg-green-500 dark:ring-green-500/15" :
+                  r.type === 'income' ? "bg-lime-700 ring-lime-700/15 dark:bg-lime-500 dark:ring-lime-500/15" :
                     r.type === 'expense' ? "bg-red-500 ring-red-500/10" : "bg-indigo-500 ring-indigo-500/10"
             )} />
             {r.isGroup ? (
@@ -457,7 +457,7 @@ function StatCard({ title, count, type, icon: Icon, active, onClick }: { title: 
     asset: "border-l-blue-500 bg-blue-500/5 text-blue-600 ring-blue-500/10",
     liability: "border-l-orange-500 bg-orange-500/5 text-orange-600 ring-orange-500/10",
     equity: "border-l-indigo-500 bg-indigo-500/5 text-indigo-600 ring-indigo-500/10",
-    income: "border-l-green-700 bg-green-800/10 text-green-900 ring-green-700/20 dark:border-l-green-500 dark:bg-green-500/5 dark:text-green-300 dark:ring-green-500/15",
+    income: "border-l-lime-700 bg-lime-800/10 text-lime-900 ring-lime-700/20 dark:border-l-lime-500 dark:bg-lime-500/5 dark:text-lime-300 dark:ring-lime-500/15",
     expense: "border-l-red-500 bg-red-500/5 text-red-600 ring-red-500/10"
   };
 
