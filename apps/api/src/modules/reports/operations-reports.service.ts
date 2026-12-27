@@ -42,7 +42,7 @@ function buildNepalTaxDepreciationSchedule(assets: TaxScheduleAsset[], asOfLabel
   const asOfYear = taxYearStart(asOfBs);
   const mapped = assets.filter((asset) => asset.taxDepreciationClass);
   const rates: Record<string, number> = { A: 5, B: 25, C: 20, D: 15 };
-  const rows: Array<{ taxClass: string; asset: string; year: number; opening: number; additions: number; disposals: number; base: number; rate: number | null; depreciation: number; closing: number }> = [];
+  const rows: Array<{ taxClass: string; asset: string; year: number; opening: number; additions: number; additionsUpToPoush: number; additionsMaghChaitra: number; additionsBaisakhAshadh: number; disposals: number; base: number; rate: number | null; depreciation: number; closing: number }> = [];
   const yearsFor = (start: number) => Array.from({ length: Math.max(0, asOfYear - start + 1) }, (_, index) => start + index);
 
   for (const taxClass of ["A", "B", "C", "D"]) {
@@ -52,30 +52,35 @@ function buildNepalTaxDepreciationSchedule(assets: TaxScheduleAsset[], asOfLabel
       const displayClass = accelerated ? `${taxClass} · accelerated` : taxClass;
       const firstYear = Math.min(...group.map((asset) => taxYearStart(adToBsDate(asset.availableForUseAt > asset.purchaseDate ? asset.availableForUseAt : asset.purchaseDate))));
       let closing = 0;
-      let deferredAddition = 0;
       for (const year of yearsFor(firstYear)) {
         const acquisitions = group.flatMap((asset) => {
           const inUse = asset.availableForUseAt > asset.purchaseDate ? asset.availableForUseAt : asset.purchaseDate;
           const bsDate = adToBsDate(inUse);
           const acquiredYear = taxYearStart(bsDate);
           if (acquiredYear !== year) return [];
-          const { month } = parseBsDate(bsDate);
-          const weight = month <= 9 ? 1 : month <= 12 ? 2 / 3 : 1 / 3;
-          return [{ weighted: asset.cost * weight, carry: asset.cost * (1 - weight) }];
+          const { year: bsYear, month } = parseBsDate(bsDate);
+          const bucket = bsYear === year && month >= 4 && month <= 9 ? "upToPoush"
+            : bsYear === year && month >= 10 ? "maghChaitra"
+              : bsYear === year + 1 && month <= 3 ? "baisakhAshadh" : null;
+          if (!bucket) return [];
+          const weight = bucket === "upToPoush" ? 1 : bucket === "maghChaitra" ? 2 / 3 : 1 / 3;
+          return [{ bucket, amount: asset.cost, weighted: asset.cost * weight }];
         });
+        const additionsUpToPoush = acquisitions.filter((entry) => entry.bucket === "upToPoush").reduce((sum, entry) => sum + entry.amount, 0);
+        const additionsMaghChaitra = acquisitions.filter((entry) => entry.bucket === "maghChaitra").reduce((sum, entry) => sum + entry.amount, 0);
+        const additionsBaisakhAshadh = acquisitions.filter((entry) => entry.bucket === "baisakhAshadh").reduce((sum, entry) => sum + entry.amount, 0);
+        const additions = additionsUpToPoush + additionsMaghChaitra + additionsBaisakhAshadh;
         const weightedAdditions = acquisitions.reduce((sum, entry) => sum + entry.weighted, 0);
-        const carriedAdditions = deferredAddition;
-        deferredAddition = acquisitions.reduce((sum, entry) => sum + entry.carry, 0);
         const disposals = group.flatMap((asset) => asset.activities)
           .filter((activity) => activity.activityType === "disposal" && taxYearStart(adToBsDate(activity.effectiveDate)) === year)
           .reduce((sum, activity) => sum + activity.amount, 0);
         const opening = closing;
-        const base = Math.max(0, opening + weightedAdditions + carriedAdditions - disposals);
+        const base = Math.max(0, opening + weightedAdditions - disposals);
         const rate = rates[taxClass] * (accelerated ? 4 / 3 : 1);
         const normalCharge = base * rate / 100;
         const depreciation = normalCharge < 2000 && base > 0 ? base : normalCharge;
-        closing = Math.max(0, base - depreciation);
-        rows.push({ taxClass: displayClass, asset: `Class ${displayClass} pool`, year, opening, additions: weightedAdditions + carriedAdditions, disposals, base, rate, depreciation, closing });
+        closing = Math.max(0, opening + additions - disposals - depreciation);
+        rows.push({ taxClass: displayClass, asset: `Class ${displayClass} pool`, year, opening, additions, additionsUpToPoush, additionsMaghChaitra, additionsBaisakhAshadh, disposals, base, rate, depreciation, closing });
       }
     }
   }
@@ -85,13 +90,18 @@ function buildNepalTaxDepreciationSchedule(assets: TaxScheduleAsset[], asOfLabel
     const inUse = asset.availableForUseAt > asset.purchaseDate ? asset.availableForUseAt : asset.purchaseDate;
     const firstYear = taxYearStart(adToBsDate(inUse));
     const lifeYears = Math.max(0.5, Math.round(asset.usefulLifeMonths / 6) / 2);
-    let closing = asset.cost;
+    let opening = 0;
     for (const year of yearsFor(firstYear)) {
       const disposal = asset.activities.filter((activity) => activity.activityType === "disposal" && taxYearStart(adToBsDate(activity.effectiveDate)) === year).reduce((sum, activity) => sum + activity.amount, 0);
-      const base = Math.max(0, closing - disposal);
+      const firstYearAddition = year === firstYear ? asset.cost : 0;
+      const base = Math.max(0, opening + firstYearAddition - disposal);
       const depreciation = Math.min(base, asset.cost / lifeYears);
-      closing = Math.max(0, base - depreciation);
-      rows.push({ taxClass: "E", asset: asset.assetCode ?? asset.name, year, opening: year === firstYear ? asset.cost : Math.max(0, base - depreciation + disposal), additions: year === firstYear ? asset.cost : 0, disposals: disposal, base, rate: 100 / lifeYears, depreciation, closing });
+      const closing = Math.max(0, base - depreciation);
+      const bsInUse = adToBsDate(inUse);
+      const { year: bsYear, month } = parseBsDate(bsInUse);
+      const bucket = taxYearStart(bsInUse) === year ? (bsYear === year && month >= 4 && month <= 9 ? "upToPoush" : bsYear === year && month >= 10 ? "maghChaitra" : "baisakhAshadh") : null;
+      rows.push({ taxClass: "E", asset: asset.assetCode ?? asset.name, year, opening, additions: firstYearAddition, additionsUpToPoush: bucket === "upToPoush" ? firstYearAddition : 0, additionsMaghChaitra: bucket === "maghChaitra" ? firstYearAddition : 0, additionsBaisakhAshadh: bucket === "baisakhAshadh" ? firstYearAddition : 0, disposals: disposal, base, rate: 100 / lifeYears, depreciation, closing });
+      opening = closing;
     }
   }
 
