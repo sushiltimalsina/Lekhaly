@@ -17,7 +17,7 @@ export default function FixedAssetRegisterPage() {
   const navigate = useNavigate();
   const routeLocation = useLocation();
   const [report, setReport] = React.useState<FixedAssetRegisterData | null>(null);
-  const [asOf, setAsOf] = React.useState(() => dateParam(new Date())!);
+  const [asOf, setAsOf] = React.useState(() => new URLSearchParams(routeLocation.search).get("asOf") ?? dateParam(new Date())!);
   const [search, setSearch] = React.useState("");
   const [category, setCategory] = React.useState("");
   const [location, setLocation] = React.useState("");
@@ -73,5 +73,5 @@ export default function FixedAssetRegisterPage() {
     finally { setExportBusy(false); }
   };
   const mutate = async (request: Promise<unknown>) => { await request; setRefreshKey((current) => current + 1); };
-  return <FixedAssetRegisterReport data={report} filterBar={filterBar} loading={loading} error={error} currencySymbol={currency.currencySymbol} numberFormat={currency.numberFormat} showCurrencySymbol={regional.ledgerShowCurrencySymbol} formatDate={formatDate} DateInput={AssetDateInput} openScheduleOnLoad={new URLSearchParams(routeLocation.search).get("view") === "depreciation-schedule"} onRegisterAsset={(sourceLineId, details) => mutate(createFixedAsset({ ...details, sourceLineId }))} onUpdateAsset={(assetId, details) => mutate(updateFixedAsset(assetId, details))} onAssetActivity={(assetId, activity) => mutate(createFixedAssetActivity(assetId, activity))} onPrint={() => window.print()} onExport={exportRows} exportBusy={exportBusy} onVoucherClick={(id) => navigate(`/vouchers/${encodeURIComponent(id)}`)} onLedgerClick={(id) => navigate(`/reports/ledger?accountId=${encodeURIComponent(id)}`)} onRetry={() => setRefreshKey((current) => current + 1)} onBack={() => navigate(-1)} onDashboard={() => navigate("/dashboard")} />;
+  return <FixedAssetRegisterReport data={report} filterBar={filterBar} loading={loading} error={error} currencySymbol={currency.currencySymbol} numberFormat={currency.numberFormat} showCurrencySymbol={regional.ledgerShowCurrencySymbol} formatDate={formatDate} DateInput={AssetDateInput} openScheduleOnLoad={new URLSearchParams(routeLocation.search).get("view") === "depreciation-schedule"} onRegisterAsset={(sourceLineId, details) => mutate(createFixedAsset({ ...details, sourceLineId }))} onUpdateAsset={(assetId, details) => mutate(updateFixedAsset(assetId, details))} onAssetActivity={(assetId, activity) => mutate(createFixedAssetActivity(assetId, activity))} onPrint={() => window.print()} onExport={exportRows} exportBusy={exportBusy} onVoucherClick={(id) => navigate(`/vouchers/${encodeURIComponent(id)}`)} onLedgerClick={(id) => navigate(`/reports/ledger?accountId=${encodeURIComponent(id)}`)} onRetry={() => setRefreshKey((current) => current + 1)} onBack={() => navigate(-1)} onDashboard={() => navigate("/dashboard")} onOpenDepreciationSchedule={() => navigate(`${routeLocation.pathname}?view=depreciation-schedule&asOf=${encodeURIComponent(asOf)}`)} />;
 }
