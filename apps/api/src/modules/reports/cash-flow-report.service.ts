@@ -178,6 +178,7 @@ export class CashFlowReportService {
       }
 
       const current = await this.calculate(db, period, query, accountMapping, exportAll);
+      const indirect = await this.calculateIndirect(db, period, current, exportAll);
       const hasComparison = query.compareFrom || query.compareTo || query.compareFromBs || query.compareToBs;
       const comparison = hasComparison
         ? await this.calculate(db, await resolveReportingPeriod(db, companyId, {
@@ -187,7 +188,7 @@ export class CashFlowReportService {
             toBs: query.compareToBs
           }), query, accountMapping, exportAll)
         : null;
-      return { method: "direct", ...current, comparison };
+      return { method: "both", ...current, indirect, comparison };
     }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead, timeout: 20_000 });
   }
 
@@ -200,6 +201,7 @@ export class CashFlowReportService {
       ["Period", periodName, "Company", report.metadata.companyName, "Currency", report.metadata.currency],
       ["Opening cash", report.openingCash],
       ...Object.entries(report.totals).map(([category, amount]) => [category, amount]),
+      ...( "indirect" in report ? [["Indirect method", "Particulars", "Amount"], ...report.indirect.lines.map((line) => ["Indirect method", line.label, line.amount])] : []),
       ["Net movement", report.netMovement],
       ["Closing cash", report.closingCash],
       ["Reconciliation difference", report.reconciliationDifference],
@@ -237,6 +239,61 @@ export class CashFlowReportService {
       metadata: result.metadata,
       ...encodeReportTable(format, table, "Cash Flow")
     };
+  }
+
+  private async calculateIndirect(db: Prisma.TransactionClient, period: ReportingPeriod, direct: Awaited<ReturnType<CashFlowReportService["calculate"]>>, exportAll: boolean) {
+    const companyId = period.companyId;
+    const posted = postedVoucherWhere(companyId);
+    const dateWhere = accountingDateWhere(period);
+    const [profitLines, accounts, openingBalances, closingBalances] = await Promise.all([
+      db.voucherLine.findMany({
+        where: { companyId, account: { companyId, isGroup: false, isPostable: true, type: { in: ["income", "expense"] } }, voucher: { AND: [posted, dateWhere] } },
+        select: { debit: true, credit: true, account: { select: { type: true, name: true } } }
+      }),
+      db.chartOfAccount.findMany({ where: { companyId, isGroup: false, isPostable: true }, select: { id: true, name: true, type: true, controlPurpose: true, balanceSheetClass: true } }),
+      db.voucherLine.groupBy({ by: ["accountId"], where: { companyId, voucher: { AND: [posted, accountingDateWhere(period, true)] } }, _sum: { debit: true, credit: true } }),
+      db.voucherLine.groupBy({ by: ["accountId"], where: { companyId, voucher: { AND: [posted, dateWhere] } }, _sum: { debit: true, credit: true } })
+    ]);
+    const accountById = new Map(accounts.map((account) => [account.id, account]));
+    const balanceAt = (rows: typeof openingBalances, account: (typeof accounts)[number]) => {
+      const row = rows.find((entry) => entry.accountId === account.id);
+      const debit = row?._sum.debit ?? zero;
+      const credit = row?._sum.credit ?? zero;
+      return account.type === "asset" || account.type === "expense" ? debit.sub(credit) : credit.sub(debit);
+    };
+    const profitAfterTax = profitLines.reduce((sum, line) => sum.add(line.account.type === "income" ? line.credit.sub(line.debit) : line.credit.sub(line.debit)), zero);
+    const depreciation = profitLines.filter((line) => line.account.type === "expense" && /depreciation|amortization|amortisation/i.test(line.account.name))
+      .reduce((sum, line) => sum.add(line.debit.sub(line.credit)), zero);
+    const wc = { receivables: zero, inventory: zero, payables: zero, taxPayable: zero, otherCurrentLiabilities: zero };
+    for (const account of accounts) {
+      const opening = balanceAt(openingBalances, account);
+      const closing = opening.add(balanceAt(closingBalances, account));
+      const change = closing.sub(opening);
+      if (account.controlPurpose === "trade_receivable" || account.controlPurpose === "customer_advance") wc.receivables = wc.receivables.sub(change);
+      else if (account.controlPurpose === "inventory") wc.inventory = wc.inventory.sub(change);
+      else if (account.controlPurpose === "trade_payable" || account.controlPurpose === "supplier_advance") wc.payables = wc.payables.add(change);
+      else if (account.type === "liability" && /tax|vat|tds/i.test(account.name)) wc.taxPayable = wc.taxPayable.add(change);
+      else if (account.type === "liability" && account.balanceSheetClass === "current" && !/loan|borrow|lease/i.test(account.name)) wc.otherCurrentLiabilities = wc.otherCurrentLiabilities.add(change);
+    }
+    const operating = profitAfterTax.add(depreciation).add(wc.receivables).add(wc.inventory).add(wc.payables).add(wc.taxPayable).add(wc.otherCurrentLiabilities);
+    const totals = { ...direct.totals, operating };
+    const netMovement = operating.add(totals.investing).add(totals.financing).add(totals.unclassified).add(totals.openingAdjustment);
+    const lines = [
+      { label: "Profit after tax", amount: profitAfterTax },
+      { label: "Add: depreciation and amortisation", amount: depreciation },
+      { label: "Change in trade receivables and advances", amount: wc.receivables },
+      { label: "Change in inventory", amount: wc.inventory },
+      { label: "Change in trade payables and advances", amount: wc.payables },
+      { label: "Change in tax payable", amount: wc.taxPayable },
+      { label: "Change in other current liabilities", amount: wc.otherCurrentLiabilities },
+      { label: "Net cash from operating activities", amount: operating },
+      { label: "Net cash from investing activities", amount: totals.investing },
+      { label: "Net cash from financing activities", amount: totals.financing },
+      { label: "Net change in cash", amount: netMovement },
+      { label: "Cash at the beginning of the period", amount: direct.openingCash },
+      { label: "Cash at the end of the period", amount: direct.closingCash }
+    ];
+    return { totals, profitAfterTax, adjustments: wc, depreciation, netMovement, reconciliationDifference: direct.closingCash.sub(direct.openingCash).sub(netMovement), lines };
   }
 
   private async calculate(

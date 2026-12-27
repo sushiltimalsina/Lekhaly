@@ -39,7 +39,16 @@ export type CashFlowPeriodResult = {
 };
 
 export type CashFlowReportResult = CashFlowPeriodResult & {
-  method: "direct";
+  method: "both";
+  indirect: {
+    totals: CashFlowPeriodResult["totals"];
+    profitAfterTax: string;
+    depreciation: string;
+    adjustments: Record<string, string>;
+    netMovement: string;
+    reconciliationDifference: string;
+    lines: Array<{ label: string; amount: string }>;
+  };
   comparison: CashFlowPeriodResult | null;
 };
 
@@ -150,6 +159,7 @@ function SummaryCard({ label, value, currency, tone, formatter }: { label: strin
 
 export function CashFlowReport({ data, filters, loading, error, onFilterChange, onApply, onRetry, onPageChange, onPrint, onExport, exporting, filterBar, onBack, onDashboard, formatAmount: formatMoney, formatDate }: Props) {
   const currency = data?.metadata.currency ?? "";
+  const [methodView, setMethodView] = React.useState<"direct" | "indirect" | "both">("both");
   const reportTheme = getReportCategoryTheme("cash-flow");
   const updateFilter = (key: keyof CashFlowQuery, value: string) => {
     onFilterChange({ ...filters, [key]: value || undefined, page: 1 });
@@ -203,6 +213,12 @@ export function CashFlowReport({ data, filters, loading, error, onFilterChange, 
 
       {data ? (
         <>
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card p-3 print:hidden">
+            <div><div className="text-sm font-semibold">Operating cash flow presentation</div><div className="text-xs text-muted-foreground">Both views use the same selected period; indirect-to-cash differences are flagged for review.</div></div>
+            <div role="group" aria-label="Cash flow method" className="inline-flex rounded-lg border border-border p-1">
+              {(["direct", "indirect", "both"] as const).map((view) => <button key={view} type="button" aria-pressed={methodView === view} onClick={() => setMethodView(view)} className={`rounded-md px-3 py-1.5 text-sm capitalize ${methodView === view ? "bg-primary text-primary-foreground" : "text-muted-foreground"}`}>{view === "both" ? "Both methods" : `${view} method`}</button>)}
+            </div>
+          </div>
           <section aria-label="Cash flow totals" className="grid gap-3 rounded-xl border border-border bg-card p-4 sm:grid-cols-3">
             <div><div className="text-xs font-semibold text-muted-foreground">Cash at the beginning of the period</div><div className="mt-1 text-lg font-bold"><Amount value={data.openingCash} currency={currency} formatter={formatMoney} /></div></div>
             <div className="border-y border-border py-3 sm:border-x sm:border-y-0 sm:px-4 sm:py-0"><div className="text-xs font-semibold text-muted-foreground">Net change in cash</div><div className={`mt-1 text-lg font-bold ${data.netMovement.startsWith("-") ? "text-red-500" : "text-emerald-500"}`}><Amount value={data.netMovement} currency={currency} formatter={formatMoney} /></div></div>
@@ -215,9 +231,9 @@ export function CashFlowReport({ data, filters, loading, error, onFilterChange, 
             </div>
           ) : null}
 
-          <section className="overflow-hidden rounded-xl border border-border bg-card">
+          {(methodView === "direct" || methodView === "both") ? <section className="overflow-hidden rounded-xl border border-border bg-card">
             <div className="flex items-center justify-between gap-3 border-b border-border bg-muted/30 px-4 py-3 text-sm font-semibold">
-              <span>Particulars</span>
+              <span>Direct method — actual cash in and cash out</span>
               <span>{data.metadata.from && data.metadata.to ? `${formatDate ? formatDate(data.metadata.from) : data.metadata.from} – ${formatDate ? formatDate(data.metadata.to) : data.metadata.to}` : "Selected period"} ({currency})</span>
             </div>
             <div className="divide-y divide-border text-sm">
@@ -240,7 +256,22 @@ export function CashFlowReport({ data, filters, loading, error, onFilterChange, 
                 </div>
               ))}
             </div>
-          </section>
+          </section> : null}
+
+          {(methodView === "indirect" || methodView === "both") ? <section className="overflow-hidden rounded-xl border border-border bg-card">
+            <div className="flex items-center justify-between gap-3 border-b border-border bg-muted/30 px-4 py-3 text-sm font-semibold"><span>Indirect method — start with profit and adjust it</span><span>{data.metadata.from && data.metadata.to ? `${formatDate ? formatDate(data.metadata.from) : data.metadata.from} – ${formatDate ? formatDate(data.metadata.to) : data.metadata.to}` : "Selected period"} ({currency})</span></div>
+            <div className="divide-y divide-border text-sm">
+              <div className="bg-muted/30 px-4 py-2.5 font-semibold">Operating activities</div>
+              {data.indirect.lines.slice(0, 7).map((line) => <div key={line.label} className="flex items-center justify-between gap-4 px-4 py-2.5 pl-9"><span>{line.label}</span><Amount value={line.amount} currency={currency} formatter={formatMoney} /></div>)}
+              <div className="flex items-center justify-between bg-muted/50 px-4 py-2.5 pl-9 font-semibold"><span>Net cash from operating activities</span><Amount value={data.indirect.totals.operating} currency={currency} formatter={formatMoney} /></div>
+              <div className="bg-muted/30 px-4 py-2.5 font-semibold">Investing activities</div><div className="flex items-center justify-between px-4 py-2.5 pl-9"><span>Net cash from investing activities</span><Amount value={data.indirect.totals.investing} currency={currency} formatter={formatMoney} /></div>
+              <div className="bg-muted/30 px-4 py-2.5 font-semibold">Financing activities</div><div className="flex items-center justify-between px-4 py-2.5 pl-9"><span>Net cash from financing activities</span><Amount value={data.indirect.totals.financing} currency={currency} formatter={formatMoney} /></div>
+              <div className="flex items-center justify-between bg-muted/50 px-4 py-2.5 font-semibold"><span>Net change in cash</span><Amount value={data.indirect.netMovement} currency={currency} formatter={formatMoney} /></div>
+              <div className="flex items-center justify-between px-4 py-2.5"><span>Cash at the beginning of the period</span><Amount value={data.openingCash} currency={currency} formatter={formatMoney} /></div>
+              <div className="flex items-center justify-between bg-primary/10 px-4 py-2.5 font-bold"><span>Cash at the end of the period</span><Amount value={data.closingCash} currency={currency} formatter={formatMoney} /></div>
+            </div>
+            {Number(data.indirect.reconciliationDifference) !== 0 ? <p role="alert" className="border-t border-amber-500/30 bg-amber-500/10 p-3 text-sm text-amber-900 dark:text-amber-100">Indirect operating adjustments differ from the direct cash movement by <Amount value={data.indirect.reconciliationDifference} currency={currency} formatter={formatMoney} />. Review unmapped noncash and working-capital accounts.</p> : null}
+          </section> : null}
 
           <section className="overflow-hidden rounded-xl border border-border bg-card">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border p-4 text-sm">
