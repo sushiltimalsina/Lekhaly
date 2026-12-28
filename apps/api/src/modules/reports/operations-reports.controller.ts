@@ -73,6 +73,14 @@ function encodeOperationExport(title: string, report: string, rows: unknown[], f
   return encodeReportTable(format, tableRows as (string | number | Prisma.Decimal | null)[][], "Report");
 }
 
+function encodeVisibleColumns(title: string, columns: string[], rows: Array<Array<string | number | Prisma.Decimal | null>>, format: "csv" | "xlsx" | "pdf", details: Array<[string, string]> = []) {
+  const table: Array<Array<string | number | Prisma.Decimal | null>> = [["Report", title], ...details, columns, ...rows];
+  if (format === "pdf") {
+    return encodeReportPdf(title, table.map((row) => row.map((value) => value instanceof Prisma.Decimal ? value.toFixed(2) : String(value ?? "")).join(" | ")), "landscape");
+  }
+  return encodeReportTable(format, table, "Report");
+}
+
 @Controller("reports")
 @RequirePerm("reports.view")
 export class OperationsReportsController {
@@ -300,6 +308,17 @@ export class OperationsReportsController {
       if (rows.length >= data.pagination.total || data.rows.length === 0) break;
       page++;
       if (page > 1000) throw new Error("Sales report export exceeds pagination limit");
+    }
+    if (report === "profitability") {
+      const tableRows = rows.map((value) => {
+        const row = value as { accountingDate: string; voucherNumber: string; party?: { name?: string | null } | null; currency: string; postedRevenue: Prisma.Decimal; postedCostOfSales: Prisma.Decimal; grossProfit: Prisma.Decimal | null };
+        return [row.accountingDate, row.voucherNumber, row.party?.name ?? "", row.currency, row.postedRevenue, row.postedCostOfSales, row.grossProfit ?? "Incomplete COGS"];
+      });
+      return {
+        report: "sales-profitability", format, fileName: `sales-profitability.${format}`,
+        ...await encodeVisibleColumns("Sales Profitability", ["Date", "Voucher", "Party", "Currency", "Posted revenue", "Cost of sales", "Gross profit"], tableRows, format,
+          [["From", filters.from ?? filters.fromBs ?? "Open"], ["To", filters.to ?? filters.toBs ?? "Current"], ...(filters.q ? [["Search", filters.q] as [string, string]] : [])])
+      };
     }
     return {
       report: `sales-${report}`,

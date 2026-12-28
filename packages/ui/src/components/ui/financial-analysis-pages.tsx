@@ -1,8 +1,8 @@
 import * as React from "react";
 import { Activity, ChartNoAxesCombined, ChartPie, Coins } from "lucide-react";
-import { AnalysisReportFrame, ReportMetric, ReportTable, type ReportFormat } from "./financial-analysis-report";
+import { AnalysisReportFrame, ReportMetric, ReportTable, type ReportFormat, type ReportPagination } from "./financial-analysis-report";
 
-type FrameProps = { onBack: () => void; onDashboard: () => void; onExport: (format: ReportFormat) => void; filterBar?: React.ReactNode; exportBusy?: boolean };
+type FrameProps = { onBack: () => void; onDashboard: () => void; onExport: (format: ReportFormat) => void; onVoucherClick?: (id: string) => void; filterBar?: React.ReactNode; exportBusy?: boolean; pagination?: ReportPagination };
 const money = (value: unknown, currency: string) => `${currency} ${Number(value ?? 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const amountCell = (value: unknown, currency: string) => <span className="whitespace-nowrap font-mono tabular-nums">{money(value, currency)}</span>;
 type DisplayProps = { formatAmount?: (value: unknown, currency: string) => React.ReactNode; formatDate?: (value: string) => string };
@@ -21,7 +21,7 @@ export function PerformanceRatiosReport({ data, loading, error, formatAmount, fo
 }
 
 export function SalesProfitabilityReport({ data, loading, error, formatAmount, formatDate, ...frame }: FrameProps & DisplayProps & { data: any; loading: boolean; error?: string | null }) {
-  const rows = (data?.rows ?? []).map((row: any) => [displayedDate(formatDate,row.accountingDate), row.voucherNumber, row.party?.name ?? "—", row.currency, displayedAmount(formatAmount,row.postedRevenue,row.currency), displayedAmount(formatAmount,row.postedCostOfSales,row.currency), row.grossProfit == null ? "Incomplete COGS" : displayedAmount(formatAmount,row.grossProfit,row.currency)]);
+  const rows = (data?.rows ?? []).map((row: any) => [displayedDate(formatDate,row.accountingDate), row.voucherId && frame.onVoucherClick ? <button type="button" className="font-medium text-primary underline-offset-4 hover:underline" onClick={() => frame.onVoucherClick?.(row.voucherId)}>{row.voucherNumber}</button> : row.voucherNumber, row.party?.name ?? "—", row.currency, displayedAmount(formatAmount,row.postedRevenue,row.currency), displayedAmount(formatAmount,row.postedCostOfSales,row.currency), row.grossProfit == null ? "Incomplete COGS" : displayedAmount(formatAmount,row.grossProfit,row.currency)]);
   return <AnalysisReportFrame {...frame} title="Sales Profitability" description="Posted invoice and sales-return revenue, mapped cost of sales, and gross profit. Totals remain separated by document currency." icon={Coins} category="Business Analytics" reportId="sales-profitability">
     {error ? <p role="alert" className="rounded-xl border border-destructive/30 p-4 text-sm text-destructive">{error}</p> : null}
     <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">{(data?.totalsByCurrency ?? []).map((total: any) => <ReportMetric key={total.currency} label={`${total.currency} gross profit`} value={total.grossProfit == null ? "Incomplete" : displayedAmount(formatAmount,total.grossProfit,total.currency)} detail={`${total.missingCostDocuments ?? 0} document(s) missing cost of sales`} />)}</section>
@@ -32,7 +32,7 @@ export function SalesProfitabilityReport({ data, loading, error, formatAmount, f
 }
 
 export function ForeignCurrencyReport({ data, loading, error, formatAmount, formatDate, ...frame }: FrameProps & DisplayProps & { data: any; loading: boolean; error?: string | null }) {
-  const rows = (data?.rows ?? []).map((row: any) => [displayedDate(formatDate,row.accountingDate), row.voucherNumber ?? "—", row.partyName ?? "—", row.documentCurrency ?? "—", row.documentExchangeRate ?? "—", displayedAmount(formatAmount,row.debit,data?.metadata?.currency ?? ""), displayedAmount(formatAmount,row.credit,data?.metadata?.currency ?? ""), row.memo ?? "—"]);
+  const rows = (data?.rows ?? []).map((row: any) => [displayedDate(formatDate,row.accountingDate), row.id && frame.onVoucherClick ? <button type="button" className="font-medium text-primary underline-offset-4 hover:underline" onClick={() => frame.onVoucherClick?.(row.id)}>{row.voucherNumber ?? "—"}</button> : row.voucherNumber ?? "—", row.partyName ?? "—", row.documentCurrency ?? "—", row.documentExchangeRate ?? "—", displayedAmount(formatAmount,row.debit,data?.metadata?.currency ?? ""), displayedAmount(formatAmount,row.credit,data?.metadata?.currency ?? ""), row.memo ?? "—"]);
   return <AnalysisReportFrame {...frame} title="Foreign Currency Reports" description="Posted vouchers recorded in a foreign document currency, with the stored transaction rate and base-currency ledger movement." icon={Activity} category="Foreign Currency" reportId="foreign-currency-ledger">
     {error ? <p role="alert" className="rounded-xl border border-destructive/30 p-4 text-sm text-destructive">{error}</p> : null}
     <div className="rounded-xl border border-blue-500/30 bg-blue-500/5 p-4 text-sm text-muted-foreground">Transaction register at the recorded rate. This view does not calculate period-end IAS 21 remeasurement or unrealized exchange gains/losses because closing rates and revaluation postings are not part of this report source.</div>

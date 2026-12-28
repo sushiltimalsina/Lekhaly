@@ -997,6 +997,18 @@ export class OperationsReportsService {
     format: ReportExportFormat
   ) {
     const report = await this.voucherRegister(companyId, register, { ...query, page: 1, pageSize: 50 }, true);
+    if (register === "foreign-currency") {
+      const title = "Foreign Currency Reports";
+      const table = [
+        ["Report", title], ["Company", report.metadata.companyName], ["Currency", report.metadata.currency],
+        ["From", report.metadata.from ?? "Open"], ["To", report.metadata.to ?? "Current"],
+        ...(query.q ? [["Search", query.q]] : []),
+        ["Accounting date", "Voucher", "Party", "Document currency", "Recorded rate", `Base debit (${report.metadata.currency})`, `Base credit (${report.metadata.currency})`, "Memo"],
+        ...report.rows.map((row) => [row.accountingDate, row.voucherNumber ?? "", row.partyName ?? "", row.documentCurrency ?? "", row.documentExchangeRate ?? "", row.debit, row.credit, row.memo ?? ""])
+      ];
+      return { report: "voucher-register-foreign-currency", format, fileName: `foreign-currency-report.${format}`,
+        metadata: report.metadata, ...(await encodeLargeReport(format, title, table)) };
+    }
     const title = register === "voided" ? "Voided Vouchers" : register === "unposted" ? "Unposted Vouchers"
       : `${register[0].toUpperCase()}${register.slice(1)} Register`;
     const table = [

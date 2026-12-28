@@ -8,9 +8,10 @@ import { Button } from "./button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "./dropdown-menu";
 
 export type ReportFormat = "pdf" | "xlsx" | "csv";
-export function AnalysisReportFrame({ title, description, icon, category, reportId, filterBar, onBack, onDashboard, onExport, children, exportBusy = false }: {
+export type ReportPagination = { page: number; pageSize: number; total: number; onPageChange: (page: number) => void; disabled?: boolean };
+export function AnalysisReportFrame({ title, description, icon, category, reportId, filterBar, onBack, onDashboard, onExport, children, exportBusy = false, pagination }: {
   title: string; description: string; icon: LucideIcon; category: ReportCategory; reportId: string; filterBar?: React.ReactNode;
-  onBack: () => void; onDashboard: () => void; onExport: (format: ReportFormat) => void; exportBusy?: boolean; children: React.ReactNode;
+  onBack: () => void; onDashboard: () => void; onExport: (format: ReportFormat) => void; exportBusy?: boolean; children: React.ReactNode; pagination?: ReportPagination;
 }) {
   return <main className="space-y-5 pb-10 text-foreground">
     <div className="print:hidden"><ReportsBackButton onBack={onBack} onDestination={onDashboard} reportCategory={category} /></div>
@@ -20,6 +21,10 @@ export function AnalysisReportFrame({ title, description, icon, category, report
     </header>
     {filterBar}
     {children}
+    {pagination ? <nav aria-label="Report pagination" className="print:hidden flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card px-4 py-3 text-sm">
+      <p className="text-muted-foreground">{pagination.total === 0 ? "No rows" : `Rows ${(pagination.page - 1) * pagination.pageSize + 1}–${Math.min(pagination.page * pagination.pageSize, pagination.total)} of ${pagination.total}`} · Page {pagination.page} of {Math.max(1, Math.ceil(pagination.total / pagination.pageSize))}</p>
+      <div className="flex gap-2"><Button type="button" variant="outline" disabled={pagination.disabled || pagination.page <= 1} onClick={() => pagination.onPageChange(pagination.page - 1)}>Previous</Button><Button type="button" variant="outline" disabled={pagination.disabled || pagination.page >= Math.ceil(pagination.total / pagination.pageSize)} onClick={() => pagination.onPageChange(pagination.page + 1)}>Next</Button></div>
+    </nav> : null}
   </main>;
 }
 

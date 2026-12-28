@@ -2,7 +2,7 @@
 
 Audit date: 2026-12-28
 Branch at start: `main`
-Starting HEAD: `046f67fe6b1bf23831890149e9403ce459f18399`
+Starting HEAD: `0c7c13c935401e280302d1d99be2c7c8ebb0af41`
 
 This is a static source-contract audit plus focused Mobile contract verification. It is not live tenant, database, or browser acceptance. `packages/ui/src/lib/report-registry.ts` is the Web/Desktop listing (45 entries, each currently labeled `available`). Web App Router and Desktop React Router contain the corresponding destination for every registry path, including the depreciation view query on the fixed asset register. Mobile has a separate, smaller 33-entry `apps/mobile/src/reporting.ts` catalogue and does not expose all 45 Web/Desktop reports.
 
@@ -12,55 +12,55 @@ The table records actual report destinations and API families. Web and Desktop u
 
 | Report Centre entry | Web/Desktop route | API endpoint / service family | Mobile |
 |---|---|---|---|
-| Trading Account | `/reports/trading-account` | `GET/POST /reports/trading-account[/export]` Â· `TradingAccountService` | Yes |
-| Trial Balance | `/reports/trial-balance` | `GET /reports/trial-balance`; `POST /reports/export` Â· `ReportsService` | Yes |
-| Profit & Loss | `/reports/pl` | `GET /reports/profit-loss`; `POST /reports/export` Â· `ReportsService` | Yes |
-| Balance Sheet | `/reports/balance-sheet` | `GET /reports/balance-sheet`; `POST /reports/export` Â· `ReportsService` | Yes |
-| Changes in Equity | `/reports/changes-in-equity` | `GET/POST /reports/changes-in-equity[/export]` Â· `ReportsService` | No |
-| General Ledger | `/reports/general-ledger` | `GET/POST /reports/ledger-books/general[/export]` Â· `OperationsReportsService` | Yes |
-| Account & Party Ledgers | `/reports/ledger` | `GET /reports/ledger`; `POST /reports/export` Â· `ReportsService` | Yes (same endpoint) |
-| Day Book | `/reports/day-book` | `GET/POST /reports/voucher-registers/day-book[/export]` Â· `OperationsReportsService` | Yes |
-| Cash Book | `/reports/cash-book` | `GET/POST /reports/ledger-books/cash[/export]` Â· `OperationsReportsService` | Yes |
-| Bank Book | `/reports/bank-book` | `GET/POST /reports/ledger-books/bank[/export]` Â· `OperationsReportsService` | Yes |
-| Cash and Bank Movement Summary | `/reports/cash-bank-movements` | `GET/POST /reports/cash-bank-movements[/export]` Â· `OperationsReportsService.accountSummary` | No |
-| Opening & Closing Balance Report | `/reports/opening-balances` | `GET/POST /reports/opening-balances[/export]` Â· `OperationsReportsService.accountSummary` | No |
-| Income & Expense Details | `/reports/expenses-details` | `GET /reports/profit-loss`; `POST /reports/expenses-details/export` Â· `ReportsService` | No |
-| Sales Register | `/reports/sales-register` | `GET/POST /reports/sales/register[/export]` Â· `SalesReportsService` | Yes |
-| Sales Return Register | `/reports/sales-return-register` | `GET/POST /reports/sales/returns[/export]` Â· `SalesReportsService` | Yes |
-| Sales Order Register | `/reports/sales-orders` | `GET/POST /reports/orders/sales[/export]` Â· operations order-register service | Yes |
-| Purchase Register | `/reports/purchase-register` | `GET/POST /reports/purchases/register[/export]` Â· `PurchaseReportsService` | Yes |
-| Purchase Return Register | `/reports/purchase-return-register` | `GET/POST /reports/purchases/returns[/export]` Â· `PurchaseReportsService` | Yes |
-| Purchase Order Register | `/reports/purchase-orders` | `GET/POST /reports/orders/purchase[/export]` Â· operations order-register service | Yes |
-| Receipt Register | `/reports/voucher-registers/receipt` | `GET/POST /reports/voucher-registers/receipt[/export]` Â· `OperationsReportsService` | Yes |
-| Payment Register | `/reports/voucher-registers/payment` | `GET/POST /reports/voucher-registers/payment[/export]` Â· `OperationsReportsService` | Yes |
-| Contra Register | `/reports/voucher-registers/contra` | `GET/POST /reports/voucher-registers/contra[/export]` Â· `OperationsReportsService` | Yes |
-| Journal Register | `/reports/voucher-registers/journal` | `GET/POST /reports/voucher-registers/journal[/export]` Â· `OperationsReportsService` | Yes |
-| Reversal Register | `/reports/voucher-registers/reversal` | `GET/POST /reports/voucher-registers/reversal[/export]` Â· `OperationsReportsService` | Yes |
-| Voided Vouchers | `/reports/voucher-registers/voided` | `GET/POST /reports/voucher-registers/voided[/export]` Â· `OperationsReportsService` | Yes |
-| Unposted Vouchers | `/reports/voucher-registers/unposted` | `GET/POST /reports/voucher-registers/unposted[/export]` Â· `OperationsReportsService` | Yes |
-| Party Aging | `/reports/party-aging` | `GET /reports/party-aging`; `POST /reports/export` Â· `ReportsService` | Yes |
-| Receivable Summary | `/reports/receivable-summary` | `GET /reports/party-aging` Â· `ReportsService` | No |
-| Payable Summary | `/reports/payable-summary` | `GET /reports/party-aging` Â· `ReportsService` | No |
-| Stock Ledger | `/reports/stock-ledger` | `GET/POST /reports/stock/ledger[/export]` Â· `StockReportsService` | Yes |
-| Stock Aging | `/reports/stock-aging` | inventory stock-aging API Â· inventory service | No |
-| Stock Valuation | `/reports/stock-valuation` | `GET/POST /inventory/valuation[/export]` Â· inventory service | Yes |
-| Stock Summary | `/reports/stock-summary` | `GET/POST /reports/stock/summary[/export]` Â· `StockReportsService` | Yes |
-| VAT Report | `/reports/vat` | `GET /taxes/reports/vat` Â· `TaxesService` | Yes |
-| VAT Reconciliation | `/reports/vat-reconciliation` | `GET/POST /reports/vat-reconciliation[/export]` Â· `VatReconciliationReportService` | No |
+| Trading Account | `/reports/trading-account` | `GET/POST /reports/trading-account[/export]`  -  `TradingAccountService` | Yes |
+| Trial Balance | `/reports/trial-balance` | `GET /reports/trial-balance`; `POST /reports/export`  -  `ReportsService` | Yes |
+| Profit & Loss | `/reports/pl` | `GET /reports/profit-loss`; `POST /reports/export`  -  `ReportsService` | Yes |
+| Balance Sheet | `/reports/balance-sheet` | `GET /reports/balance-sheet`; `POST /reports/export`  -  `ReportsService` | Yes |
+| Changes in Equity | `/reports/changes-in-equity` | `GET/POST /reports/changes-in-equity[/export]`  -  `ReportsService` | No |
+| General Ledger | `/reports/general-ledger` | `GET/POST /reports/ledger-books/general[/export]`  -  `OperationsReportsService` | Yes |
+| Account & Party Ledgers | `/reports/ledger` | `GET /reports/ledger`; `POST /reports/export`  -  `ReportsService` | Yes (same endpoint) |
+| Day Book | `/reports/day-book` | `GET/POST /reports/voucher-registers/day-book[/export]`  -  `OperationsReportsService` | Yes |
+| Cash Book | `/reports/cash-book` | `GET/POST /reports/ledger-books/cash[/export]`  -  `OperationsReportsService` | Yes |
+| Bank Book | `/reports/bank-book` | `GET/POST /reports/ledger-books/bank[/export]`  -  `OperationsReportsService` | Yes |
+| Cash and Bank Movement Summary | `/reports/cash-bank-movements` | `GET/POST /reports/cash-bank-movements[/export]`  -  `OperationsReportsService.accountSummary` | No |
+| Opening & Closing Balance Report | `/reports/opening-balances` | `GET/POST /reports/opening-balances[/export]`  -  `OperationsReportsService.accountSummary` | No |
+| Income & Expense Details | `/reports/expenses-details` | `GET /reports/profit-loss`; `POST /reports/expenses-details/export`  -  `ReportsService` | No |
+| Sales Register | `/reports/sales-register` | `GET/POST /reports/sales/register[/export]`  -  `SalesReportsService` | Yes |
+| Sales Return Register | `/reports/sales-return-register` | `GET/POST /reports/sales/returns[/export]`  -  `SalesReportsService` | Yes |
+| Sales Order Register | `/reports/sales-orders` | `GET/POST /reports/orders/sales[/export]`  -  operations order-register service | Yes |
+| Purchase Register | `/reports/purchase-register` | `GET/POST /reports/purchases/register[/export]`  -  `PurchaseReportsService` | Yes |
+| Purchase Return Register | `/reports/purchase-return-register` | `GET/POST /reports/purchases/returns[/export]`  -  `PurchaseReportsService` | Yes |
+| Purchase Order Register | `/reports/purchase-orders` | `GET/POST /reports/orders/purchase[/export]`  -  operations order-register service | Yes |
+| Receipt Register | `/reports/voucher-registers/receipt` | `GET/POST /reports/voucher-registers/receipt[/export]`  -  `OperationsReportsService` | Yes |
+| Payment Register | `/reports/voucher-registers/payment` | `GET/POST /reports/voucher-registers/payment[/export]`  -  `OperationsReportsService` | Yes |
+| Contra Register | `/reports/voucher-registers/contra` | `GET/POST /reports/voucher-registers/contra[/export]`  -  `OperationsReportsService` | Yes |
+| Journal Register | `/reports/voucher-registers/journal` | `GET/POST /reports/voucher-registers/journal[/export]`  -  `OperationsReportsService` | Yes |
+| Reversal Register | `/reports/voucher-registers/reversal` | `GET/POST /reports/voucher-registers/reversal[/export]`  -  `OperationsReportsService` | Yes |
+| Voided Vouchers | `/reports/voucher-registers/voided` | `GET/POST /reports/voucher-registers/voided[/export]`  -  `OperationsReportsService` | Yes |
+| Unposted Vouchers | `/reports/voucher-registers/unposted` | `GET/POST /reports/voucher-registers/unposted[/export]`  -  `OperationsReportsService` | Yes |
+| Party Aging | `/reports/party-aging` | `GET /reports/party-aging`; `POST /reports/export`  -  `ReportsService` | Yes |
+| Receivable Summary | `/reports/receivable-summary` | `GET /reports/party-aging`  -  `ReportsService` | No |
+| Payable Summary | `/reports/payable-summary` | `GET /reports/party-aging`  -  `ReportsService` | No |
+| Stock Ledger | `/reports/stock-ledger` | `GET/POST /reports/stock/ledger[/export]`  -  `StockReportsService` | Yes |
+| Stock Aging | `/reports/stock-aging` | inventory stock-aging API  -  inventory service | No |
+| Stock Valuation | `/reports/stock-valuation` | `GET/POST /inventory/valuation[/export]`  -  inventory service | Yes |
+| Stock Summary | `/reports/stock-summary` | `GET/POST /reports/stock/summary[/export]`  -  `StockReportsService` | Yes |
+| VAT Report | `/reports/vat` | `GET /taxes/reports/vat`  -  `TaxesService` | Yes |
+| VAT Reconciliation | `/reports/vat-reconciliation` | `GET/POST /reports/vat-reconciliation[/export]`  -  `VatReconciliationReportService` | No |
 | Tax Summary | `/reports/tax-summary` | VAT summary, withholding summary, P&L, and company tax profile APIs | No |
-| TDS Register | `/reports/tds-register` | `GET /taxes/reports/withholding/register` Â· `TaxesService` | Yes |
-| Fixed Asset Register | `/reports/fixed-asset-register` | `GET/POST /reports/fixed-asset-register/...` Â· `OperationsReportsService` | No |
-| Depreciation Schedule | `/reports/fixed-asset-register?view=depreciation-schedule` | same fixed-asset response, book and IRD schedule calculation Â· `OperationsReportsService` | No |
-| Integrity Vault | `/integrity` | Integrity module report endpoints Â· integrity services | No |
-| Anomaly Review | `/anomalies` | Anomaly module endpoints Â· anomaly services | No |
-| Cash Flow Statement | `/reports/cash-flow` | `GET/POST /reports/cash-flow[/export]` Â· `CashFlowReportService` | Yes |
+| TDS Register | `/reports/tds-register` | `GET /taxes/reports/withholding/register`  -  `TaxesService` | Yes |
+| Fixed Asset Register | `/reports/fixed-asset-register` | `GET/POST /reports/fixed-asset-register/...`  -  `OperationsReportsService` | No |
+| Depreciation Schedule | `/reports/fixed-asset-register?view=depreciation-schedule` | same fixed-asset response, book and IRD schedule calculation  -  `OperationsReportsService` | No |
+| Integrity Vault | `/integrity` | Integrity module report endpoints  -  integrity services | No |
+| Anomaly Review | `/anomalies` | Anomaly module endpoints  -  anomaly services | No |
+| Cash Flow Statement | `/reports/cash-flow` | `GET/POST /reports/cash-flow[/export]`  -  `CashFlowReportService` | Yes |
 | Performance Ratios | `/reports/ratios` | composed `GET /reports/profit-loss` + `GET /reports/balance-sheet` | No |
-| Sales Profitability | `/reports/sales-profitability` | `GET/POST /reports/sales/profitability[/export]` Â· `SalesReportsService` | No |
-| Foreign Currency Reports | `/reports/foreign-currency` | `GET/POST /reports/voucher-registers/foreign-currency[/export]` Â· `OperationsReportsService` | No |
+| Sales Profitability | `/reports/sales-profitability` | `GET/POST /reports/sales/profitability[/export]`  -  `SalesReportsService` | No |
+| Foreign Currency Reports | `/reports/foreign-currency` | `GET/POST /reports/voucher-registers/foreign-currency[/export]`  -  `OperationsReportsService` | No |
 
 ## Filters, dates, paging, and export behavior by report family
 
-These rows enumerate the UI/API contract shared by the report entries in each family above. â€œVisibleâ€ means the current Web/Desktop page exposes the filter; it does not mean it was browser-tested.
+These rows enumerate the UI/API contract shared by the report entries in each family above. "Visible" means the current Web/Desktop page exposes the filter; it does not mean it was browser-tested.
 
 | Entries | Visible and API filters | Date basis and status behavior | Paging, totals, export, drilldown |
 |---|---|---|---|
@@ -84,8 +84,8 @@ These rows enumerate the UI/API contract shared by the report entries in each fa
 | Integrity Vault; Anomaly Review | Product-specific integrity checks / anomaly filters; exact route-level controls are outside the report controllers | Source-specific checks; not financial statement totals | Separate modules and permissions; not counted as the `/reports/*` family. Detail links and role matrix remain unverified |
 | Cash Flow Statement | Period and compare range; direct/indirect/both presentation; account classification overrides where allowed | Selected accounting period; direct cash movement is from posted cash/bank counterpart lines; indirect reconciliation uses posted profit, non-cash and working-capital data; unresolved classification is surfaced | Service emits reconciliation and classified/unclassified activity; CSV/XLSX/PDF server export; source transaction/account links where identifiers exist |
 | Performance Ratios | Period | P&L uses period; liquidity/leverage uses period-end Balance Sheet | Derived from P&L/BS responses. Local export covers displayed ratios and formulas; no separate API. Maturity incompleteness or zero denominator yields unavailable ratio, not a guessed value |
-| Sales Profitability | Period and text; API supports page/pageSize, UI currently requests first 100 | Accounting date; posted invoices, returns, and reversals; cost of sales comes from posted ledger lines; missing COGS stays incomplete | API paginates (max 200) and dedicated export loads pages; current preview has no visible pager and can omit rows after 100. Voucher/customer links exist only where rendered IDs permit |
-| Foreign Currency Reports | Period and text; API supports page/pageSize, UI currently requests first 100 | Posted voucher/accounting date and stored document exchange rate; no period-end remeasurement | Voucher-register export is server-side; preview has no visible pager and can omit rows after 100. Voucher and party links; FX remeasurement is a recorded policy/data blocker |
+| Sales Profitability | Period and text; API supports page/pageSize; Web/Desktop now request 100 rows per page with visible Previous/Next controls | Accounting date; posted invoices, returns, and reversals; cost of sales comes from posted ledger lines; missing COGS stays incomplete | API paginates (max 200) and dedicated export loads pages; current preview has no visible pager and can omit rows after 100. Voucher/customer links exist only where rendered IDs permit |
+| Foreign Currency Reports | Period and text; API supports page/pageSize; Web/Desktop now request 100 rows per page with visible Previous/Next controls | Posted voucher/accounting date and stored document exchange rate; no period-end remeasurement | Voucher-register export is server-side; preview has no visible pager and can omit rows after 100. Voucher and party links; FX remeasurement is a recorded policy/data blocker |
 
 ## Shared backend and behavior
 
@@ -102,29 +102,85 @@ These rows enumerate the UI/API contract shared by the report entries in each fa
 2. Mobile VAT Summary advertised CSV/XLSX/PDF but sent its export request to VAT Reconciliation, which compares a different report source and response. The export formats are now correctly unavailable for that summary until a matching export endpoint exists. The report preview remains available.
 3. Mobile Stock Valuation omitted selected as-of date, item, and search filters in its preview request. It now maps the selected date to `asOf`/`asOfBs` and carries item, warehouse, and query filters into preview and export.
 
-## Completion and verification status
+## Follow-up status from commit `0c7c13c935401e280302d1d99be2c7c8ebb0af41`
 
-| Status | Count | Meaning |
-|---|---:|---|
-| Source-wired | 45 Web/Desktop registry entries | Registry destinations have client pages and source API/service contracts in source. This does not mean end-to-end acceptance passed. |
-| Partially verified | 3 Mobile integration corrections | Mobile contract unit script covers route/filter/export construction; device, authenticated endpoint, and file-opening flows are not verified. |
-| Blocked by policy/data | 1 known FX measurement scope | Foreign Currency Reports show recorded transaction-rate activity; period-end remeasurement/unrealized FX remains explicitly out of scope until rate and accounting policy are supplied. |
-| End-to-end verified | 0 in this audit | No browser session or live tenant database was used in this pass. |
+Audit date: 2026-12-28. The changes in this follow-up are source-level implementation and focused checks. No browser, authenticated tenant, native device, or database flow was exercised. “Partially verified” means the listed source contract/tests passed; it does not mean the full report user flow passed.
 
-Outstanding acceptance includes all report calculation reconciliations against a disposable PostgreSQL scenario, permission/tenant tests for every export, date boundaries and AD/BS conversions, reversal/void/opening cases, very large result previews, all row drilldowns, print/PDF/XLSX/CSV content parity, tax and fixed-asset statutory boundaries, mobile native file sharing, and Web/Desktop browser flows. The registry currently labels all 45 Web/Desktop entries `available`; the source label is not evidence those acceptance gates passed. No report is described here as fully production-accepted.
+### Per-report acceptance status
 
-### Mobile catalogue differences
+| Report | Web/Desktop | Mobile | Remaining acceptance gap |
+|---|---|---|---|
+| Trading Account | Not tested | Partially verified: static contract only | Browser route, filter/date behavior, data reconciliation, export permissions/content, and row drill-through. |
+| Trial Balance | Not tested | Partially verified: static contract only | Same full-flow, permission, and export parity checks; balance reconciliation. |
+| Profit & Loss | Not tested | Partially verified: static contract only | Same full-flow, permission, and export parity checks; statement reconciliation. |
+| Balance Sheet | Not tested | Partially verified: static contract only | Same full-flow, permission, and export parity checks; asset/liability/equity reconciliation. |
+| Changes in Equity | Not tested | Not in Mobile catalogue | Browser flow and opening/movement/closing reconciliation. |
+| General Ledger | Not tested | Partially verified: static contract only | Browser flow, account/page filter behavior, running balances, export parity, and source links. |
+| Account & Party Ledgers | Not tested | Partially verified: static contract only | Browser flow and selected-account/party ledger, opening, and running-balance parity. |
+| Day Book | Not tested | Partially verified: static contract only | Browser flow, status/date boundaries, source links, and export parity. |
+| Cash Book | Not tested | Partially verified: static contract only | Browser flow, account eligibility, running balance, and export parity. |
+| Bank Book | Not tested | Partially verified: static contract only | Browser flow, account eligibility, running balance, and export parity. |
+| Cash and Bank Movement Summary | Not tested | Not in Mobile catalogue | Browser flow and totals against cash/bank books. |
+| Opening & Closing Balance Report | Not tested | Not in Mobile catalogue | Browser flow and opening/closing balances against GL. |
+| Income & Expense Details | Not tested | Not in Mobile catalogue | Browser flow, filters, row drill-through, and export parity. |
+| Sales Register | Not tested | Partially verified: static contract only | Browser flow, posted/reversal cases, and filtered export parity. |
+| Sales Return Register | Not tested | Partially verified: static contract only | Browser flow, posted/reversal cases, and filtered export parity. |
+| Sales Order Register | Not tested | Partially verified: static contract only | Browser flow and order status/date/export parity. |
+| Purchase Register | Not tested | Partially verified: static contract only | Browser flow, posted/reversal cases, and filtered export parity. |
+| Purchase Return Register | Not tested | Partially verified: static contract only | Browser flow, posted/reversal cases, and filtered export parity. |
+| Purchase Order Register | Not tested | Partially verified: static contract only | Browser flow and order status/date/export parity. |
+| Receipt Register | Not tested | Partially verified: static contract only | Browser flow, status/date boundaries, export permissions/content, and voucher drill-through. |
+| Payment Register | Not tested | Partially verified: static contract only | Same register flow, permission, export, and drill-through checks. |
+| Contra Register | Not tested | Partially verified: static contract only | Same register flow, permission, export, and drill-through checks. |
+| Journal Register | Not tested | Partially verified: static contract only | Same register flow, permission, export, and drill-through checks. |
+| Reversal Register | Not tested | Partially verified: static contract only | Reversal/source linkage and filtered export acceptance. |
+| Voided Vouchers | Not tested | Partially verified: static contract only | Voided-status access, date filtering, export, and voucher drill-through. |
+| Unposted Vouchers | Not tested | Partially verified: static contract only | Draft/pending-post status access and permission/export acceptance. |
+| Party Aging | Not tested | Partially verified: static contract only | Browser flow, aging/allocations, AD/BS dates, and party drill-through. |
+| Receivable Summary | Not tested | Not in Mobile catalogue | Browser flow and reconciliation to receivable controls and party aging. |
+| Payable Summary | Not tested | Not in Mobile catalogue | Browser flow and reconciliation to payable controls and party aging. |
+| Stock Ledger | Not tested | Partially verified: static contract only | Browser flow, inventory source rows, warehouse filters, export, and drill-through. |
+| Stock Aging | Not tested | Not in Mobile catalogue | Browser flow, as-of behavior, valuation policy, and export/paging parity. |
+| Stock Valuation | Not tested | Partially verified: static contract only | Browser/native file flow and reconciliation to inventory GL/layers. |
+| Stock Summary | Not tested | Partially verified: static contract only | Browser/native file flow and reconciliation to stock ledger. |
+| VAT Report | Not tested | Partially verified: static contract only | Authenticated tax report and export flow; reconciliation to VAT GL and statutory acceptance. |
+| VAT Reconciliation | Not tested | Not in Mobile catalogue | Browser flow, account mappings, and export parity. |
+| Tax Summary | Not tested | Not in Mobile catalogue | Tax policy/source-data decisions and statutory acceptance remain required. |
+| TDS Register | Not tested | Not tested: catalogue entry outside the 29 checked keys | Contract, permission, data reconciliation, and native sharing. |
+| Fixed Asset Register | Not tested | Not in Mobile catalogue | Database/browser acceptance for assets, events, filters, exports, and ledger/voucher links. |
+| Depreciation Schedule | Not tested | Not in Mobile catalogue | Database/browser acceptance of book/tax calculations, IRD boundaries, and export parity. |
+| Integrity Vault | Not tested | Not in Mobile catalogue | Permission matrix, tenant data, and source-record drill-through. |
+| Anomaly Review | Not tested | Not in Mobile catalogue | Permission matrix, tenant data, and source-record drill-through. |
+| Cash Flow Statement | Not tested | Partially verified: static contract only | Direct/indirect reconciliation, cash opening/closing, export, and transaction-source acceptance. |
+| Performance Ratios | Not tested | Not in Mobile catalogue | Browser flow, Balance Sheet maturity inputs, denominator cases, and export parity. |
+| Sales Profitability | Partially verified: Web/Desktop page source now requests 100-row pages, keeps active filters, exposes Previous/Next, resets on filter changes, and links voucher IDs; export is aligned to the visible seven columns. API export regression test covers filter forwarding, headings, and row values. No browser/tenant test. | Not in Mobile catalogue | Browser acceptance, large-result navigation against a live API, all formats/file contents, permissions, and sales/COGS reconciliation. |
+| Foreign Currency Reports | Partially verified: Web/Desktop page source now requests 100-row pages, retains filters, exposes Previous/Next, resets on filter changes, and links voucher IDs; export columns are aligned to the visible table. API export regression test covers filter forwarding, headings, and row values. No browser/tenant test. | Not in Mobile catalogue | Browser acceptance, all formats/file contents, permissions, and live voucher drill-through. Period-end FX remeasurement remains blocked on approved rate and accounting policy. |
+| TDS Reconciliation | Not in Web/Desktop catalogue | Not tested: catalogue entry outside the 29 checked keys | Mobile contract, permission, GL reconciliation, and native sharing. |
+| VAT Summary | Not in Web/Desktop catalogue | Not tested: catalogue entry outside the 29 checked keys | Mobile contract, matching export endpoint, tax reconciliation, and native sharing. |
 
-Mobile defines 33 items separately. It has customer/supplier outstanding aliases that both use Party Aging; TDS reconciliation and VAT Summary without matching exports; and omits Web/Desktop-only Changes in Equity, Cash/Bank Movement, Opening/Closing Balances, Income/Expense Details, Stock Aging, VAT Reconciliation, Tax Summary, Fixed Asset/Depreciation, Integrity, Anomaly, Performance Ratios, Sales Profitability, and Foreign Currency. These are currently absent from the mobile centre rather than silently routed to another report. Mobile report previews use a page size of 50 for paged families (subject to the service schema); not all screen filters exist on every report.
+### Focused changes and evidence
 
-No separate “VAT 13%” item exists in the registry. VAT Report exposes recorded rates/treatments from configured tax codes and posted tax data; a single fixed-rate statutory report is not inferred.
+- Sales Profitability and Foreign Currency Web/Desktop previews now request 100-row pages and display range, page count, Previous, and Next. Changing the search/date filter reloads page 1; navigation carries the same filter object. The server totals remain report-wide. API ordering is deterministic by accounting date plus voucher ID for foreign currency, and by the source query order for sales profitability.
+- Both report exports now use the preview table columns and the same filter schema. Their handlers retrieve all matching rows independently of preview page. Voucher cells link to source voucher IDs where present. Focused tests parse CSV, XLSX, and PDF output and compare headings and representative row values.
+- `apps/api/src/modules/reports/report-preview-export.spec.ts`: 2 focused tests check filter forwarding, visible columns, and representative values across CSV/XLSX/PDF for both reports. The tests use stubs and do not connect to PostgreSQL.
+- `apps/mobile/scripts/reporting-contract-check.mjs` checks 29 Mobile report keys plus AD/BS query construction, filters, and export request construction. It does not run an Expo app, call authenticated APIs, or test native file sharing.
+- The shared registry/source inventory above maps 45 Web/Desktop entries to page and API families. Route presence in source is not a browser route check. No route-by-route UI, loading/empty/error, permission, or real drill-through acceptance was performed in this follow-up.
+- CSV/XLSX/PDF permission enforcement is present in controller decorators for the report export endpoints inspected (`reports.view`, `export.pdf`, sensitive step-up). Unauthorized/step-up-denied behavior and generated file opening/content in browser or native clients were not exercised.
+- AD and BS date inputs are supported by the common API reporting schemas and the Mobile request builder contract. The Web/Desktop shared date control supports dual-calendar input and normalizes the chosen date before requests. This follow-up did not exhaustively exercise every reports AD/BS conversion or boundary dates.
+- No authorized disposable database was supplied. `operations-reports.postgres.spec.ts` was not run. `lekhaly_accounting` and every other database were left untouched; no migrations were applied.
+- Period-end foreign-currency remeasurement remains blocked: this report is a transaction-rate register and no closing-rate source or approved accounting policy was provided. No FX remeasurement or unrealized gain/loss rule is inferred.
 
-### Tests and verification evidence
+### Checks run in this follow-up
 
-- Existing API report suites: `reports.service.spec.ts`, `trading-account.service.spec.ts`, `reporting-period.spec.ts`, and `report-table-export.spec.ts`; 4 suites / 27 tests passed in this pass.
-- Mobile `scripts/reporting-contract-check.mjs`: passed (29 required catalogue/routes plus AD/BS, filters, and export contract assertions). Mobile, Web, and Desktop TypeScript checks passed; API Nest build passed; `git diff --check` and `EXECUTION_STATE.json` parse passed.
-- `operations-reports.postgres.spec.ts` exists but was not run; no disposable PostgreSQL instance was available/authorized in this task. No browser test or native Mobile runtime test was run.
+| Check | Result |
+|---|---|
+| `pnpm --filter lekhaly-web exec tsc --noEmit` | Passed. |
+| `pnpm --filter lekhaly-desktop build` | Passed after final shared UI changes; Vite emitted existing Tauri import and large-chunk warnings. |
+| `pnpm --filter lekhaly-mobile typecheck` | Passed. |
+| `pnpm --filter lekhaly-mobile test:reporting` | Passed: 29 required report keys and AD/BS/filter/export assertions. Node printed a non-fatal module-type warning. |
+| Existing API report unit suites (`reports.service.spec.ts`, `trading-account.service.spec.ts`, `reporting-period.spec.ts`, `report-table-export.spec.ts`) | Passed: 4 suites, 27 tests. |
+| `pnpm --filter lekhaly-api test -- --runInBand report-preview-export.spec.ts` | Passed: 1 suite, 2 tests; CSV, XLSX, and parsed PDF assertions for both reports. |
+| `pnpm --filter lekhaly-api build` | Passed after report export changes. |
+| Browser/E2E, native Mobile sharing, disposable PostgreSQL | Not run; no authenticated tenant/device/disposable database supplied. |
 
-## Safety and scope
-
-No database was connected to or modified; `lekhaly_accounting` was not accessed. No migrations were applied. The existing uncommitted maturity-classification work was retained as pre-existing intended work for this session; unrelated ZIP files in the worktree are excluded from the commit. No live browser, mobile device/runtime, or database acceptance is claimed.
+No report is marked fully accepted. The four untracked ZIP files at the repository root were preserved.
