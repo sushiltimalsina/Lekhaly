@@ -562,3 +562,8 @@ Append entries chronologically. Do not rewrite earlier results.
 
 - Sorted the main-parent list and each cascading account-group/subgroup list by account code ascending, using group name as a stable tie-breaker. Applied identically in Web and Desktop.
 - Verification: Web TypeScript passed; Desktop production build is running; `git diff --check` passed.
+
+## 2026-12-28 · Create subgroup from selected ledger parent
+
+- The ledger dialog now passes its selected parent group and financial type into Add Account Group. Group creation opens with the root-to-selected-parent chain populated, so a newly created subgroup is attached beneath the current selection without reselecting the hierarchy.
+- Verification: Web TypeScript and Desktop production build passed; `git diff --check` passed. Desktop emitted existing build warnings.

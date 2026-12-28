@@ -81,7 +81,7 @@ export default function AddAccountGroupDialog({ open, mode, onClose, onSuccess, 
         code: "",
         name: "",
         type: initialType,
-        parentId: isGroup ? findRootParent(initialType) : initialParentId ?? null,
+        parentId: isGroup ? initialParentId ?? findRootParent(initialType) : initialParentId ?? null,
         isPostable: false, // Groups are generally not postable
         isContra: false,
         tdsApplicable: false,
@@ -156,7 +156,7 @@ export default function AddAccountGroupDialog({ open, mode, onClose, onSuccess, 
             code: "",
             name: "",
             type: initialType,
-            parentId: isGroup ? findRootParent(initialType) : initialParentId ?? null,
+            parentId: isGroup ? initialParentId ?? findRootParent(initialType) : initialParentId ?? null,
             isPostable: mode === "account",
             isContra: false,
             tdsApplicable: false,
@@ -166,7 +166,7 @@ export default function AddAccountGroupDialog({ open, mode, onClose, onSuccess, 
             ?? findRootParent(editingAccount?.type ?? initialType)
             ?? "");
         setLedgerGroupPath(getGroupPath(parentOptions, editingAccount?.type ?? initialType, editingAccount?.parentId ?? initialParentId));
-        setSubgroupPath(isGroup && editingAccount ? getGroupPath(parentOptions, editingAccount.type, editingAccount.parentId) : []);
+        setSubgroupPath(isGroup ? getGroupPath(parentOptions, editingAccount?.type ?? initialType, editingAccount?.parentId ?? initialParentId) : []);
         setError(null);
         setCreatedGroup(null);
         setCreateLedgerOpen(false);
@@ -461,6 +461,7 @@ export default function AddAccountGroupDialog({ open, mode, onClose, onSuccess, 
                     mode="group"
                     requireParent={Boolean(matchingRoot)}
                     initialType={form.type}
+                    initialParentId={form.parentId ?? undefined}
                     showPostCreateActions={false}
                     parentOptions={parentOptions}
                     onClose={() => setCreateGroupOpen(false)}
