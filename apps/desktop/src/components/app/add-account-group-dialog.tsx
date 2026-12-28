@@ -461,7 +461,7 @@ export default function AddAccountGroupDialog({ open, mode, onClose, onSuccess, 
                             </span>
                             <span className="min-w-0">
                                 <span className="block text-sm font-semibold text-foreground">
-                                    {form.type === "asset" ? "Contra-asset account" : form.type === "income" ? "Contra-income account" : "Contra-expense account"}
+                                    {form.type === "asset" ? "Contra-Asset Account" : form.type === "income" ? "Contra-Income Account" : "Contra-Expense Account"}
                                 </span>
                                 <span className="mt-1 block text-xs leading-relaxed text-muted-foreground">
                                     {form.type === "asset"

@@ -578,3 +578,8 @@ Append entries chronologically. Do not rewrite earlier results.
 - Added a Contra-asset option for asset ledgers and type-specific labels/help text for contra-asset, contra-income and contra-expense accounts. Styled the Contra and TDS options as selected-state cards with visible keyboard focus; retained the TDS company-configuration gate.
 - API create/update validation now permits contra asset ledgers while continuing to reject contra liabilities/equity. Balance Sheet uses the existing debit-normal asset balance calculation, so credit balances on contra-asset ledgers offset total assets. COA list/detail badges now identify Contra-Asset explicitly.
 - Verification: AccountsService regression 17/17 passed (including asset acceptance and liability rejection); API build, Web TypeScript, Desktop production build and `git diff --check` passed. Desktop emitted existing bundler warnings.
+
+## 2026-12-28 · Contra checkbox title case
+
+- Capitalized each word in the ledger contra checkbox labels: Contra-Asset Account, Contra-Income Account and Contra-Expense Account, consistently in Web and Desktop.
+- Verification: Web TypeScript, Desktop production build and `git diff --check` passed. Existing Desktop bundler warnings remain.
