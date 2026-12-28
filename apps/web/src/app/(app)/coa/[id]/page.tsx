@@ -4,10 +4,10 @@ import * as React from "react";
 import { useParams, useRouter } from "next/navigation";
 import PageHeader from "@/components/app/page-header";
 import DataTable, { Column } from "@/components/app/data-table";
-import { Button } from "@lekhaly/ui";
+import { AccountClassificationSettings, Button } from "@lekhaly/ui";
 import { ArrowLeft, ChevronRight, FolderTree } from "lucide-react";
 import { MoneyText } from "@/components/app/money";
-import { getAccountSummary, type AccountRecord, type AccountType } from "@/lib/api/accounts";
+import { getAccountClassifications, setBalanceSheetClass, getAccountSummary, type AccountRecord, type AccountType } from "@/lib/api/accounts";
 import { cn } from "@/lib/utils";
 
 type GroupRow = AccountRecord & { relativeLevel: number };
@@ -117,7 +117,7 @@ export default function CoaGroupDetailPage() {
       cell: account => (
         <button
           type="button"
-          onClick={() => router.push(account.isGroup ? `/coa/${encodeURIComponent(account.id)}` : `/reports/ledger?accountId=${encodeURIComponent(account.id)}`)}
+          onClick={() => router.push(account.isGroup ? `/coa/${encodeURIComponent(account.id)}` : `/reports/ledger?accountId=${encodeURIComponent(account.id)}&maturityOverride=1`)}
           className="flex max-w-full items-center gap-2 text-left hover:text-primary"
         >
           {account.isGroup && <ChevronRight className="h-4 w-4 shrink-0 text-indigo-500" />}
@@ -179,6 +179,12 @@ export default function CoaGroupDetailPage() {
               <div className="mt-2"><MoneyText value={Number(group.total_balance || 0)} className="text-2xl font-bold text-foreground" /></div>
             </div>
           </section>
+          {(group.type === "asset" || group.type === "liability") && <AccountClassificationSettings
+            load={getAccountClassifications}
+            update={setBalanceSheetClass}
+            initialAccountId={group.id}
+            fixedAccount
+          />}
           <DataTable
             rows={descendants}
             columns={columns}

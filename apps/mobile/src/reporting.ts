@@ -183,7 +183,13 @@ export function buildReportRequest(report: ReportKind, calendar: ReportCalendar,
     return { path: "/reports/stock/summary", query };
   }
   if (report === "stock-valuation") {
-    return { path: "/inventory/valuation", query: filters.warehouseId ? { warehouseId: filters.warehouseId } : {} };
+    const valuationQuery: Record<string, string> = {};
+    const asOf = calendar === "BS" ? query.toBs : query.to;
+    if (asOf) valuationQuery[calendar === "BS" ? "asOfBs" : "asOf"] = asOf;
+    if (filters.itemId) valuationQuery.itemId = filters.itemId;
+    if (filters.warehouseId) valuationQuery.warehouseId = filters.warehouseId;
+    if (filters.q?.trim()) valuationQuery.q = filters.q.trim();
+    return { path: "/inventory/valuation", query: valuationQuery };
   }
   if (report === "vat") return { path: "/taxes/reports/vat", query };
   if (report === "vat-summary") return { path: "/taxes/reports/vat/summary", query };
@@ -210,13 +216,13 @@ const financialExportReports = new Set<ReportKind>([
 ]);
 
 export function supportedReportFormats(report: ReportKind, calendar: ReportCalendar = "AD"): ReportFormat[] {
-  if (report === "stock-summary") return calendar === "AD" ? ["pdf"] : [];
+  if (report === "stock-summary") return ["pdf", "csv", "xlsx"];
   if (["trading-account", "cash-flow", "day-book", "general-ledger", "cash-book", "bank-book", "receipt-register", "payment-register", "contra-register", "journal-register", "reversal-register", "voided-vouchers", "unposted-vouchers"].includes(report)) {
     return ["pdf", "csv", "xlsx"];
   }
   if ([
     "sales-register", "purchase-register", "sales-return-register",
-    "purchase-return-register", "stock-ledger", "stock-valuation", "vat-summary"
+    "purchase-return-register", "stock-ledger", "stock-valuation"
     , "sales-order-register", "purchase-order-register"
   ].includes(report)) {
     return ["pdf", "csv", "xlsx"];
@@ -233,18 +239,13 @@ export function buildReportExportRequest(
 ): MobileReportExportRequest | null {
   if (!supportedReportFormats(report, calendar).includes(format)) return null;
   const { query } = buildReportRequest(report, calendar, filters);
-  if (report === "stock-summary") {
-    const stockQuery: Record<string, string> = {};
-    if (filters.from) stockQuery.from = `${filters.from}T00:00:00.000Z`;
-    if (filters.to) stockQuery.to = `${filters.to}T23:59:59.999Z`;
-    if (filters.itemId) stockQuery.itemId = filters.itemId;
-    if (filters.warehouseId) stockQuery.warehouseId = filters.warehouseId;
-    return { path: "/inventory/report/export", body: {}, query: stockQuery, format };
-  }
   if (report === "stock-valuation") {
     const body: Record<string, string | boolean> = { format };
+    const asOf = calendar === "BS" ? query.asOfBs : query.asOf;
+    if (asOf) body[calendar === "BS" ? "asOfBs" : "asOf"] = asOf;
     if (filters.warehouseId) body.warehouseId = filters.warehouseId;
     if (filters.itemId) body.itemId = filters.itemId;
+    if (filters.q?.trim()) body.q = filters.q.trim();
     return { path: "/inventory/valuation/export", body, format };
   }
   const body: Record<string, string | boolean> = { format };
@@ -253,7 +254,7 @@ export function buildReportExportRequest(
       report === "sales-register" || report === "purchase-register" ||
       report === "sales-return-register" || report === "purchase-return-register" ||
       report === "sales-order-register" || report === "purchase-order-register" ||
-      report === "stock-ledger" || report === "vat-summary") {
+      report === "stock-ledger" || report === "stock-summary") {
     Object.assign(body, query);
   } else {
     body.report = report === "customer-outstanding" || report === "supplier-outstanding"
@@ -280,7 +281,7 @@ export function buildReportExportRequest(
               : report === "sales-order-register" || report === "purchase-order-register"
                 ? `/reports/orders/${report === "sales-order-register" ? "sales" : "purchase"}/export`
               : report === "stock-ledger" ? "/reports/stock/ledger/export"
-                : report === "vat-summary" ? "/reports/vat-reconciliation/export"
+                : report === "stock-summary" ? "/reports/stock/summary/export"
           : "/reports/export";
   return { path, body, format };
 }

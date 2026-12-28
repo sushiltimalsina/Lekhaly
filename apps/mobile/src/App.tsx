@@ -2478,7 +2478,7 @@ function MoreScreen({ company, profile, biometricEnabled, onToggleBiometric, pen
   const options: { icon: keyof typeof Ionicons.glyphMap; title: string; detail: string; action: () => void }[] = [
     { icon: "bar-chart-outline", title: "Reports", detail: "Fetch current performance and financial data", action: onReports },
     ...(onAccountingSettings ? [{ icon: "settings-outline" as const, title: "Company Accounting Settings", detail: "Reporting framework", action: onAccountingSettings }] : []),
-    ...(onChartOfAccounts ? [{ icon: "list-outline" as const, title: "Chart of Accounts", detail: "Current and non-current classification", action: onChartOfAccounts }] : []),
+    ...(onChartOfAccounts ? [{ icon: "list-outline" as const, title: "Advanced Maturity Overrides", detail: "Current, quick-ratio, or non-current presentation", action: onChartOfAccounts }] : []),
     { icon: "people-outline", title: "Customers & suppliers", detail: "Balances, invoices, receipts and payments", action: onParties },
     { icon: "add-circle-outline", title: "New transaction", detail: "Create a sales invoice draft", action: onCreate },
     { icon: "help-circle-outline", title: "Help & support", detail: "Get help with your account", action: () => Alert.alert("Lekhaly support", "Ask your company administrator for help getting started.") },
@@ -2548,7 +2548,7 @@ const mobileReportingFrameworks = [
 ];
 
 const mobileClassifications = [
-  { value: "", label: "Automatic" },
+  { value: "", label: "Clear override and inherit from group" },
   { value: "current", label: "Current" },
   { value: "current_quick", label: "Current · Include in quick ratio" },
   { value: "non_current", label: "Non-current" }
@@ -2556,7 +2556,7 @@ const mobileClassifications = [
 
 type ClassificationAccount = {
   id: string; code: string; name: string; type: "asset" | "liability"; isGroup: boolean; isActive: boolean;
-  balanceSheetClass: string | null; classification: string | null; source: "explicit" | "group" | "purpose" | null;
+  balanceSheetClass: string | null; inheritedClassification: string | null; classification: string | null; source: "explicit" | "group" | null;
 };
 
 function AccountingSettingsPage({ mode, token, online, canWrite, initialAccountId, onClose }: {
@@ -2632,15 +2632,15 @@ function AccountingSettingsPage({ mode, token, online, canWrite, initialAccountI
   };
 
   const effective = selected?.classification && mobileClassifications.find((option) => option.value === selected.classification)?.label;
-  const source = selected?.source === "group" ? "inherited from a group" : selected?.source === "purpose" ? "from accounting purpose" : "set directly";
+  const source = selected?.source === "group" ? "inherited from a group" : "set directly";
 
   return <>
     <Pressable accessibilityRole="button" onPress={onClose} disabled={saving} style={s.refreshLink}>
       <Ionicons name="arrow-back" size={16} color={C.blue} /><Text style={s.refreshLinkText}>Back</Text>
     </Pressable>
     <View style={s.pageHeading}>
-      <Text style={s.pageTitle}>{frameworkMode ? "Company Accounting Settings" : "Chart of Accounts"}</Text>
-      <Text style={s.pageSubtitle}>{frameworkMode ? "Reporting framework" : "Current and non-current classification"}</Text>
+      <Text style={s.pageTitle}>{frameworkMode ? "Company Accounting Settings" : "Advanced Maturity Overrides"}</Text>
+      <Text style={s.pageSubtitle}>{frameworkMode ? "Reporting framework" : "Advanced Balance Sheet maturity overrides"}</Text>
     </View>
     <View style={[s.preferencesCard, { paddingVertical: 12, gap: 8 }]}>
         {!online && <Text style={s.activitySubtitle}>Connect to load and change accounting settings.</Text>}
@@ -2649,20 +2649,22 @@ function AccountingSettingsPage({ mode, token, online, canWrite, initialAccountI
           <Pressable onPress={() => setAttempt((current) => current + 1)} style={s.refreshLink}><Text style={s.refreshLinkText}>Reload settings</Text></Pressable></>}
         {ready && online && <>
           {!frameworkMode && <>
-            <Text style={s.activitySubtitle}>Accounts inherit their group’s classification unless overridden. Automatic also uses the accounting purpose when the group has no classification.</Text>
+            <Text style={s.activitySubtitle}>This changes only current, quick-ratio, or non-current presentation. Financial Type and workflow account roles are separate. Use an override only when the group hierarchy does not fit.</Text>
             {selected && <View style={[s.totalPreview, { alignItems: "flex-start", flexDirection: "column", justifyContent: "center" }]}>
               <Text style={s.itemChoiceName}>{selected.code} {selected.name}{selected.isGroup ? " (group)" : ""}</Text>
-              <Text style={s.activitySubtitle}>{effective ? `${effective} (${source})` : "Unclassified"}</Text>
+              <Text style={s.activitySubtitle}>Inherited from group: {selected.inheritedClassification ? mobileClassifications.find((option) => option.value === selected.inheritedClassification)?.label : "Not configured"}</Text>
+              <Text style={s.activitySubtitle}>Override on this {selected.isGroup ? "group" : "account"}: {selected.balanceSheetClass ? mobileClassifications.find((option) => option.value === selected.balanceSheetClass)?.label : "None"}</Text>
+              <Text style={s.activitySubtitle}>Effective classification: {effective ? `${effective} (${source})` : "Unclassified"}</Text>
             </View>}
           </>}
           {canWrite && (frameworkMode || selected) && <>
-            <PreferenceGroup label={frameworkMode ? "Reporting framework" : selected?.isGroup ? "Group classification" : "Account classification"}
+            <PreferenceGroup label={frameworkMode ? "Reporting framework" : "Override maturity classification"}
               values={choices} selected={value} onSelect={(next) => { if (!saving) { setDraft(next); setSaved(false); } }} />
             <Pressable accessibilityRole="button" style={[s.primaryWide, (saving || draft === null) && { opacity: 0.5 }]} onPress={() => void save()}
-              disabled={saving || draft === null}><Text style={s.primaryWideText}>{saving ? "Saving…" : frameworkMode ? "Save framework" : "Save classification"}</Text></Pressable>
+              disabled={saving || draft === null}><Text style={s.primaryWideText}>{saving ? "Saving…" : frameworkMode ? "Save framework" : "Save override"}</Text></Pressable>
           </>}
           {frameworkMode && !canWrite && <Text style={s.activitySubtitle}>{mobileReportingFrameworks.find((option) => option.value === framework)?.label ?? "Not configured"}</Text>}
-          {saved && <Text accessibilityLiveRegion="polite" style={s.activitySubtitle}>{frameworkMode ? "Reporting framework saved." : "Classification saved."}</Text>}
+          {saved && <Text accessibilityLiveRegion="polite" style={s.activitySubtitle}>{frameworkMode ? "Reporting framework saved." : "Maturity override saved."}</Text>}
           {!frameworkMode && <>
             <TextInput accessibilityLabel="Search accounts and groups" value={search} editable={!saving}
               onChangeText={(next) => { setSearch(next); setLimit(25); }} placeholder="Search by code or name" placeholderTextColor={C.muted} style={s.searchInput} />
@@ -2684,17 +2686,17 @@ function BalanceSheetClassificationNotice({ data, onChartOfAccounts }: {
   data: RecordRow; onChartOfAccounts?: (accountId: string) => void;
 }) {
   const count = (data.classification?.unclassifiedAssetAccounts ?? 0) + (data.classification?.unclassifiedLiabilityAccounts ?? 0);
-  const review = () => {
-    const account = data.rows?.find((row: RecordRow) => row.accountId && row.type !== "equity" && !row.classification && Number(row.balance) !== 0);
-    onChartOfAccounts?.(account?.accountId ?? "");
-  };
+  const exceptions = data.rows?.filter((row: RecordRow) => row.accountId && !row.isGroup && row.type !== "equity" && !row.classification && Number(row.balance) !== 0) ?? [];
   return <>
     <Text style={s.activitySubtitle}>Reporting framework · {data.reportingFramework ?? "Not configured"}</Text>
     {count > 0 && <View style={s.offlineNotice}>
       <Ionicons name="warning-outline" color={C.amber} size={17} />
       <View style={{ flex: 1 }}>
-        <Text style={s.offlineNoticeText}>{count} {count === 1 ? "account needs" : "accounts need"} classification for liquidity calculations.</Text>
-        {onChartOfAccounts && <Pressable accessibilityRole="link" onPress={review}><Text style={s.linkText}>Chart of Accounts</Text></Pressable>}
+        <Text style={s.offlineNoticeText}>{count} {count === 1 ? "account has" : "accounts have"} a nonzero balance without a maturity classification. Its group hierarchy has no current/non-current classification, so liquidity calculations may be incomplete.</Text>
+        {onChartOfAccounts && exceptions.map((row: RecordRow) => <Pressable key={row.accountId} accessibilityRole="link" onPress={() => onChartOfAccounts(row.accountId!)} style={s.documentLine}>
+          <Text style={[s.linkText, { flex: 1 }]}>{row.accountCode ? `${row.accountCode} · ` : ""}{row.name}</Text>
+          <Text style={s.linkText}>Review override</Text>
+        </Pressable>)}
       </View>
     </View>}
   </>;

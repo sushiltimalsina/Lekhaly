@@ -233,6 +233,48 @@ describe("AccountsService", () => {
     expect(tx.auditLog.create).toHaveBeenCalledWith({ data: expect.objectContaining({ action: "balance_sheet_class_changed", entityId: account.id }) });
   });
 
+  it("requires masters.write permission for a maturity exception", async () => {
+    const tx = {
+      $queryRaw: jest.fn(),
+      chartOfAccount: { findFirst: jest.fn().mockResolvedValue({ id: "asset-1", companyId: "company-1", type: "asset", balanceSheetClass: null }), update: jest.fn() },
+      auditLog: { create: jest.fn() }
+    };
+    prisma.$transaction.mockImplementation((callback: any) => callback(tx));
+
+    await expect(service.update({ companyId: "company-1", perms: ["masters.read"] } as any, "asset-1", { balanceSheetClass: "current" } as any))
+      .rejects.toThrow("Balance Sheet maturity override requires masters.write permission");
+    expect(tx.chartOfAccount.update).not.toHaveBeenCalled();
+  });
+
+  it("rejects maturity classification on equity and leaves it unchanged", async () => {
+    const tx = {
+      $queryRaw: jest.fn(),
+      chartOfAccount: { findFirst: jest.fn().mockResolvedValue({ id: "equity-1", companyId: "company-1", type: "equity", balanceSheetClass: null }), update: jest.fn() },
+      auditLog: { create: jest.fn() }
+    };
+    prisma.$transaction.mockImplementation((callback: any) => callback(tx));
+
+    await expect(service.update({ companyId: "company-1", perms: ["masters.write"] } as any, "equity-1", { balanceSheetClass: "current" } as any))
+      .rejects.toThrow("Only assets and liabilities have a balance sheet classification");
+    expect(tx.chartOfAccount.update).not.toHaveBeenCalled();
+  });
+
+  it("returns the inherited group value separately from an account override", async () => {
+    prisma.chartOfAccount.findMany.mockResolvedValue([
+      { id: "assets", code: "1000", name: "Assets", type: "asset", parentId: null, isGroup: true, isActive: true, balanceSheetClass: null, controlPurpose: "general_asset" },
+      { id: "current", code: "1100", name: "Current Assets", type: "asset", parentId: "assets", isGroup: true, isActive: true, balanceSheetClass: "current", controlPurpose: "general_asset" },
+      { id: "cash", code: "1111", name: "Cash ledger", type: "asset", parentId: "current", isGroup: false, isActive: true, balanceSheetClass: "non_current", controlPurpose: "cash" }
+    ]);
+
+    const result = await service.listBalanceSheetClassifications({ companyId: "company-1", perms: ["masters.read"] } as any);
+    expect(result.accounts.find((account) => account.id === "cash")).toMatchObject({
+      inheritedClassification: "current",
+      balanceSheetClass: "non_current",
+      classification: "non_current",
+      source: "explicit"
+    });
+  });
+
   it("clears an exceptional purpose override and resumes inheriting the parent group", async () => {
     const account = {
       id: "ledger-1", companyId: "company-1", parentId: "bank-group", type: "asset", level: 2,

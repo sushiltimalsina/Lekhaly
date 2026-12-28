@@ -106,3 +106,16 @@ No migration was applied and no database was accessed. `lekhaly_accounting` was 
 ### FLOW-MOBILE-PURCHASE update (2026-12-25)
 
 Mobile purchase form now accepts multiple stock/service item rows and expense-account rows, per-line quantity/cost, supplier VAT evidence flag, configured tax code and recovery percentage. The backend remains responsible for validating supplier invoice evidence and applying inventory tracking. Mobile typecheck passed. Native device and DB-backed acceptance remain pending. Mobile receipt TDS confirmation/payment TDS preview are still gaps.
+
+## Report Centre integration audit (2026-12-28)
+
+| Priority | Scope | Status / evidence | Remaining gate |
+|---|---|---|---|
+| P0 | Report-to-client/API contract inventory | 45 shared Web/Desktop entries and Mobile's 33-entry catalogue mapped in `REPORT_CENTRE_RECONCILIATION_MATRIX.md`; static routes checked against registry and controller/service families | Browser and authenticated tenant acceptance of every in-scope report |
+| P1 | Mobile Stock Summary export, VAT Summary export, Stock Valuation filters | Stock Summary now targets `/reports/stock/summary/export`; VAT Summary no longer points at the unrelated VAT Reconciliation export; valuation preview/export preserve as-of, item, warehouse, and search filters. Mobile contract tests and typecheck passed | Native device file/share tests and authenticated server file-content parity |
+| P1 | Paged preview completeness and export parity | Sales Profitability and Foreign Currency pages request 100 rows from paged APIs without visible pagination; most export APIs independently load all rows | Add shared pagination or an explicitly bounded UX, then compare page/exports and test large result sets |
+| P0 | Report calculation / reconciliation acceptance | Source contracts and implementation exist; this audit did not access a database | Use disposable PostgreSQL only for TB/BS/P&L/GL/cash-book/subledger/stock/VAT/depreciation reconciliation cases; never use `lekhaly_accounting` |
+| P1 | Permissions, drilldowns, print and file exports | Static handlers/routes are present across report families; no browser/device interaction was run | Exercise per-role view/export/step-up, row navigation, and PDF/CSV/XLSX/print visible-filter parity |
+| P1 | FX remeasurement | Transaction-rate foreign currency register is supported; unrealized/period-end remeasurement is not claimed | Obtain approved rate source, measurement date, realized/unrealized treatment, and gain/loss mapping policy |
+
+Registry entries marked `available` remain source-wired rather than end-to-end accepted until these checks pass.

@@ -232,6 +232,8 @@ export class AccountsService {
     const nextBalanceSheetClass = balanceSheetClass === undefined ? account.balanceSheetClass : balanceSheetClass;
     const requestedTypeOrExisting = requestedType ?? account.type;
     if (balanceSheetClass !== undefined && Object.keys(input).length === 1) {
+      if (!user.perms?.includes("masters.write")) throw new BadRequestException("Balance Sheet maturity override requires masters.write permission");
+      this.validateBalanceSheetClass(account.type, balanceSheetClass);
       if (balanceSheetClass === account.balanceSheetClass) return account;
       const updated = await tx.chartOfAccount.update({ where: { id }, data: { balanceSheetClass } });
       await this.auditBalanceSheetClassChange(tx, user, id);
@@ -364,10 +366,26 @@ export class AccountsService {
     const byId = new Map(accounts.map((account) => [account.id, account]));
     return {
       canConfigure: user.perms?.includes("masters.write") ?? false,
-      accounts: accounts.map(({ controlPurpose: _controlPurpose, ...account }) => ({
-        ...account,
-        ...resolveBalanceSheetClass(account, byId)
-      }))
+      accounts: accounts.map(({ controlPurpose: _controlPurpose, ...account }) => {
+        const inherited = new Set<string>();
+        let parentId = account.parentId;
+        let inheritedClassification: typeof account.balanceSheetClass = null;
+        while (parentId && !inherited.has(parentId)) {
+          inherited.add(parentId);
+          const parent = byId.get(parentId);
+          if (!parent || parent.type !== account.type) break;
+          if (parent.balanceSheetClass) {
+            inheritedClassification = parent.balanceSheetClass;
+            break;
+          }
+          parentId = parent.parentId;
+        }
+        return {
+          ...account,
+          inheritedClassification,
+          ...resolveBalanceSheetClass(account, byId)
+        };
+      })
     };
   }
 

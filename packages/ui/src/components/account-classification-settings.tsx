@@ -11,8 +11,9 @@ type ClassificationAccount = {
   isActive: boolean;
   isGroup: boolean;
   balanceSheetClass: BalanceSheetClass | null;
+  inheritedClassification?: BalanceSheetClass | null;
   classification: BalanceSheetClass | null;
-  source: "explicit" | "group" | "purpose" | null;
+  source: "explicit" | "group" | null;
 };
 
 export type AccountClassifications = { canConfigure: boolean; accounts: ClassificationAccount[] };
@@ -22,12 +23,14 @@ const classes: Record<BalanceSheetClass, string> = {
   current_quick: "Current · Include in quick ratio",
   non_current: "Non-current"
 };
-const sources = { explicit: "set directly", group: "inherited from a group", purpose: "from accounting purpose" };
+const sources = { explicit: "set directly", group: "inherited from a group" };
 const selectClass = "min-h-9 w-full rounded-lg border border-input bg-background px-2 text-sm";
 
-export function AccountClassificationSettings({ load, update }: {
+export function AccountClassificationSettings({ load, update, initialAccountId, fixedAccount = false }: {
   load: () => Promise<AccountClassifications>;
   update: (id: string, classification: BalanceSheetClass | null) => Promise<unknown>;
+  initialAccountId?: string;
+  fixedAccount?: boolean;
 }) {
   const [data, setData] = React.useState<AccountClassifications | null>(null);
   const [selectedId, setSelectedId] = React.useState("");
@@ -47,18 +50,20 @@ export function AccountClassificationSettings({ load, update }: {
   }, [load]);
 
   React.useEffect(() => {
-    setSelectedId(new URLSearchParams(window.location.search).get("classify") ?? "");
+    setSelectedId(initialAccountId ?? "");
     void refresh();
-  }, [refresh]);
+  }, [initialAccountId, refresh]);
 
   const term = search.trim().toLowerCase();
-  const accounts = data?.accounts.filter((account) => `${account.code} ${account.name}`.toLowerCase().includes(term)) ?? [];
-  const account = accounts.find(({ id }) => id === selectedId) ?? accounts.find((row) => !row.isGroup && !row.classification) ?? accounts[0];
+  const accounts = data?.accounts.filter((account) => (!fixedAccount || account.id === initialAccountId) && `${account.code} ${account.name}`.toLowerCase().includes(term)) ?? [];
+  const account = accounts.find(({ id }) => id === selectedId) ?? (fixedAccount ? accounts[0] : accounts.find((row) => !row.isGroup && !row.classification) ?? accounts[0]);
 
-  return <section id="account-classification" className="space-y-3 rounded-xl border border-border bg-card p-4">
-    <h2 className="font-semibold">Current and non-current classification</h2>
-    <p className="text-sm text-muted-foreground">Set a classification on a group to apply it to its accounts. Set an override on an individual account when it needs a different classification.</p>
-    {data && <div className="grid gap-3 sm:grid-cols-2">
+  return <details id="account-maturity-override" className="rounded-xl border border-border bg-card">
+    <summary className="cursor-pointer list-none px-4 py-3 font-semibold [&::-webkit-details-marker]:hidden">Advanced Balance Sheet maturity classification</summary>
+    <div className="space-y-3 border-t border-border p-4">
+    <p className="text-sm text-muted-foreground">This affects only current, quick-ratio, or non-current presentation for assets and liabilities. Financial Type and workflow account roles are separate. Use an override only when the group classification does not fit this account.</p>
+    {account?.isGroup && <p className="text-sm text-muted-foreground">Changing this group’s classification also affects descendants that do not have a closer maturity classification.</p>}
+    {data && !fixedAccount && <div className="grid gap-3 sm:grid-cols-2">
       <label className="grid gap-1 text-sm font-medium">Find an account or group
         <Input value={search} onChange={(event) => { setSearch(event.target.value); setSaved(false); }} disabled={saving} placeholder="Search by code or name" />
       </label>
@@ -69,7 +74,11 @@ export function AccountClassificationSettings({ load, update }: {
       </label>}
     </div>}
     {data && !account && <p className="text-sm text-muted-foreground">No matching asset or liability accounts.</p>}
-    {account && <p className="text-sm text-muted-foreground">Effective classification · {account.classification ? classes[account.classification] : "Unclassified"}{account.source && ` (${sources[account.source]})`}</p>}
+    {account && <dl className="grid gap-2 rounded-lg bg-muted/30 p-3 text-sm sm:grid-cols-3">
+      <div><dt className="text-muted-foreground">Inherited from group</dt><dd className="font-medium">{account.inheritedClassification ? classes[account.inheritedClassification] : "Not configured"}</dd></div>
+      <div><dt className="text-muted-foreground">Override on this {account.isGroup ? "group" : "account"}</dt><dd className="font-medium">{account.balanceSheetClass ? classes[account.balanceSheetClass] : "None"}</dd></div>
+      <div><dt className="text-muted-foreground">Effective classification</dt><dd className="font-medium">{account.classification ? `${classes[account.classification]} (${sources[account.source!]})` : "Unclassified"}</dd></div>
+    </dl>}
     {account && data?.canConfigure && <form className="flex flex-wrap items-end gap-3" onSubmit={async (event) => {
       event.preventDefault();
       const value = new FormData(event.currentTarget).get("classification") as BalanceSheetClass | "";
@@ -88,21 +97,23 @@ export function AccountClassificationSettings({ load, update }: {
       }
     }}>
       <div className="grid gap-1 text-sm font-medium">
-        <label htmlFor={classificationId}>{account.isGroup ? "Group classification" : "Account classification"}</label>
+        <label htmlFor={classificationId}>Override maturity classification</label>
         <select id={classificationId} key={`${account.id}:${account.balanceSheetClass}`} name="classification" className={selectClass} disabled={saving}
           defaultValue={account.balanceSheetClass ?? ""} onChange={() => setSaved(false)}>
-          <option value="">Automatic (group or accounting purpose)</option>
+          <option value="">Clear override and inherit from group</option>
           <option value="current">{classes.current}</option>
           {account.type === "asset" && <option value="current_quick">{classes.current_quick}</option>}
           <option value="non_current">{classes.non_current}</option>
         </select>
       </div>
-      <Button type="submit" size="sm" disabled={saving}>Save classification</Button>
+      <Button type="submit" size="sm" disabled={saving}>Save override</Button>
     </form>}
+    {account && !data?.canConfigure && <p className="text-sm text-muted-foreground">You can view this classification, but changing it requires Chart of Accounts write permission.</p>}
     {!data && !error && <p role="status" className="text-sm text-muted-foreground">Loading classifications…</p>}
-    {saved && <p role="status" className="text-sm text-muted-foreground">Classification saved.</p>}
+    {saved && <p role="status" className="text-sm text-muted-foreground">Maturity override saved.</p>}
     {error && <div role="alert" className="flex items-center gap-2 text-sm text-destructive">{error}
       <Button type="button" size="sm" variant="outline" onClick={() => void refresh()}>Reload classifications</Button>
     </div>}
-  </section>;
+    </div>
+  </details>;
 }

@@ -196,7 +196,10 @@
                                          "coa_purpose_frontend_current":  "Web TypeScript and Mobile TypeScript passed; Desktop TypeScript and production build passed with non-blocking mixed Tauri import and large-chunk warnings.",
                                          "coa_hierarchy_classification_current":  "38/38 across AccountsService, COA seeder and ReportsService focused suites; covers inherited type and account-picker filtering, group seeding, stale-ledger statement placement, contra sales and standard-group deletion protection.",
                                          "coa_hierarchy_builds_current":  "API Nest build, Web Next production build, Desktop TypeScript plus Vite production build, Prisma validate and git diff --check passed. Desktop retains existing mixed Tauri import and large-bundle warnings.",
-                                         "coa_hierarchy_migration_current":  "Additive migration created and reviewed for idempotent exact-identity backfill; not applied because no disposable PostgreSQL database was available. No company DB was written."
+                                         "coa_hierarchy_migration_current":  "Additive migration created and reviewed for idempotent exact-identity backfill; not applied because no disposable PostgreSQL database was available. No company DB was written.",
+                                         "balance_sheet_maturity_api_current":  "46/46 focused AccountsService, COA seeder, maturity resolver and ReportsService tests passed; API build and Prisma validate passed. Financial Type classification remains separate from maturity and controlPurpose.",
+                                         "balance_sheet_maturity_clients_current":  "Web TypeScript/build, Desktop TypeScript/build, and Mobile TypeScript passed. Mobile Expo export was blocked because react-dom and react-native-web are missing for configured web support. No browser acceptance performed.",
+                                         "balance_sheet_maturity_migration_current":  "Read-only preview and null-only idempotent standard systemKey backfill migration added with per-account system audit events. Migration not applied; no database accessed."
                                      },
     "latest_commit_reference":  "678fc210",
     "latest_migration_status":  "69 migration directories are present, including 20261227120000_coa_hierarchy_reporting. Prisma schema validates; the new migration has not been applied because isolated PostgreSQL is unreachable.",
@@ -231,6 +234,26 @@
     "current_verification_blockers":  [
                                           "Docker engine pipe denied; 127.0.0.1:55432 unreachable. Guarded PostgreSQL attempt failed before scenario assertions; 25 DB tests were skipped in the separate no-database run."
                                       ],
+    "report_centre_audit":  {
+                                 "branch_at_start":  "main",
+                                 "starting_head":  "046f67fe6b1bf23831890149e9403ce459f18399",
+                                 "inventory":  "docs/implementation/REPORT_CENTRE_RECONCILIATION_MATRIX.md",
+                                 "web_desktop_registry_entries":  45,
+                                 "mobile_catalogue_entries":  33,
+                                 "source_wired_not_end_to_end_accepted":  45,
+                                 "mobile_contract_fixes":  [
+                                                                "Stock Summary export now uses the paginated report file endpoint and accepts AD/BS filters.",
+                                                                "VAT Summary no longer advertises a mismatched VAT Reconciliation export.",
+                                                                "Stock Valuation preview/export now carry as-of, item, warehouse, and search filters."
+                                                            ],
+                                 "mobile_contract_test":  "Passed after adding route/filter/format assertions.",
+                                 "mobile_typecheck":  "Passed without diagnostics.",
+                                 "api_report_tests":  "4 suites passed; 27 tests passed (ReportsService, TradingAccountService, reporting period, and table export).",
+                                 "cross_client_build_checks":  "API Nest build, Web TypeScript, Desktop TypeScript, Mobile TypeScript, git diff --check, and execution-state JSON parse passed.",
+                                 "end_to_end_acceptance":  "Not completed: no browser, native Mobile runtime, or database acceptance in this audit.",
+                                 "database_safety":  "No database accessed; lekhaly_accounting not accessed; no migrations applied.",
+                                 "known_policy_blocker":  "Foreign currency report is a transaction-rate register; period-end remeasurement awaits approved rate-source and accounting policy."
+                             },
     "unified_checkpoint":  {
                                "branch":  "codex/unified-finalization",
                                "commit":  "17413ca5",

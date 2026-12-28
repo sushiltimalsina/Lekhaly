@@ -8,11 +8,11 @@ import DataTable, { Column } from "@/components/app/data-table";
 import { formatMoney, MoneyText } from "@/components/app/money";
 import DateDisplay from "@/components/app/date-display";
 import { getLedger } from "@/lib/api/reports";
-import { listAccounts } from "@/lib/api/accounts";
+import { getAccountClassifications, listAccounts, setBalanceSheetClass } from "@/lib/api/accounts";
 import { listParties } from "@/lib/api/parties";
 import { useDateFormat } from "@/lib/date-format";
 import { getDateDisplay } from "@/lib/dates/display";
-import { Card, CardContent, Input, ReportPageIcon, getReportCategoryTheme } from "@lekhaly/ui";
+import { AccountClassificationSettings, Card, CardContent, Input, ReportPageIcon, getReportCategoryTheme } from "@lekhaly/ui";
 import { Button } from "@lekhaly/ui";
 import { Printer, FileDown, AlertCircle, BookOpen, BookUser, Building2, Search, ArrowDownUp, TrendingUp, TrendingDown, Scale, ArrowLeft, LayoutDashboard, Settings2, X, Check } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -177,6 +177,7 @@ export default function LedgerPage() {
   );
   const preserveUrlRange = React.useRef(!!(searchParams.get("from") || searchParams.get("to")));
   const [accountId, setAccountId] = React.useState(() => searchParams.get("accountId") ?? "");
+  const showMaturityOverride = searchParams.get("maturityOverride") === "1";
   const [partyId, setPartyId] = React.useState(() => searchParams.get("partyId") ?? "");
 
   const [loading, setLoading] = React.useState(false);
@@ -632,6 +633,13 @@ export default function LedgerPage() {
           </div>
         </div>
       </div>
+
+      {showMaturityOverride && accountId && (accounts.find((account) => account.id === accountId)?.type === "asset" || accounts.find((account) => account.id === accountId)?.type === "liability") && <AccountClassificationSettings
+        load={getAccountClassifications}
+        update={setBalanceSheetClass}
+        initialAccountId={accountId}
+        fixedAccount
+      />}
 
       <Card className="border-blue-200/80 bg-white/80 shadow-sm backdrop-blur-sm print:hidden dark:border-blue-900/60 dark:bg-slate-900/70">
         <CardContent className="p-4">

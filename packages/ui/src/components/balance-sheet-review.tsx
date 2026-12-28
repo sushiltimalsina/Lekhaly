@@ -4,13 +4,14 @@ import type { BalanceSheetReportResponse } from "../lib/balance-sheet-report-typ
 
 type Props = {
   report: BalanceSheetReportResponse;
-  classificationLink?: React.ReactNode;
+  classificationLinkFor?: (accountId: string) => React.ReactNode;
   onReviewVouchers: (voucherId?: string) => void;
 };
 
-export function BalanceSheetReview({ report, classificationLink, onReviewVouchers }: Props) {
+export function BalanceSheetReview({ report, classificationLinkFor, onReviewVouchers }: Props) {
   const { unclassifiedAssetAccounts, unclassifiedLiabilityAccounts } = report.classification;
   const unclassified = unclassifiedAssetAccounts + unclassifiedLiabilityAccounts;
+  const unclassifiedRows = report.rows.filter((row) => row.accountId && !row.isGroup && row.type !== "equity" && !row.classification && Number(row.balance) !== 0);
   const { pendingVoucherCount, pendingVouchers } = report.integrity;
   if (!unclassified && !pendingVoucherCount) return null;
 
@@ -37,10 +38,17 @@ export function BalanceSheetReview({ report, classificationLink, onReviewVoucher
         </details>
       )}
       {unclassified > 0 && (
-        <div role="status" className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-2 text-sm text-amber-800 dark:text-amber-200">
-          <AlertCircle aria-hidden="true" className="h-4 w-4 shrink-0" />
-          <span>{unclassified} {unclassified === 1 ? "account needs" : "accounts need"} classification for liquidity calculations.</span>
-          {classificationLink}
+        <div role="status" className="space-y-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm text-amber-800 dark:text-amber-200">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            <AlertCircle aria-hidden="true" className="h-4 w-4 shrink-0" />
+            <span>{unclassified} {unclassified === 1 ? "account has" : "accounts have"} a nonzero balance without a maturity classification. Its group hierarchy has no current/non-current classification, so liquidity calculations may be incomplete.</span>
+          </div>
+          {unclassifiedRows.length > 0 && <ul className="space-y-1 pl-7">
+            {unclassifiedRows.map((row) => <li key={row.accountId} className="flex flex-wrap items-center gap-x-3 gap-y-1">
+              <span>{row.accountCode ? `${row.accountCode} · ` : ""}{row.name}</span>
+              {classificationLinkFor?.(row.accountId!)}
+            </li>)}
+          </ul>}
         </div>
       )}
     </div>

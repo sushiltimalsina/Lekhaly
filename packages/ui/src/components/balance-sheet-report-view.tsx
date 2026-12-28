@@ -39,7 +39,7 @@ type Props = {
   onShowZeroBalancesChange: (value: boolean) => void;
   onShowInactiveAccountsChange: (value: boolean) => void;
   onAccountOpen?: (row: BalanceSheetReportRow) => void;
-  classificationLink?: React.ReactNode;
+  classificationLinkFor?: React.ComponentProps<typeof BalanceSheetReview>["classificationLinkFor"];
   onReviewVouchers: React.ComponentProps<typeof BalanceSheetReview>["onReviewVouchers"];
   formatMoney: (amount: string | number) => React.ReactNode;
 };
@@ -107,7 +107,7 @@ export function BalanceSheetReportView({
   onShowZeroBalancesChange,
   onShowInactiveAccountsChange,
   onAccountOpen,
-  classificationLink,
+  classificationLinkFor,
   onReviewVouchers,
   formatMoney
 }: Props) {
@@ -397,7 +397,7 @@ export function BalanceSheetReportView({
         </div>
       </div>
 
-      <BalanceSheetReview report={report} classificationLink={classificationLink} onReviewVouchers={onReviewVouchers} />
+      <BalanceSheetReview report={report} classificationLinkFor={classificationLinkFor} onReviewVouchers={onReviewVouchers} />
 
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border/70 bg-card p-3 print:hidden">
         <div className="flex items-center gap-2">

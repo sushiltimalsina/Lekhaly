@@ -130,7 +130,31 @@ assert(supportedReportFormats("trial-balance").includes("xlsx"));
 assert(buildReportExportRequest("trial-balance", "AD", { from: "2026-01-01", to: "2026-01-31" }, "xlsx"));
 assert.equal(buildReportExportRequest("sales-register", "AD", {}, "pdf")?.path, "/reports/sales/register/export");
 assert.equal(buildReportExportRequest("stock-valuation", "AD", {}, "pdf")?.path, "/inventory/valuation/export");
-assert.deepEqual(supportedReportFormats("stock-summary", "BS"), []);
-assert(supportedReportFormats("stock-summary", "AD").includes("pdf"));
+const stockSummary = buildReportExportRequest("stock-summary", "BS", {
+  from: "2026-01-01", to: "2026-01-31", itemId: "item-1", warehouseId: "warehouse-1"
+}, "xlsx");
+assert.equal(stockSummary?.path, "/reports/stock/summary/export");
+assert.equal(stockSummary?.body.toBs, buildReportRequest("stock-summary", "BS", { to: "2026-01-31" }).query.toBs);
+assert.equal(stockSummary?.body.itemId, "item-1");
+assert.equal(stockSummary?.body.warehouseId, "warehouse-1");
+assert(supportedReportFormats("stock-summary", "BS").includes("pdf"));
+assert.deepEqual(supportedReportFormats("vat-summary"), []);
+assert.equal(buildReportExportRequest("vat-summary", "AD", {}, "csv"), null);
+
+const stockValuation = buildReportRequest("stock-valuation", "BS", {
+  to: "2026-01-31", itemId: "item-1", warehouseId: "warehouse-1", q: "laptop"
+});
+assert.equal(stockValuation.path, "/inventory/valuation");
+assert(stockValuation.query.asOfBs);
+assert.equal(stockValuation.query.itemId, "item-1");
+assert.equal(stockValuation.query.warehouseId, "warehouse-1");
+assert.equal(stockValuation.query.q, "laptop");
+const valuationExport = buildReportExportRequest("stock-valuation", "BS", {
+  to: "2026-01-31", itemId: "item-1", warehouseId: "warehouse-1", q: "laptop"
+}, "csv");
+assert.equal(valuationExport?.path, "/inventory/valuation/export");
+assert(valuationExport?.body.asOfBs);
+assert.equal(valuationExport?.body.itemId, "item-1");
+assert.equal(valuationExport?.body.q, "laptop");
 
 console.log("Mobile reporting contract check passed: 29 required reports and AD/BS/export assertions.");

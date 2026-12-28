@@ -276,10 +276,6 @@ export default function BalanceSheetPage() {
     if (isComparisonMode(event.target.value)) setComparison(event.target.value);
   };
 
-  const accountToClassify = report?.rows.find((row) => row.accountId && row.type !== "equity"
-    && !row.classification && Number(row.balance) !== 0)?.accountId;
-  const classificationUrl = `/coa${accountToClassify ? `?classify=${encodeURIComponent(accountToClassify)}` : ""}#account-classification`;
-
   return (
     <div className="space-y-5">
       <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between print:hidden">
@@ -395,8 +391,8 @@ export default function BalanceSheetPage() {
         onShowZeroBalancesChange={setShowZeroBalances}
         onShowInactiveAccountsChange={setShowInactiveAccounts}
         onAccountOpen={handleRowOpen}
-        classificationLink={(report?.canViewChartOfAccounts ?? report?.canConfigure) && (
-          <Link href={classificationUrl} className="font-semibold underline underline-offset-2">Chart of Accounts</Link>
+        classificationLinkFor={(accountId) => (report?.canViewChartOfAccounts ?? report?.canConfigure) && (
+          <Link href={`/reports/ledger?accountId=${encodeURIComponent(accountId)}&maturityOverride=1`} className="font-semibold underline underline-offset-2">Review maturity override</Link>
         )}
         onReviewVouchers={(id) => {
           const params = new URLSearchParams({ status: "unposted" });
