@@ -23,6 +23,13 @@ type AccountGroupInput = {
 
 type ParentGroupOption = { id: string; name: string; code: string; type: AccountType; parentId?: string | null };
 
+function sortAccountGroups(options: ParentGroupOption[]) {
+    return [...options].sort((left, right) =>
+        left.code.localeCompare(right.code, undefined, { numeric: true, sensitivity: "base" })
+        || left.name.localeCompare(right.name, undefined, { numeric: true, sensitivity: "base" })
+    );
+}
+
 function getRootGroup(options: ParentGroupOption[], groupId?: string | null) {
     let current = options.find(option => option.id === groupId);
     const visited = new Set<string>();
@@ -64,7 +71,7 @@ export default function AddAccountGroupDialog({ open, mode, onClose, onSuccess, 
     const DialogIcon = isGroup ? FolderPlus : BookPlus;
     const [typeOptions, setTypeOptions] = React.useState<AccountTypeOption[]>(FALLBACK_ACCOUNT_TYPE_OPTIONS);
     const findRootParent = (type: AccountGroupInput["type"]) => parentOptions.find(option => option.type === type && option.parentId == null)?.id ?? null;
-    const rootParentOptions = parentOptions.filter(option => option.parentId == null);
+    const rootParentOptions = sortAccountGroups(parentOptions.filter(option => option.parentId == null));
     const initialLedgerRoot = getRootGroup(parentOptions, editingAccount?.parentId ?? initialParentId)?.id
         ?? findRootParent(editingAccount?.type ?? initialType)
         ?? "";
@@ -87,7 +94,7 @@ export default function AddAccountGroupDialog({ open, mode, onClose, onSuccess, 
     if (ledgerRootId) {
         let parentId = ledgerRootId;
         for (let depth = 0; depth <= parentOptions.length; depth += 1) {
-            const options = parentOptions.filter(option => option.parentId === parentId);
+            const options = sortAccountGroups(parentOptions.filter(option => option.parentId === parentId));
             if (!options.length) break;
             const valueId = ledgerGroupPath[depth] ?? "";
             ledgerGroupSelectors.push({
@@ -103,7 +110,7 @@ export default function AddAccountGroupDialog({ open, mode, onClose, onSuccess, 
     if (isGroup && !isEditing && matchingRoot) {
         let parentId = matchingRoot.id;
         for (let depth = 0; depth <= parentOptions.length; depth += 1) {
-            const options = parentOptions.filter(option => option.type === form.type && option.parentId === parentId);
+            const options = sortAccountGroups(parentOptions.filter(option => option.type === form.type && option.parentId === parentId));
             if (!options.length) break;
             const valueId = subgroupPath[depth] ?? "";
             subgroupSelectors.push({

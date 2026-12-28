@@ -557,3 +557,8 @@ Append entries chronologically. Do not rewrite earlier results.
 
 - Fixed Web and Desktop SearchableSelect popup placement to measure the actual rendered menu height before choosing above/below placement. Search menus now stay aligned to their triggering field rather than jumping to the top of a dialog; the same component powers the root and every nested group selector.
 - Verification: Web TypeScript and Desktop production build passed; `git diff --check` passed. Desktop emitted existing mixed Tauri import and large-bundle warnings.
+
+## 2026-12-28 · COA group option ordering
+
+- Sorted the main-parent list and each cascading account-group/subgroup list by account code ascending, using group name as a stable tie-breaker. Applied identically in Web and Desktop.
+- Verification: Web TypeScript passed; Desktop production build is running; `git diff --check` passed.
