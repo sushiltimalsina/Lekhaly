@@ -567,3 +567,8 @@ Append entries chronologically. Do not rewrite earlier results.
 
 - The ledger dialog now passes its selected parent group and financial type into Add Account Group. Group creation opens with the root-to-selected-parent chain populated, so a newly created subgroup is attached beneath the current selection without reselecting the hierarchy.
 - Verification: Web TypeScript and Desktop production build passed; `git diff --check` passed. Desktop emitted existing build warnings.
+
+## 2026-12-28 · Ledger form tax options and layout
+
+- Moved Contra and TDS applicability options below ledger identity and group fields. The TDS option now loads the authenticated company profile and is shown only when `tdsEnabled` is true; TDS rules are fetched only for enabled companies. Existing hidden TDS state is preserved when editing unrelated ledger fields.
+- Verification: Web TypeScript and Desktop production build passed; `git diff --check` passed. Desktop emitted existing bundler warnings.

@@ -4,6 +4,7 @@ import * as React from "react";
 import { Button, Input } from "@lekhaly/ui";
 import { apiRequest } from "@/lib/api/client";
 import { getAccountTypes, type AccountRecord, type AccountType, type AccountTypeOption, FALLBACK_ACCOUNT_TYPE_OPTIONS } from "@/lib/api/accounts";
+import { getCompany } from "@/lib/api/auth";
 import { X, Save, ChevronDown, FolderPlus, BookPlus, Plus } from "lucide-react";
 import { createPortal } from "react-dom";
 import { cn } from "@/lib/utils";
@@ -127,8 +128,20 @@ export default function AddAccountGroupDialog({ open, mode, onClose, onSuccess, 
     const [createGroupOpen, setCreateGroupOpen] = React.useState(false);
     const [createdGroup, setCreatedGroup] = React.useState<any>(null);
     const [createLedgerOpen, setCreateLedgerOpen] = React.useState(false);
+    const [tdsEnabled, setTdsEnabled] = React.useState(false);
     const [tdsRules, setTdsRules] = React.useState<WithholdingTaxRule[]>([]);
-    React.useEffect(() => { if (open && !isGroup) listWithholdingTaxRules({ isActive: true }).then(setTdsRules).catch(() => setTdsRules([])); }, [open, isGroup]);
+    React.useEffect(() => {
+        if (!open || isGroup) return;
+        let active = true;
+        getCompany()
+            .then(company => { if (active) setTdsEnabled(company?.tdsEnabled === true); })
+            .catch(() => { if (active) setTdsEnabled(false); });
+        return () => { active = false; };
+    }, [open, isGroup]);
+    React.useEffect(() => {
+        if (open && !isGroup && tdsEnabled) listWithholdingTaxRules({ isActive: true }).then(setTdsRules).catch(() => setTdsRules([]));
+        if (!tdsEnabled) setTdsRules([]);
+    }, [open, isGroup, tdsEnabled]);
     React.useEffect(() => {
         let mounted = true;
         getAccountTypes()
@@ -320,33 +333,6 @@ export default function AddAccountGroupDialog({ open, mode, onClose, onSuccess, 
                         </>
                     ) : null}
 
-                    {!isGroup && (form.type === "income" || form.type === "expense") && (
-                        <div className="space-y-3 rounded-xl border border-border/60 px-4 py-3">
-                            <label className="flex cursor-pointer items-start gap-3">
-                                <input type="checkbox" checked={form.tdsApplicable} onChange={(event) => setForm((current) => ({ ...current, tdsApplicable: event.target.checked, tdsRuleId: event.target.checked ? current.tdsRuleId : "" }))} className="mt-0.5 h-4 w-4 accent-emerald-600" />
-                                <span><span className="block text-sm font-semibold">Apply TDS to this ledger</span><span className="mt-0.5 block text-xs text-muted-foreground">Payment expense ledgers use supplier TDS rules. Income ledgers use customer receipt rules.</span></span>
-                            </label>
-                            {form.tdsApplicable && <SearchableSelect<WithholdingTaxRule> valueId={form.tdsRuleId} options={tdsRules.filter((rule) => form.type === "expense" ? rule.direction === "withheld_by_company" && (rule.appliesTo === "payment" || rule.appliesTo === "both") : rule.direction === "withheld_from_company" && (rule.appliesTo === "receipt" || rule.appliesTo === "both"))} onChange={(id) => setForm((current) => ({ ...current, tdsRuleId: id }))} getLabel={(rule) => `${rule.name} (${rule.rate}%)`} getDetail={(rule) => rule.code} placeholder="Search active TDS rules..." emptyText="No matching active rules. Add one in Tax Configuration." menuZIndex={10030} />}
-                        </div>
-                    )}
-
-                    {!isGroup && (form.type === "income" || form.type === "expense") && (
-                        <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-border/60 px-4 py-3">
-                            <input
-                                type="checkbox"
-                                checked={form.isContra}
-                                onChange={e => setForm(current => ({ ...current, isContra: e.target.checked }))}
-                                className="mt-0.5 h-4 w-4 accent-emerald-600"
-                            />
-                            <span>
-                                <span className="block text-sm font-semibold text-foreground">Contra account</span>
-                                <span className="mt-0.5 block text-xs text-muted-foreground">
-                                    {form.type === "income" ? "Contra-Income: reduces income." : "Contra-Expense: reduces expenses."}
-                                </span>
-                            </span>
-                        </label>
-                    )}
-
                     {!isGroup && (
                         <div className="space-y-2">
                             <div className="space-y-1.5">
@@ -431,6 +417,33 @@ export default function AddAccountGroupDialog({ open, mode, onClose, onSuccess, 
                         </p>
                     ) : (
                         <p className="text-xs text-muted-foreground">Choose a main group, then select an account group within it. The ledger inherits its classification from that group.</p>
+                    )}
+
+                    {!isGroup && tdsEnabled && (form.type === "income" || form.type === "expense") && (
+                        <div className="space-y-3 rounded-xl border border-border/60 px-4 py-3">
+                            <label className="flex cursor-pointer items-start gap-3">
+                                <input type="checkbox" checked={form.tdsApplicable} onChange={(event) => setForm((current) => ({ ...current, tdsApplicable: event.target.checked, tdsRuleId: event.target.checked ? current.tdsRuleId : "" }))} className="mt-0.5 h-4 w-4 accent-emerald-600" />
+                                <span><span className="block text-sm font-semibold">Apply TDS to this ledger</span><span className="mt-0.5 block text-xs text-muted-foreground">Payment expense ledgers use supplier TDS rules. Income ledgers use customer receipt rules.</span></span>
+                            </label>
+                            {form.tdsApplicable && <SearchableSelect<WithholdingTaxRule> valueId={form.tdsRuleId} options={tdsRules.filter((rule) => form.type === "expense" ? rule.direction === "withheld_by_company" && (rule.appliesTo === "payment" || rule.appliesTo === "both") : rule.direction === "withheld_from_company" && (rule.appliesTo === "receipt" || rule.appliesTo === "both"))} onChange={(id) => setForm((current) => ({ ...current, tdsRuleId: id }))} getLabel={(rule) => `${rule.name} (${rule.rate}%)`} getDetail={(rule) => rule.code} placeholder="Search active TDS rules..." emptyText="No matching active rules. Add one in Tax Configuration." menuZIndex={10030} />}
+                        </div>
+                    )}
+
+                    {!isGroup && (form.type === "income" || form.type === "expense") && (
+                        <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-border/60 px-4 py-3">
+                            <input
+                                type="checkbox"
+                                checked={form.isContra}
+                                onChange={e => setForm(current => ({ ...current, isContra: e.target.checked }))}
+                                className="mt-0.5 h-4 w-4 accent-emerald-600"
+                            />
+                            <span>
+                                <span className="block text-sm font-semibold text-foreground">Contra account</span>
+                                <span className="mt-0.5 block text-xs text-muted-foreground">
+                                    {form.type === "income" ? "Contra-Income: reduces income." : "Contra-Expense: reduces expenses."}
+                                </span>
+                            </span>
+                        </label>
                     )}
 
                     <div className="flex justify-end gap-3 pt-4">
