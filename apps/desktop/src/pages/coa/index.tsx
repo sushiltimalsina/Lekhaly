@@ -231,7 +231,7 @@ export default function CoaPage() {
               <button type="button" onClick={() => navigate(`/reports/ledger?accountId=${encodeURIComponent(r.id)}`)} className="flex min-w-0 items-center gap-2 text-left text-sm font-medium text-slate-700 hover:text-primary dark:text-slate-300 dark:hover:text-primary">
                 <span className="truncate">{r.name}</span>
                 <span className="shrink-0 rounded-md border border-slate-200 bg-white px-1.5 py-0.5 text-[9px] font-bold uppercase text-slate-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-400">Ledger</span>
-                {r.isContra && <span className="rounded-md border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-[9px] font-black uppercase text-amber-700 dark:border-amber-900/50 dark:bg-amber-950/30 dark:text-amber-300">{r.type === "income" ? "Contra-Income" : "Contra-Expense"}</span>}
+                {r.isContra && <span className="rounded-md border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-[9px] font-black uppercase text-amber-700 dark:border-amber-900/50 dark:bg-amber-950/30 dark:text-amber-300">{r.type === "asset" ? "Contra-Asset" : r.type === "income" ? "Contra-Income" : "Contra-Expense"}</span>}
               </button>
             )}
           </div>

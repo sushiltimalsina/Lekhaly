@@ -16,14 +16,16 @@ const AccountFields = z.object({
   tdsRuleId: z.string().uuid().optional().nullable()
 });
 
+const supportsContra = (type?: string) => type === undefined || type === "asset" || type === "income" || type === "expense";
+
 export const CreateAccountSchema = AccountFields.refine(
-  account => account.isContra !== true || account.type === undefined || account.type === "income" || account.type === "expense",
-  { message: "Contra accounts must be income or expense accounts", path: ["isContra"] }
+  account => account.isContra !== true || supportsContra(account.type),
+  { message: "Contra accounts must be asset, income, or expense ledgers", path: ["isContra"] }
 );
 
 export const UpdateAccountSchema = AccountFields.partial().refine(
-  account => account.isContra !== true || account.type === undefined || account.type === "income" || account.type === "expense",
-  { message: "Contra accounts must be income or expense accounts", path: ["isContra"] }
+  account => account.isContra !== true || supportsContra(account.type),
+  { message: "Contra accounts must be asset, income, or expense ledgers", path: ["isContra"] }
 );
 
 export const ListAccountQuerySchema = z.object({

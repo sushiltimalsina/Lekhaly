@@ -572,3 +572,9 @@ Append entries chronologically. Do not rewrite earlier results.
 
 - Moved Contra and TDS applicability options below ledger identity and group fields. The TDS option now loads the authenticated company profile and is shown only when `tdsEnabled` is true; TDS rules are fetched only for enabled companies. Existing hidden TDS state is preserved when editing unrelated ledger fields.
 - Verification: Web TypeScript and Desktop production build passed; `git diff --check` passed. Desktop emitted existing bundler warnings.
+
+## 2026-12-28 · Contra asset ledgers and checkbox presentation
+
+- Added a Contra-asset option for asset ledgers and type-specific labels/help text for contra-asset, contra-income and contra-expense accounts. Styled the Contra and TDS options as selected-state cards with visible keyboard focus; retained the TDS company-configuration gate.
+- API create/update validation now permits contra asset ledgers while continuing to reject contra liabilities/equity. Balance Sheet uses the existing debit-normal asset balance calculation, so credit balances on contra-asset ledgers offset total assets. COA list/detail badges now identify Contra-Asset explicitly.
+- Verification: AccountsService regression 17/17 passed (including asset acceptance and liability rejection); API build, Web TypeScript, Desktop production build and `git diff --check` passed. Desktop emitted existing bundler warnings.

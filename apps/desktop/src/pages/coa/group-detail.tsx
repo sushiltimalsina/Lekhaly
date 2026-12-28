@@ -125,7 +125,7 @@ export default function CoaGroupDetailPage() {
           <span className="shrink-0 rounded-md border border-slate-200 bg-white px-1.5 py-0.5 text-[9px] font-bold uppercase text-slate-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-400">
             {account.isGroup ? "Group" : "Ledger"}
           </span>
-          {account.isContra && <span className="shrink-0 rounded-md border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-[9px] font-bold uppercase text-amber-700 dark:border-amber-900/50 dark:bg-amber-950/30 dark:text-amber-300">{account.type === "income" ? "Contra-Income" : "Contra-Expense"}</span>}
+          {account.isContra && <span className="shrink-0 rounded-md border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-[9px] font-bold uppercase text-amber-700 dark:border-amber-900/50 dark:bg-amber-950/30 dark:text-amber-300">{account.type === "asset" ? "Contra-Asset" : account.type === "income" ? "Contra-Income" : "Contra-Expense"}</span>}
         </button>
       ),
     },

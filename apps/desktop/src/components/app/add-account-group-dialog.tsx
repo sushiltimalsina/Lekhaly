@@ -5,7 +5,7 @@ import { Button, Input } from "@lekhaly/ui";
 import { apiRequest } from "@/lib/api/client";
 import { getAccountTypes, type AccountRecord, type AccountType, type AccountTypeOption, FALLBACK_ACCOUNT_TYPE_OPTIONS } from "@/lib/api/accounts";
 import { getCompany } from "@/lib/api/auth";
-import { X, Save, ChevronDown, FolderPlus, BookPlus, Plus } from "lucide-react";
+import { X, Save, ChevronDown, FolderPlus, BookPlus, Plus, Check } from "lucide-react";
 import { createPortal } from "react-dom";
 import { cn } from "@/lib/utils";
 import SearchableSelect from "@/components/app/searchable-select";
@@ -348,7 +348,7 @@ export default function AddAccountGroupDialog({ open, mode, onClose, onSuccess, 
                                             ...current,
                                             parentId: id || null,
                                             type: root?.type ?? current.type,
-                                            isContra: root?.type === "income" || root?.type === "expense" ? current.isContra : false,
+                                            isContra: root?.type === "asset" || root?.type === "income" || root?.type === "expense" ? current.isContra : false,
                                             tdsApplicable: root?.type === current.type ? current.tdsApplicable : false,
                                             tdsRuleId: root?.type === current.type ? current.tdsRuleId : "",
                                         }));
@@ -382,7 +382,7 @@ export default function AddAccountGroupDialog({ open, mode, onClose, onSuccess, 
                                                 ...current,
                                                 parentId: id || (depth === 0 ? ledgerRootId : ledgerGroupPath[depth - 1] ?? ledgerRootId),
                                                 type: nextType,
-                                                isContra: nextType === "income" || nextType === "expense" ? current.isContra : false,
+                                                isContra: nextType === "asset" || nextType === "income" || nextType === "expense" ? current.isContra : false,
                                                 tdsApplicable: nextType === current.type ? current.tdsApplicable : false,
                                                 tdsRuleId: nextType === current.type ? current.tdsRuleId : "",
                                             }));
@@ -420,27 +420,55 @@ export default function AddAccountGroupDialog({ open, mode, onClose, onSuccess, 
                     )}
 
                     {!isGroup && tdsEnabled && (form.type === "income" || form.type === "expense") && (
-                        <div className="space-y-3 rounded-xl border border-border/60 px-4 py-3">
-                            <label className="flex cursor-pointer items-start gap-3">
-                                <input type="checkbox" checked={form.tdsApplicable} onChange={(event) => setForm((current) => ({ ...current, tdsApplicable: event.target.checked, tdsRuleId: event.target.checked ? current.tdsRuleId : "" }))} className="mt-0.5 h-4 w-4 accent-emerald-600" />
-                                <span><span className="block text-sm font-semibold">Apply TDS to this ledger</span><span className="mt-0.5 block text-xs text-muted-foreground">Payment expense ledgers use supplier TDS rules. Income ledgers use customer receipt rules.</span></span>
+                        <div className="space-y-3">
+                            <label className={cn(
+                                "group flex cursor-pointer items-start gap-3 rounded-2xl border px-4 py-4 transition-all duration-200",
+                                form.tdsApplicable
+                                    ? "border-emerald-500/50 bg-emerald-500/[0.08] shadow-sm shadow-emerald-900/10"
+                                    : "border-border/60 bg-card/30 hover:border-emerald-500/35 hover:bg-emerald-500/[0.035]"
+                            )}>
+                                <input type="checkbox" checked={form.tdsApplicable} onChange={(event) => setForm((current) => ({ ...current, tdsApplicable: event.target.checked, tdsRuleId: event.target.checked ? current.tdsRuleId : "" }))} className="peer sr-only" />
+                                <span className={cn(
+                                    "mt-0.5 grid h-5 w-5 shrink-0 place-items-center rounded-md border transition-colors",
+                                    form.tdsApplicable ? "border-emerald-500 bg-emerald-500 text-white" : "border-slate-400/70 bg-background text-transparent group-hover:border-emerald-500/70 peer-focus-visible:ring-2 peer-focus-visible:ring-emerald-500/50"
+                                )} aria-hidden="true">
+                                    <Check className="h-3.5 w-3.5" strokeWidth={3} />
+                                </span>
+                                <span className="min-w-0"><span className="block text-sm font-semibold text-foreground">Apply TDS to this ledger</span><span className="mt-1 block text-xs leading-relaxed text-muted-foreground">Expense ledgers use supplier payment rules; income ledgers use customer receipt rules.</span></span>
                             </label>
                             {form.tdsApplicable && <SearchableSelect<WithholdingTaxRule> valueId={form.tdsRuleId} options={tdsRules.filter((rule) => form.type === "expense" ? rule.direction === "withheld_by_company" && (rule.appliesTo === "payment" || rule.appliesTo === "both") : rule.direction === "withheld_from_company" && (rule.appliesTo === "receipt" || rule.appliesTo === "both"))} onChange={(id) => setForm((current) => ({ ...current, tdsRuleId: id }))} getLabel={(rule) => `${rule.name} (${rule.rate}%)`} getDetail={(rule) => rule.code} placeholder="Search active TDS rules..." emptyText="No matching active rules. Add one in Tax Configuration." menuZIndex={10030} />}
                         </div>
                     )}
 
-                    {!isGroup && (form.type === "income" || form.type === "expense") && (
-                        <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-border/60 px-4 py-3">
+                    {!isGroup && (form.type === "asset" || form.type === "income" || form.type === "expense") && (
+                        <label className={cn(
+                            "group flex cursor-pointer items-start gap-3 rounded-2xl border px-4 py-4 transition-all duration-200",
+                            form.isContra
+                                ? "border-sky-500/50 bg-sky-500/[0.08] shadow-sm shadow-sky-900/10"
+                                : "border-border/60 bg-card/30 hover:border-sky-500/35 hover:bg-sky-500/[0.035]"
+                        )}>
                             <input
                                 type="checkbox"
                                 checked={form.isContra}
                                 onChange={e => setForm(current => ({ ...current, isContra: e.target.checked }))}
-                                className="mt-0.5 h-4 w-4 accent-emerald-600"
+                                className="peer sr-only"
                             />
-                            <span>
-                                <span className="block text-sm font-semibold text-foreground">Contra account</span>
-                                <span className="mt-0.5 block text-xs text-muted-foreground">
-                                    {form.type === "income" ? "Contra-Income: reduces income." : "Contra-Expense: reduces expenses."}
+                            <span className={cn(
+                                "mt-0.5 grid h-5 w-5 shrink-0 place-items-center rounded-md border transition-colors",
+                                form.isContra ? "border-sky-500 bg-sky-500 text-white" : "border-slate-400/70 bg-background text-transparent group-hover:border-sky-500/70 peer-focus-visible:ring-2 peer-focus-visible:ring-sky-500/50"
+                            )} aria-hidden="true">
+                                <Check className="h-3.5 w-3.5" strokeWidth={3} />
+                            </span>
+                            <span className="min-w-0">
+                                <span className="block text-sm font-semibold text-foreground">
+                                    {form.type === "asset" ? "Contra-asset account" : form.type === "income" ? "Contra-income account" : "Contra-expense account"}
+                                </span>
+                                <span className="mt-1 block text-xs leading-relaxed text-muted-foreground">
+                                    {form.type === "asset"
+                                        ? "Offsets assets on the Balance Sheet, such as accumulated depreciation."
+                                        : form.type === "income"
+                                            ? "Reduces reported income, such as sales returns or discounts."
+                                            : "Offsets reported expenses, such as expense rebates."}
                                 </span>
                             </span>
                         </label>

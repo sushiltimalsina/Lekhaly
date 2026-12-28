@@ -1,5 +1,6 @@
 import { BadRequestException } from "@nestjs/common";
 import { AccountsService } from "./accounts.service";
+import { CreateAccountSchema } from "./dto/account.schemas";
 
 describe("AccountsService", () => {
   let service: AccountsService;
@@ -44,6 +45,26 @@ describe("AccountsService", () => {
         isActive: true
       } as any)
     ).rejects.toThrow("Account code 1000 is already in use.");
+  });
+
+  it("accepts contra asset ledgers and rejects contra liabilities", async () => {
+    expect(CreateAccountSchema.safeParse({ name: "Accumulated depreciation", type: "asset", isContra: true }).success).toBe(true);
+    expect(CreateAccountSchema.safeParse({ name: "Contra liability", type: "liability", isContra: true }).success).toBe(false);
+
+    const tx = {
+      $queryRaw: jest.fn(), $executeRaw: jest.fn(),
+      chartOfAccount: {
+        findUnique: jest.fn().mockResolvedValue(null),
+        create: jest.fn(({ data }: any) => Promise.resolve(data))
+      }
+    };
+    prisma.$transaction.mockImplementation((callback: any) => callback(tx));
+    const created = await service.create({ companyId: "company-1" } as any, {
+      code: "1212", name: "Accumulated Depreciation", type: "asset", isContra: true, isGroup: false
+    } as any);
+
+    expect(created.type).toBe("asset");
+    expect(created.isContra).toBe(true);
   });
 
   it("rejects a trade payable purpose on an asset account", async () => {

@@ -177,8 +177,8 @@ export class AccountsService {
         if (!type) throw new BadRequestException("Select a parent group; a top-level account also requires its financial type.");
         this.validateBalanceSheetClass(type, input.balanceSheetClass);
         if (overrideRequested && requestedPurpose) assertCompatiblePurpose(type, requestedPurpose);
-        if (isContra && (isGroup || (type !== CoaType.income && type !== CoaType.expense))) {
-          throw new BadRequestException("Contra accounts must be income or expense ledgers");
+        if (isContra && (isGroup || (type !== CoaType.asset && type !== CoaType.income && type !== CoaType.expense))) {
+          throw new BadRequestException("Contra accounts must be asset, income, or expense ledgers");
         }
         const tdsAssignment = await this.validateTdsAssignment(tx, user.companyId, type, isGroup, Boolean((input as any).tdsApplicable), (input as any).tdsRuleId);
         const controlPurpose = overrideRequested ? requestedPurpose! : inheritedPurpose(type, parent.ancestors);
@@ -254,8 +254,8 @@ export class AccountsService {
     const controlPurpose = purposeOverride
       ? requestedPurpose ?? account.controlPurpose
       : inheritedPurpose(type, parent.ancestors);
-    if (isContra && (isGroup || (type !== CoaType.income && type !== CoaType.expense))) {
-      throw new BadRequestException("Contra accounts must be income or expense ledgers");
+    if (isContra && (isGroup || (type !== CoaType.asset && type !== CoaType.income && type !== CoaType.expense))) {
+      throw new BadRequestException("Contra accounts must be asset, income, or expense ledgers");
     }
     if (account.systemKey && (type !== account.type || parentId !== account.parentId || !isGroup)) {
       throw new BadRequestException("Standard chart-of-accounts groups are protected from reclassification or moving.");
