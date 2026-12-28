@@ -69,6 +69,7 @@ export default function AddAccountGroupDialog({ open, mode, onClose, onSuccess, 
         ?? findRootParent(editingAccount?.type ?? initialType)
         ?? "";
     const [ledgerRootId, setLedgerRootId] = React.useState(initialLedgerRoot);
+    const [ledgerGroupPath, setLedgerGroupPath] = React.useState<string[]>(() => getGroupPath(parentOptions, editingAccount?.type ?? initialType, editingAccount?.parentId ?? initialParentId));
     const [form, setForm] = React.useState<AccountGroupInput>({
         code: "",
         name: "",
@@ -82,9 +83,22 @@ export default function AddAccountGroupDialog({ open, mode, onClose, onSuccess, 
     const [subgroupPath, setSubgroupPath] = React.useState<string[]>([]);
     const matchingRoot = parentOptions.find(option => option.type === form.type && option.parentId == null);
     const selectedParentGroup = parentOptions.find(option => option.id === form.parentId);
-    const ledgerParentOptions = ledgerRootId
-        ? parentOptions.filter(option => getRootGroup(parentOptions, option.id)?.id === ledgerRootId)
-        : [];
+    const ledgerGroupSelectors: { label: string; options: ParentGroupOption[]; valueId: string }[] = [];
+    if (ledgerRootId) {
+        let parentId = ledgerRootId;
+        for (let depth = 0; depth <= parentOptions.length; depth += 1) {
+            const options = parentOptions.filter(option => option.parentId === parentId);
+            if (!options.length) break;
+            const valueId = ledgerGroupPath[depth] ?? "";
+            ledgerGroupSelectors.push({
+                label: depth === 0 ? "Account Group" : `Subgroup under ${parentOptions.find(option => option.id === parentId)?.name ?? "selected group"}`,
+                options,
+                valueId,
+            });
+            if (!valueId) break;
+            parentId = valueId;
+        }
+    }
     const subgroupSelectors: { label: string; options: ParentGroupOption[]; valueId: string }[] = [];
     if (isGroup && !isEditing && matchingRoot) {
         let parentId = matchingRoot.id;
@@ -144,6 +158,7 @@ export default function AddAccountGroupDialog({ open, mode, onClose, onSuccess, 
         setLedgerRootId(getRootGroup(parentOptions, editingAccount?.parentId ?? initialParentId)?.id
             ?? findRootParent(editingAccount?.type ?? initialType)
             ?? "");
+        setLedgerGroupPath(getGroupPath(parentOptions, editingAccount?.type ?? initialType, editingAccount?.parentId ?? initialParentId));
         setSubgroupPath(isGroup && editingAccount ? getGroupPath(parentOptions, editingAccount.type, editingAccount.parentId) : []);
         setError(null);
         setCreatedGroup(null);
@@ -335,9 +350,10 @@ export default function AddAccountGroupDialog({ open, mode, onClose, onSuccess, 
                                     onChange={id => {
                                         const root = rootParentOptions.find(option => option.id === id);
                                         setLedgerRootId(id);
+                                        setLedgerGroupPath([]);
                                         setForm(current => ({
                                             ...current,
-                                            parentId: null,
+                                            parentId: id || null,
                                             type: root?.type ?? current.type,
                                             isContra: root?.type === "income" || root?.type === "expense" ? current.isContra : false,
                                             tdsApplicable: root?.type === current.type ? current.tdsApplicable : false,
@@ -358,27 +374,34 @@ export default function AddAccountGroupDialog({ open, mode, onClose, onSuccess, 
                                     Add new
                                 </button>
                             </div>
-                            <SearchableSelect
-                                options={ledgerParentOptions}
-                                valueId={form.parentId ?? ""}
-                                onChange={id => {
-                                    const group = ledgerParentOptions.find(option => option.id === id);
-                                    const nextType = group?.type ?? form.type;
-                                    setForm(current => ({
-                                        ...current,
-                                        parentId: id || null,
-                                        type: nextType,
-                                        isContra: nextType === "income" || nextType === "expense" ? current.isContra : false,
-                                        tdsApplicable: nextType === current.type ? current.tdsApplicable : false,
-                                        tdsRuleId: nextType === current.type ? current.tdsRuleId : "",
-                                    }));
-                                }}
-                                getLabel={group => `${group.code} · ${group.name}`}
-                                menuZIndex={10020}
-                                placeholder={ledgerRootId ? "Search groups under this main group..." : "Choose a main group first..."}
-                                emptyText="No account groups under this main group"
-                                buttonClassName="h-12 rounded-2xl border-none bg-slate-50 dark:bg-slate-900 shadow-none focus-visible:ring-2 focus-visible:ring-emerald-500/20"
-                            />
+                            {ledgerGroupSelectors.length ? ledgerGroupSelectors.map((selector, depth) => (
+                                <div key={`${selector.label}-${depth}`} className="space-y-1.5">
+                                    <span className="ml-1 block text-[10px] font-black uppercase tracking-widest text-slate-500">{selector.label}</span>
+                                    <SearchableSelect
+                                        options={selector.options}
+                                        valueId={selector.valueId}
+                                        onChange={id => {
+                                            const nextPath = [...ledgerGroupPath.slice(0, depth), ...(id ? [id] : [])];
+                                            const group = selector.options.find(option => option.id === id);
+                                            const nextType = group?.type ?? form.type;
+                                            setLedgerGroupPath(nextPath);
+                                            setForm(current => ({
+                                                ...current,
+                                                parentId: id || (depth === 0 ? ledgerRootId : ledgerGroupPath[depth - 1] ?? ledgerRootId),
+                                                type: nextType,
+                                                isContra: nextType === "income" || nextType === "expense" ? current.isContra : false,
+                                                tdsApplicable: nextType === current.type ? current.tdsApplicable : false,
+                                                tdsRuleId: nextType === current.type ? current.tdsRuleId : "",
+                                            }));
+                                        }}
+                                        getLabel={group => `${group.code} · ${group.name}`}
+                                        menuZIndex={10020}
+                                        placeholder={`Search ${selector.label.toLowerCase()}...`}
+                                        emptyText="No child groups found"
+                                        buttonClassName="h-12 rounded-2xl border-none bg-slate-50 dark:bg-slate-900 shadow-none focus-visible:ring-2 focus-visible:ring-emerald-500/20"
+                                    />
+                                </div>
+                            )) : <p className="px-1 text-xs text-muted-foreground">Choose a main group first. It has no subgroups, so the ledger will be created directly under it.</p>}
                         </div>
                     )}
 

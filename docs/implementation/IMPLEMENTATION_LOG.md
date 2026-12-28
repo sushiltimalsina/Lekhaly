@@ -547,3 +547,8 @@ Append entries chronologically. Do not rewrite earlier results.
 
 - Updated the Web and Desktop Add Ledger Account dialog to choose a main parent group first, then filter the required account-group selector to that hierarchy. Changing the main group clears the prior subgroup and updates the inherited Financial Type; no classification-by-ledger-name was added. The selected subgroup is still sent as `parentId`, so the existing API hierarchy inheritance remains authoritative.
 - Verification: Web TypeScript passed; Desktop Vite production build passed (existing mixed Tauri import and large-bundle warnings only); `git diff --check` passed. No API or database changes were needed.
+
+## 2026-12-28 · Cascading ledger group selection
+
+- Updated the Web and Desktop Add Ledger Account dialog so each selected group reveals a selector for its immediate child groups. The chain continues through nested levels, clears stale descendants when an ancestor changes, and submits the deepest selected group as the ledger parent. A root with no child groups remains a valid parent.
+- Verification: Web TypeScript passed; Desktop production build passed; `git diff --check` passed. Desktop emitted its existing mixed Tauri import and large-bundle warnings.
