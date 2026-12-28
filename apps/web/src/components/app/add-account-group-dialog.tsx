@@ -23,6 +23,18 @@ type AccountGroupInput = {
 
 type ParentGroupOption = { id: string; name: string; code: string; type: AccountType; parentId?: string | null };
 
+function getRootGroup(options: ParentGroupOption[], groupId?: string | null) {
+    let current = options.find(option => option.id === groupId);
+    const visited = new Set<string>();
+    while (current?.parentId && !visited.has(current.id)) {
+        visited.add(current.id);
+        const parent = options.find(option => option.id === current?.parentId);
+        if (!parent) break;
+        current = parent;
+    }
+    return current;
+}
+
 function getGroupPath(options: ParentGroupOption[], type: AccountType, parentId?: string | null) {
     const path: string[] = [];
     let current = options.find(option => option.id === parentId && option.type === type);
@@ -52,6 +64,11 @@ export default function AddAccountGroupDialog({ open, mode, onClose, onSuccess, 
     const DialogIcon = isGroup ? FolderPlus : BookPlus;
     const [typeOptions, setTypeOptions] = React.useState<AccountTypeOption[]>(FALLBACK_ACCOUNT_TYPE_OPTIONS);
     const findRootParent = (type: AccountGroupInput["type"]) => parentOptions.find(option => option.type === type && option.parentId == null)?.id ?? null;
+    const rootParentOptions = parentOptions.filter(option => option.parentId == null);
+    const initialLedgerRoot = getRootGroup(parentOptions, editingAccount?.parentId ?? initialParentId)?.id
+        ?? findRootParent(editingAccount?.type ?? initialType)
+        ?? "";
+    const [ledgerRootId, setLedgerRootId] = React.useState(initialLedgerRoot);
     const [form, setForm] = React.useState<AccountGroupInput>({
         code: "",
         name: "",
@@ -65,6 +82,9 @@ export default function AddAccountGroupDialog({ open, mode, onClose, onSuccess, 
     const [subgroupPath, setSubgroupPath] = React.useState<string[]>([]);
     const matchingRoot = parentOptions.find(option => option.type === form.type && option.parentId == null);
     const selectedParentGroup = parentOptions.find(option => option.id === form.parentId);
+    const ledgerParentOptions = ledgerRootId
+        ? parentOptions.filter(option => getRootGroup(parentOptions, option.id)?.id === ledgerRootId)
+        : [];
     const subgroupSelectors: { label: string; options: ParentGroupOption[]; valueId: string }[] = [];
     if (isGroup && !isEditing && matchingRoot) {
         let parentId = matchingRoot.id;
@@ -121,6 +141,9 @@ export default function AddAccountGroupDialog({ open, mode, onClose, onSuccess, 
             tdsApplicable: false,
             tdsRuleId: "",
         });
+        setLedgerRootId(getRootGroup(parentOptions, editingAccount?.parentId ?? initialParentId)?.id
+            ?? findRootParent(editingAccount?.type ?? initialType)
+            ?? "");
         setSubgroupPath(isGroup && editingAccount ? getGroupPath(parentOptions, editingAccount.type, editingAccount.parentId) : []);
         setError(null);
         setCreatedGroup(null);
@@ -304,18 +327,42 @@ export default function AddAccountGroupDialog({ open, mode, onClose, onSuccess, 
 
                     {!isGroup && (
                         <div className="space-y-2">
+                            <div className="space-y-1.5">
+                                <span className="ml-1 block text-[10px] font-black uppercase tracking-widest text-slate-500">Main Parent Group</span>
+                                <SearchableSelect
+                                    options={rootParentOptions}
+                                    valueId={ledgerRootId}
+                                    onChange={id => {
+                                        const root = rootParentOptions.find(option => option.id === id);
+                                        setLedgerRootId(id);
+                                        setForm(current => ({
+                                            ...current,
+                                            parentId: null,
+                                            type: root?.type ?? current.type,
+                                            isContra: root?.type === "income" || root?.type === "expense" ? current.isContra : false,
+                                            tdsApplicable: root?.type === current.type ? current.tdsApplicable : false,
+                                            tdsRuleId: root?.type === current.type ? current.tdsRuleId : "",
+                                        }));
+                                    }}
+                                    getLabel={group => `${group.code} · ${group.name}`}
+                                    menuZIndex={10020}
+                                    placeholder="Choose a main group..."
+                                    emptyText="No main groups are available"
+                                    buttonClassName="h-12 rounded-2xl border-none bg-slate-50 dark:bg-slate-900 shadow-none focus-visible:ring-2 focus-visible:ring-emerald-500/20"
+                                />
+                            </div>
                             <div className="flex items-center justify-between">
                                 <span className="ml-1 text-[10px] font-black uppercase tracking-widest text-slate-500">Account Group (Required)</span>
-                                <button type="button" onClick={() => setCreateGroupOpen(true)} className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg bg-indigo-600 px-3 text-xs font-bold text-white shadow-md shadow-indigo-600/20 hover:bg-indigo-700">
+                                <button type="button" disabled={!ledgerRootId} onClick={() => setCreateGroupOpen(true)} className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg bg-indigo-600 px-3 text-xs font-bold text-white shadow-md shadow-indigo-600/20 hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-50">
                                     <Plus className="h-3.5 w-3.5" />
                                     Add new
                                 </button>
                             </div>
                             <SearchableSelect
-                                options={parentOptions}
+                                options={ledgerParentOptions}
                                 valueId={form.parentId ?? ""}
                                 onChange={id => {
-                                    const group = parentOptions.find(option => option.id === id);
+                                    const group = ledgerParentOptions.find(option => option.id === id);
                                     const nextType = group?.type ?? form.type;
                                     setForm(current => ({
                                         ...current,
@@ -328,8 +375,8 @@ export default function AddAccountGroupDialog({ open, mode, onClose, onSuccess, 
                                 }}
                                 getLabel={group => `${group.code} · ${group.name}`}
                                 menuZIndex={10020}
-                                placeholder="Search account groups..."
-                                emptyText="No account groups found"
+                                placeholder={ledgerRootId ? "Search groups under this main group..." : "Choose a main group first..."}
+                                emptyText="No account groups under this main group"
                                 buttonClassName="h-12 rounded-2xl border-none bg-slate-50 dark:bg-slate-900 shadow-none focus-visible:ring-2 focus-visible:ring-emerald-500/20"
                             />
                         </div>
@@ -353,7 +400,7 @@ export default function AddAccountGroupDialog({ open, mode, onClose, onSuccess, 
                             {selectedParentGroup ? selectedParentGroup.id === matchingRoot?.id ? `No subgroup selected. This group will be placed under the ${typeLabel(form.type)} root.` : `This group will be placed under ${selectedParentGroup.name}.` : requireParent ? `No ${form.type} root type is available for this subgroup.` : `No ${form.type} root group exists yet. This group will be created at the top level.`}
                         </p>
                     ) : (
-                        <p className="text-xs text-muted-foreground">Choose a group of the selected financial type. Leave it empty to create a top-level account.</p>
+                        <p className="text-xs text-muted-foreground">Choose a main group, then select an account group within it. The ledger inherits its classification from that group.</p>
                     )}
 
                     <div className="flex justify-end gap-3 pt-4">
