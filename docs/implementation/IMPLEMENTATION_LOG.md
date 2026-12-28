@@ -552,3 +552,8 @@ Append entries chronologically. Do not rewrite earlier results.
 
 - Updated the Web and Desktop Add Ledger Account dialog so each selected group reveals a selector for its immediate child groups. The chain continues through nested levels, clears stale descendants when an ancestor changes, and submits the deepest selected group as the ledger parent. A root with no child groups remains a valid parent.
 - Verification: Web TypeScript passed; Desktop production build passed; `git diff --check` passed. Desktop emitted its existing mixed Tauri import and large-bundle warnings.
+
+## 2026-12-28 · Searchable select field anchoring
+
+- Fixed Web and Desktop SearchableSelect popup placement to measure the actual rendered menu height before choosing above/below placement. Search menus now stay aligned to their triggering field rather than jumping to the top of a dialog; the same component powers the root and every nested group selector.
+- Verification: Web TypeScript and Desktop production build passed; `git diff --check` passed. Desktop emitted existing mixed Tauri import and large-bundle warnings.

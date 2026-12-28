@@ -121,21 +121,21 @@ export default function SearchableSelect<T extends any>(props: SearchableSelectP
         const update = () => {
             const rect = buttonRef.current?.getBoundingClientRect();
             if (!rect) return;
-            const availableBelow = Math.max(120, window.innerHeight - rect.bottom - 16);
-            const menuHeight = placement === "below"
-                ? Math.min(360, availableBelow)
-                : Math.min(360, window.innerHeight - 16);
-            const spaceBelow = window.innerHeight - rect.bottom;
-            const openAbove = placement !== "below" && spaceBelow < menuHeight + 8 && rect.top > spaceBelow;
-            const top = openAbove
-                ? Math.max(8, rect.top - menuHeight - 8)
-                : placement === "below" ? rect.bottom + 8 : Math.min(rect.bottom + 8, window.innerHeight - menuHeight - 8);
+            const availableBelow = Math.max(0, window.innerHeight - rect.bottom - 8);
+            const availableAbove = Math.max(0, rect.top - 8);
+            // Measure the rendered menu instead of assuming it fills the viewport. Using a
+            // viewport-sized estimate made short menus appear detached far above their field.
+            const naturalHeight = Math.min(menuRef.current?.scrollHeight || 360, 360);
+            const openAbove = placement !== "below" && availableBelow < naturalHeight && availableAbove > availableBelow;
+            const availableSpace = openAbove ? availableAbove : availableBelow;
+            const menuHeight = Math.min(naturalHeight, 360, availableSpace);
+            const top = openAbove ? rect.top - menuHeight - 8 : rect.bottom + 8;
             setMenuStyle({
                 position: "fixed",
                 top,
                 left: rect.left,
                 width: Math.max(rect.width, 250),
-                maxHeight: menuHeight,
+                maxHeight: Math.max(80, menuHeight),
                 zIndex: menuZIndex,
                 opacity: 1,
                 pointerEvents: "auto",
