@@ -303,7 +303,8 @@ test("balance sheet keeps summary totals independent of filters and displays com
   await filters.click();
   await page.getByLabel("Account type").selectOption("asset");
   await filters.click();
-  await expect(page.getByText("Payables")).toHaveCount(0);
+  await expect(page.getByRole("table").getByText("Payables")).toHaveCount(0);
+  await expect(page.getByRole("status").getByText(/2000.*Payables/)).toBeVisible();
   await expect(page.getByText("Summary totals are company-wide; account search and display filters only change the detail rows.").first()).toBeVisible();
   await page.getByPlaceholder("Search account name or code").fill("Cash");
   await expect(page.getByRole("button", { name: "Cash" })).toBeVisible();
