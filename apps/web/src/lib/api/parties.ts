@@ -5,6 +5,7 @@ import { apiRequest } from "./client";
 export type PartyRecord = {
   id: string;
   name: string;
+  createdAt?: string;
   baseCurrency?: string | null;
   type?: "customer" | "supplier" | "both";
   email?: string | null;
@@ -31,6 +32,7 @@ export type PartyRecord = {
   tradePayableBalance?: number | string;
   customerAdvanceBalance?: number | string;
   supplierAdvanceBalance?: number | string;
+  unappliedSupplierPaymentBalance?: number | string;
   unagedOpeningReceivableBalance?: number | string;
   unagedOpeningPayableBalance?: number | string;
   advanceAccountBalances?: Array<{
@@ -126,6 +128,15 @@ export async function createParty(input: {
   relatedPartyTo?: string;
   receivableAccountId?: string;
   payableAccountId?: string;
+  openingBalance?: {
+    currency?: string;
+    exchangeRate?: number;
+    counterpartAccountId: string;
+    receivableAmount: number;
+    payableAmount: number;
+    customerAdvanceAmount: number;
+    supplierAdvanceAmount: number;
+  };
 }) {
   return apiRequest<PartyCreateResponse>({
     method: "POST",

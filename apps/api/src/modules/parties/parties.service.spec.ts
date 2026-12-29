@@ -23,9 +23,9 @@ describe("PartiesService", () => {
         groupBy: jest.fn().mockResolvedValue([]),
         findMany: jest.fn()
       },
-      invoice: { findMany: jest.fn() },
-      voucher: { findMany: jest.fn(), findFirst: jest.fn() },
-      voucherSettlementAllocation: { findMany: jest.fn() },
+      invoice: { findMany: jest.fn().mockResolvedValue([]) },
+      voucher: { findMany: jest.fn().mockResolvedValue([]), findFirst: jest.fn() },
+      voucherSettlementAllocation: { findMany: jest.fn().mockResolvedValue([]) },
       partyAdvanceApplication: { findMany: jest.fn() },
       company: { findUnique: jest.fn().mockResolvedValue({ timezone: "UTC", baseCurrency: "NPR" }) },
       partyOpeningBalanceDetail: { findMany: jest.fn(), groupBy: jest.fn() }
@@ -303,7 +303,10 @@ describe("PartiesService", () => {
     expect(result[0].unagedOpeningPayableBalance.toString()).toBe("0");
     expect(prisma.voucherLine.groupBy).toHaveBeenCalledWith(expect.objectContaining({
       where: expect.objectContaining({
-          voucher: { status: "posted", voucherDate: { lt: new Date("2026-12-08T00:00:00.000Z") } }
+        voucher: expect.objectContaining({
+          OR: expect.any(Array),
+          voucherDate: { lt: new Date("2026-12-08T00:00:00.000Z") }
+        })
       })
     }));
   });
@@ -522,12 +525,119 @@ describe("PartiesService", () => {
       expect.objectContaining({ accountId: "cust-advance-2", partyRole: "customer", ledgerBalance: new Prisma.Decimal(-10), availableBalance: new Prisma.Decimal(0) }),
       expect.objectContaining({ accountId: "supp-advance-1", partyRole: "supplier", availableBalance: new Prisma.Decimal(25) })
     ]);
-    expect(profile.netFinancialExposure.toString()).toBe("350");
+    expect(profile.netFinancialExposure.toString()).toBe("310");
     expect(profile.financialPosition).toBe("net_debit");
     expect(profile.overdueReceivable.toString()).toBe("220");
     expect(profile.openDocuments).toHaveLength(1);
     expect(profile.openDocuments[0].allocated.toString()).toBe("80");
     expect(profile.openDocuments[0].outstanding.toString()).toBe("220");
+  });
+
+  it("shows purchase invoices after FIFO payment and return settlement and reconciles the party ledger", async () => {
+    prisma.party.findFirst.mockResolvedValue({
+      id: "vendor-1",
+      companyId: "company-1",
+      type: "supplier",
+      name: "FIFO Vendor",
+      openingVoucherId: null
+    });
+    prisma.chartOfAccount.findMany.mockResolvedValue([
+      { id: "ap-1", controlPurpose: "trade_payable", type: "liability", isActive: true, isPostable: true },
+      { id: "supplier-advance-1", controlPurpose: "supplier_advance", type: "asset", isActive: true, isPostable: true }
+    ]);
+    prisma.voucherLine.groupBy.mockResolvedValue([
+      { accountId: "ap-1", _sum: { debit: new Prisma.Decimal(120), credit: new Prisma.Decimal(300) } },
+      { accountId: "supplier-advance-1", _sum: { debit: new Prisma.Decimal(15), credit: new Prisma.Decimal(0) } }
+    ]);
+    const voucherDate = (day: number) => new Date(`2026-06-${String(day).padStart(2, "0")}T00:00:00Z`);
+    prisma.voucher.findMany.mockResolvedValue([
+      {
+        id: "purchase-1", voucherNumber: "PV-1", referenceNo: null, voucherType: "purchase",
+        voucherDate: voucherDate(1), vendorInvoiceDate: null, dueDate: voucherDate(15), vendorInvoiceNo: "INV-1",
+        documentCurrency: "NPR", originalPurchaseId: null, createdAt: voucherDate(1),
+        lines: [{ accountId: "ap-1", partyId: "vendor-1", itemId: null, debit: new Prisma.Decimal(0), credit: new Prisma.Decimal(100) }]
+      },
+      {
+        id: "purchase-2", voucherNumber: "PV-2", referenceNo: null, voucherType: "purchase",
+        voucherDate: voucherDate(10), vendorInvoiceDate: null, dueDate: voucherDate(25), vendorInvoiceNo: "INV-2",
+        documentCurrency: "NPR", originalPurchaseId: null, createdAt: voucherDate(10),
+        lines: [{ accountId: "ap-1", partyId: "vendor-1", itemId: null, debit: new Prisma.Decimal(0), credit: new Prisma.Decimal(200) }]
+      },
+      {
+        id: "return-1", voucherNumber: "PR-1", referenceNo: null, voucherType: "purchase_return",
+        voucherDate: voucherDate(20), vendorInvoiceDate: null, dueDate: null, vendorInvoiceNo: null,
+        documentCurrency: "NPR", originalPurchaseId: "purchase-1", createdAt: voucherDate(20),
+        lines: [{ accountId: "ap-1", partyId: "vendor-1", itemId: null, debit: new Prisma.Decimal(20), credit: new Prisma.Decimal(0) }]
+      },
+      {
+        id: "payment-allocated", voucherNumber: "PAY-1", referenceNo: null, voucherType: "payment",
+        voucherDate: voucherDate(22), vendorInvoiceDate: null, dueDate: null, vendorInvoiceNo: null,
+        documentCurrency: "NPR", originalPurchaseId: null, createdAt: voucherDate(22),
+        lines: [{ accountId: "ap-1", partyId: "vendor-1", itemId: null, debit: new Prisma.Decimal(30), credit: new Prisma.Decimal(0) }]
+      },
+      {
+        id: "payment-unlinked", voucherNumber: "PAY-2", referenceNo: null, voucherType: "payment",
+        voucherDate: voucherDate(30), vendorInvoiceDate: null, dueDate: null, vendorInvoiceNo: null,
+        documentCurrency: "NPR", originalPurchaseId: null, createdAt: voucherDate(30),
+        lines: [{ accountId: "ap-1", partyId: "vendor-1", itemId: null, debit: new Prisma.Decimal(70), credit: new Prisma.Decimal(0) }]
+      }
+    ]);
+    prisma.voucherSettlementAllocation.findMany.mockResolvedValue([
+      { sourceVoucherId: "payment-allocated", targetVoucherId: "purchase-2", amount: new Prisma.Decimal(30) }
+    ]);
+
+    const profile = await service.get({ companyId: "company-1" } as any, "vendor-1");
+
+    expect(profile.openDocuments.map((document: any) => ({
+      invoiceNo: document.invoiceNo,
+      allocated: document.allocated.toString(),
+      outstanding: document.outstanding.toString()
+    }))).toEqual([
+      { invoiceNo: "INV-1", allocated: "90", outstanding: "10" },
+      { invoiceNo: "INV-2", allocated: "30", outstanding: "170" }
+    ]);
+    expect(profile.supplierAdvanceBalance.toString()).toBe("15");
+    expect(profile.unappliedSupplierPaymentBalance.toString()).toBe("0");
+    expect(profile.netFinancialExposure.toString()).toBe("-165");
+  });
+
+  it("reports the unpaid remainder of an unlinked supplier payment as a vendor advance", async () => {
+    prisma.party.findFirst.mockResolvedValue({
+      id: "vendor-1",
+      companyId: "company-1",
+      type: "supplier",
+      name: "Vendor with advance",
+      openingVoucherId: null
+    });
+    prisma.chartOfAccount.findMany.mockResolvedValue([
+      { id: "ap-1", controlPurpose: "trade_payable", type: "liability", isActive: true, isPostable: true },
+      { id: "supplier-advance-1", controlPurpose: "supplier_advance", type: "asset", isActive: true, isPostable: true }
+    ]);
+    prisma.voucherLine.groupBy.mockResolvedValue([
+      { accountId: "ap-1", _sum: { debit: new Prisma.Decimal(130), credit: new Prisma.Decimal(100) } }
+    ]);
+    const date = new Date("2026-06-01T00:00:00Z");
+    prisma.voucher.findMany.mockResolvedValue([
+      {
+        id: "purchase-1", voucherNumber: "PV-1", referenceNo: null, voucherType: "purchase",
+        voucherDate: date, vendorInvoiceDate: null, dueDate: null, vendorInvoiceNo: "INV-1",
+        documentCurrency: "NPR", originalPurchaseId: null, createdAt: date,
+        lines: [{ accountId: "ap-1", partyId: "vendor-1", itemId: null, debit: new Prisma.Decimal(0), credit: new Prisma.Decimal(100) }]
+      },
+      {
+        id: "payment-1", voucherNumber: "PAY-1", referenceNo: null, voucherType: "payment",
+        voucherDate: date, vendorInvoiceDate: null, dueDate: null, vendorInvoiceNo: null,
+        documentCurrency: "NPR", originalPurchaseId: null, createdAt: date,
+        lines: [{ accountId: "ap-1", partyId: "vendor-1", itemId: null, debit: new Prisma.Decimal(130), credit: new Prisma.Decimal(0) }]
+      }
+    ]);
+
+    const profile = await service.get({ companyId: "company-1" } as any, "vendor-1");
+
+    expect(profile.openDocuments).toHaveLength(0);
+    expect(profile.unappliedSupplierPaymentBalance.toString()).toBe("30");
+    expect(profile.supplierAdvanceBalance.toString()).toBe("30");
+    expect(profile.netFinancialExposure.toString()).toBe("30");
   });
 
   it("returns separate advance balances and unapplied trade credits as of a date", async () => {
@@ -565,7 +675,7 @@ describe("PartiesService", () => {
     expect(prisma.voucherLine.groupBy).toHaveBeenCalledWith(expect.objectContaining({
       where: expect.objectContaining({
         voucher: expect.objectContaining({
-          status: "posted",
+          OR: expect.any(Array),
           voucherDate: { lt: new Date("2026-12-08T00:00:00.000Z") }
         })
       })
@@ -591,14 +701,27 @@ describe("PartiesService", () => {
     expect(result.data[0].remainingAmount.toString()).toBe("50");
   });
 
-  it("posts a balanced, currency-converted party receivable opening voucher once", async () => {
+  it("creates a party and posts its opening balance atomically using its creation date", async () => {
     prisma.$transaction = jest.fn(async (operation: (tx: any) => unknown) => operation(prisma));
     prisma.$queryRaw = jest.fn();
+    const createdAt = new Date("2026-05-01T00:00:00Z");
+    prisma.party.create.mockResolvedValue({
+      id: "party-1",
+      companyId: "company-1",
+      type: "customer",
+      name: "Opening Customer",
+      createdAt,
+      isActive: true,
+      openingVoucherId: null,
+      receivableAccountId: "ar-1",
+      payableAccountId: null
+    });
     prisma.party.findFirst.mockResolvedValue({
       id: "party-1",
       companyId: "company-1",
       type: "customer",
       name: "Opening Customer",
+      createdAt,
       isActive: true,
       openingVoucherId: null,
       receivableAccountId: "ar-1",
@@ -635,18 +758,19 @@ describe("PartiesService", () => {
     };
     prisma.party.update = jest.fn();
 
-    const result = await service.postOpeningBalance({ companyId: "company-1", sub: "user-1" } as any, "party-1", {
-      openingDate: new Date("2026-04-13T00:00:00Z"),
-      openingDateBs: "2083-01-01",
-      referenceNo: "TRIAL-001",
-      currency: "USD",
-      exchangeRate: 133,
-      counterpartAccountId: "opening-equity-1",
-      receivableAmount: 100,
-      payableAmount: 0,
-      customerAdvanceAmount: 0,
-      supplierAdvanceAmount: 0
-    });
+    const result = await service.create({ companyId: "company-1", sub: "user-1" } as any, {
+      type: "customer",
+      name: "Opening Customer",
+      openingBalance: {
+        currency: "USD",
+        exchangeRate: 133,
+        counterpartAccountId: "opening-equity-1",
+        receivableAmount: 100,
+        payableAmount: 0,
+        customerAdvanceAmount: 0,
+        supplierAdvanceAmount: 0
+      }
+    } as any);
 
     expect(prisma.voucher.create).toHaveBeenCalledWith(expect.objectContaining({
       data: expect.objectContaining({
@@ -654,7 +778,8 @@ describe("PartiesService", () => {
         status: "posted",
         voucherNumber: "JV-41-80/81",
         documentCurrency: "USD",
-        referenceNo: "TRIAL-001",
+        referenceNo: "OB-party-1",
+        voucherDate: createdAt,
         lines: expect.objectContaining({ create: expect.arrayContaining([
           expect.objectContaining({ accountId: "ar-1", partyId: "party-1", debit: expect.any(Prisma.Decimal) }),
           expect.objectContaining({ accountId: "opening-equity-1", partyId: null, credit: expect.any(Prisma.Decimal) })
@@ -665,6 +790,8 @@ describe("PartiesService", () => {
       where: { id: "party-1" },
       data: { openingVoucherId: "opening-voucher-1" }
     });
-    expect(result.documentCurrency).toBe("USD");
+    expect(result.openingVoucherId).toBe("opening-voucher-1");
+    expect(result.duplicateWarnings).toEqual([]);
+    expect(prisma.$transaction).toHaveBeenCalled();
   });
 });

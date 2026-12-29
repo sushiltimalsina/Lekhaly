@@ -1454,7 +1454,7 @@ run("Transaction posting on PostgreSQL", () => {
       expect(balance?.tradePayableBalance.toFixed(2)).toBe("10640.00");
       expect(balance?.customerAdvanceBalance.toFixed(2)).toBe("3990.00");
       expect(balance?.supplierAdvanceBalance.toFixed(2)).toBe("1330.00");
-      expect(balance?.netFinancialExposure.toFixed(2)).toBe("5320.00");
+      expect(balance?.netFinancialExposure.toFixed(2)).toBe("2660.00");
 
       const openingReceipt = await vouchers.createDraft(user, {
         voucherType: "receipt",
@@ -1568,8 +1568,12 @@ run("Transaction posting on PostgreSQL", () => {
       const payableLedger = await reports.partyLedger(user.companyId, {
         partyId: openingParty.id, accountId: payableId, from: date, to: date
       });
+      const partyLedger = await reports.partyLedger(user.companyId, {
+        partyId: openingParty.id, from: date, to: date
+      });
       expect(receivableLedger.balance.toFixed(2)).toBe("14630.00");
       expect(payableLedger.balance.toFixed(2)).toBe("-7980.00");
+      expect(reconciledProfile.netFinancialExposure.toFixed(2)).toBe(partyLedger.balance.toFixed(2));
 
       await request(app.getHttpServer())
         .post(`/v1/parties/${openingParty.id}/opening-balance`)

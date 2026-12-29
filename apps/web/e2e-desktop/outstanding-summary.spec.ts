@@ -44,14 +44,15 @@ test("desktop customer and supplier summaries use separate server balances", asy
   await expect(page.getByRole("heading", { name: "Receivable Summary" })).toBeVisible();
   await expect(page.getByText("Dual-role Party")).toBeVisible();
   await expect(page.getByText("रु. 215.00").first()).toBeVisible();
-  await expect(page.getByText("Trade Receivable Control")).toBeVisible();
+  await expect(page.getByText("Customer Advance")).toBeVisible();
+  await expect(page.getByText("Total Receivable", { exact: true }).first()).toBeVisible();
   expect(new URL(requestedUrls[0]).searchParams.get("type")).toBeNull();
 
   await page.goto("/reports/payable-summary", { waitUntil: "domcontentloaded" });
   await expect(page.getByRole("heading", { name: "Payable Summary" })).toBeVisible();
   await expect(page.getByText("Dual-role Party")).toBeVisible();
   await expect(page.getByText("रु. 80.00").first()).toBeVisible();
-  await expect(page.getByText("Supplier advances:")).toBeVisible();
-  await expect(page.getByText("Trade Payable Control")).toBeVisible();
+  await expect(page.getByText("Vendor Advance")).toBeVisible();
+  await expect(page.getByText("Total Payable", { exact: true }).first()).toBeVisible();
   expect(new URL(requestedUrls[1]).searchParams.get("type")).toBeNull();
 });

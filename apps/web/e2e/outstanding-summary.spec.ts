@@ -46,19 +46,27 @@ test("customer and supplier summaries use separate server balances and as-of fil
   await expect(page.getByRole("heading", { name: "Receivable Summary" })).toBeVisible();
   await expect(page.getByText("Dual-role Party")).toBeVisible();
   await expect(page.getByText("रु. 215.00").first()).toBeVisible();
-  await expect(page.getByText("Customer advances:")).toBeVisible();
-  await expect(page.getByText("Trade Receivable Control")).toBeVisible();
+  await expect(page.getByText("Customer Advance")).toBeVisible();
+  await expect(page.getByText("Total Receivable", { exact: true }).first()).toBeVisible();
   expect(new URL(requestedUrls[0]).searchParams.get("type")).toBeNull();
 
-  await page.getByLabel("As of date").fill("2026-12-01");
-  await expect.poll(() => requestedUrls.length).toBe(2);
-  expect(new URL(requestedUrls[1]).searchParams.get("asOf")).toBe("2026-12-01T00:00:00.000Z");
+  await page.getByRole("button", { name: /Today/ }).click();
+  await page.getByRole("button", { name: "Custom Range" }).click();
+  await page.getByLabel("From Date").fill("2026-12-01");
+  await page.getByLabel("From Date").press("Enter");
+  await page.getByLabel("To Date").fill("2026-12-01");
+  await page.getByLabel("To Date").press("Enter");
+  await page.getByRole("button", { name: "Apply Range" }).click();
+  const expectedAsOf = await page.evaluate(() => new Date("2026-12-01T23:59:59.999").toISOString());
+  await expect.poll(() => requestedUrls.some((url) => new URL(url).searchParams.get("asOf") === expectedAsOf)).toBe(true);
 
+  const beforePayable = requestedUrls.length;
   await page.goto("/reports/payable-summary", { waitUntil: "domcontentloaded" });
+  await expect.poll(() => requestedUrls.length).toBeGreaterThan(beforePayable);
   await expect(page.getByRole("heading", { name: "Payable Summary" })).toBeVisible();
   await expect(page.getByText("Dual-role Party")).toBeVisible();
   await expect(page.getByText("रु. 80.00").first()).toBeVisible();
-  await expect(page.getByText("Supplier advances:")).toBeVisible();
-  await expect(page.getByText("Trade Payable Control")).toBeVisible();
-  expect(new URL(requestedUrls[2]).searchParams.get("type")).toBeNull();
+  await expect(page.getByText("Vendor Advance")).toBeVisible();
+  await expect(page.getByText("Total Payable", { exact: true }).first()).toBeVisible();
+  expect(new URL(requestedUrls.at(-1)!).searchParams.get("type")).toBeNull();
 });

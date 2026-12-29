@@ -4,7 +4,7 @@ import * as React from "react";
 import { useParams, useRouter } from "next/navigation";
 import PageHeader from "@/components/app/page-header";
 import { Button, Input, ReportsBackButton } from "@lekhaly/ui";
-import { ArrowDownLeft, ArrowUpRight, BookOpen, Building2, Clock3, ContactRound, FileText, HandCoins, Handshake, Landmark, Loader2, Mail, MapPin, Phone, Receipt, Truck, UserRound, Wallet, type LucideIcon } from "lucide-react";
+import { ArrowDownLeft, ArrowUpRight, BookOpen, Building2, Clock3, ContactRound, FileText, HandCoins, Handshake, Landmark, Loader2, Mail, MapPin, Phone, Receipt, RefreshCw, Truck, UserRound, Wallet, type LucideIcon } from "lucide-react";
 import { getParty, getPartyAging, getPartyDuplicates, getPartyOpeningBalanceDetails, getPartyRole, PartyDuplicateWarning, PartyOpeningBalanceDetail, PartyRecord, postPartyOpeningBalance, reconcilePartyOpeningBalanceDetails, updateParty } from "@/lib/api/parties";
 import { AccountRecord, listAccounts } from "@/lib/api/accounts";
 import { LedgerBalanceText, MoneyText } from "@/components/app/money";
@@ -13,11 +13,28 @@ import { useDateFormat } from "@/lib/date-format";
 import { getDateDisplay } from "@/lib/dates/display";
 import { OpeningBalanceSettlementPanel } from "@/components/app/settlement-allocation-panel";
 import { PartyAdvanceApplicationsPanel } from "@/components/app/party-advance-applications-panel";
+import { getActiveFiscalSession } from "@/lib/api/fiscal-sessions";
+import DualDateInput from "@/components/app/dual-date-input";
+import { adToBs } from "@/lib/dates/convert";
 
 type Aging = { asOf: string; receivable: { totals: Record<string, string | number>; unagedOpeningBalance: string | number; controlBalance: string | number; unappliedCreditTotal: string | number }; payable: { totals: Record<string, string | number>; unagedOpeningBalance: string | number; controlBalance: string | number; unappliedCreditTotal: string | number } };
 type PartyLedgerRow = { date?: string; dateBs?: string; ref?: string; memo?: string; voucherType?: string; debit?: number | string; credit?: number | string; balance?: number | string };
 type PartyLedgerPreviewData = { openingBalance: number | string; balance: number | string; rows: PartyLedgerRow[] };
 const moneyValue = (value: string | number | null | undefined) => Number(value ?? 0);
+const AGING_BUCKETS = [
+  { label: "Current", key: "current", color: "#10B981" },
+  { label: "1–30 Days", key: "1_30", color: "#0EA5E9" },
+  { label: "31–60 Days", key: "31_60", color: "#F59E0B" },
+  { label: "61–90 Days", key: "61_90", color: "#F97316" },
+  { label: "Over 90 Days", key: "over_90", color: "#EF4444" },
+  { label: "Undated", key: "undated", color: "#8B5CF6" },
+] as const;
+
+function todayAsDualDate() {
+  const now = new Date();
+  const ad = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+  return { ad, bs: adToBs(ad) };
+}
 
 export default function PartyProfilePage() {
   const { dateFormat } = useDateFormat();
@@ -28,7 +45,8 @@ export default function PartyProfilePage() {
   const [duplicateWarnings, setDuplicateWarnings] = React.useState<PartyDuplicateWarning[]>([]);
   const [duplicateError, setDuplicateError] = React.useState("");
   const [aging, setAging] = React.useState<Aging | null>(null);
-  const [agingAsOf, setAgingAsOf] = React.useState(new Date().toISOString().slice(0, 10));
+  const [agingLoading, setAgingLoading] = React.useState(false);
+  const [agingAsOf, setAgingAsOf] = React.useState(todayAsDualDate);
   const [editing, setEditing] = React.useState(false);
   const [busy, setBusy] = React.useState(true);
   const [saving, setSaving] = React.useState(false);
@@ -36,6 +54,8 @@ export default function PartyProfilePage() {
   const [error, setError] = React.useState("");
   const [notice, setNotice] = React.useState("");
   const [opening, setOpening] = React.useState(false);
+  const [openingDate, setOpeningDate] = React.useState("");
+  const [openingDateError, setOpeningDateError] = React.useState("");
   const [openingDetailsOpen, setOpeningDetailsOpen] = React.useState(false);
   const [openingDetails, setOpeningDetails] = React.useState<{
     unagedOpeningBalance: { receivable: string | number; payable: string | number };
@@ -80,12 +100,30 @@ export default function PartyProfilePage() {
   }, [party?.id]);
   React.useEffect(() => {
     if (!opening) return;
+    let active = true;
+    setOpeningDate("");
+    setOpeningDateError("");
     void listAccounts({ isActive: true, take: 1000 })
       .then((accounts) => setCounterpartAccounts(accounts.filter((account) =>
         account.isPostable && !account.isGroup && account.controlPurpose === "general" &&
         ["asset", "liability", "equity"].includes(account.type))))
       .catch((e) => setError(e instanceof Error ? e.message : "Could not load opening-balance accounts."));
-  }, [opening]);
+    void getActiveFiscalSession().then((session) => {
+      if (!active) return;
+      if (!session) {
+        setOpeningDateError("Could not determine the active fiscal-year start date.");
+        return;
+      }
+      const fiscalYearStart = session.startDate.slice(0, 10);
+      const partyCreatedDate = party?.createdAt?.slice(0, 10);
+      setOpeningDate(partyCreatedDate && partyCreatedDate >= fiscalYearStart && partyCreatedDate <= session.endDate.slice(0, 10)
+        ? partyCreatedDate
+        : fiscalYearStart);
+    }).catch((e: unknown) => {
+      if (active) setOpeningDateError(e instanceof Error ? e.message : "Could not load the active fiscal year.");
+    });
+    return () => { active = false; };
+  }, [opening, party?.createdAt]);
   React.useEffect(() => {
     if (!editing && !openingDetailsOpen) return;
     void Promise.all([
@@ -104,9 +142,11 @@ export default function PartyProfilePage() {
     catch (e) { setError(e instanceof Error ? e.message : "Could not load opening invoice details."); }
   };
   const loadAging = async () => {
+    setAgingLoading(true);
     setError("");
-    try { setAging(await getPartyAging(id, { asOf: agingAsOf || undefined })); }
+    try { setAging(await getPartyAging(id, { asOf: agingAsOf.ad || undefined })); }
     catch (e) { setError(e instanceof Error ? e.message : "Could not load aging."); }
+    finally { setAgingLoading(false); }
   };
   const save = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault(); if (!party) return;
@@ -243,6 +283,12 @@ export default function PartyProfilePage() {
       })}</tbody><tfoot className="bg-muted/40"><tr><th colSpan={4} className="p-3 text-left">Total Outstanding</th><th className="p-3 text-right"><LedgerBalanceText value={party.openDocuments.reduce((sum, document) => sum + moneyValue(document.outstanding), 0)} /></th><th /></tr></tfoot></table></div>
     </section>
     : <section className="rounded-xl border bg-card p-8 text-center text-sm text-muted-foreground">No outstanding invoices for this party.</section>;
+  const unappliedSupplierPaymentPanel = moneyValue(party.unappliedSupplierPaymentBalance) > 0
+    ? <section className="flex items-center justify-between gap-3 rounded-xl border border-orange-500/30 bg-orange-500/5 p-4" aria-label="Unapplied vendor advance">
+      <div><h2 className="font-semibold">Unapplied vendor payment</h2><p className="text-sm text-muted-foreground">Remaining supplier payment shown separately as a vendor advance.</p></div>
+      <span className="whitespace-nowrap font-semibold text-orange-700 dark:text-orange-300"><MoneyText value={moneyValue(party.unappliedSupplierPaymentBalance)} /></span>
+    </section>
+    : null;
   return <div className="space-y-5">
     <ReportsBackButton onBack={() => router.push("/parties")} onDestination={() => router.push("/dashboard")} transparent />
     <PageHeader title={party.name} description={<span className="inline-flex items-center gap-2"><span style={{ color: theme.accent }}>{roleLabel}</span><span aria-hidden="true">·</span><span role="status" className={`inline-flex items-center gap-1.5 font-medium ${party.isActive === false ? "text-red-500" : "text-emerald-500"}`}><span aria-hidden="true" className={`h-2 w-2 rounded-full ${party.isActive === false ? "bg-red-500" : "bg-emerald-500"}`} />{party.isActive === false ? "Inactive" : "Active"}</span></span>} icon={partyIcon} iconContainerClassName={partyType === "customer" ? "bg-emerald-600 shadow-lg shadow-emerald-500/20" : partyType === "supplier" ? "bg-orange-600 shadow-lg shadow-orange-500/20" : "bg-indigo-600 shadow-lg shadow-indigo-500/20"} actions={<div className="flex flex-wrap justify-end gap-2">
@@ -297,9 +343,10 @@ export default function PartyProfilePage() {
       </section>
       <div className="space-y-5">
         {openDocumentsPanel}
+        {unappliedSupplierPaymentPanel}
         {party.openingVoucherId && <OpeningBalanceSettlementPanel partyId={id} openingVoucherId={party.openingVoucherId} />}
       </div>
-    </div> : activeTab === "outstanding" ? openDocumentsPanel : activeTab === "transactions" ? <section className="overflow-hidden rounded-xl border bg-card">
+    </div> : activeTab === "outstanding" ? <div className="space-y-5">{openDocumentsPanel}{unappliedSupplierPaymentPanel}</div> : activeTab === "transactions" ? <section className="overflow-hidden rounded-xl border bg-card">
       <div className="flex flex-wrap items-center justify-between gap-3 border-b px-5 py-4"><div><div className="flex items-center gap-2"><BookOpen className="h-5 w-5" style={{ color: theme.accent }} /><h2 className="text-lg font-semibold">Recent Transactions</h2></div><p className="mt-1 text-sm text-muted-foreground">Latest five entries with opening, running, and closing balances.</p></div><Button className={theme.button} onClick={() => router.push(`/reports/ledger?partyId=${encodeURIComponent(id)}`)}>View Full Ledger</Button></div>
       {ledgerPreviewLoading ? <div className="py-10 text-center text-sm text-muted-foreground"><Loader2 className="mx-auto mb-2 h-5 w-5 animate-spin" />Loading recent transactions…</div>
         : ledgerPreviewError ? <div role="alert" className="p-5 text-sm text-destructive">{ledgerPreviewError}</div>
@@ -310,17 +357,67 @@ export default function PartyProfilePage() {
           <tr className="border-t bg-muted/30 font-semibold"><td className="p-3">—</td><td className="p-3">Closing Balance</td><td className="p-3">—</td><td className="p-3 text-right">—</td><td className="p-3 text-right">—</td><td className="p-3 text-right"><LedgerBalanceText value={ledgerPreview.balance} /></td></tr>
         </tbody></table></div> : null}
     </section> : null}
-    {activeTab === "aging" && (aging ? <section className="space-y-4 rounded-xl border bg-card p-5"><div className="flex flex-wrap items-end gap-3"><h2 className="mr-auto text-lg font-semibold">Aging Summary</h2><label className="text-sm">As Of<Input type="date" value={agingAsOf} onChange={(event) => setAgingAsOf(event.target.value)} /></label><Button variant="outline" onClick={() => void loadAging()}>Refresh Aging</Button></div><div className="grid gap-3 md:grid-cols-2">{(["receivable", "payable"] as const).filter((kind) => kind === "receivable" ? isCustomer : isSupplier).map((kind) => <div className="rounded-lg border p-4" key={kind}><h3 className="mb-3 font-semibold capitalize">{kind}</h3><div className="grid grid-cols-2 gap-3 text-sm">{[["Current", "current"], ["1–30 Days", "1_30"], ["31–60 Days", "31_60"], ["61–90 Days", "61_90"], ["Over 90 Days", "over_90"], ["Undated", "undated"]].map(([label, key]) => <div key={key}>{label}: <MoneyText value={moneyValue(aging[kind].totals[key])} /></div>)}</div><div className="mt-3 grid gap-1 border-t pt-3 text-sm"><div>Unaged Opening Balance: <MoneyText value={moneyValue(aging[kind].unagedOpeningBalance)} /></div><div>Gross Control Balance: <MoneyText value={moneyValue(aging[kind].controlBalance)} /></div><div>Unapplied Credits: <MoneyText value={moneyValue(aging[kind].unappliedCreditTotal)} /></div></div></div>)}</div></section> : <div className="py-10 text-center text-muted-foreground"><Loader2 className="mx-auto mb-2 h-5 w-5 animate-spin" />Loading aging…</div>)}
+    {activeTab === "aging" && (aging ? <section className="space-y-4 rounded-xl border bg-card p-5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h2 className="mr-auto text-lg font-semibold">Aging Summary</h2>
+        <div className="ml-auto grid grid-cols-[minmax(220px,1fr)_40px] grid-rows-[auto_auto] items-start gap-x-3">
+          <label htmlFor="party-aging-as-of" className="col-start-1 row-start-1 text-[10px] font-black uppercase tracking-widest text-slate-400 dark:text-slate-500">As Of</label>
+          <DualDateInput id="party-aging-as-of" value={agingAsOf} onChange={setAgingAsOf} className="col-start-1 row-start-2 min-w-[220px]" />
+          <Button variant="outline" className="col-start-2 row-start-2 h-10 w-10 self-start p-0" onClick={() => void loadAging()} disabled={agingLoading} aria-label="Refresh aging" title="Refresh aging">
+            <RefreshCw className={`h-4 w-4 ${agingLoading ? "animate-spin" : ""}`} />
+          </Button>
+        </div>
+      </div>
+      <div className={`grid gap-3 ${isCustomer && isSupplier ? "md:grid-cols-2" : ""}`}>
+        {(["receivable", "payable"] as const).filter((kind) => kind === "receivable" ? isCustomer : isSupplier).map((kind) => {
+          const unagedOpeningAmount = moneyValue(aging[kind].unagedOpeningBalance);
+          const buckets: Array<{ label: string; key: string; color: string; amount: number }> = AGING_BUCKETS.map((bucket) => ({
+            ...bucket,
+            amount: moneyValue(aging[kind].totals[bucket.key])
+          }));
+          if (unagedOpeningAmount > 0) {
+            buckets.push({ label: "Unaged Opening Balance", key: "unaged-opening", color: theme.accent, amount: unagedOpeningAmount });
+          }
+          const maxBucketAmount = Math.max(0, ...buckets.map((bucket) => bucket.amount));
+          return <div className="rounded-lg border p-4" key={kind}>
+            <h3 className="mb-3 font-semibold capitalize">{kind}</h3>
+            <div className="space-y-3" role="list" aria-label={`${kind} aging amounts`}>
+              {buckets.map((bucket) => {
+                const width = maxBucketAmount > 0 ? bucket.amount / maxBucketAmount * 100 : 0;
+                return <div className="grid grid-cols-[minmax(110px,auto)_minmax(0,1fr)_auto] items-center gap-3 text-sm" key={bucket.key} role="listitem">
+                  <span className="text-muted-foreground">{bucket.label}</span>
+                  <div className="h-5 overflow-hidden rounded bg-muted/50" aria-hidden="true">
+                    <div className="h-full rounded" style={{ width: bucket.amount > 0 ? `${Math.max(1, width)}%` : "0%", backgroundColor: bucket.color }} />
+                  </div>
+                  <span className="whitespace-nowrap font-medium tabular-nums" style={{ color: theme.accent }}><MoneyText value={bucket.amount} /></span>
+                </div>;
+              })}
+            </div>
+            <div className="mt-4 grid gap-3 border-t pt-3 text-sm">
+              <div>
+                <div>Control Account Balance: <MoneyText value={moneyValue(aging[kind].controlBalance)} /></div>
+                <p className="mt-1 text-xs text-muted-foreground">Net balance in this party's trade control ledger; use it to reconcile the aging amounts.</p>
+              </div>
+              <div>
+                <div>Unapplied {kind === "payable" ? "Debit" : "Credit"} Notes: <MoneyText value={moneyValue(aging[kind].unappliedCreditTotal)} /></div>
+                <p className="mt-1 text-xs text-muted-foreground">{kind === "payable" ? "Purchase return debit notes not yet matched to invoices." : "Sales return credit notes not yet matched to invoices."}</p>
+              </div>
+            </div>
+          </div>;
+        })}
+      </div>
+    </section> : <div className="py-10 text-center text-muted-foreground"><Loader2 className="mx-auto mb-2 h-5 w-5 animate-spin" />Loading aging…</div>)}
     {activeTab === "advances" && <PartyAdvanceApplicationsPanel party={party} onPartyRefresh={setParty} />}
     {opening && <form onSubmit={saveOpeningBalance} className="grid gap-4 rounded-xl border bg-card p-5 md:grid-cols-2">
-      <label className="text-sm">Opening date<Input name="openingDate" type="date" required /></label>
+      <label className="text-sm">Opening date<Input name="openingDate" type="date" value={openingDate} onChange={(event) => setOpeningDate(event.target.value)} required /></label>
+      {openingDateError && <p role="alert" className="text-sm text-destructive md:col-span-2">{openingDateError}</p>}
       <label className="text-sm">Reference<Input name="referenceNo" required maxLength={100} /></label>
       <label className="text-sm">Currency<Input name="currency" defaultValue="NPR" minLength={3} maxLength={3} /></label>
       <label className="text-sm">Exchange rate<Input name="exchangeRate" type="number" step="0.00000001" min="0.00000001" defaultValue="1" required /></label>
       <label className="text-sm md:col-span-2">Opening trial-balance counterpart<select name="counterpartAccountId" required className="mt-1 h-10 w-full rounded-md border bg-background px-3"><option value="">Select balance-sheet account</option>{counterpartAccounts.map((account) => <option key={account.id} value={account.id}>{account.code} — {account.name}</option>)}</select></label>
       {["customer", "both"].includes(partyType) && <><label className="text-sm">Trade receivable amount<Input name="receivableAmount" type="number" step="0.01" min="0" defaultValue="0" /></label><label className="text-sm">Customer advance amount<Input name="customerAdvanceAmount" type="number" step="0.01" min="0" defaultValue="0" /></label></>}
       {["supplier", "both"].includes(partyType) && <><label className="text-sm">Trade payable amount<Input name="payableAmount" type="number" step="0.01" min="0" defaultValue="0" /></label><label className="text-sm">Vendor advance amount<Input name="supplierAdvanceAmount" type="number" step="0.01" min="0" defaultValue="0" /></label></>}
-      <div className="md:col-span-2"><Button type="submit" disabled={saving}>{saving ? "Posting…" : "Post opening balance"}</Button></div>
+      <div className="md:col-span-2"><Button type="submit" disabled={saving || !openingDate || Boolean(openingDateError)}>{saving ? "Posting…" : "Post opening balance"}</Button></div>
     </form>}
     {openingDetailsOpen && party.openingVoucherId && openingDetails && <section className="space-y-4 rounded-xl border bg-card p-5">
       <div><h2 className="font-semibold">Opening invoice details</h2><p className="text-sm text-muted-foreground">Amounts are in company base currency. Reconciliation only splits the posted opening balance; it does not create GL, revenue, expense, or VAT entries.</p></div>

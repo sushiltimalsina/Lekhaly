@@ -21,6 +21,16 @@ export default function NewVendorPage() {
     const [duplicateWarnings, setDuplicateWarnings] = React.useState<PartyDuplicateWarning[]>([]);
     const [authoritativeDuplicateWarnings, setAuthoritativeDuplicateWarnings] = React.useState<PartyDuplicateWarning[] | null>(null);
     const [created, setCreated] = React.useState(false);
+    const [counterpartAccounts, setCounterpartAccounts] = React.useState<AccountRecord[]>([]);
+    const [counterpartAccountId, setCounterpartAccountId] = React.useState("");
+    const [openingAccountsError, setOpeningAccountsError] = React.useState("");
+    const [openingAccountsLoading, setOpeningAccountsLoading] = React.useState(true);
+    const [openingAmounts, setOpeningAmounts] = React.useState({
+        receivableAmount: "0",
+        payableAmount: "0",
+        customerAdvanceAmount: "0",
+        supplierAdvanceAmount: "0",
+    });
 
     const [form, setForm] = React.useState({
         name: "",
@@ -46,6 +56,17 @@ export default function NewVendorPage() {
         Promise.all([listAccounts({ type: "asset", isActive: true, take: 100 }), listAccounts({ type: "liability", isActive: true, take: 100 })])
             .then(([assets, liabilities]) => setControlAccounts([...assets, ...liabilities].filter((a) => a.isPostable && !a.isGroup && (a.controlPurpose === "trade_receivable" || a.controlPurpose === "trade_payable"))))
             .catch(() => setControlAccounts([]));
+        listAccounts({ isActive: true, take: 1000 })
+            .then((accounts) => {
+                const eligible = accounts.filter((account) =>
+                    account.isPostable && !account.isGroup && account.controlPurpose === "general" &&
+                    ["asset", "liability", "equity"].includes(account.type)
+                );
+                setCounterpartAccounts(eligible);
+                if (eligible.length === 0) setOpeningAccountsError("No eligible balance-sheet counterpart account is available.");
+            })
+            .catch((err: unknown) => setOpeningAccountsError(err instanceof Error ? err.message : "Could not load opening-balance accounts."))
+            .finally(() => setOpeningAccountsLoading(false));
     }, []);
     React.useEffect(() => { listWithholdingTaxRules({ isActive: true }).then(setTdsRules).catch(() => setTdsRules([])); }, []);
     React.useEffect(() => {
@@ -61,6 +82,7 @@ export default function NewVendorPage() {
     const update = (key: keyof typeof form, value: any) => {
         setForm((prev) => ({ ...prev, [key]: value }));
     };
+    const hasOpeningBalance = Object.values(openingAmounts).some((amount) => Number(amount) > 0);
 
     const onSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
@@ -70,6 +92,9 @@ export default function NewVendorPage() {
         }
         if (form.tdsEligible && (form.type === "supplier" || form.type === "both") && !form.tdsPayableRuleId) { setError("Choose the TDS rule for vendor payments."); return; }
         if (form.tdsEligible && (form.type === "customer" || form.type === "both") && !form.tdsReceivableRuleId) { setError("Choose the TDS rule for customer receipts."); return; }
+        if (hasOpeningBalance && openingAccountsLoading) { setError("Opening-balance accounts are still loading. Try again."); return; }
+        if (hasOpeningBalance && openingAccountsError) { setError(openingAccountsError); return; }
+        if (hasOpeningBalance && !counterpartAccountId) { setError("Select the opening trial-balance counterpart account."); return; }
 
         setSaving(true);
         setError(null);
@@ -90,6 +115,13 @@ export default function NewVendorPage() {
                 tdsReceivableRuleId: form.tdsReceivableRuleId || null,
                 creditDays: form.creditDays ? Number(form.creditDays) : undefined,
                 creditLimit: form.creditLimit ? Number(form.creditLimit) : undefined,
+                openingBalance: hasOpeningBalance ? {
+                    counterpartAccountId,
+                    receivableAmount: Number(openingAmounts.receivableAmount) || 0,
+                    payableAmount: Number(openingAmounts.payableAmount) || 0,
+                    customerAdvanceAmount: Number(openingAmounts.customerAdvanceAmount) || 0,
+                    supplierAdvanceAmount: Number(openingAmounts.supplierAdvanceAmount) || 0,
+                } : undefined,
             });
             const serverWarnings = Array.isArray(result.duplicateWarnings) ? result.duplicateWarnings : [];
             setAuthoritativeDuplicateWarnings(serverWarnings);
@@ -143,7 +175,7 @@ export default function NewVendorPage() {
                             </div>
                         )}
                         {created && <div role="status" className="rounded-2xl border border-green-600/30 bg-green-600/5 p-4 text-sm">The party has been created. Duplicate matches are advisory only; no records were blocked or merged. <button type="button" className="ml-2 underline" onClick={() => navigate(form.type === "customer" ? "/customers" : "/vendors")}>Continue</button></div>}
-                        <label className="space-y-2 text-sm"><span className="text-xs font-bold text-slate-500 uppercase tracking-wider ml-1">Party role</span><select value={form.type} onChange={(e) => { const type = e.target.value as typeof form.type; setForm((current) => ({ ...current, type, ...(type === "customer" ? { tdsPayableRuleId: "" } : type === "supplier" ? { tdsReceivableRuleId: "" } : {}) })); }} className="h-14 w-full rounded-2xl border bg-slate-50 px-3 dark:bg-slate-900"><option value="customer">Customer</option><option value="supplier">Vendor</option><option value="both">Customer and vendor</option></select></label>
+                        <label className="space-y-2 text-sm"><span className="text-xs font-bold text-slate-500 uppercase tracking-wider ml-1">Party role</span><select value={form.type} onChange={(e) => { const type = e.target.value as typeof form.type; setForm((current) => ({ ...current, type, ...(type === "customer" ? { tdsPayableRuleId: "" } : type === "supplier" ? { tdsReceivableRuleId: "" } : {}) })); setOpeningAmounts((current) => ({ ...current, ...(type === "customer" ? { payableAmount: "0", supplierAdvanceAmount: "0" } : type === "supplier" ? { receivableAmount: "0", customerAdvanceAmount: "0" } : {}) })); }} className="h-14 w-full rounded-2xl border bg-slate-50 px-3 dark:bg-slate-900"><option value="customer">Customer</option><option value="supplier">Vendor</option><option value="both">Customer and vendor</option></select></label>
                         {(form.type === "customer" || form.type === "both") && <label className="space-y-2 text-sm"><span className="text-xs font-bold text-slate-500 uppercase tracking-wider ml-1">Trade receivable account</span><select value={form.receivableAccountId} onChange={(e) => update("receivableAccountId", e.target.value)} className="h-14 w-full rounded-2xl border bg-slate-50 px-3 dark:bg-slate-900"><option value="">Use company default</option>{controlAccounts.filter((a) => a.controlPurpose === "trade_receivable").map((a) => <option key={a.id} value={a.id}>{a.code} â€” {a.name}</option>)}</select></label>}
                         {(form.type === "supplier" || form.type === "both") && <label className="space-y-2 text-sm"><span className="text-xs font-bold text-slate-500 uppercase tracking-wider ml-1">Trade payable account</span><select value={form.payableAccountId} onChange={(e) => update("payableAccountId", e.target.value)} className="h-14 w-full rounded-2xl border bg-slate-50 px-3 dark:bg-slate-900"><option value="">Use company default</option>{controlAccounts.filter((a) => a.controlPurpose === "trade_payable").map((a) => <option key={a.id} value={a.id}>{a.code} â€” {a.name}</option>)}</select></label>}
                         <label className="space-y-2 text-sm">
@@ -219,6 +251,30 @@ export default function NewVendorPage() {
                             <label className="space-y-2 text-sm"><span className="text-xs font-bold text-slate-500 uppercase tracking-wider ml-1">Credit Days</span><Input type="number" min="0" value={form.creditDays} onChange={(e) => update("creditDays", e.target.value)} placeholder="Optional" className="h-14 rounded-2xl bg-slate-50 dark:bg-slate-900" /></label>
                             <label className="space-y-2 text-sm"><span className="text-xs font-bold text-slate-500 uppercase tracking-wider ml-1">Credit Limit</span><Input type="number" min="0" step="0.01" value={form.creditLimit} onChange={(e) => update("creditLimit", e.target.value)} placeholder="Optional" className="h-14 rounded-2xl bg-slate-50 dark:bg-slate-900" /></label>
                         </div>
+                        <section className="space-y-4 rounded-2xl border p-5">
+                            <div>
+                                <h2 className="font-semibold">Opening Balance (optional)</h2>
+                                <p className="mt-1 text-xs text-muted-foreground">The opening date uses the party's creation date, or the fiscal-year start when needed; the reference is generated automatically. Amounts are in company base currency. Leave them at 0 to skip an opening balance.</p>
+                            </div>
+                            {hasOpeningBalance && openingAccountsError && <p role="alert" className="text-sm text-destructive">{openingAccountsError}</p>}
+                            {hasOpeningBalance && <label className="block space-y-2 text-sm">
+                                <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">Opening trial-balance counterpart</span>
+                                <select value={counterpartAccountId} onChange={(event) => setCounterpartAccountId(event.target.value)} className="h-14 w-full rounded-2xl border bg-slate-50 px-3 dark:bg-slate-900">
+                                    <option value="">Select balance-sheet account</option>
+                                    {counterpartAccounts.map((account) => <option key={account.id} value={account.id}>{account.code} — {account.name}</option>)}
+                                </select>
+                            </label>}
+                            <div className="grid gap-4 sm:grid-cols-2">
+                                {(form.type === "customer" || form.type === "both") && <>
+                                    <label className="space-y-2 text-sm">Trade receivable amount<Input type="number" min="0" step="0.01" value={openingAmounts.receivableAmount} onChange={(event) => setOpeningAmounts((current) => ({ ...current, receivableAmount: event.target.value }))} /></label>
+                                    <label className="space-y-2 text-sm">Customer advance amount<Input type="number" min="0" step="0.01" value={openingAmounts.customerAdvanceAmount} onChange={(event) => setOpeningAmounts((current) => ({ ...current, customerAdvanceAmount: event.target.value }))} /></label>
+                                </>}
+                                {(form.type === "supplier" || form.type === "both") && <>
+                                    <label className="space-y-2 text-sm">Trade payable amount<Input type="number" min="0" step="0.01" value={openingAmounts.payableAmount} onChange={(event) => setOpeningAmounts((current) => ({ ...current, payableAmount: event.target.value }))} /></label>
+                                    <label className="space-y-2 text-sm">Vendor advance amount<Input type="number" min="0" step="0.01" value={openingAmounts.supplierAdvanceAmount} onChange={(event) => setOpeningAmounts((current) => ({ ...current, supplierAdvanceAmount: event.target.value }))} /></label>
+                                </>}
+                            </div>
+                        </section>
                     </div>
 
                     <div className="pt-6 flex flex-col sm:flex-row items-center justify-between gap-4 border-t dark:border-slate-800">

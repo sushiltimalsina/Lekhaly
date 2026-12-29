@@ -1,5 +1,23 @@
 import { z } from "zod";
 
+const PartyCreationOpeningBalanceSchema = z.object({
+  currency: z.string().trim().regex(/^[A-Z]{3}$/).optional(),
+  exchangeRate: z.number().finite().positive().max(999999999999.99999999).default(1),
+  counterpartAccountId: z.string().uuid(),
+  receivableAmount: z.number().finite().nonnegative().default(0),
+  payableAmount: z.number().finite().nonnegative().default(0),
+  customerAdvanceAmount: z.number().finite().nonnegative().default(0),
+  supplierAdvanceAmount: z.number().finite().nonnegative().default(0)
+}).refine((value) =>
+  value.receivableAmount > 0 ||
+  value.payableAmount > 0 ||
+  value.customerAdvanceAmount > 0 ||
+  value.supplierAdvanceAmount > 0,
+{
+  message: "Enter at least one opening balance amount.",
+  path: ["receivableAmount"]
+});
+
 export const CreatePartySchema = z.object({
   type: z.enum(["customer", "supplier", "both"]).default("customer"),
   name: z.string().trim().min(2).max(120),
@@ -18,10 +36,11 @@ export const CreatePartySchema = z.object({
   relatedPartyFrom: z.coerce.date().optional().nullable(),
   relatedPartyTo: z.coerce.date().optional().nullable(),
   receivableAccountId: z.string().uuid().optional(),
-  payableAccountId: z.string().uuid().optional()
+  payableAccountId: z.string().uuid().optional(),
+  openingBalance: PartyCreationOpeningBalanceSchema.optional()
 });
 
-export const UpdatePartySchema = CreatePartySchema.partial().extend({
+export const UpdatePartySchema = CreatePartySchema.omit({ openingBalance: true }).partial().extend({
   isActive: z.boolean().optional()
 });
 
