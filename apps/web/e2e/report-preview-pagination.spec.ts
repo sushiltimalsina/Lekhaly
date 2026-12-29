@@ -51,7 +51,9 @@ test("Sales Profitability preview pages through results and retains the search f
   await expect(page.getByLabel("Report pagination")).toContainText(/Rows 101.*101 of 101/);
   expect(requests.at(-1)?.searchParams.get("page")).toBe("2");
   expect(requests.at(-1)?.searchParams.get("q")).toBe("needle");
-  await expect(page.getByRole("button", { name: "SALE-PAGE-2" })).toBeVisible();
+  const saleVoucher = page.getByRole("button", { name: "SALE-PAGE-2" });
+  await expect(saleVoucher).toBeVisible();
+  await Promise.all([page.waitForURL("**/vouchers/sales-voucher-2"), saleVoucher.click()]);
 });
 
 test("Foreign Currency preview pages through results and retains the search filter", async ({ page }) => {
@@ -78,5 +80,7 @@ test("Foreign Currency preview pages through results and retains the search filt
   await expect(page.getByLabel("Report pagination")).toContainText(/Rows 101.*101 of 101/);
   expect(requests.at(-1)?.searchParams.get("page")).toBe("2");
   expect(requests.at(-1)?.searchParams.get("q")).toBe("needle");
-  await expect(page.getByRole("button", { name: "FX-PAGE-2" })).toBeVisible();
+  const fxVoucher = page.getByRole("button", { name: "FX-PAGE-2" });
+  await expect(fxVoucher).toBeVisible();
+  await Promise.all([page.waitForURL("**/vouchers/fx-voucher-2"), fxVoucher.click()]);
 });

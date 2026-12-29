@@ -11,6 +11,10 @@ export default defineConfig({
   },
   webServer: {
     command: "pnpm dev --hostname 127.0.0.1 --port 3100",
+    env: {
+      ...process.env,
+      NEXT_PUBLIC_API_BASE_URL: "http://127.0.0.1:3100/v1"
+    },
     url: "http://127.0.0.1:3100/login",
     reuseExistingServer: !process.env.CI,
     timeout: 120_000

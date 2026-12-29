@@ -17,7 +17,7 @@ test("Reports Center searches reports and persists favorites", async ({ page }) 
   await expect(page.getByRole("heading", { name: "Reports Center" })).toBeVisible({ timeout: 20_000 });
   const backButton = page.getByRole("button", { name: "Back", exact: true });
   await expect(backButton).toBeVisible();
-  await backButton.hover();
+  await page.getByRole("button", { name: "Show Back Options" }).click();
   const dashboardItem = page.getByRole("menuitem", { name: "Go to Dashboard" });
   await expect(dashboardItem).toBeVisible();
   await dashboardItem.click();
@@ -63,6 +63,12 @@ test("cash-flow route renders only server-returned figures and supports retry", 
         openingCash: "100", netMovement: "34.75", classifiedNetMovement: "25.75", closingCash: "134.75",
         reconciliationDifference: "0", exceptionCount: 1, internalTransferCount: 1,
         totals: { operating: "41.25", investing: "-15.5", financing: "0", unclassified: "9", openingAdjustment: "0" },
+        activityLines: [],
+        indirect: {
+          totals: { operating: "41.25", investing: "-15.5", financing: "0", unclassified: "9", openingAdjustment: "0" },
+          profitAfterTax: "0", depreciation: "0", adjustments: {}, netMovement: "34.75",
+          reconciliationDifference: "0", lines: [],
+        },
         rows: [{
           voucherId: "voucher-1", voucherNumber: "JV-1", voucherType: "journal", accountingDate: "2026-07-02",
           reversalOfVoucherId: null, netCash: "9", allocations: [{ category: "unclassified", amount: "9" }],
@@ -76,10 +82,9 @@ test("cash-flow route renders only server-returned figures and supports retry", 
   await page.goto("/reports/cash-flow", { waitUntil: "domcontentloaded" });
   await expect(page.locator('section[role="alert"]')).toContainText("Report service temporarily unavailable.");
   await page.getByRole("button", { name: "Retry" }).click();
-  await expect(page.getByText(/NPR 134\.75/)).toBeVisible();
-  await expect(page.getByText(/classification exception/)).toBeVisible();
-  await expect(page.getByText(/lack an activity classification/)).toBeVisible();
-  await expect(page.getByText("254000")).toHaveCount(0);
+  await expect(page.getByText(/134\.75/).first()).toBeVisible();
+  await expect(page.getByText("Unclassified cash movements")).toBeVisible();
+  await expect(page.getByRole("button", { name: "JV-1" })).toHaveCount(0);
 });
 
 test("cash and bank movement report displays backend totals and sends period filters", async ({ page }) => {

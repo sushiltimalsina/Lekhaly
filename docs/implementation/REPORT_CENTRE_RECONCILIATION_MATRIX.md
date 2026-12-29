@@ -211,3 +211,43 @@ Across 47 unique report entries in the union of the 45 Web/Desktop and 33 Mobile
 | Browser/E2E, native Mobile sharing, disposable PostgreSQL | Not run; no authenticated tenant/device/disposable database supplied. |
 
 No report is marked fully accepted. The four untracked ZIP files at the repository root were preserved.
+
+## Latest continuation evidence - 2026-12-29
+
+This addendum supersedes the prior statements that Sales Profitability and Foreign Currency voucher navigation had not been exercised, and records a rerun of the legacy Web Report Centre suite. Repository branch remains `main`; intended changes from this continuation are not committed yet.
+
+### Additional focused checks
+
+| Surface | Result | Evidence and limit |
+|---|---|---|
+| Cash Flow Statement - Web retry | Passed, mocked browser | `apps/web/e2e/report-center.spec.ts` Cash Flow test now uses the current `activityLines` and `indirect` response contract, asserts the visible unclassified cash summary, and confirms individual voucher rows are not shown. The test passed after these fixture/assertion corrections. |
+| Sales Profitability - Web paging and voucher drill-through | Passed, mocked browser | `apps/web/e2e/report-preview-pagination.spec.ts`: page 1 to page 2, 100-row page range, search filter retention, then click to `/vouchers/sales-voucher-2`. |
+| Foreign Currency - Web paging and voucher drill-through | Passed, mocked browser | Same test file: page 1 to page 2, filter retention, then click to `/vouchers/fx-voucher-2`. This verifies stored voucher navigation only; period-end remeasurement remains blocked by policy/rate inputs. |
+| Sales Profitability and Foreign Currency - API export | Passed, stubbed unit tests | `apps/api/src/modules/reports/report-preview-export.spec.ts`: CSV/XLSX/PDF filters, columns and representative values; no database or permission middleware integration. |
+| Reports Center navigation/favorites - Web | Failed, mocked browser | `e2e/report-center.spec.ts` menu item `Go to Dashboard` remained at `/reports`; dashboard destination navigation is unresolved. Opening the menu with the explicit toggle did not change the result. |
+
+### Legacy Web report suite rerun
+
+`pnpm --filter lekhaly-web exec playwright test --config playwright.config.ts --workers=1 --reporter=line --timeout=30000 e2e/report-center.spec.ts` ran 16 tests: 2 passed and 14 failed. The passing tests were the legacy `/reports/other` redirect and Cash Flow retry. Failures were Reports Center dashboard navigation; Cash/Bank Movement and Opening/Closing report expected headings; Sales/Purchase/Sales Return/Purchase Return test rows or values; VAT Reconciliation and VAT Report expected copy/headings; Tax Summary loaded/error expectations; Trading Account and General Ledger row/value expectations; and Bank Book test metadata/row expectations. These failures establish that the legacy suite is not green; they are not classified as product defects without matching current API fixtures and UI contracts. The exact failing assertions are retained in `apps/web/test-results` for local review and are not committed.
+
+The Playwright Web server is now configured with same-origin `NEXT_PUBLIC_API_BASE_URL` so route mocks can intercept API requests without cross-origin behavior. This is test-only configuration. It does not make the mocked tests authenticated integration acceptance.
+
+### Current limits and gate
+
+The report inventory remains **0 verified, 31 partially verified, 0 policy-blocked whole reports, and 16 not tested** across 47 union entries. The nonzero partial count includes Mobile contract-only checks, so it must not be read as end-to-end acceptance. No route-by-route review of loading/empty/error/permission states, export permissions, AD/BS boundaries, or data reconciliation was completed. The failed browser tests and unresolved dashboard destination prevent marking their flows accepted. No authorized disposable database or native Mobile runtime was available; no database was accessed and no migration was applied. FX remeasurement remains an unapproved policy-dependent feature.
+
+### Checks run during this continuation
+
+| Check | Result |
+|---|---|
+| `pnpm --filter lekhaly-web exec tsc --noEmit` | Passed. |
+| `pnpm --filter lekhaly-desktop build` | Passed. Vite emitted existing Tauri mixed-import and large-chunk warnings. |
+| `pnpm --filter lekhaly-mobile typecheck` | Passed. |
+| `pnpm --filter lekhaly-mobile test:reporting` | Passed: 29 report keys and AD/BS/export request assertions. Node emitted a non-fatal module-type warning. |
+| `pnpm --filter lekhaly-api test -- --runInBand report-preview-export.spec.ts` | Passed: 1 suite, 2 tests for CSV/XLSX/PDF export filters, columns, and values. Jest ran the requested file despite the package script forwarding an extra `--`. |
+| `pnpm --filter lekhaly-api build` | Passed. |
+| Cash Flow retry Web E2E | Passed: 1 mocked-browser test. |
+| Sales Profitability and Foreign Currency Web E2E | Passed: 2 mocked-browser tests including pagination, retained search filters, and voucher navigation. |
+| Full `e2e/report-center.spec.ts` Web suite | Failed: 2 passed, 14 failed, as itemized above. |
+| `git diff --check` | Passed; Git printed only line-ending conversion notices for the new/modified Playwright files. |
+| Database-backed report tests, authenticated export authorization, native Mobile sharing | Not run: no disposable database, authenticated tenant, or native device/runtime was supplied. |
