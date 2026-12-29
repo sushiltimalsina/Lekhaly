@@ -615,7 +615,7 @@ export default function LedgerPage() {
                   {partyId ? "Party Ledger" : accountId ? "Account Ledger" : "Account & Party Ledgers"}
                 </h1>
                 <p className="mt-1 text-xs font-medium text-muted-foreground">
-                  {partyId ? "Review this customer or supplier’s transactions and running receivable or payable balance." : accountId ? "Review this chart account’s posted transactions and running balance." : "Choose one chart account or customer/supplier to inspect its detailed running ledger."}
+                  {partyId ? "Review this customer or vendor’s transactions and running receivable or payable balance." : accountId ? "Review this chart account’s posted transactions and running balance." : "Choose one chart account or customer/vendor to inspect its detailed running ledger."}
                 </p>
               </div>
             </div>
@@ -926,7 +926,7 @@ export default function LedgerPage() {
             </div>
             <h3 className="text-lg font-bold text-foreground">Select an Account or Party</h3>
             <p className="mt-2 text-sm text-muted-foreground max-w-md">
-              Select one chart account to inspect its general ledger history, or one customer or supplier to see that party’s receivable or payable activity. The Day Book is the company-wide chronological voucher list.
+              Select one chart account to inspect its general ledger history, or one customer or vendor to see that party’s receivable or payable activity. The Day Book is the company-wide chronological voucher list.
             </p>
             <div className="flex items-center gap-6 mt-6 text-xs text-muted-foreground">
               <div className="flex items-center gap-1.5">

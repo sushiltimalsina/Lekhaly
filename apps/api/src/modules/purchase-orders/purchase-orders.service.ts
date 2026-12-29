@@ -78,7 +78,7 @@ export class PurchaseOrdersService {
             binIds.length ? this.prisma.warehouseBin.findMany({ where: { id: { in: binIds }, companyId }, select: { id: true, warehouseId: true } }) : [],
             this.prisma.taxCode.findMany({ where: { companyId } })
         ]);
-        if (!party || !["supplier", "both"].includes(party.type)) throw new BadRequestException("Supplier not found");
+        if (!party || !["supplier", "both"].includes(party.type)) throw new BadRequestException("Vendor not found");
         if (input.paymentMethodId && !paymentMethod) throw new BadRequestException("Invalid payment method");
         if (input.purchaseTypeId && !purchaseType) throw new BadRequestException("Invalid purchase type");
         const companyTax = await this.prisma.company.findUnique({ where: { id: companyId }, select: { taxRegistrationStatus: true } });

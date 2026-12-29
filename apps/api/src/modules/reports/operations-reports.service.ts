@@ -974,7 +974,7 @@ export class OperationsReportsService {
       ...(query.q ? [["Search", query.q]] : []),
       ["Debit", report.totals?.debit ?? zero], ["Credit", report.totals?.credit ?? zero],
       ["Accounting date", "Voucher", "Type", "Status", "Party", "Reference", "Narration / Short Notes", "Additional Notes", "Terms",
-        "Invoice / Credit Note Number", "Supplier Invoice Date", "Due Date", "Payment Method", "Purchase Type", "Return Reason",
+        "Invoice / Credit Note Number", "Vendor Invoice Date", "Due Date", "Payment Method", "Purchase Type", "Return Reason",
         "Customs Declaration", "Debit", "Credit", "Voucher ID", "Reversal of", "Reversed by"],
       ...report.rows.map((row) => [
         row.accountingDate, row.voucherNumber, row.voucherType, row.status, row.partyName ?? "", row.referenceNo ?? "", row.memo ?? "", row.additionalNote ?? "",
@@ -1118,7 +1118,7 @@ export class OperationsReportsService {
       ["Report", title], ["Company", report.metadata.companyName], ["Currency", report.metadata.currency],
       ["From", report.metadata.from ?? "Open"], ["To", report.metadata.to ?? "Current"],
       ["Order count", String(report.totals.orders)], ["Order value", String(report.totals.orderValue)],
-      ["Order number", "Date", "Status", register === "sales" ? "Customer" : "Supplier", "Reference", "Expected delivery", "Order total", "Invoice / Purchase voucher", "Item fulfillment by unit"],
+      ["Order number", "Date", "Status", register === "sales" ? "Customer" : "Vendor", "Reference", "Expected delivery", "Order total", "Invoice / Purchase voucher", "Item fulfillment by unit"],
       ...report.rows.map((row) => [row.orderNumber, row.date.toISOString().slice(0, 10), row.status, row.party?.name ?? "", row.reference ?? "", row.expectedDelivery?.toISOString().slice(0, 10) ?? "", String(row.total), row.invoiceNumber ?? "",
         row.items.map((item) => `${item.name}: ${item.ordered} ${item.unit} ordered, ${item.fulfilled} fulfilled/received, ${item.remaining} remaining`).join("; ")])
     ];

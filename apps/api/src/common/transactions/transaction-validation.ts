@@ -62,10 +62,10 @@ export function requireSupplierVatEvidence(args: {
     throw new BadRequestException("Recoverable input VAT requires a VAT-registered purchasing company");
   }
   if (!isVatRegistered(args.supplierStatus, args.supplierVatNumber)) {
-    throw new BadRequestException("Recoverable input VAT requires a VAT-registered supplier");
+    throw new BadRequestException("Recoverable input VAT requires a VAT-registered vendor");
   }
   if (!args.hasSupplierInvoice) {
-    throw new BadRequestException("Recoverable input VAT requires the supplier's VAT invoice number and date");
+    throw new BadRequestException("Recoverable input VAT requires the vendor's VAT invoice number and date");
   }
 }
 

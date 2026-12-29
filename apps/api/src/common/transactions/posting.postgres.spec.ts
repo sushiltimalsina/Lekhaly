@@ -602,7 +602,7 @@ run("Transaction posting on PostgreSQL", () => {
     }
   });
 
-  it("splits input VAT, prevents duplicate supplier invoices, and reverses only the original claim", async () => {
+  it("splits input VAT, prevents duplicate vendor invoices, and reverses only the original claim", async () => {
     const input = {
       voucherType: "purchase" as const, voucherDate: date, partyId: vendorId, vendorInvoiceNo: "VAT-PURCHASE-01", vendorInvoiceDate: date, paymentMethodId,
       lines: [
@@ -616,10 +616,10 @@ run("Transaction posting on PostgreSQL", () => {
     expect(editedPurchase.memo).toBe("Edited purchase draft");
     expect(editedPurchase.lines.find((line: any) => line.itemId)?.qty.toNumber()).toBe(2);
     await db.party.update({ where: { id: vendorId }, data: { taxRegistrationStatus: "vat_registered", vatNumber: null } });
-    await expect(vouchers.post(user, draft.id)).rejects.toThrow("Supplier is classified VAT registered but has no VAT number");
+    await expect(vouchers.post(user, draft.id)).rejects.toThrow("Vendor is classified VAT registered but has no VAT number");
     await db.party.update({ where: { id: vendorId }, data: { taxRegistrationStatus: "unknown", vatNumber: "987654321" } });
     await db.party.update({ where: { id: vendorId }, data: { address: null } });
-    await expect(vouchers.post(user, draft.id)).rejects.toThrow("supplier address from its VAT invoice");
+    await expect(vouchers.post(user, draft.id)).rejects.toThrow("vendor address from its VAT invoice");
     await db.party.update({ where: { id: vendorId }, data: { address: "Supplier address" } });
     await db.company.update({ where: { id: user.companyId }, data: { address: null } });
     await expect(vouchers.post(user, draft.id)).rejects.toThrow("purchaser address shown on the VAT invoice");
@@ -631,7 +631,7 @@ run("Transaction posting on PostgreSQL", () => {
     await assertBalanced(draft.id);
 
     const duplicate = await vouchers.createDraft(user, { ...input, vendorInvoiceNo: "vat-purchase-01" }) as { id: string };
-    await expect(vouchers.post(user, duplicate.id)).rejects.toThrow("supplier invoice reference");
+    await expect(vouchers.post(user, duplicate.id)).rejects.toThrow("vendor invoice reference");
     const rejected = await db.voucher.findUniqueOrThrow({ where: { id: duplicate.id } });
     expect(rejected.status).toBe("draft");
     expect(rejected.voucherNumber).toBeNull();
@@ -796,7 +796,7 @@ run("Transaction posting on PostgreSQL", () => {
     await assertBalanced(result.voucherId!);
   });
 
-  it("allocates posted customer receipts and supplier payments without changing balanced GL entries", async () => {
+  it("allocates posted customer receipts and vendor payments without changing balanced GL entries", async () => {
     const saleDraft = await invoices.createDraft(user, {
       type: "sales", date, partyId: customerId, receivableAccountId: receivableId, paymentMethodId,
       items: [{ itemId, qty: 1, rate: 100, taxCodeIds: [] }]

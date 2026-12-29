@@ -45,7 +45,7 @@ export class PurchaseReportsService {
         throw new BadRequestException("Minimum amount must not exceed maximum amount");
       }
       if (query.partyId && !await db.party.findFirst({ where: { companyId, id: query.partyId }, select: { id: true } })) {
-        throw new NotFoundException("Supplier not found");
+        throw new NotFoundException("Vendor not found");
       }
       if (report === "landed-cost") return this.landedCosts(db, period, query);
       const types: ("purchase" | "purchase_return")[] = report === "returns" ? ["purchase_return"]
@@ -106,7 +106,7 @@ export class PurchaseReportsService {
           if (!item && report !== "by-supplier") continue;
           const grouping = report === "by-supplier" ? party : report === "by-category" ? category : item;
           const id = grouping?.id ?? null;
-          const name = grouping?.name ?? (report === "by-supplier" ? "Unassigned supplier" : "Unassigned category");
+          const name = grouping?.name ?? (report === "by-supplier" ? "Unassigned vendor" : "Unassigned category");
           const key = id ?? "";
           const group = groups.get(key) ?? { id, name, amounts: money(), quantity: zero, pricedCost: zero, pricedQuantity: zero };
           group.amounts = add(group.amounts, values);

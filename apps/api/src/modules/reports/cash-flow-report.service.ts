@@ -54,10 +54,10 @@ function directActivityLabel(counterpart: Counterpart): string {
   const name = counterpart.accountName.trim() || "other account";
   switch (counterpart.controlPurpose) {
     case "trade_receivable": return inflow ? "Cash received from customers" : "Customer refunds and settlements";
-    case "trade_payable": return inflow ? "Supplier refunds and settlements" : "Cash paid to suppliers";
+    case "trade_payable": return inflow ? "Vendor refunds and settlements" : "Cash paid to vendors";
     case "fixed_asset": return inflow ? "Proceeds from sale of fixed assets" : "Purchase of property and equipment";
     case "customer_advance": return inflow ? "Customer advances received" : "Customer advances refunded";
-    case "supplier_advance": return inflow ? "Supplier advances returned" : "Supplier advances paid";
+    case "supplier_advance": return inflow ? "Vendor advances returned" : "Vendor advances paid";
     default:
       if (counterpart.accountType === "equity") return inflow ? "Capital contributions" : "Distributions to owners";
       if (counterpart.accountType === "expense") return inflow ? `Expense refunds received · ${name}` : `Cash paid for ${name}`;

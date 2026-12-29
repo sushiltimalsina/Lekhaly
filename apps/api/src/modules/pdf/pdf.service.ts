@@ -123,7 +123,7 @@ export class PdfService {
     const vat = printedLines.reduce((sum, line) => sum.add(line.vat), new Prisma.Decimal(0));
     return { html: renderTransactionPrint({
       title: isReturn ? "Purchase Return / Debit Note" : "Internal Purchase Voucher",
-      sellerLabel: isReturn ? "Supplier (Credit Note Issuer)" : "Supplier",
+      sellerLabel: isReturn ? "Vendor (Credit Note Issuer)" : "Vendor",
       buyerLabel: isReturn ? "Purchaser" : "Purchaser",
       number: voucher.voucherNumber,
       status: voucher.status,

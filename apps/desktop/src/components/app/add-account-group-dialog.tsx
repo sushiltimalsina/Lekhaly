@@ -434,7 +434,7 @@ export default function AddAccountGroupDialog({ open, mode, onClose, onSuccess, 
                                 )} aria-hidden="true">
                                     <Check className="h-3.5 w-3.5" strokeWidth={3} />
                                 </span>
-                                <span className="min-w-0"><span className="block text-sm font-semibold text-foreground">Apply TDS to this ledger</span><span className="mt-1 block text-xs leading-relaxed text-muted-foreground">Expense ledgers use supplier payment rules; income ledgers use customer receipt rules.</span></span>
+                                <span className="min-w-0"><span className="block text-sm font-semibold text-foreground">Apply TDS to this ledger</span><span className="mt-1 block text-xs leading-relaxed text-muted-foreground">Expense ledgers use vendor payment rules; income ledgers use customer receipt rules.</span></span>
                             </label>
                             {form.tdsApplicable && <SearchableSelect<WithholdingTaxRule> valueId={form.tdsRuleId} options={tdsRules.filter((rule) => form.type === "expense" ? rule.direction === "withheld_by_company" && (rule.appliesTo === "payment" || rule.appliesTo === "both") : rule.direction === "withheld_from_company" && (rule.appliesTo === "receipt" || rule.appliesTo === "both"))} onChange={(id) => setForm((current) => ({ ...current, tdsRuleId: id }))} getLabel={(rule) => `${rule.name} (${rule.rate}%)`} getDetail={(rule) => rule.code} placeholder="Search active TDS rules..." emptyText="No matching active rules. Add one in Tax Configuration." menuZIndex={10030} />}
                         </div>

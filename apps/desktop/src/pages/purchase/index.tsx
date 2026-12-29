@@ -143,7 +143,7 @@ export default function PurchaseListPage() {
                 icon={ShoppingBag}
                 iconContainerClassName="bg-orange-600 shadow-lg shadow-orange-500/20"
                 title="Purchase Bills"
-                description="Monitor vendor invoices, stock inward registries, and supplier balances."
+                description="Monitor vendor invoices, stock inward registries, and vendor balances."
                 actions={
                     <div className="flex flex-col items-end gap-2">
                         <VoucherListActions
@@ -421,7 +421,7 @@ export default function PurchaseListPage() {
                     <p>Audit Trail: {data.length} records in view</p>
                     <div className="flex items-center gap-1.5 font-bold text-orange-600">
                         <span className="h-1.5 w-1.5 rounded-full bg-orange-500 animate-pulse"></span>
-                        <span>Verified with Supplier Ledger</span>
+                        <span>Verified with Vendor Ledger</span>
                     </div>
                 </div>
             )}

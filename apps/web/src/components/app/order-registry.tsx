@@ -200,7 +200,7 @@ export default function OrderRegistry({
                 iconContainerClassName={sales ? "bg-blue-600 shadow-lg shadow-blue-500/20" : "bg-amber-600 shadow-lg shadow-amber-500/20"}
                 description={sales
                     ? "Manage customer orders and track fulfillment."
-                    : "Manage supplier orders and track received quantities."}
+                    : "Manage vendor orders and track received quantities."}
                 actions={
                     <div className="flex flex-col items-end gap-2">
                         <VoucherListActions

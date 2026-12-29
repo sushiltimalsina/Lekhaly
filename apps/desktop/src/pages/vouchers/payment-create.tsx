@@ -170,7 +170,7 @@ export default function PaymentCreatePage() {
 
             <PageHeader 
                 title="Cash/Bank Payment Entry" 
-                description="Record outgoing funds to suppliers, expenses, or other entities." 
+                description="Record outgoing funds to vendors, expenses, or other entities."
             />
 
             {error && (

@@ -196,7 +196,7 @@ export default function PartyProfilePage() {
   const partyType = getPartyRole(party);
   const isCustomer = partyType === "customer" || partyType === "both";
   const isSupplier = partyType === "supplier" || partyType === "both";
-  const roleLabel = partyType === "both" ? "Customer & Supplier" : partyType === "supplier" ? "Supplier" : "Customer";
+  const roleLabel = partyType === "both" ? "Customer & Vendor" : partyType === "supplier" ? "Vendor" : "Customer";
   const theme = partyType === "customer"
     ? { accent: "#059669", button: "bg-emerald-600 text-white hover:bg-emerald-700" }
     : partyType === "supplier"
@@ -221,8 +221,8 @@ export default function PartyProfilePage() {
     ? openingReceivable >= openingPayable ? "Opening Receivable" : "Opening Payable"
     : "Opening Balance";
   const advanceLabel = partyType === "both"
-    ? moneyValue(party.customerAdvanceBalance) >= moneyValue(party.supplierAdvanceBalance) ? "Customer Advance" : "Supplier Advance"
-    : partyType === "supplier" ? "Supplier Advance" : "Customer Advance";
+    ? moneyValue(party.customerAdvanceBalance) >= moneyValue(party.supplierAdvanceBalance) ? "Customer Advance" : "Vendor Advance"
+    : partyType === "supplier" ? "Vendor Advance" : "Customer Advance";
   const balanceCards = [
     { label: openingLabel, value: openingValue, icon: Landmark, color: theme.accent },
     ...(primaryTrade.value > 0 ? [{ ...primaryTrade, color: theme.accent }] : []),
@@ -265,7 +265,7 @@ export default function PartyProfilePage() {
     {party.creditLimit != null && moneyValue(party.tradeReceivableBalance) > moneyValue(party.creditLimit) && <div role="alert" className="rounded-xl border border-amber-500/40 bg-amber-500/5 p-4 text-sm">Trade receivable credit limit exceeded by <MoneyText value={moneyValue(party.tradeReceivableBalance) - moneyValue(party.creditLimit)} />. Opening receivables are included in exposure.</div>}
     {editing ? <form onSubmit={save} className="grid gap-4 rounded-xl border bg-card p-5 md:grid-cols-2">
       <label className="text-sm">Name<Input name="name" required minLength={2} defaultValue={party.name} /></label>
-      <label className="text-sm">Role<select name="type" defaultValue={partyType} className="mt-1 h-10 w-full rounded-md border bg-background px-3"><option value="customer">Customer</option><option value="supplier">Supplier</option><option value="both">Customer and supplier</option></select></label>
+      <label className="text-sm">Role<select name="type" defaultValue={partyType} className="mt-1 h-10 w-full rounded-md border bg-background px-3"><option value="customer">Customer</option><option value="supplier">Vendor</option><option value="both">Customer and vendor</option></select></label>
       <label className="text-sm">Email<Input name="email" type="email" defaultValue={party.email ?? ""} /></label><label className="text-sm">Phone<Input name="phone" defaultValue={party.phone ?? ""} /></label>
       <label className="text-sm md:col-span-2">Address<Input name="address" defaultValue={party.address ?? ""} /></label>
       <label className="text-sm">PAN<Input name="panNumber" defaultValue={party.panNumber ?? party.pan ?? ""} /></label><label className="text-sm">VAT number<Input name="vatNumber" defaultValue={party.vatNumber ?? ""} /></label>
@@ -319,7 +319,7 @@ export default function PartyProfilePage() {
       <label className="text-sm">Exchange rate<Input name="exchangeRate" type="number" step="0.00000001" min="0.00000001" defaultValue="1" required /></label>
       <label className="text-sm md:col-span-2">Opening trial-balance counterpart<select name="counterpartAccountId" required className="mt-1 h-10 w-full rounded-md border bg-background px-3"><option value="">Select balance-sheet account</option>{counterpartAccounts.map((account) => <option key={account.id} value={account.id}>{account.code} — {account.name}</option>)}</select></label>
       {["customer", "both"].includes(partyType) && <><label className="text-sm">Trade receivable amount<Input name="receivableAmount" type="number" step="0.01" min="0" defaultValue="0" /></label><label className="text-sm">Customer advance amount<Input name="customerAdvanceAmount" type="number" step="0.01" min="0" defaultValue="0" /></label></>}
-      {["supplier", "both"].includes(partyType) && <><label className="text-sm">Trade payable amount<Input name="payableAmount" type="number" step="0.01" min="0" defaultValue="0" /></label><label className="text-sm">Supplier advance amount<Input name="supplierAdvanceAmount" type="number" step="0.01" min="0" defaultValue="0" /></label></>}
+      {["supplier", "both"].includes(partyType) && <><label className="text-sm">Trade payable amount<Input name="payableAmount" type="number" step="0.01" min="0" defaultValue="0" /></label><label className="text-sm">Vendor advance amount<Input name="supplierAdvanceAmount" type="number" step="0.01" min="0" defaultValue="0" /></label></>}
       <div className="md:col-span-2"><Button type="submit" disabled={saving}>{saving ? "Posting…" : "Post opening balance"}</Button></div>
     </form>}
     {openingDetailsOpen && party.openingVoucherId && openingDetails && <section className="space-y-4 rounded-xl border bg-card p-5">

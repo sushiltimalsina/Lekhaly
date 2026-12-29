@@ -332,7 +332,7 @@ describe("VouchersService", () => {
     }));
   });
 
-  it("allocates a supplier payment against its linked opening payable", async () => {
+  it("allocates a vendor payment against its linked opening payable", async () => {
     const source = {
       id: "payment-1", companyId: user.companyId, partyId: "party-1", voucherType: VoucherType.payment,
       status: VoucherStatus.posted, documentCurrency: "NPR",

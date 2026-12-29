@@ -70,7 +70,7 @@ export default function PurchaseReturnListPage() {
         { key: "sno", label: "S.No", defaultVisible: true },
         { key: "date", label: "Return Date", defaultVisible: true },
         { key: "returnNo", label: "Return No", defaultVisible: true },
-        { key: "vendor", label: "Vendor / Supplier", defaultVisible: true },
+        { key: "vendor", label: "Vendor", defaultVisible: true },
         { key: "amount", label: "Return Value", defaultVisible: true },
         { key: "memo", label: "Short Notes", defaultVisible: false },
         { key: "status", label: "Status", defaultVisible: true },
@@ -237,7 +237,7 @@ export default function PurchaseReturnListPage() {
                                     {visibleColumns.includes("sno") && <th className={cn("px-6 font-black text-slate-400 uppercase tracking-widest text-[10px]", compactMode ? "py-3" : "py-4")}>S.No</th>}
                                     {visibleColumns.includes("date") && <th className={cn("px-6 font-black text-slate-400 uppercase tracking-widest text-[10px]", compactMode ? "py-3" : "py-4")}>Date ({calendarFmt.toUpperCase()})</th>}
                                     {visibleColumns.includes("returnNo") && <th className={cn("px-6 font-black text-slate-400 uppercase tracking-widest text-[10px]", compactMode ? "py-3" : "py-4")}>Return No</th>}
-                                    {visibleColumns.includes("vendor") && <th className={cn("px-6 font-black text-slate-400 uppercase tracking-widest text-[10px]", compactMode ? "py-3" : "py-4")}>Vendor / Supplier</th>}
+                                    {visibleColumns.includes("vendor") && <th className={cn("px-6 font-black text-slate-400 uppercase tracking-widest text-[10px]", compactMode ? "py-3" : "py-4")}>Vendor</th>}
                                     {visibleColumns.includes("amount") && <th className={cn("px-6 font-black text-slate-400 uppercase tracking-widest text-[10px] text-right", compactMode ? "py-3" : "py-4")}>Amount</th>}
                                     {visibleColumns.includes("memo") && <th className={cn("px-6 font-black text-slate-400 uppercase tracking-widest text-[10px]", compactMode ? "py-3" : "py-4")}>Memo</th>}
                                     {visibleColumns.includes("status") && <th className={cn("px-6 font-black text-slate-400 uppercase tracking-widest text-[10px] text-center", compactMode ? "py-3" : "py-4")}>Status</th>}

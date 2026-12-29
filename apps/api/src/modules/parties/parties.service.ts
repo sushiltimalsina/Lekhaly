@@ -26,7 +26,7 @@ export class PartiesService {
     if (rules.length !== checks.length || checks.some((check) => {
       const rule = rules.find((candidate) => candidate.id === check.id);
       return !rule || rule.direction !== check.direction || (rule.appliesTo !== "both" && rule.appliesTo !== check.appliesTo);
-    })) throw new BadRequestException("Choose active TDS rules that match the party’s supplier/customer role.");
+    })) throw new BadRequestException("Choose active TDS rules that match the party’s vendor/customer role.");
   }
 
   private async accountingDateCutoff(companyId: string, asOf: Date) {
@@ -460,7 +460,7 @@ export class PartiesService {
 
       if (input.payableAmount > 0) {
         if (!["supplier", "both"].includes(party.type)) {
-          throw new BadRequestException("A payable opening balance requires a supplier or both-role party");
+          throw new BadRequestException("A payable opening balance requires a vendor or both-role party");
         }
         const account = party.payableAccountId
           ? await tx.chartOfAccount.findFirst({
@@ -521,7 +521,7 @@ export class PartiesService {
 
       if (input.supplierAdvanceAmount > 0) {
         if (!["supplier", "both"].includes(party.type)) {
-          throw new BadRequestException("A supplier advance requires a supplier or both-role party");
+          throw new BadRequestException("A vendor advance requires a vendor or both-role party");
         }
         const account = await tx.chartOfAccount.findFirst({
           where: {
@@ -533,12 +533,12 @@ export class PartiesService {
           },
           orderBy: { code: "asc" }
         });
-        if (!account) throw new BadRequestException("Configure an active postable asset account for supplier advances");
+        if (!account) throw new BadRequestException("Configure an active postable asset account for vendor advances");
         lines.push({
           lineNo: lines.length + 1,
           accountId: account.id,
           partyId: party.id,
-          description: "Opening supplier advance",
+          description: "Opening vendor advance",
           debit: baseAmount(input.supplierAdvanceAmount),
           credit: new Prisma.Decimal(0)
         });

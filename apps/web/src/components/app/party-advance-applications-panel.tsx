@@ -99,6 +99,7 @@ export function PartyAdvanceApplicationsPanel({ party, onPartyRefresh }: Props) 
       ? ["supplier"]
       : ["customer"];
   const selectedRole = role && allowedRoles.includes(role) ? role : "";
+  const selectedRoleLabel = selectedRole === "supplier" ? "vendor" : "customer";
 
   const refreshPartyData = useCallback(async () => {
     const [openBalances, details, controlAccounts, company] = await Promise.all([
@@ -253,7 +254,7 @@ export function PartyAdvanceApplicationsPanel({ party, onPartyRefresh }: Props) 
     setError("");
     setNotice("");
     if (inFlight.current) return;
-    if (!selectedRole) { setError("Select customer or supplier for this party before applying advances."); return; }
+    if (!selectedRole) { setError("Select customer or vendor for this party before applying advances."); return; }
     if (advanceAccounts.length === 0) { setError(`No active ${selectedRole} advance control account is configured.`); return; }
     if (advanceAccounts.length > 1 && !advanceAccountId) { setError("Select the advance account to use."); return; }
     if (!voucherDate || allocations.length === 0) { setError("Enter an application date and at least one allocation."); return; }
@@ -281,7 +282,7 @@ export function PartyAdvanceApplicationsPanel({ party, onPartyRefresh }: Props) 
         amount,
       })),
     };
-    if (!window.confirm(`Apply ${money(allocationTotal)} ${baseCurrency} of ${selectedRole} advances to ${allocations.length} outstanding item(s)? This creates an accounting reclassification only, not a cash or bank transaction.`)) return;
+    if (!window.confirm(`Apply ${money(allocationTotal)} ${baseCurrency} of ${selectedRoleLabel} advances to ${allocations.length} outstanding item(s)? This creates an accounting reclassification only, not a cash or bank transaction.`)) return;
     inFlight.current = true;
     setSubmitting(true);
     try {
@@ -344,7 +345,7 @@ export function PartyAdvanceApplicationsPanel({ party, onPartyRefresh }: Props) 
     <section className="space-y-4 rounded-xl border bg-card p-5" aria-labelledby="advance-applications-heading">
       <div>
         <h2 id="advance-applications-heading" className="text-lg font-semibold">Advance applications</h2>
-        <p className="text-sm text-muted-foreground">Apply customer or supplier advances to posted outstanding invoices or opening balances. Balances are validated by the server.</p>
+        <p className="text-sm text-muted-foreground">Apply customer or vendor advances to posted outstanding invoices or opening balances. Balances are validated by the server.</p>
       </div>
       {error && <div role="alert" className="rounded-md border border-destructive/40 p-3 text-sm text-destructive">{error}</div>}
       {notice && <div role="status" className="rounded-md border border-green-600/30 p-3 text-sm text-green-700">{notice}</div>}
@@ -355,9 +356,9 @@ export function PartyAdvanceApplicationsPanel({ party, onPartyRefresh }: Props) 
               {party.type === "both" && (
                 <label className="block text-sm">Apply role
                   <select value={role} onChange={(event) => setRole(event.target.value as "customer" | "supplier" | "")} className="mt-1 h-10 w-full rounded-md border bg-background px-3">
-                    <option value="">Select customer or supplier</option>
+                    <option value="">Select customer or vendor</option>
                     <option value="customer">Customer</option>
-                    <option value="supplier">Supplier</option>
+                    <option value="supplier">Vendor</option>
                   </select>
                 </label>
               )}

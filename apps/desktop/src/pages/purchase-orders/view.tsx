@@ -153,7 +153,7 @@ export default function PurchaseOrderDetailPage() {
                     </div>
                     <p className="text-sm text-slate-500 flex items-center gap-4 font-medium uppercase tracking-tight">
                         <span className="flex items-center gap-1.5"><Clock className="h-3.5 w-3.5 opacity-50" /> {new Date(order.createdAt).toLocaleDateString()}</span>
-                        <span className="flex items-center gap-1.5"><User className="h-3.5 w-3.5 opacity-50" /> Vendor: {order.party?.name || order.partyName || "Unknown Supplier"}</span>
+                        <span className="flex items-center gap-1.5"><User className="h-3.5 w-3.5 opacity-50" /> Vendor: {order.party?.name || order.partyName || "Unknown Vendor"}</span>
                     </p>
                 </div>
 
@@ -230,9 +230,9 @@ export default function PurchaseOrderDetailPage() {
                             <DocumentField label="Purchaser address" value={order.company?.address || "Not provided"} isOrange />
                             <DocumentField label="Purchaser PAN" value={order.company?.panNumber || "Not provided"} isOrange />
                             <DocumentField label="Purchaser VAT" value={order.company?.vatNumber || "Not provided"} isOrange />
-                            <DocumentField label="Supplier address" value={order.party?.address || "Not provided"} isOrange />
-                            <DocumentField label="Supplier PAN" value={order.party?.panNumber || "Not provided"} isOrange />
-                            <DocumentField label="Supplier VAT" value={order.party?.vatNumber || "Not provided"} isOrange />
+                            <DocumentField label="Vendor address" value={order.party?.address || "Not provided"} isOrange />
+                            <DocumentField label="Vendor PAN" value={order.party?.panNumber || "Not provided"} isOrange />
+                            <DocumentField label="Vendor VAT" value={order.party?.vatNumber || "Not provided"} isOrange />
                         </div>
 
                         {order.memo && (

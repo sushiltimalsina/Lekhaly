@@ -2725,13 +2725,13 @@ export class InventoryService {
         throw new BadRequestException("This purchase order has already been invoiced");
       }
       if (purchaseOrder && input.supplierId && input.supplierId !== purchaseOrder.partyId) {
-        throw new BadRequestException("Supplier must match the purchase order");
+        throw new BadRequestException("Vendor must match the purchase order");
       }
       const supplierId = purchaseOrder?.partyId ?? input.supplierId;
       if (!supplierId || !await tx.party.findFirst({
         where: { id: supplierId, companyId: user.companyId, type: { in: ["supplier", "both"] } },
         select: { id: true }
-      })) throw new BadRequestException("Select a supplier from this company");
+      })) throw new BadRequestException("Select a vendor from this company");
 
       const receipt = await (tx as any).goodsReceipt.create({
         data: {

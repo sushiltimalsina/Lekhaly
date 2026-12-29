@@ -1130,7 +1130,7 @@ export default function PurchaseCreatePage() {
             if (!form.paymentMethodId) throw new Error("Please select a payment method before posting.");
             if (alternative && !form.purchaseEvidenceRef.trim()) throw new Error("Enter the purchase evidence reference.");
             if (!alternative && (!form.vendorInvoiceNo.trim() || !form.vendorInvoiceDate.ad)) {
-                throw new Error("Enter the supplier invoice number and date.");
+                throw new Error("Enter the vendor invoice number and date.");
             }
             const editId = searchParams.get("id");
             const payload = buildPayload();
@@ -1263,7 +1263,7 @@ export default function PurchaseCreatePage() {
                                         ...current,
                                         purchaseDocumentKind: event.target.value === "alternative" ? "alternative" : "supplier_invoice"
                                     }))}>
-                                    <option value="supplier_invoice">Supplier invoice</option>
+                                    <option value="supplier_invoice">Vendor invoice</option>
                                     <option value="alternative">Alternative purchase evidence</option>
                                 </select>
                             </label>
@@ -1767,8 +1767,8 @@ export default function PurchaseCreatePage() {
                                                         {selectedTax(line) && <label className="mt-2 flex items-start gap-2">
                                                             <input type="checkbox" checked={Boolean(line.inputVatCharged)} disabled={!isEditMode || !inputVatEvidenceAvailable}
                                                                 onChange={(event) => updateLine(idx, { inputVatCharged: event.target.checked })} />
-                                                            <span>{importVatDocumentAvailable && !supplierVatInvoiceAvailable ? "Import VAT shown on customs document" : "VAT shown on supplier invoice"}
-                                                                {!inputVatEvidenceAvailable && <span className="block">Add a valid supplier VAT invoice or import customs declaration first. Item treatment remains unchanged; input VAT is zero.</span>}
+                                                            <span>{importVatDocumentAvailable && !supplierVatInvoiceAvailable ? "Import VAT shown on customs document" : "VAT shown on vendor invoice"}
+                                                                {!inputVatEvidenceAvailable && <span className="block">Add a valid vendor VAT invoice or import customs declaration first. Item treatment remains unchanged; input VAT is zero.</span>}
                                                             </span>
                                                         </label>}
                                                         {importVatDocumentAvailable && line.inputVatCharged && <label className="mt-2 block text-xs">

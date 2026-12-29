@@ -698,7 +698,7 @@ function PurchaseDocumentContent({ mode }: { mode: PurchaseDocumentMode }) {
                                 ...f,
                                 memo: f.memo || "Created from inventory reorder suggestions."
                             }));
-                            setSuccess(`Loaded ${draftLines.length} reorder item${draftLines.length === 1 ? "" : "s"}. Select supplier and save the purchase order.`);
+                            setSuccess(`Loaded ${draftLines.length} reorder item${draftLines.length === 1 ? "" : "s"}. Select a vendor and save the purchase order.`);
                             window.localStorage.removeItem(REORDER_PO_DRAFT_KEY);
                         }
                     } catch {
@@ -1410,7 +1410,7 @@ function PurchaseDocumentContent({ mode }: { mode: PurchaseDocumentMode }) {
             if (!form.paymentMethodId) throw new Error("Please select a payment method before posting.");
             if (alternative && !form.purchaseEvidenceRef.trim()) throw new Error("Enter the purchase evidence reference.");
             if (!alternative && (!form.vendorInvoiceNo.trim() || !form.vendorInvoiceDate.ad)) {
-                throw new Error("Enter the supplier invoice number and date.");
+                throw new Error("Enter the vendor invoice number and date.");
             }
             const editId = searchParams.get("id");
             const payload = buildPayload();
@@ -1541,7 +1541,7 @@ function PurchaseDocumentContent({ mode }: { mode: PurchaseDocumentMode }) {
                             disabled={!orderMode || !isEditMode}
                         />
                         {(orderMode || form.purchaseDocumentKind === "supplier_invoice") && <DualDateInput
-                            label={orderMode ? "Expected Delivery" : "Supplier Invoice Date"}
+                            label={orderMode ? "Expected Delivery" : "Vendor Invoice Date"}
                             value={form.vendorInvoiceDate}
                             onChange={vendorInvoiceDate => setForm(current => ({ ...current, vendorInvoiceDate }))}
                             accentColor={calendarAccent}
@@ -1576,7 +1576,7 @@ function PurchaseDocumentContent({ mode }: { mode: PurchaseDocumentMode }) {
                                     disabled={!isEditMode} onChange={(event) => setForm((current) => ({
                                         ...current, purchaseDocumentKind: event.target.value === "alternative" ? "alternative" : "supplier_invoice"
                                     }))}>
-                                    <option value="supplier_invoice">Supplier invoice</option>
+                                    <option value="supplier_invoice">Vendor invoice</option>
                                     <option value="alternative">Alternative purchase evidence</option>
                                 </select>
                             </label>}
@@ -1788,7 +1788,7 @@ function PurchaseDocumentContent({ mode }: { mode: PurchaseDocumentMode }) {
                 {/* Items Details */}
                 <section className="mb-8 rounded-3xl border bg-white p-5 shadow-sm dark:border-zinc-800 dark:bg-zinc-950">
                     <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
-                        <div><div className="text-sm font-semibold text-slate-800 dark:text-slate-100">Supplier bill lines</div><p className="mt-1 text-xs text-muted-foreground">Use stock items for tracked inventory and expense accounts for services or operating costs. You can mix both on one bill.</p></div>
+                        <div><div className="text-sm font-semibold text-slate-800 dark:text-slate-100">Vendor bill lines</div><p className="mt-1 text-xs text-muted-foreground">Use stock items for tracked inventory and expense accounts for services or operating costs. You can mix both on one bill.</p></div>
                         {!orderMode && <div className="flex flex-col gap-2">
                             <span className="text-xs font-semibold text-muted-foreground">Line type · default for new lines</span>
                             <div className="inline-flex rounded-xl border bg-muted/40 p-1" role="group" aria-label="Purchase line type">
@@ -2028,8 +2028,8 @@ function PurchaseDocumentContent({ mode }: { mode: PurchaseDocumentMode }) {
                                                             <input type="checkbox" checked={Boolean(line.inputVatCharged)} disabled={!isEditMode || !inputVatEvidenceAvailable}
                                                                 onChange={(event) => updateLine(idx, { inputVatCharged: event.target.checked })} />
                                                             <span>
-                                                                {importVatDocumentAvailable && !supplierVatInvoiceAvailable ? "Import VAT shown on customs document" : "VAT shown on supplier invoice"}
-                                                                {!inputVatEvidenceAvailable && <span className="block text-muted-foreground">Add a valid supplier VAT invoice or import customs declaration first. The item's tax treatment remains unchanged; input VAT is zero.</span>}
+                                                                {importVatDocumentAvailable && !supplierVatInvoiceAvailable ? "Import VAT shown on customs document" : "VAT shown on vendor invoice"}
+                                                                {!inputVatEvidenceAvailable && <span className="block text-muted-foreground">Add a valid vendor VAT invoice or import customs declaration first. The item's tax treatment remains unchanged; input VAT is zero.</span>}
                                                             </span>
                                                         </span>}
                                                         {!orderMode && importVatDocumentAvailable && line.inputVatCharged && <label className="mt-2 block text-xs normal-case">

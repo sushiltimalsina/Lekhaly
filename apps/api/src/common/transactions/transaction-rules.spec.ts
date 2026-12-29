@@ -74,18 +74,18 @@ describe("Purchase VAT", () => {
     expect(result.nonRecoverable.toFixed(2)).toBe("10.40");
   });
 
-  it("rejects claims without an eligible supplier invoice or company registration", () => {
-    expect(() => purchaseVat(decimal(100), tax, decimal(100), true, false)).toThrow("supplier");
+  it("rejects claims without an eligible vendor invoice or company registration", () => {
+    expect(() => purchaseVat(decimal(100), tax, decimal(100), true, false)).toThrow("vendor");
     expect(() => purchaseVat(decimal(100), tax, decimal(50), false, true)).toThrow("registration");
     expect(purchaseVat(decimal(100), tax, null, false, true).nonRecoverable.toFixed(2)).toBe("13.00");
   });
 
-  it("does not infer input VAT from item treatment when the supplier invoice does not show VAT", () => {
+  it("does not infer input VAT from item treatment when the vendor invoice does not show VAT", () => {
     const result = purchaseVat(decimal(100), tax, decimal(0), true, false);
     expect(result.totalVat.toFixed(2)).toBe("0.00");
     expect(result.net.toFixed(2)).toBe("100.00");
     expect(result.nonRecoverable.toFixed(2)).toBe("0.00");
-    expect(() => purchaseVat(decimal(100), tax, decimal(20), true, false)).toThrow("supplier");
+    expect(() => purchaseVat(decimal(100), tax, decimal(20), true, false)).toThrow("vendor");
   });
 
   it("treats documented import VAT as a separate evidence path for recovery and cost", () => {
@@ -146,9 +146,9 @@ describe("Conditional transaction validation", () => {
   });
 
   it("requires the identifier that matches an explicitly selected registration status", () => {
-    expect(() => validateRegistrationIdentifiers({ status: "vat_registered", panNumber: "111", label: "Supplier" })).toThrow("VAT number");
+    expect(() => validateRegistrationIdentifiers({ status: "vat_registered", panNumber: "111", label: "Vendor" })).toThrow("VAT number");
     expect(() => validateRegistrationIdentifiers({ status: "pan_registered", vatNumber: "222", label: "Customer" })).toThrow("PAN number");
-    expect(() => validateRegistrationIdentifiers({ status: "pan_registered", panNumber: "111", label: "Supplier" })).not.toThrow();
+    expect(() => validateRegistrationIdentifiers({ status: "pan_registered", panNumber: "111", label: "Vendor" })).not.toThrow();
     expect(() => validateRegistrationIdentifiers({ status: "unregistered_individual", label: "Customer" })).not.toThrow();
   });
 
@@ -162,12 +162,12 @@ describe("Conditional transaction validation", () => {
       companyStatus: "vat_registered", companyVatNumber: "123",
       supplierStatus: "unregistered_business", supplierVatNumber: null,
       hasSupplierInvoice: true, recoveryPercent: decimal(50)
-    })).toThrow("VAT-registered supplier");
+    })).toThrow("VAT-registered vendor");
     expect(() => requireSupplierVatEvidence({
       companyStatus: "vat_registered", companyVatNumber: "123",
       supplierStatus: "vat_registered", supplierVatNumber: "456",
       hasSupplierInvoice: false, recoveryPercent: decimal(100)
-    })).toThrow("supplier's VAT invoice");
+    })).toThrow("vendor's VAT invoice");
     expect(() => requireSupplierVatEvidence({
       companyStatus: "pan_registered", supplierStatus: "unregistered_individual",
       hasSupplierInvoice: false, recoveryPercent: decimal(0)

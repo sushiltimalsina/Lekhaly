@@ -604,7 +604,7 @@ export class VouchersService {
           return account?.tdsApplicable && account.tdsRuleId === rule.id;
         });
         if (!assignedToParty && !assignedToLedger) {
-          throw new BadRequestException("Assign this TDS rule to the supplier/customer or applicable income/expense ledger first.");
+          throw new BadRequestException("Assign this TDS rule to the vendor/customer or applicable income/expense ledger first.");
         }
         if (resolvedDate < rule.effectiveFrom || (rule.effectiveTo && resolvedDate > rule.effectiveTo)) {
           throw new BadRequestException("This withholding rule is not effective on the voucher date");
@@ -824,7 +824,7 @@ export class VouchersService {
       include: { lines: true }
     });
     if (type !== VoucherType.purchase || !receipt || (receipt.purchaseOrderId ?? null) !== (purchaseOrderId ?? null)) {
-      throw new BadRequestException("Select a posted goods receipt for this supplier and purchase order");
+      throw new BadRequestException("Select a posted goods receipt for this vendor and purchase order");
     }
     return receipt;
   }
@@ -1416,7 +1416,7 @@ export class VouchersService {
       const tradeBalanceSide = isCustomer ? "debit" : "credit";
       if (!targetTypes.length) throw new BadRequestException("Party role is not eligible for advance application");
       if (party.type === "both" && !input.partyRole) {
-        throw new BadRequestException("Select the customer or supplier role for a both-role party");
+        throw new BadRequestException("Select the customer or vendor role for a both-role party");
       }
       if ((isCustomer && !["customer", "both"].includes(party.type)) || (isSupplier && !["supplier", "both"].includes(party.type))) {
         throw new BadRequestException("Selected role is not enabled for this party");
@@ -2188,7 +2188,7 @@ export class VouchersService {
           throw new BadRequestException("A purchase VAT amount requires a line tax code");
         }
         if (line.inputVatCharged === true && !line.taxCodeId) {
-          throw new BadRequestException("Select the purchase line tax treatment before recording VAT from a supplier invoice");
+          throw new BadRequestException("Select the purchase line tax treatment before recording VAT from a vendor invoice");
         }
       }
       if (isPurchase) {
@@ -2202,18 +2202,18 @@ export class VouchersService {
           for (const line of purchaseTaxLines) {
             const tax = taxes.find((entry) => entry.id === line.taxCodeId);
             if (!tax) throw new BadRequestException("Select an active purchase tax code");
-            if (!company || !supplier) throw new BadRequestException("Purchaser or supplier is unavailable");
+            if (!company || !supplier) throw new BadRequestException("Purchaser or vendor is unavailable");
             validateRegistrationIdentifiers({
               status: company.taxRegistrationStatus, panNumber: company.panNumber, vatNumber: company.vatNumber, label: "Purchasing company"
             });
             validateRegistrationIdentifiers({
-              status: supplier.taxRegistrationStatus, panNumber: supplier.panNumber, vatNumber: supplier.vatNumber, label: "Supplier"
+              status: supplier.taxRegistrationStatus, panNumber: supplier.panNumber, vatNumber: supplier.vatNumber, label: "Vendor"
             });
             const recoveryPercent = new Prisma.Decimal(line.inputVatRecoveryPercent ?? 0);
             const hasImportTaxDocument = voucher.purchaseSupplyType === "import" &&
               Boolean(voucher.customsDeclarationNo?.trim() && voucher.customsDeclarationDate);
             if (!recoveryPercent.isZero() && !hasImportTaxDocument && !supplier.address?.trim()) {
-              throw new BadRequestException("Recoverable input VAT requires the supplier address from its VAT invoice");
+              throw new BadRequestException("Recoverable input VAT requires the vendor address from its VAT invoice");
             }
             if (!recoveryPercent.isZero() && !company.address?.trim()) {
               throw new BadRequestException("Recoverable input VAT requires the purchaser address shown on the VAT invoice");
@@ -2225,10 +2225,10 @@ export class VouchersService {
             const hasInputVatEvidence = hasSupplierVatInvoice || hasImportTaxDocument;
             const inputVatCharged = line.inputVatCharged ?? line.taxAmount.gt(0);
             if (inputVatCharged && !hasInputVatEvidence) {
-              throw new BadRequestException("Input VAT needs a VAT supplier invoice or import customs declaration showing VAT");
+              throw new BadRequestException("Input VAT needs a VAT vendor invoice or import customs declaration showing VAT");
             }
             if (!inputVatCharged && line.taxAmount.gt(0)) {
-              throw new BadRequestException("Remove the input VAT amount when the supplier invoice does not show VAT");
+              throw new BadRequestException("Remove the input VAT amount when the vendor invoice does not show VAT");
             }
             if (hasImportTaxDocument && !hasSupplierVatInvoice && !recoveryPercent.isZero()) {
               if (!isCompanyVatRegistered(company.taxRegistrationStatus)) {
@@ -2347,7 +2347,7 @@ export class VouchersService {
             include: { lines: { select: { id: true, itemSnapshot: true } } }
           }) : null
         ]);
-        if (!party) throw new BadRequestException("Supplier not found");
+        if (!party) throw new BadRequestException("Vendor not found");
         postedPartySnapshot = original?.partySnapshot ?? identitySnapshot(party);
         postedIssuerSnapshot = original?.issuerSnapshot ?? identitySnapshot(company);
         documentCurrency = original?.documentCurrency ?? company.baseCurrency;
@@ -2389,10 +2389,10 @@ export class VouchersService {
           if (alternative) {
             if (!voucher.referenceNo?.trim()) throw new BadRequestException("Enter the alternative purchase document reference");
             if (postingLines.some((line) => line.taxAmount.gt(0))) {
-              throw new BadRequestException("Input VAT requires supplier invoice documentation");
+              throw new BadRequestException("Input VAT requires vendor invoice documentation");
             }
           } else {
-            if (!invoiceNo || !voucher.vendorInvoiceDate) throw new BadRequestException("Supplier invoice number and date are required");
+            if (!invoiceNo || !voucher.vendorInvoiceDate) throw new BadRequestException("Vendor invoice number and date are required");
             const duplicate = await tx.voucher.findFirst({
               where: {
                 id: { not: voucher.id }, companyId: user.companyId, voucherType: "purchase", status: "posted",
@@ -2401,7 +2401,7 @@ export class VouchersService {
               },
               select: { id: true }
             });
-            if (duplicate) throw new ConflictException("A posted purchase already uses this supplier invoice reference");
+            if (duplicate) throw new ConflictException("A posted purchase already uses this vendor invoice reference");
           }
           const explicitReceipt = await this.validateGoodsReceipt(
             tx, user.companyId, voucher.partyId, voucher.voucherType, voucher.goodsReceiptId, voucher.purchaseOrderId
@@ -2413,7 +2413,7 @@ export class VouchersService {
           const tracked = new Set(catalog.filter((item) => item.trackInventory && item.type !== "services").map((item) => item.id));
           const stockLines = postingLines.filter((line) => line.itemId && tracked.has(line.itemId));
           if (receipts.some((receipt) => receipt.supplierId !== voucher.partyId || receipt.date > voucher.voucherDate)) {
-            throw new BadRequestException("Linked goods receipt does not match the supplier or invoice date");
+            throw new BadRequestException("Linked goods receipt does not match the vendor or invoice date");
           }
           if (receipts.length) requireMatchingFulfillment(stockLines, receipts.flatMap((receipt) => receipt.lines), "goods receipt");
           receiptAlreadyPosted = receipts.length > 0;

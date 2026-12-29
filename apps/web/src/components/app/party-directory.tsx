@@ -79,7 +79,7 @@ export default function PartyDirectory({ kind }: { kind: PartyFilter }) {
   }, [filter, query, skip, retry, financialPosition]);
 
   const customerCount = rows.filter((row) => row.type === "customer").length;
-  const supplierCount = rows.filter((row) => row.type === "supplier").length;
+  const vendorCount = rows.filter((row) => getPartyRole(row) === "supplier").length;
   const bothCount = rows.filter((row) => row.type === "both").length;
   const receivables = rows.reduce((total, row) => total + Number(row.tradeReceivableBalance ?? 0), 0);
   const payables = rows.reduce((total, row) => total + Number(row.tradePayableBalance ?? 0), 0);
@@ -87,8 +87,8 @@ export default function PartyDirectory({ kind }: { kind: PartyFilter }) {
   const tabs: Array<{ id: PartyFilter; label: string; icon: typeof ContactRound; foreground: string; background: string }> = [
     { id: "all", label: "All Parties", icon: ContactRound, foreground: "#0891B2", background: "#ECFEFF" },
     { id: "customer", label: "Customers", icon: UserRound, foreground: "#059669", background: "#ECFDF5" },
-    { id: "supplier", label: "Suppliers", icon: Truck, foreground: "#EA580C", background: "#FFF7ED" },
-    { id: "both", label: "Customer & Supplier", icon: Handshake, foreground: "#7C3AED", background: "#F5F3FF" },
+    { id: "supplier", label: "Vendors", icon: Truck, foreground: "#EA580C", background: "#FFF7ED" },
+    { id: "both", label: "Customer & Vendor", icon: Handshake, foreground: "#7C3AED", background: "#F5F3FF" },
   ];
 
   return (
@@ -100,13 +100,13 @@ export default function PartyDirectory({ kind }: { kind: PartyFilter }) {
       />
       <PageHeader
         title="Parties"
-        description="Manage customers and suppliers together, and review their balances."
+        description="Manage customers and vendors together, and review their balances."
         icon={ContactRound}
         iconContainerClassName="bg-[#0891B2] shadow-lg shadow-cyan-500/20"
-        actions={<Link href={`/${filter === "supplier" ? "vendors" : "customers"}/new`}><Button><Plus className="mr-2 h-4 w-4" />Add Party</Button></Link>}
+        actions={<Link href={`/customers/new?type=${filter === "supplier" ? "supplier" : filter === "both" ? "both" : "customer"}`}><Button><Plus className="mr-2 h-4 w-4" />Add New Party</Button></Link>}
       />
       <section aria-label="Visible Party Summary" className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <SummaryCard label="Total Parties" value={loading ? "—" : String(rows.length)} detail={`${customerCount} Customers · ${supplierCount} Suppliers · ${bothCount} Dual-Role`} icon={ContactRound} foreground="#0891B2" iconColor="#0891B2" iconBackground="#ECFEFF" />
+        <SummaryCard label="Total Parties" value={loading ? "—" : String(rows.length)} detail={`${customerCount} Customers · ${vendorCount} Vendors · ${bothCount} Dual-Role`} icon={ContactRound} foreground="#0891B2" iconColor="#0891B2" iconBackground="#ECFEFF" />
         <SummaryCard label="Total Receivables" value={<MoneyText value={receivables} />} detail="Visible Page · Trade Receivables" icon={ArrowDownLeft} foreground="#059669" iconColor="#059669" iconBackground="#ECFDF5" />
         <SummaryCard label="Total Payables" value={<MoneyText value={payables} />} detail="Visible Page · Trade Payables" icon={ArrowUpRight} foreground="#DC2626" iconColor="#DC2626" iconBackground="#FEF2F2" />
         <SummaryCard label="Overdue Amount" value={<MoneyText value={overdue} />} detail="Visible Page · Overdue Receivables and Payables" icon={Clock3} foreground="#D97706" iconColor="#D97706" iconBackground="#FFFBEB" />
@@ -157,7 +157,7 @@ export default function PartyDirectory({ kind }: { kind: PartyFilter }) {
                 {rows.map((row) => {
                   const expanded = expandedId === row.id;
                   const partyRole = getPartyRole(row);
-                  const roleLabel = partyRole === "both" ? "Customer & Supplier" : partyRole === "supplier" ? "Supplier" : "Customer";
+                  const roleLabel = partyRole === "both" ? "Customer & Vendor" : partyRole === "supplier" ? "Vendor" : "Customer";
                   const roleClass = partyRole === "both" ? "bg-blue-500/10 text-blue-600 dark:text-blue-400" : partyRole === "supplier" ? "bg-orange-500/10 text-orange-600 dark:text-orange-400" : "bg-green-500/10 text-green-600 dark:text-green-400";
                   return <React.Fragment key={row.id}>
                     <tr

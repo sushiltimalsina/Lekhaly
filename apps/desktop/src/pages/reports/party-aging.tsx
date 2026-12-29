@@ -134,7 +134,7 @@ export default function PartyAgingPage() {
   ] : [
     {
       key: "party",
-      header: side === "receivable" ? "Party / Customer" : "Party / Supplier",
+      header: side === "receivable" ? "Party / Customer" : "Party / Vendor",
       cell: (r) => (
         <div className="flex flex-col py-1">
           <span className="font-bold text-foreground">{r.partyName ?? "—"}</span>

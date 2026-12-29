@@ -206,7 +206,7 @@ export default function PaymentCreatePage() {
         listOpenVoucherBalances(selectedPartyId).then((result) => {
             if (!active) return;
             setOpenDocuments((result?.data ?? []).filter((row) => row.voucherType === "purchase" || row.voucherType === "sales_return" || (row.voucherType === "opening" && row.balanceSide === "credit")).sort((a, b) => (a.voucherNumber ?? "").localeCompare(b.voucherNumber ?? "", undefined, { sensitivity: "base" })));
-        }).catch((loadError) => { if (active) { setOpenDocuments([]); setError(loadError?.message ?? "Could not load outstanding supplier invoices."); } })
+        }).catch((loadError) => { if (active) { setOpenDocuments([]); setError(loadError?.message ?? "Could not load outstanding vendor invoices."); } })
           .finally(() => { if (active) setOpenDocumentsLoading(false); });
         return () => { active = false; };
     }, [selectedPartyId]);
@@ -434,7 +434,7 @@ export default function PaymentCreatePage() {
 
     const onPost = async () => {
         if (paymentMethod === "settlement" && (!selectedPartyId || !selectedInvoice || !payAccountId || !Number(settlementAmount) || Number(settlementAmount) > Number(selectedInvoice?.remainingAmount))) {
-            setError("Select a supplier, cash or bank account, and an invoice settlement amount within the outstanding balance.");
+            setError("Select a vendor, cash or bank account, and an invoice settlement amount within the outstanding balance.");
             return;
         }
         let validationError: string | null = null;
@@ -587,10 +587,10 @@ export default function PaymentCreatePage() {
             }}
             getLabel={(party) => { const taxId = party.panNumber || party.pan || party.vatNumber; return taxId ? `${party.name} (${taxId})` : party.name; }}
             getTrailingDetail={(party) => <LedgerBalanceText value={Number(party.netFinancialExposure ?? party.tradePayableBalance ?? 0)} />}
-            placeholder="Search Suppliers..."
+            placeholder="Search Vendors..."
             buttonClassName="h-10 rounded-xl border-slate-200 dark:border-slate-700 dark:bg-slate-950"
             leftIcon={<User className="h-4 w-4" />}
-            emptyText="No suppliers found"
+            emptyText="No vendors found"
             placement="below"
         />
     </label>
@@ -623,7 +623,7 @@ export default function PaymentCreatePage() {
                 placeholder={openDocumentsLoading ? "Loading Outstanding Invoices..." : "Search Invoice Number Or Date..."}
                 buttonClassName="h-10 rounded-xl dark:bg-slate-950"
                 leftIcon={<FileText className="h-4 w-4" />}
-                emptyText={selectedPartyId ? "No outstanding supplier invoices" : "Select a supplier first"}
+                emptyText={selectedPartyId ? "No outstanding vendor invoices" : "Select a vendor first"}
                 placement="below"
             />
         </label>

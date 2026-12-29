@@ -348,7 +348,7 @@ export default function ReturnDocumentEditor({
     try {
       if (post && !source) throw new Error("Select a posted original invoice.");
       const originalPartyId = source?.partyId || source?.party?.id;
-      if (post && !originalPartyId) throw new Error("The original invoice has no customer or supplier.");
+      if (post && !originalPartyId) throw new Error("The original invoice has no customer or vendor.");
       if (post && (!reason.trim() || /^other[\s.:,-]*$/i.test(reason.trim()))) throw new Error("Explain the reason for the return.");
       if (post && physical && !inventory?.inventoryTrackingEnabled) throw new Error("Stock movements require inventory tracking.");
       if (post && mode === "no_restock") throw new Error("Non-Saleable Return posting is unavailable until non-saleable inventory disposition is supported.");
@@ -479,7 +479,7 @@ export default function ReturnDocumentEditor({
                 {draftId ? `Edit ${title} draft` : `Create New ${sales ? "Sales" : "Purchase"} Return`}
               </h1>
               <p className="mt-0.5 text-xs font-medium text-muted-foreground">
-                {sales ? "Create a customer credit note from a posted sales invoice." : "Create a supplier debit note from a posted purchase invoice."}
+                {sales ? "Create a customer credit note from a posted sales invoice." : "Create a vendor debit note from a posted purchase invoice."}
               </p>
             </div>
           </div>
@@ -522,17 +522,17 @@ export default function ReturnDocumentEditor({
                       </button>;
                     })}
                   </div>
-                  <p className="mt-2 text-xs text-muted-foreground">{mode === "physical" ? (sales ? "Return goods to saleable inventory." : "Return saleable goods to the supplier.") : mode === "financial_only" ? (sales ? "Adjust invoice value without stock movement." : "Adjust purchase value without stock movement.") : "Non-saleable inventory disposition requires additional backend support."}</p>
+                  <p className="mt-2 text-xs text-muted-foreground">{mode === "physical" ? (sales ? "Return goods to saleable inventory." : "Return saleable goods to the vendor.") : mode === "financial_only" ? (sales ? "Adjust invoice value without stock movement." : "Adjust purchase value without stock movement.") : "Non-saleable inventory disposition requires additional backend support."}</p>
                   {mode === "no_restock" && <p className="text-[11px] text-amber-700 dark:text-amber-300">Drafts can be saved, but posting is disabled until non-saleable inventory custody and valuation are supported.</p>}
                 </div>
                 {!sales && (needsCreditNote || Boolean(creditNo) || Boolean(creditDate.ad)) && (
                   <div className="grid gap-3 sm:grid-cols-2">
                     <label className="space-y-1 text-sm">
-                      <span className="text-xs text-muted-foreground">Supplier Credit Note No.</span>
+                      <span className="text-xs text-muted-foreground">Vendor Credit Note No.</span>
                       <Input value={creditNo} onChange={(event) => setCreditNo(event.target.value)} maxLength={100} required={needsCreditNote}
                         className="h-11 rounded-2xl bg-white dark:bg-slate-900" />
                     </label>
-                    <DualDateInput label="Supplier Credit Note Date" value={creditDate} accentColor="bg-sky-600"
+                    <DualDateInput label="Vendor Credit Note Date" value={creditDate} accentColor="bg-sky-600"
                       onChange={setCreditDate} required={needsCreditNote} disabled={loading || saving} />
                   </div>
                 )}

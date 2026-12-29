@@ -27,7 +27,7 @@ function fixture(purchaseReturns: Array<{ lines: ReturnType<typeof line>[] }> = 
 }
 
 describe("Source-backed purchase returns", () => {
-  it("allows physical returns when supplier credit matches current carrying value", () => {
+  it("allows physical returns when vendor credit matches current carrying value", () => {
     expect(() => assertPhysicalReturnCarryingValue(dec(30), dec(30))).not.toThrow();
   });
 
@@ -55,14 +55,14 @@ describe("Source-backed purchase returns", () => {
       .rejects.toThrow("remaining 1");
   });
 
-  it("rejects a different supplier and an unrelated original line", async () => {
+  it("rejects a different vendor and an unrelated original line", async () => {
     const { tx } = fixture();
-    await expect(calculatePurchaseReturn(tx, "company", "other", date, details, [request])).rejects.toThrow("supplier");
+    await expect(calculatePurchaseReturn(tx, "company", "other", date, details, [request])).rejects.toThrow("vendor");
     await expect(calculatePurchaseReturn(tx, "company", "vendor", date, details, [{ ...request, originalLineId: "other" }]))
       .rejects.toThrow("original purchase");
   });
 
-  it("requires supplier credit note details to adjust input VAT", async () => {
+  it("requires vendor credit note details to adjust input VAT", async () => {
     const { tx } = fixture();
     await expect(calculatePurchaseReturn(tx, "company", "vendor", date, {
       ...details, supplierCreditNoteNo: null, supplierCreditNoteDate: null

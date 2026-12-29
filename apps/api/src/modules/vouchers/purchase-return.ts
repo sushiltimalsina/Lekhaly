@@ -43,7 +43,7 @@ export async function calculatePurchaseReturn(
   }
   requireReturnReason(details.returnReason);
   if (Boolean(details.supplierCreditNoteNo) !== Boolean(details.supplierCreditNoteDate)) {
-    throw new BadRequestException("Enter both the supplier credit note number and date");
+    throw new BadRequestException("Enter both the vendor credit note number and date");
   }
   const source = await tx.voucher.findFirst({
     where: { id: details.originalPurchaseId, companyId, voucherType: "purchase", status: "posted" },
@@ -53,11 +53,11 @@ export async function calculatePurchaseReturn(
     }
   });
   if (!source?.partyId || source.partyId !== partyId) {
-    throw new BadRequestException("Select a posted purchase belonging to this supplier");
+    throw new BadRequestException("Select a posted purchase belonging to this vendor");
   }
   if (date < source.voucherDate) throw new BadRequestException("Return date cannot precede the original purchase");
   const payableLines = source.lines.filter((line) => line.partyId === source.partyId && !line.itemId && line.debit.isZero());
-  if (payableLines.length !== 1) throw new BadRequestException("The original purchase must have one supplier payable line");
+  if (payableLines.length !== 1) throw new BadRequestException("The original purchase must have one vendor payable line");
   const payable = payableLines[0];
   const sourceItems = source.lines.filter((line) => line.itemId && line.qty.gt(0));
   const previous = source.purchaseReturns.flatMap((entry) => entry.lines);
@@ -89,7 +89,7 @@ export async function calculatePurchaseReturn(
       const taxAmount = allocateReturnAmount(original.taxAmount, original.debit, previousAmount, amount,
         sumDecimals(prior, (line) => line.taxAmount));
       if (taxAmount.gt(0) && (!details.supplierCreditNoteNo || !details.supplierCreditNoteDate)) {
-        throw new BadRequestException("Supplier credit note details are required for the input VAT adjustment");
+        throw new BadRequestException("Vendor credit note details are required for the input VAT adjustment");
       }
       if (taxAmount.gt(0) && !original.taxCodeId) throw new BadRequestException("Original input VAT code is missing");
       return {
@@ -112,7 +112,7 @@ export async function calculatePurchaseReturn(
     const serialNumbers = details.returnStockMode === "physical" ? request.serialNumbers ?? [] : [];
     validateReturnSerials(original.serialNumbers, serialNumbers, prior.flatMap((line) => line.serialNumbers));
     if (taxAmount.gt(0) && (!details.supplierCreditNoteNo || !details.supplierCreditNoteDate)) {
-      throw new BadRequestException("Supplier credit note details are required for the input VAT adjustment");
+      throw new BadRequestException("Vendor credit note details are required for the input VAT adjustment");
     }
     if (taxAmount.gt(0) && !original.taxCodeId) throw new BadRequestException("Original input VAT code is missing");
     return {

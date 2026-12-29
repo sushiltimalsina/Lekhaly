@@ -88,7 +88,7 @@ export default function AddVendorDialog({ open, onClose, onSuccess }: AddVendorD
                         </div>
                         <div>
                             <h3 className="text-lg font-bold text-slate-900 dark:text-slate-100">Add New Vendor</h3>
-                            <p className="text-xs text-muted-foreground">Register a new supplier in your system</p>
+                            <p className="text-xs text-muted-foreground">Register a new vendor in your system</p>
                         </div>
                     </div>
                     <button
@@ -114,7 +114,7 @@ export default function AddVendorDialog({ open, onClose, onSuccess }: AddVendorD
                                 autoFocus
                                 value={form.name}
                                 onChange={e => update("name", e.target.value)}
-                                placeholder="e.g. Acme Supplier"
+                                placeholder="e.g. Acme Vendor"
                                 className="h-12 rounded-2xl bg-slate-50 dark:bg-slate-900 border-slate-200 dark:border-slate-800 focus:ring-2 focus:ring-purple-500"
                             />
                         </label>
@@ -140,7 +140,7 @@ export default function AddVendorDialog({ open, onClose, onSuccess }: AddVendorD
                                         type="email"
                                         value={form.email}
                                         onChange={e => update("email", e.target.value)}
-                                        placeholder="contact@supplier.com"
+                                        placeholder="contact@vendor.com"
                                         className="h-12 rounded-2xl pl-11 bg-slate-50 dark:bg-slate-900"
                                     />
                                 </div>

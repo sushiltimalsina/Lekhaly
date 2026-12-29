@@ -337,7 +337,7 @@ describe("PartiesService", () => {
     expect(result.payable.totals["31_60"].toString()).toBe("200");
   });
 
-  it("reports customer and supplier advances separately from trade aging balances", async () => {
+  it("reports customer and vendor advances separately from trade aging balances", async () => {
     prisma.party.findFirst.mockResolvedValue({ id: "party-1", openingVoucherId: null });
     prisma.invoice.findMany.mockResolvedValue([]);
     prisma.voucher.findMany.mockResolvedValue([]);

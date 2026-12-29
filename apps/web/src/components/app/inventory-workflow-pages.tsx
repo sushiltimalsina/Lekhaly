@@ -323,7 +323,7 @@ function LineForm({
             <div className="rounded-xl border border-border bg-muted/30 p-4 text-sm">
               <div className="grid gap-3 md:grid-cols-4">
                 <div><div className={labelClass}>Order No</div><div className="font-bold">{selectedOrder.orderNo || "-"}</div></div>
-                <div><div className={labelClass}>{mode === "receipt" ? "Supplier" : "Customer"}</div><div className="font-bold">{selectedOrder.party?.name || selectedOrder.partyName || "-"}</div></div>
+                <div><div className={labelClass}>{mode === "receipt" ? "Vendor" : "Customer"}</div><div className="font-bold">{selectedOrder.party?.name || selectedOrder.partyName || "-"}</div></div>
                 <div><div className={labelClass}>Status</div><div className="font-bold capitalize">{selectedOrder.status || "-"}</div></div>
                 <div><div className={labelClass}>Total</div><MoneyText value={Number(selectedOrder.total ?? 0)} className="font-bold" /></div>
               </div>
@@ -602,9 +602,9 @@ export function GoodsReceiptWorkflowPage() {
                 options={orders}
                 value={selectedOrderId}
                 onChange={(_, order) => applyPurchaseOrder(order)}
-                getLabel={(order) => `${order.orderNo || order.id} - ${order.party?.name || order.partyName || "No supplier"}`}
+                getLabel={(order) => `${order.orderNo || order.id} - ${order.party?.name || order.partyName || "No vendor"}`}
                 getDetail={(order) => `Rs. ${Number(order.total ?? 0).toLocaleString("en-IN")}`}
-                placeholder="Search PO number or supplier..."
+                placeholder="Search PO number or vendor..."
                 emptyText="No open purchase orders found"
                 buttonClassName="h-11 rounded-xl bg-background"
               />
@@ -629,7 +629,7 @@ export function GoodsReceiptWorkflowPage() {
             <div className="space-y-3 rounded-xl border border-border bg-muted/30 p-4">
               <div className="grid gap-3 md:grid-cols-4">
                 <div><div className={labelClass}>PO Number</div><div className="font-bold">{selectedOrder.orderNo || "-"}</div></div>
-                <div><div className={labelClass}>Supplier</div><div className="font-bold">{selectedOrder.party?.name || selectedOrder.partyName || "-"}</div></div>
+                <div><div className={labelClass}>Vendor</div><div className="font-bold">{selectedOrder.party?.name || selectedOrder.partyName || "-"}</div></div>
                 <div><div className={labelClass}>Status</div><div className="font-bold capitalize">{selectedOrder.status || "-"}</div></div>
                 <div><div className={labelClass}>PO Total</div><MoneyText value={Number(selectedOrder.total ?? 0)} className="font-bold" /></div>
               </div>
@@ -724,7 +724,7 @@ export function GoodsReceiptWorkflowPage() {
                 className={cn(inputClass, "w-full sm:w-72")}
                 value={receiptSearch}
                 onChange={(e) => setReceiptSearch(e.target.value)}
-                placeholder="Search GRN, PO, supplier, item..."
+                placeholder="Search GRN, PO, vendor, item..."
               />
               <Button variant="outline" type="button" onClick={refresh} disabled={loading}>
                 <RefreshCw className={cn("mr-2 h-4 w-4", loading && "animate-spin")} />
@@ -740,7 +740,7 @@ export function GoodsReceiptWorkflowPage() {
                     <th className="px-3 py-3">Date</th>
                     <th className="px-3 py-3">Receipt</th>
                     <th className="px-3 py-3">Purchase Order</th>
-                    <th className="px-3 py-3">Supplier</th>
+                    <th className="px-3 py-3">Vendor</th>
                     <th className="px-3 py-3 text-right">Items</th>
                     <th className="px-3 py-3 text-right">Qty</th>
                     <th className="px-3 py-3 text-right">Amount</th>

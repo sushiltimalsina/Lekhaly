@@ -6,7 +6,7 @@ const base = {
   voucherDate: "2026-12-09",
   partyId: uuid,
   originalPurchaseId: uuid,
-  returnReason: "Supplier invoice price adjustment",
+  returnReason: "Vendor invoice price adjustment",
   returnStockMode: "financial_only" as const,
   lines: [{ accountId: uuid, itemId: uuid, originalLineId: uuid, qty: 0, adjustmentAmount: 25 }]
 };
