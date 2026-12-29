@@ -405,6 +405,10 @@ test("configures reporting in settings and keeps the Balance Sheet read-only", a
     if (path.endsWith("/inventory/settings")) return route.fulfill({ json: {} });
     return route.fulfill({ json: [] });
   });
+  await page.route("**/v1/accounts?*", (route) => route.fulfill({ json: [
+    { id: "cash", code: "1010", name: "Cash", type: "asset", isGroup: false, isActive: true, isPostable: true },
+    { id: "assets", code: "1000", name: "Assets", type: "asset", isGroup: true, isActive: true, isPostable: false }
+  ] }));
   await page.route("**/v1/auth/company", (route) => route.fulfill({
     json: { id: "company-1", name: "Balance Sheet E2E", baseCurrency: "NPR", onboardingCompleted: true,
       reportingFramework: framework, canConfigureReporting: true }
@@ -460,9 +464,11 @@ test("configures reporting in settings and keeps the Balance Sheet read-only", a
     return route.fulfill({ json: {} });
   });
   await page.goto("/configuration");
-  await expect(page.getByRole("heading", { name: "Company Accounting Settings" })).toBeVisible({ timeout: 25_000 });
-  await page.getByLabel("Reporting framework").selectOption("nfrs_sme");
-  await page.getByRole("button", { name: "Save framework" }).click();
+  const accountingSettings = page.getByRole("button", { name: /Company Accounting Settings/ });
+  await expect(accountingSettings).toBeVisible({ timeout: 25_000 });
+  await accountingSettings.click();
+  await page.getByRole("radio", { name: /NFRS for SMEs/ }).click();
+  await page.getByRole("button", { name: "Save Framework" }).click();
   await expect(page.getByText("Reporting framework saved.")).toBeVisible();
   await page.goto("/reports/balance-sheet");
   await expect(page.getByText("Reporting framework · NFRS for SMEs")).toBeVisible();
@@ -471,29 +477,27 @@ test("configures reporting in settings and keeps the Balance Sheet read-only", a
   await expect(heading).toHaveText(/^Balance Sheet\s*Balance Sheet E2E\s*As of 30th June 2026$/);
   await expect(page.getByLabel("Reporting framework")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Save classification" })).toHaveCount(0);
-  const classificationWarning = page.getByRole("status").filter({ hasText: "1 account needs classification" });
-  await classificationWarning.getByRole("link", { name: "Chart of Accounts" }).click();
-  await expect(page.getByLabel("Account or group to classify")).toHaveValue("cash", { timeout: 25_000 });
-  await page.getByLabel("Account or group to classify").selectOption("assets");
-  await page.getByLabel("Group classification").selectOption("current_quick");
-  await page.getByRole("button", { name: "Save classification" }).click();
-  await expect(page.getByText("Classification saved.")).toBeVisible();
-  await page.getByLabel("Account or group to classify").selectOption("cash");
-  await expect(page.getByText(/inherited from a group/)).toBeVisible();
-  await page.getByLabel("Account classification", { exact: true }).selectOption("non_current");
-  await page.getByRole("button", { name: "Save classification" }).click();
-  await expect(page.getByText(/Non-current \(set directly\)/)).toBeVisible();
-  await page.getByLabel("Account classification", { exact: true }).selectOption("");
-  await page.getByRole("button", { name: "Save classification" }).click();
-  await expect(page.getByText(/inherited from a group/)).toBeVisible();
+  const classificationWarning = page.getByRole("status").filter({ hasText: "nonzero balance without a maturity classification" });
+  await classificationWarning.getByRole("link", { name: "Review maturity override" }).click();
+  await expect(page).toHaveURL(/\/reports\/ledger\?accountId=cash&maturityOverride=1/, { timeout: 30_000 });
+  await page.getByText("Advanced Balance Sheet maturity classification", { exact: true }).click();
+  await expect(page.getByText("Not configured", { exact: true })).toBeVisible();
+  await expect(page.getByText("Unclassified", { exact: true })).toBeVisible();
+  await page.getByLabel("Override maturity classification").selectOption("non_current");
+  await page.getByRole("button", { name: "Save override" }).click();
+  await expect(page.getByText("Maturity override saved.")).toBeVisible();
+  await expect(page.getByText("Non-current (set directly)", { exact: true })).toBeVisible();
+  await page.getByLabel("Override maturity classification").selectOption("");
+  await page.getByRole("button", { name: "Save override" }).click();
+  await expect(page.getByText("Maturity override saved.")).toBeVisible();
+  await expect(page.getByText("Unclassified", { exact: true })).toBeVisible();
   await page.goto("/reports/balance-sheet");
   await expect(page.getByText("Reporting framework · NFRS for SMEs")).toBeVisible();
-  await expect(classificationWarning).toHaveCount(0);
-  await expect(page.getByText("Working capital", { exact: true }).locator("..")).toContainText("800.00");
+  await expect(classificationWarning).toBeVisible();
+  await expect(page.getByText("Working capital", { exact: true }).locator("..")).toContainText("Not available");
   const totals = page.getByTestId("balance-sheet-summary-assets").locator("..");
   const warning = totals.locator("xpath=following-sibling::*[1]").getByText("1 unposted voucher excluded", { exact: true });
   await warning.click();
   await expect(page.getByText(/RV-1.*Draft/)).toBeVisible();
-  await page.getByRole("button", { name: "View unposted vouchers" }).click();
-  await expect(page).toHaveURL(/\/vouchers\?status=unposted&to=/, { timeout: 20_000 });
+  await expect(page.getByRole("link", { name: "View unposted vouchers" })).toHaveAttribute("href", /\/vouchers\?status=unposted&to=/);
 });

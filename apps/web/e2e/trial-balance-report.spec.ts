@@ -121,10 +121,10 @@ test("trial balance switches balance panels without refetching and drills into t
 
   await page.goto("/reports/trial-balance");
   await expect(page.getByRole("heading", { name: "Trial Balance" })).toBeVisible();
-  await page.getByRole("button", { name: "Back" }).hover();
-  await expect(page.getByRole("menuitem", { name: "Back to Reports" })).toBeVisible();
+  await page.getByRole("button", { name: "Show Back Options" }).click();
+  await expect(page.getByRole("menuitem", { name: "Go to Dashboard" })).toBeVisible();
   const filtersButton = page.getByRole("button", { name: /^Filters · / });
-  const panel = page.getByRole("dialog", { name: "Report display" });
+  const panel = page.getByRole("dialog", { name: "Filter Settings" });
   await expect(filtersButton).toHaveText("Filters · Closing Balance");
   await expect(page.getByRole("button", { name: "Closing Balance", exact: true })).toHaveCount(0);
   const cashRow = page.getByRole("row").filter({ has: page.getByRole("button", { name: "Open General Ledger for Cash" }) });
@@ -227,7 +227,7 @@ test("shows gross revenue movements and makes historical returns searchable in S
   const revenue = page.getByRole("row").filter({ has: page.getByText("Revenue from Operations", { exact: true }) });
   await expect(revenue).toContainText(/Net closing.*2,09,134\.00.*Cr/);
   await page.getByRole("button", { name: "Filters · Closing Balance", exact: true }).click();
-  await page.getByRole("dialog", { name: "Report display" }).getByRole("button", { name: "Period Movement", exact: true }).click();
+  await page.getByRole("dialog", { name: "Filter Settings" }).getByRole("button", { name: "Period Movement", exact: true }).click();
   await page.keyboard.press("Escape");
   await expect(revenue.getByRole("cell").nth(1)).toContainText("13,000.00");
   await expect(revenue.getByRole("cell").nth(2)).toContainText("2,22,134.00");

@@ -32,7 +32,9 @@ test("Reports Center searches reports and persists favorites", async ({ page }) 
 
   await page.getByRole("button", { name: "Add Trial Balance to favorites" }).click();
   await expect(page.getByRole("button", { name: "Remove Trial Balance from favorites" })).toHaveAttribute("aria-pressed", "true");
+  await expect.poll(() => page.evaluate(() => window.localStorage.getItem("lekhaly.reports-center.v1") ?? ""), { timeout: 30_000 }).toContain("trial-balance");
   await page.reload({ waitUntil: "domcontentloaded" });
+  await expect(page.getByRole("button", { name: /(?:Add|Remove) Trial Balance (?:to|from) favorites/ })).toBeEnabled({ timeout: 30_000 });
   await expect(page.getByRole("button", { name: "Remove Trial Balance from favorites" })).toHaveAttribute("aria-pressed", "true");
   await page.getByRole("tab", { name: "Favorites" }).click();
   await expect(page.getByRole("tab", { name: "Favorites" })).toHaveAttribute("aria-selected", "true");
@@ -52,14 +54,9 @@ test("legacy Other Reports URL opens the consolidated center", async ({ page }) 
 });
 
 test("cash-flow route renders only server-returned figures and supports retry", async ({ page }) => {
-  let requests = 0;
+  let retryRequested = false;
   await page.route("**/v1/reports/cash-flow**", async (route) => {
-    requests += 1;
-    if (requests === 1) {
-      await route.fulfill({ status: 503, json: { message: "Report service temporarily unavailable." } });
-      return;
-    }
-    await route.fulfill({
+    await route.fulfill(retryRequested ? {
       json: {
         method: "direct",
         metadata: { companyName: "Reports E2E", currency: "NPR", timezone: "Asia/Kathmandu", from: "2026-07-01", to: "2027-06-30" },
@@ -80,10 +77,16 @@ test("cash-flow route renders only server-returned figures and supports retry", 
         pagination: { page: 1, pageSize: 50, total: 1 },
         comparison: null,
       },
-    });
+    } : { status: 503, json: { message: "Report service temporarily unavailable." } });
   });
+  const initialFailure = page.waitForResponse(
+    (response) => new URL(response.url()).pathname === "/v1/reports/cash-flow",
+    { timeout: 30_000 },
+  );
   await page.goto("/reports/cash-flow", { waitUntil: "domcontentloaded" });
+  expect((await initialFailure).status()).toBe(503);
   await expect(page.locator('section[role="alert"]')).toContainText("Report service temporarily unavailable.");
+  retryRequested = true;
   await page.getByRole("button", { name: "Retry" }).click();
   await expect(page.getByText(/134\.75/).first()).toBeVisible();
   await expect(page.getByText("Unclassified cash movements")).toBeVisible();
@@ -174,8 +177,13 @@ test("sales register displays server totals instead of re-summing voucher rows",
       }],
     },
   }));
+  const reportResponse = page.waitForResponse(
+    (response) => new URL(response.url()).pathname === "/v1/reports/sales/register",
+    { timeout: 30_000 },
+  );
   await page.goto("/reports/sales-register", { waitUntil: "domcontentloaded" });
   await expect(page.getByRole("heading", { name: "Sales Register" })).toBeVisible();
+  expect((await reportResponse).status()).toBe(200);
   await expect(page.getByText("NPR 100", { exact: false }).first()).toBeVisible();
   await expect(page.getByLabel("Sales Register totals")).toContainText("NPR 100");
   await expect(page.getByText("Example Customer")).toBeVisible();
@@ -206,8 +214,11 @@ test("purchase register keeps server totals and base-currency VAT values", async
 });
 
 test("sales return register uses the dedicated return report response", async ({ page }) => {
-  await page.route("**/v1/reports/sales/returns**", (route) => route.fulfill({
-    json: {
+  let reportRequests = 0;
+  await page.route("**/v1/reports/sales/returns**", async (route) => {
+    reportRequests += 1;
+    await route.fulfill({
+      json: {
       metadata: { companyName: "Reports E2E", currency: "NPR", timezone: "Asia/Kathmandu", from: "2026-07-01", to: "2027-06-30" },
       incompleteDocuments: 0,
       rows: [{
@@ -223,10 +234,12 @@ test("sales return register uses the dedicated return report response", async ({
         additions: "0", netSales: "-100", tax: "-13", billed: "-113", postedRevenue: "-100",
         postedCostOfSales: "-60", grossProfit: "-40", missingCostDocuments: 0,
       }],
-    },
-  }));
+      },
+    });
+  });
   await page.goto("/reports/sales-return-register", { waitUntil: "domcontentloaded" });
   await expect(page.getByRole("heading", { name: "Sales Return Register" })).toBeVisible();
+  await expect.poll(() => reportRequests, { timeout: 30_000 }).toBeGreaterThan(0);
   await expect(page.getByText("CN-1")).toBeVisible();
   await expect(page.getByText("Gross returns")).toBeVisible();
 });
@@ -282,9 +295,6 @@ test("VAT reconciliation shows internal register-to-ledger differences", async (
 });
 
 test("VAT register presents backend totals without claiming statutory filing support", async ({ page }) => {
-  await page.route("**/v1/taxes/reports/vat/summary**", (route) => route.fulfill({
-    json: { totalSalesVat: "13", totalPurchaseVat: "6.5", netVat: "6.5" },
-  }));
   await page.route("**/v1/taxes/reports/vat**", (route) => route.fulfill({
     json: {
       rows: [{
@@ -293,8 +303,10 @@ test("VAT register presents backend totals without claiming statutory filing sup
       }],
     },
   }));
+  const registerResponse = page.waitForResponse((response) => new URL(response.url()).pathname === "/v1/taxes/reports/vat", { timeout: 30_000 });
   await page.goto("/reports/vat", { waitUntil: "domcontentloaded" });
   await expect(page.getByRole("heading", { name: "VAT Report" })).toBeVisible();
+  expect((await registerResponse).ok()).toBe(true);
   await expect(page.getByLabel("VAT period totals")).toContainText("13.00");
   await expect(page.getByText("INV-1")).toBeVisible();
   await expect(page.getByText(/not an official IRD filing/i)).toBeVisible();
@@ -374,8 +386,10 @@ test("trading account shows server totals and applies comparison filters", async
       },
     });
   });
+  const initialReportResponse = page.waitForResponse((response) => response.url().includes("/v1/reports/trading-account"), { timeout: 30_000 });
   await page.goto("/reports/trading-account", { waitUntil: "domcontentloaded" });
   await expect(page.getByRole("heading", { name: "Trading Account" })).toBeVisible();
+  expect((await initialReportResponse).ok()).toBe(true);
   await expect.poll(() => requestedUrls.length).toBeGreaterThan(0);
   await expect(page.getByText("NPR 45.00").first()).toBeVisible({ timeout: 15000 });
   await expect(page.getByText("52.94%").first()).toBeVisible({ timeout: 15000 });
@@ -427,8 +441,10 @@ test("general ledger displays server-returned running balances", async ({ page }
       },
     });
   });
+  const initialReportResponse = page.waitForResponse((response) => response.url().includes("/v1/reports/ledger-books/general"), { timeout: 30_000 });
   await page.goto("/reports/general-ledger", { waitUntil: "domcontentloaded" });
   await expect(page.getByRole("heading", { name: "General Ledger" })).toBeVisible();
+  expect((await initialReportResponse).ok()).toBe(true);
   await expect(page.getByRole("link", { name: "JV-2026-1" })).toBeVisible();
   await expect(page.getByRole("link", { name: /Main Cash/ })).toHaveAttribute("href", "/reports/ledger?accountId=account-1010");
   await expect(page.getByText("75.00").first()).toBeVisible();

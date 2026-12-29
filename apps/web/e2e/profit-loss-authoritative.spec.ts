@@ -56,10 +56,10 @@ test("profit and loss displays backend net revenue after sales returns and backe
   await page.goto("/reports/pl");
   await expect(page.getByRole("heading", { name: "Profit & Loss" })).toBeVisible();
   await expect(page.getByRole("button", { name: /Date: Current Fiscal Year/ })).toBeVisible();
-  const backButton = page.getByRole("button", { name: "Back" });
+  const backButton = page.getByRole("button", { name: "Back", exact: true });
   await expect(backButton).toBeVisible();
-  await backButton.hover();
-  await expect(page.getByRole("menuitem", { name: "Back to Reports" })).toBeVisible();
+  await page.getByRole("button", { name: "Show Back Options" }).click();
+  await expect(page.getByRole("menuitem", { name: "Go to Dashboard" })).toBeVisible();
   await expect(page.getByPlaceholder("Search accounts...")).toBeVisible();
   await expect(page.getByRole("button", { name: /Compare Prev Year/ })).toBeVisible();
   await expect(page.getByText(/2,01,834\.00/).first()).toBeVisible();

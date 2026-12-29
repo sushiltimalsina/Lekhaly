@@ -399,6 +399,12 @@ export default function BalanceSheetPage() {
           if (report?.integrity.pendingVoucherThrough) params.set("to", report.integrity.pendingVoucherThrough);
           router.push(id ? `/vouchers/${encodeURIComponent(id)}` : `/vouchers?${params}`);
         }}
+        reviewVoucherHref={(id) => {
+          if (id) return `/vouchers/${encodeURIComponent(id)}`;
+          const params = new URLSearchParams({ status: "unposted" });
+          if (report?.integrity.pendingVoucherThrough) params.set("to", report.integrity.pendingVoucherThrough);
+          return `/vouchers?${params}`;
+        }}
         formatMoney={(amount) => <MoneyText value={Number(amount)} currency={report?.company.baseCurrency} />}
       />
     </div>

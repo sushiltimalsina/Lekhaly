@@ -281,3 +281,31 @@ This continuation investigated the prior 14 failures in `apps/web/e2e/report-cen
 | Database, authenticated export permission, Mobile native sharing | Not run: no authorized disposable database, authenticated tenant, or native runtime supplied. |
 
 Report inventory remains **0 verified, 31 partially verified, 0 wholly blocked, and 16 not tested** across 47 unique Web/Desktop/Mobile entries. FX remeasurement remains blocked on approved accounting policy and closing-rate source. The completion gate is not passed.
+
+## Continuation results — 2026-12-29
+
+This addendum supersedes the prior statement that the main mocked Web suite was unfinished. The report-specific browser suites below now complete serially. These checks use mocked API responses and establish UI/request-contract behavior only; they do not establish live tenant, database, export-permission, or native-device acceptance.
+
+### Failure investigation and fixes
+
+| Area | Finding and change |
+|---|---|
+| Cash Flow initial error and retry | Slow Next.js hydration caused the test's 5-second alert assertion to run before the report request existed. The test now waits for the actual mocked `GET /v1/reports/cash-flow` 503 before checking the alert, then verifies retry and server-returned figures. The Cash Flow report itself needed no change. |
+| Sales Register response timing | The test asserted values after only the heading appeared. It now waits for the actual mocked register response and confirms HTTP 200 before asserting server totals. |
+| Balance Sheet maturity override and voucher review | Updated the test to the current advanced override flow: follow “Review maturity override,” save a direct classification, clear it, and confirm the report returns to unclassified. Voucher actions now render real links when the Web route supplies a URL builder; the test verifies the emitted destination. Full destination-page acceptance is still not established by this mocked test. |
+| Report navigation and display settings | Updated stale test selectors to match current exact “Back”/“Show Back Options” controls, “Go to Dashboard” destination, and Trial Balance “Filter Settings” dialog. Configuration framework selection is a collapsed radio-card section, not a select input. |
+| Test runner reliability | Kept the Next dev-server heap at 1536 MB and ran Playwright with one worker and a 768 MB test-runner heap. This avoided the observed dev-server self-restart and worker crash in the serial report runs. No runner exit occurred during the final report-suite runs. |
+
+### Exact checks
+
+| Check | Result |
+|---|---|
+| `apps/web/e2e/report-center.spec.ts` with `--workers=1 --timeout=120000` | Passed: 16/16 tests in 5.0 minutes. Includes Cash Flow retry, Cash/Bank Movement, Opening Balance, Sales Register, Purchase Register, Sales Return, Purchase Return, VAT Reconciliation, VAT Report, Tax Summary (normal and retry), Trading Account, General Ledger, Bank Book, and Reports Center navigation/favorites. |
+| `cash-flow-report.spec.ts`, `balance-sheet-report.spec.ts`, `trial-balance-report.spec.ts`, `profit-loss-authoritative.spec.ts`, `report-preview-pagination.spec.ts`, `voucher-registers.spec.ts` with one worker | Passed: 12/12 tests in 6.5 minutes. Includes the Balance Sheet override/clear and read-only flow, Trial Balance display/drill-through, P&L sales-return presentation/drill-through, Sales Profitability and Foreign Currency pagination, and unposted voucher register. |
+| Isolated Sales Register test after adding response synchronization | Passed: 1/1 in 47.5 seconds; mocked HTTP 200 and server totals. It was rerun before the final 16-test main suite, which also passed. |
+| Web TypeScript: `pnpm --filter lekhaly-web exec tsc --noEmit` | Passed, exit code 0. |
+| Mobile report contract: `pnpm --filter lekhaly-mobile test:reporting` | Passed: 29 required reports and AD/BS/export assertions. Static contract check only. |
+| Mobile TypeScript: `pnpm --filter lekhaly-mobile typecheck` | Passed, exit code 0. |
+| Desktop production build: `pnpm --filter lekhaly-desktop build` | Passed. Vite emitted existing dynamic/static import and large-chunk warnings; build exited 0. |
+
+The inventory remains **0 verified, 31 partially verified, 0 wholly blocked, and 16 not tested** across 47 union entries. The 28 mocked Web browser tests do not upgrade reports to verified. The broader 45-entry Web/Desktop and 33-entry Mobile catalogues were not each exercised through their full route, permission, export, and drill-through flows. Desktop browser acceptance and native Mobile sharing were not run. No database or tenant was accessed; an explicitly authorized disposable database and authenticated test tenant remain required for database-backed reconciliation and real export authorization. FX remeasurement remains blocked until an accounting policy and closing-rate source are approved. Completion gate remains open.

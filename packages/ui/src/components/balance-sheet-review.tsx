@@ -6,9 +6,10 @@ type Props = {
   report: BalanceSheetReportResponse;
   classificationLinkFor?: (accountId: string) => React.ReactNode;
   onReviewVouchers: (voucherId?: string) => void;
+  reviewVoucherHref?: (voucherId?: string) => string;
 };
 
-export function BalanceSheetReview({ report, classificationLinkFor, onReviewVouchers }: Props) {
+export function BalanceSheetReview({ report, classificationLinkFor, onReviewVouchers, reviewVoucherHref }: Props) {
   const { unclassifiedAssetAccounts, unclassifiedLiabilityAccounts } = report.classification;
   const unclassified = unclassifiedAssetAccounts + unclassifiedLiabilityAccounts;
   const unclassifiedRows = report.rows.filter((row) => row.accountId && !row.isGroup && row.type !== "equity" && !row.classification && Number(row.balance) !== 0);
@@ -29,11 +30,11 @@ export function BalanceSheetReview({ report, classificationLinkFor, onReviewVouc
               {pendingVouchers?.map((voucher) => (
                 <li key={voucher.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
                   <span>{voucher.voucherNumber || voucher.voucherType.replace(/_/g, " ")} · {voucher.voucherDate.slice(0, 10)} · {voucher.status === "draft" ? "Draft" : "Awaiting posting"}</span>
-                  <Button variant="outline" size="sm" onClick={() => onReviewVouchers(voucher.id)}>Review voucher</Button>
+                  {reviewVoucherHref ? <Button asChild variant="outline" size="sm"><a href={reviewVoucherHref(voucher.id)}>Review voucher</a></Button> : <Button type="button" variant="outline" size="sm" onClick={() => onReviewVouchers(voucher.id)}>Review voucher</Button>}
                 </li>
               ))}
             </ul>
-            <Button variant="outline" size="sm" className="mt-2" onClick={() => onReviewVouchers()}>View unposted vouchers</Button>
+            {reviewVoucherHref ? <Button asChild variant="outline" size="sm" className="mt-2"><a href={reviewVoucherHref()}>View unposted vouchers</a></Button> : <Button type="button" variant="outline" size="sm" className="mt-2" onClick={() => onReviewVouchers()}>View unposted vouchers</Button>}
           </div>
         </details>
       )}
