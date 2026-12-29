@@ -2,6 +2,7 @@ export * from "./components/ui/button";
 export * from "./components/ui/card";
 export * from "./components/ui/dropdown-menu";
 export * from "./components/ui/google-logo";
+export * from "./components/ui/receipt-voucher-icon";
 export * from "./components/ui/input";
 export * from "./components/ui/linkedin-logo";
 export * from "./components/ui/microsoft-logo";

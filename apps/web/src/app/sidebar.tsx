@@ -4,26 +4,27 @@ import * as React from "react";
 import { usePathname } from "next/navigation";
 import Link from "next/link";
 import {
-  LayoutDashboard,
+  PanelsTopLeft,
   FileText,
   BookOpen,
   Users,
   Building2,
   Package,
   Receipt,
+  Network,
   Settings,
   Wallet,
 } from "lucide-react";
 
 const nav = [
-  { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
+  { href: "/dashboard", label: "Dashboard", icon: PanelsTopLeft },
   { href: "/invoices", label: "Invoices", icon: FileText },
   { href: "/vouchers", label: "Vouchers", icon: BookOpen },
   { href: "/payments", label: "Payments", icon: Wallet },
   { href: "/customers", label: "Customers", icon: Users },
   { href: "/vendors", label: "Vendors", icon: Building2 },
   { href: "/items", label: "Items", icon: Package },
-  { href: "/coa", label: "Chart of Accounts", icon: Receipt },
+  { href: "/coa", label: "Chart of Accounts", icon: Network },
   { href: "/reports", label: "Reports", icon: FileText },
   { href: "/users", label: "Users", icon: Users },
   { href: "/settings", label: "Settings", icon: Settings },

@@ -9,7 +9,6 @@ import {
     ChevronDown,
     ArrowRightLeft,
     ArrowRight,
-    Receipt,
     Wallet,
     FileText,
 } from "lucide-react";
@@ -23,6 +22,7 @@ import { getSettings, subscribeSettings } from "@/lib/store/settings";
 import { getDateDisplay } from "@/lib/dates/display";
 import { getDraftVoucherNumbers, useVoucherDraftPrefixes } from "@/lib/voucher-draft-numbering";
 import { cn } from "@/lib/utils";
+import { ReceiptVoucherIcon } from "@lekhaly/ui";
 import { Button } from "@lekhaly/ui";
 import AdvancedFilterBar from "@/components/app/advanced-filter-bar";
 
@@ -167,7 +167,7 @@ export default function ReceiptsListPage() {
                     className="relative w-full !mb-0"
                     title="Money Receipts"
                     description="Monitor and manage all incoming payments and customer collections."
-                    icon={Receipt}
+                    icon={ReceiptVoucherIcon}
                     iconContainerClassName="bg-emerald-600 shadow-lg shadow-emerald-500/20"
                     showBack
                     backHref="/vouchers"

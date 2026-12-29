@@ -27,7 +27,7 @@ import { useDateFormat } from "@/lib/date-format";
 import { getDateDisplay } from "@/lib/dates/display";
 import { getDraftVoucherNumbers, useVoucherDraftPrefixes } from "@/lib/voucher-draft-numbering";
 import { cn } from "@/lib/utils";
-import { Button } from "@lekhaly/ui";
+import { Button, ReceiptVoucherIcon } from "@lekhaly/ui";
 import AdvancedFilterBar from "@/components/app/advanced-filter-bar";
 
 const VOUCHER_TYPE_METADATA: Record<string, { label: string; icon: any; color: string }> = {
@@ -35,7 +35,7 @@ const VOUCHER_TYPE_METADATA: Record<string, { label: string; icon: any; color: s
   sales_return: { label: "Sales Return", icon: History, color: "text-red-600 bg-red-50 dark:bg-red-900/20" },
   purchase: { label: "Purchase Invoice", icon: ShoppingCart, color: "text-orange-600 bg-orange-50 dark:bg-orange-900/20" },
   purchase_return: { label: "Purchase Return", icon: RotateCw, color: "text-blue-600 bg-blue-50 dark:bg-blue-900/20" },
-  receipt: { label: "Receipt", icon: Wallet, color: "text-emerald-600 bg-emerald-50 dark:bg-emerald-900/20" },
+  receipt: { label: "Receipt", icon: ReceiptVoucherIcon, color: "text-emerald-600 bg-emerald-50 dark:bg-emerald-900/20" },
   payment: { label: "Payment", icon: Wallet, color: "text-orange-600 bg-orange-50 dark:bg-orange-900/20" },
   journal: { label: "Journal", icon: BookOpen, color: "text-indigo-600 bg-indigo-50 dark:bg-indigo-900/20" },
   opening: { label: "Opening", icon: Info, color: "text-violet-600 bg-violet-50 dark:bg-violet-900/20" },

@@ -5,7 +5,7 @@ import * as React from "react";
 import { getCompany } from "@/lib/api/auth";
 import PageHeader from "@/components/app/page-header";
 import DualDateInput from "@/components/app/dual-date-input";
-import { Input } from "@lekhaly/ui";
+import { Input, ReceiptVoucherIcon } from "@lekhaly/ui";
 import { Button } from "@lekhaly/ui";
 import { FormattedAmountInput, LedgerBalanceText, MoneyText } from "@/components/app/money";
 import { cn } from "@/lib/utils";
@@ -459,7 +459,7 @@ export default function ReceiptCreatePage() {
                 <div className="flex items-center justify-between">
                     <div className="flex items-center gap-4">
                         <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-emerald-600 text-white shadow-xl shadow-emerald-500/20">
-                            <Wallet className="h-6 w-6" />
+                            <ReceiptVoucherIcon className="h-6 w-6" />
                         </div>
                         <div>
                             <h1 className="text-2xl font-bold italic tracking-tight text-slate-900 dark:text-slate-100">Money Receipt</h1>

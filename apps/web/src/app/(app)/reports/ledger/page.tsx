@@ -15,7 +15,7 @@ import { useDateFormat } from "@/lib/date-format";
 import { getDateDisplay } from "@/lib/dates/display";
 import { AccountClassificationSettings, Card, CardContent, Input, ReportPageIcon, getReportCategoryTheme } from "@lekhaly/ui";
 import { Button } from "@lekhaly/ui";
-import { Printer, FileDown, AlertCircle, BookOpen, BookUser, Building2, Search, ArrowDownUp, TrendingUp, TrendingDown, Scale, ArrowLeft, LayoutDashboard, Settings2, X } from "lucide-react";
+import { Printer, FileDown, AlertCircle, BookOpen, BookUser, Building2, Search, ArrowDownUp, TrendingUp, TrendingDown, Scale, ArrowLeft, PanelsTopLeft, Settings2, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import SearchableSelect from "@/components/app/searchable-select";
 import { getDateRange } from "@/lib/dates/ranges";
@@ -154,7 +154,7 @@ function LedgerBackButton({ router, onOpenChange }: { router: ReturnType<typeof 
             className="flex w-full items-center gap-2.5 rounded-xl px-3.5 py-2 text-left text-xs font-bold transition-colors hover:bg-muted"
             style={reportTheme ? { color: reportTheme.background } : undefined}
           >
-            <LayoutDashboard className="h-4 w-4 shrink-0" />
+            <PanelsTopLeft className="h-4 w-4 shrink-0" />
             <span>Go to Dashboard</span>
           </button>
         </div>

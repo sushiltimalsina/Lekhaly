@@ -4,8 +4,10 @@ import * as React from "react";
 import { useLocation } from "react-router-dom";
 import { Link } from "react-router-dom";
 import { cn } from "@/lib/utils";
+import { ReceiptVoucherIcon } from "@lekhaly/ui";
 import {
   LayoutDashboard,
+  PanelsTopLeft,
   FileText,
   BookOpen,
   BookUser,
@@ -13,7 +15,10 @@ import {
   Building2,
   Package,
   ContactRound,
+  UserRound,
+  Handshake,
   Receipt,
+  Network,
   Settings,
   Wallet,
   ChevronRight,
@@ -62,7 +67,7 @@ const navData: NavItem[] = [
   {
     label: "Dashboard",
     href: "/dashboard",
-    icon: LayoutDashboard
+    icon: PanelsTopLeft
   },
   {
     label: "Transactions",
@@ -110,7 +115,7 @@ const navData: NavItem[] = [
       },
       {
         label: "Receipt",
-        icon: Receipt,
+        icon: ReceiptVoucherIcon,
         children: [
           { label: "Add (Create)", href: "/receipts/create", icon: Plus },
           { label: "List", href: "/receipts", icon: List },
@@ -204,7 +209,7 @@ const navData: NavItem[] = [
   {
     label: "Chart of Accounts",
     href: "/coa",
-    icon: Receipt
+    icon: Network
   },
   {
     label: "Users",

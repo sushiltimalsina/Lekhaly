@@ -11,7 +11,8 @@ import {
   Activity, 
   ArrowUpRight, 
   ArrowDownRight,
-  FileText
+  FileText,
+  PanelsTopLeft
 } from "lucide-react";
 import { 
   Card, 
@@ -53,13 +54,18 @@ export default function DashboardPage() {
     <div className="space-y-8">
       {/* Header Section */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div>
+        <div className="flex items-center gap-3">
+          <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-primary/10 text-primary">
+            <PanelsTopLeft className="h-6 w-6" />
+          </span>
+          <div>
           <h2 className="text-3xl font-heading font-bold tracking-tight bg-gradient-to-r from-foreground to-foreground/70 bg-clip-text text-transparent">
             Dashboard
           </h2>
           <p className="text-muted-foreground mt-1">
             Overview of your business performance.
           </p>
+          </div>
         </div>
         <div className="flex items-center gap-2">
           <Button variant="outline" className="hidden sm:flex">Download Report</Button>

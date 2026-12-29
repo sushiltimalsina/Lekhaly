@@ -2,9 +2,9 @@ import * as React from "react";
 import { useNavigate } from "react-router-dom";
 import PageHeader from "@/components/app/page-header";
 import DataTable, { Column } from "@/components/app/data-table";
-import { Button } from "@lekhaly/ui";
+import { Button, ReportsBackButton } from "@lekhaly/ui";
 import { Input } from "@lekhaly/ui";
-import { Search, Layers, FolderPlus, RefreshCw, ChevronRight, ChevronDown, BookPlus, Pencil, Trash2, RotateCcw, ChevronsUpDown } from "lucide-react";
+import { Search, Layers, FolderPlus, RefreshCw, ChevronRight, ChevronDown, BookPlus, Pencil, Trash2, RotateCcw, ChevronsUpDown, Network } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { apiRequest } from "@/lib/api/client";
 import { getAccountSummary, getAccountTypes, type AccountRecord, type AccountType, type AccountTypeOption, FALLBACK_ACCOUNT_TYPE_OPTIONS } from "@/lib/api/accounts";
@@ -272,10 +272,18 @@ export default function CoaPage() {
 
   return (
     <div className="space-y-5 pb-16">
+      <ReportsBackButton
+        onBack={() => window.history.length > 1 ? navigate(-1) : navigate("/dashboard")}
+        onDestination={() => navigate("/dashboard")}
+        destinationLabel="Go to Dashboard"
+        accentColor="#172554"
+      />
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-6">
         <PageHeader
           title="Chart of Accounts"
           description="Organize your financial structure with hierarchical account groups and postable ledgers."
+          icon={Network}
+          iconContainerClassName="bg-[#172554] shadow-lg shadow-blue-950/20"
         />
         <div className="flex items-center gap-3">
           <Button variant="outline" onClick={() => loadAccounts(true)} disabled={loading} className="rounded-2xl h-12 px-6 border-border/60 glass-panel bg-white/50 dark:bg-black/5 hover:bg-primary/5 transition-all font-bold">

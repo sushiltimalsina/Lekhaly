@@ -20,6 +20,7 @@ import {
 import { StatusBar } from "expo-status-bar";
 import { LinearGradient } from "expo-linear-gradient";
 import { Ionicons } from "@expo/vector-icons";
+import { ReceiptVoucherIcon } from "./components/ReceiptVoucherIcon";
 import * as Crypto from "expo-crypto";
 import * as SecureStore from "expo-secure-store";
 import * as Network from "expo-network";
@@ -2056,7 +2057,7 @@ function Dashboard({ stats, chart, profile, loading, offline, lastUpdatedAt, low
       <View style={s.sectionHeading}><Text style={s.sectionTitle}>This month</Text><Text style={s.caption}>Last synced totals</Text></View>
       <View style={s.metricGrid}><Metric icon="trending-up-outline" label="Revenue" amount={stats?.revenue} tint={C.blueSoft} color={C.blue} /><Metric icon="wallet-outline" label="Expenses" amount={stats?.expenses} tint={C.amberSoft} color={C.amber} /></View>
       <View style={s.sectionHeading}><Text style={s.sectionTitle}>Quick actions</Text></View>
-      <View style={s.quickGrid}><QuickAction icon="add" label="Sales invoice" tone="blue" onPress={onCreate} /><QuickAction icon="arrow-down" label="Receipt" tone="green" onPress={onReceipt} /><QuickAction icon="arrow-up" label="Payment" tone="amber" onPress={onPayment} /><QuickAction icon="apps-outline" label="More actions" tone="purple" onPress={onMoreActions} /></View>
+      <View style={s.quickGrid}><QuickAction icon="add" label="Sales invoice" tone="blue" onPress={onCreate} /><QuickAction icon="receipt-voucher" label="Receipt" tone="green" onPress={onReceipt} /><QuickAction icon="arrow-up" label="Payment" tone="amber" onPress={onPayment} /><QuickAction icon="apps-outline" label="More actions" tone="purple" onPress={onMoreActions} /></View>
       <View style={s.sectionHeading}><Text style={s.sectionTitle}>Reports</Text></View>
       <Pressable style={s.primaryWide} onPress={onViewReports}><Ionicons name="bar-chart-outline" size={18} color={C.white} /><Text style={s.primaryWideText}>Check report availability</Text></Pressable>
       <View style={s.bottomNote}><Ionicons name="lock-closed-outline" size={13} color="#8A96A9" /><Text style={s.bottomNoteText}>Cached activity may be out of date</Text></View>
@@ -2151,14 +2152,17 @@ function Metric({ icon, label, amount, tint, color, isRatio, isCount, onPress }:
     : <View style={s.metricCard}>{content}</View>;
 }
 
-function QuickAction({ icon, label, tone, onPress }: { icon: keyof typeof Ionicons.glyphMap; label: string; tone: "blue" | "green" | "amber" | "purple"; onPress: () => void }) {
+function QuickAction({ icon, label, tone, onPress }: { icon: keyof typeof Ionicons.glyphMap | "receipt-voucher"; label: string; tone: "blue" | "green" | "amber" | "purple"; onPress: () => void }) {
   const colors = { blue: [C.blueSoft, C.blue], green: [C.greenSoft, C.green], amber: [C.amberSoft, C.amber], purple: ["#FDEBF3", C.purple] } as const;
-  return <Pressable onPress={onPress} style={({ pressed }) => [s.quickAction, pressed && s.pressed]}><View style={[s.quickIcon, { backgroundColor: colors[tone][0] }]}><Ionicons name={icon} size={20} color={colors[tone][1]} /></View><Text style={s.quickLabel}>{label}</Text><Ionicons name="chevron-forward" size={15} color="#A4AEBD" /></Pressable>;
+  return <Pressable onPress={onPress} style={({ pressed }) => [s.quickAction, pressed && s.pressed]}><View style={[s.quickIcon, { backgroundColor: colors[tone][0]}]}>{icon === "receipt-voucher" ? <ReceiptVoucherIcon size={20} color={colors[tone][1]} /> : <Ionicons name={icon} size={20} color={colors[tone][1]} />}</View><Text style={s.quickLabel}>{label}</Text><Ionicons name="chevron-forward" size={15} color="#A4AEBD" /></Pressable>;
 }
 
 function ActivityRow({ row, last, onPress }: { row: RecordRow; last: boolean; onPress: () => void }) {
   const type = String(row.type || "transaction").replaceAll("_", " ");
-  return <Pressable accessibilityRole="button" onPress={onPress} style={[s.activityRow, last && s.activityLast]}><View style={s.activityIcon}><Ionicons name={String(row.type).includes("payment") ? "arrow-up" : "receipt-outline"} size={17} color={C.blue} /></View><View style={s.activityInfo}><Text style={s.activityTitle} numberOfLines={1}>{type.charAt(0).toUpperCase() + type.slice(1)} · {row.number || "Draft"}</Text><Text style={s.activitySubtitle} numberOfLines={1}>{row.partyName || "Walk-in customer"}</Text></View><View style={s.activityAmount}><Text style={s.activityValue}>{money(row.amount)}</Text><Text style={[s.activityStatus, row.status === "posted" && { color: C.green }]}>{row.status || "Posted"}</Text></View></Pressable>;
+  const iconColor = C.blue;
+  const isPayment = String(row.type).includes("payment");
+  const isReceipt = String(row.type).includes("receipt");
+  return <Pressable accessibilityRole="button" onPress={onPress} style={[s.activityRow, last && s.activityLast]}><View style={s.activityIcon}>{isReceipt ? <ReceiptVoucherIcon size={17} color={iconColor} /> : <Ionicons name={isPayment ? "arrow-up" : "receipt-outline"} size={17} color={iconColor} />}</View><View style={s.activityInfo}><Text style={s.activityTitle} numberOfLines={1}>{type.charAt(0).toUpperCase() + type.slice(1)} · {row.number || "Draft"}</Text><Text style={s.activitySubtitle} numberOfLines={1}>{row.partyName || "Walk-in customer"}</Text></View><View style={s.activityAmount}><Text style={s.activityValue}>{money(row.amount)}</Text><Text style={[s.activityStatus, row.status === "posted" && { color: C.green }]}>{row.status || "Posted"}</Text></View></Pressable>;
 }
 
 function recentWithinDays<T extends RecordRow>(rows: T[], days: number, now = Date.now()): T[] {
@@ -2256,13 +2260,14 @@ function TransactionRow({ row, last, onPress }: { row: RecordRow; last: boolean;
   const total = row.grandTotal ?? row.total ?? row.amount ??
     row.items?.reduce((sum: number, item: RecordRow) => sum + Number(item.qty || 0) * Number(item.rate || 0), 0) ??
     row.lines?.reduce((sum: number, line: RecordRow) => sum + Number(line.debit || 0), 0);
+  const isReceipt = category === "vouchers" && row.voucherType === "receipt";
   const icon: keyof typeof Ionicons.glyphMap = category === "quotations" ? "document-text-outline"
     : category.includes("orders") ? "cart-outline"
       : category === "purchases" ? "bag-outline"
         : category === "vouchers" ? "swap-horizontal-outline" : "receipt-outline";
   const party = row.party?.name || row.partyName || "No party";
   return <Pressable onPress={onPress} style={[s.invoiceRow, last && s.activityLast]}>
-    <View style={[s.invoiceIcon, { backgroundColor: row.isLocalProforma ? C.amberSoft : C.blueSoft }]}><Ionicons name={icon} size={18} color={row.isLocalProforma ? C.amber : C.blue} /></View>
+    <View style={[s.invoiceIcon, { backgroundColor: row.isLocalProforma ? C.amberSoft : C.blueSoft }]}>{isReceipt ? <ReceiptVoucherIcon size={18} color={row.isLocalProforma ? C.amber : C.blue} /> : <Ionicons name={icon} size={18} color={row.isLocalProforma ? C.amber : C.blue} />}</View>
     <View style={s.invoiceInfo}><Text style={s.activityTitle} numberOfLines={1}>{transactionNumber(row)}</Text><Text style={s.activitySubtitle} numberOfLines={1}>{label} · {party}</Text><Text style={s.transactionRowDate}>{date ? String(date).slice(0, 10) : "Date not set"}</Text></View>
     <View style={s.activityAmount}><Text style={s.activityValue}>{money(total)}</Text><Text style={[s.statusBadge, ["posted", "paid", "accepted", "fulfilled", "open"].includes(state.toLowerCase()) ? s.statusPosted : s.statusDraft]}>{state}</Text></View>
   </Pressable>;
@@ -2510,7 +2515,7 @@ function MoreScreen({ company, profile, biometricEnabled, onToggleBiometric, pen
     {!!(pendingRecords.length || syncedRecords.length) && <>
       <View style={s.sectionHeading}><Text style={s.sectionTitle}>Offline records</Text><Text style={s.caption}>{pendingRecords.length} waiting · {syncedRecords.length} synced</Text></View>
       <View style={s.listCard}>{pendingRecords.map((record, index) => <Pressable key={record.id} onPress={() => onOpenPending(record)} style={[s.invoiceRow, index === pendingRecords.length - 1 && !syncedRecords.length && s.activityLast]}>
-        <View style={[s.invoiceIcon, { backgroundColor: record.syncState === "error" ? C.amberSoft : C.blueSoft }]}><Ionicons name={record.kind === "sales" ? "receipt-outline" : record.kind === "receipt" ? "arrow-down-outline" : "arrow-up-outline"} size={18} color={record.syncState === "error" ? C.amber : C.blue} /></View>
+        <View style={[s.invoiceIcon, { backgroundColor: record.syncState === "error" ? C.amberSoft : C.blueSoft }]}>{record.kind === "receipt" ? <ReceiptVoucherIcon size={18} color={record.syncState === "error" ? C.amber : C.blue} /> : <Ionicons name="receipt-outline" size={18} color={record.syncState === "error" ? C.amber : C.blue} />}</View>
         <View style={s.invoiceInfo}><Text style={s.activityTitle}>{record.localNumber}</Text><Text style={s.activitySubtitle}>{record.kind === "sales" ? "Sales proforma" : record.kind === "receipt" ? "Receipt proforma" : "Payment proforma"} · {record.syncState}</Text>{record.syncError ? <Text style={s.syncErrorText} numberOfLines={2}>{record.syncError}</Text> : null}</View>
         <Ionicons name="chevron-forward" size={15} color={C.muted} />
       </Pressable>)}{syncedRecords.map((record, index) => <View key={record.id} style={[s.invoiceRow, index === syncedRecords.length - 1 && s.activityLast]}>
@@ -3859,14 +3864,14 @@ function ActionSheet({ visible, onClose, onSale, onSalesReturn, onPurchaseReturn
     { title: "Quotation", note: "Prepare a customer quote", icon: "document-text-outline" as const, color: C.purple, tint: "#FDEBF3", press: onQuotation },
     { title: "Sales order", note: "Track a customer order", icon: "cart-outline" as const, color: C.green, tint: C.greenSoft, press: onSalesOrder },
     { title: "Purchase order", note: "Order items from a supplier", icon: "cube-outline" as const, color: C.amber, tint: C.amberSoft, press: onPurchaseOrder },
-    { title: "Receive money", note: "Record a customer receipt", icon: "arrow-down-circle-outline" as const, color: C.green, tint: C.greenSoft, press: onReceipt },
+    { title: "Receive money", note: "Record a customer receipt", icon: "receipt-voucher" as const, color: C.green, tint: C.greenSoft, press: onReceipt },
     { title: "Payment or expense", note: "Pay a vendor or record an expense", icon: "card-outline" as const, color: C.blue, tint: C.blueSoft, press: onPayment },
     { title: "Journal voucher", note: "Record a balanced accounting entry", icon: "book-outline" as const, color: C.blue, tint: C.blueSoft, press: onJournal },
     { title: "Contra voucher", note: "Move funds between cash and bank accounts", icon: "swap-horizontal-outline" as const, color: C.green, tint: C.greenSoft, press: onContra },
     { title: "Stock adjustment", note: "Correct item quantity on hand", icon: "construct-outline" as const, color: C.amber, tint: C.amberSoft, press: onStockAdjustment },
     { title: "Stock transfer", note: "Move stock between warehouses", icon: "move-outline" as const, color: C.purple, tint: C.blueSoft, press: onStockTransfer },
   ];
-  return <Modal transparent visible={visible} animationType="slide" onRequestClose={onClose}><Pressable style={s.modalScrim} onPress={onClose}><Pressable style={s.actionSheet} onPress={(event) => event.stopPropagation()}><View style={s.sheetHandle} /><View style={s.sheetHeading}><View><Text style={s.sheetTitle}>New transaction</Text><Text style={s.sheetSubtitle}>Choose a document or money movement.</Text></View><Pressable onPress={onClose} style={s.closeButton}><Ionicons name="close" size={19} color={C.muted} /></Pressable></View><ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 16 }}>{actions.map((action) => <Pressable key={action.title} style={s.actionRow} onPress={action.press}><View style={[s.actionIcon, { backgroundColor: action.tint }]}><Ionicons name={action.icon} size={21} color={action.color} /></View><View style={s.actionCopy}><Text style={s.actionTitle}>{action.title}</Text><Text style={s.actionNote}>{action.note}</Text></View><Ionicons name="chevron-forward" size={16} color="#A4AEBD" /></Pressable>)}</ScrollView></Pressable></Pressable></Modal>;
+  return <Modal transparent visible={visible} animationType="slide" onRequestClose={onClose}><Pressable style={s.modalScrim} onPress={onClose}><Pressable style={s.actionSheet} onPress={(event) => event.stopPropagation()}><View style={s.sheetHandle} /><View style={s.sheetHeading}><View><Text style={s.sheetTitle}>New transaction</Text><Text style={s.sheetSubtitle}>Choose a document or money movement.</Text></View><Pressable onPress={onClose} style={s.closeButton}><Ionicons name="close" size={19} color={C.muted} /></Pressable></View><ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 16 }}>{actions.map((action) => <Pressable key={action.title} style={s.actionRow} onPress={action.press}><View style={[s.actionIcon, { backgroundColor: action.tint }]}>{action.icon === "receipt-voucher" ? <ReceiptVoucherIcon size={21} color={action.color} /> : <Ionicons name={action.icon} size={21} color={action.color} />}</View><View style={s.actionCopy}><Text style={s.actionTitle}>{action.title}</Text><Text style={s.actionNote}>{action.note}</Text></View><Ionicons name="chevron-forward" size={16} color="#A4AEBD" /></Pressable>)}</ScrollView></Pressable></Pressable></Modal>;
 }
 
 function orderTitle(kind: OrderKind) {
