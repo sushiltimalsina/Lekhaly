@@ -12,6 +12,7 @@ import {
   Users,
   Building2,
   Package,
+  ContactRound,
   Receipt,
   Settings,
   Wallet,
@@ -196,14 +197,9 @@ const navData: NavItem[] = [
     ]
   },
   {
-    label: "Customers",
-    href: "/customers",
-    icon: Users
-  },
-  {
-    label: "Vendors",
-    href: "/vendors",
-    icon: Building2
+    label: "Parties",
+    href: "/parties",
+    icon: ContactRound,
   },
   {
     label: "Chart of Accounts",

@@ -42,6 +42,7 @@ import CustomersNewPage from "@/pages/customers/new";
 import VendorsListPage from "@/pages/vendors/index";
 import VendorsNewPage from "@/pages/vendors/new";
 import PartyProfilePage from "@/pages/parties/view";
+import PartiesPage from "@/pages/parties";
 
 // Items
 import ItemsListPage from "@/pages/items/index";
@@ -329,6 +330,7 @@ export default function App() {
                 <Route path="/customers/new" element={<CustomersNewPage />} />
                 <Route path="/vendors" element={<VendorsListPage />} />
                 <Route path="/vendors/new" element={<VendorsNewPage />} />
+                <Route path="/parties" element={<PartiesPage />} />
                 <Route path="/parties/:id" element={<PartyProfilePage />} />
 
                 {/* Items */}
