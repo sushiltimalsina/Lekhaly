@@ -251,3 +251,33 @@ The report inventory remains **0 verified, 31 partially verified, 0 policy-block
 | Full `e2e/report-center.spec.ts` Web suite | Failed: 2 passed, 14 failed, as itemized above. |
 | `git diff --check` | Passed; Git printed only line-ending conversion notices for the new/modified Playwright files. |
 | Database-backed report tests, authenticated export authorization, native Mobile sharing | Not run: no disposable database, authenticated tenant, or native device/runtime was supplied. |
+
+## Report Centre continuation — 2026-12-29
+
+This continuation investigated the prior 14 failures in `apps/web/e2e/report-center.spec.ts` against current Web components, API clients, and response fixtures. It did not complete the full cross-platform acceptance gate.
+
+### Failure disposition and changes
+
+| Prior failure area | Finding and action |
+|---|---|
+| Reports Center dashboard destination | Product defect reproduced: the destination callback did not leave `/reports`. The menu destination is now a real `/dashboard` link while retaining the callback. The mocked browser navigation/favorites case passed. |
+| Reports Center favorite persistence | The control could accept clicks before saved preference loading completed. It is disabled until preferences are ready. The mocked browser navigation/favorites case passed. |
+| Cash/Bank Movement and Opening/Closing titles, account cell, and date filters | Test expectations were stale: current headings use “Cash & Bank Movement Summary” and “Opening & Closing Balance Report”; account rows are ledger links; the shared date control uses “Custom Range” and “Apply Range”, with Enter committing the AD dates. Current test assertions/fixture were aligned. Cash/bank and opening balance focused checks passed on the correctly configured same-origin test server. |
+| Sales/Purchase/return register rows and totals | Inspected current default visible columns, `SalesRegisterResponse`/`PurchaseRegisterResponse`, and dedicated register components. Updated fixtures with required purchase document totals and return amounts; updated labels and visible voucher expectations. Sales Register passed in the focused Web run. Purchase Register and both return registers were not all rerun to completion after the final edits. |
+| VAT Reconciliation and VAT Report | The old reconciliation alert and disclaimer/heading expectations did not match the current UI. The report presents an exception count and row-level Mismatched status; VAT Report uses the document number and explicitly says it is not an official IRD filing. Updated the fixture to the service’s `basis`, `comparisons`, `accounts`, and `entries` response and assertions. VAT reconciliation passed in the complete suite run before that worker later exited. |
+| Tax Summary | The current component makes no general “compliance verification” claim; it labels the income tax card as a planning estimate. Test now asserts absence of verification/filing claims. Retry fixture now waits for the actual API error before enabling success, avoiding a transient global alert or Strict Mode request race. Focused mocked browser retry and summary checks passed. |
+| Trading Account | Its date filter is the shared dual-date range picker, not inline fiscal-period selects; comparison summary text is “Compared with”; account rows expand from their group. Updated the test to these controls and row layout. Focused mocked browser test passed, including final `from`, `to`, and `compare=true` query checks. |
+| General Ledger | The first render omitted conditional Account and Running Balance columns because the generic report table initialized its internal column list before the API response added those columns. Passed the current controlled General Ledger columns explicitly to the table. Focused mocked browser check passed and verified account-ledger link and running-balance display. |
+| Bank Book | The current UI uses Filter Settings with a bank-account selector and Posted Entry Type, not inline account/voucher selects. Test now exercises that dialog. It passed in the complete suite run before the later worker crash. |
+
+### Checks and acceptance limits
+
+| Check | Result |
+|---|---|
+| Focused Web browser run: Sales Register, Tax Summary error/retry, Trading Account, General Ledger | Passed: 4 tests, mocked responses; no live API or tenant. |
+| Focused Web browser run: Opening & Closing Balance | Passed: 1 test, mocked response. |
+| Latest full `e2e/report-center.spec.ts` rerun | Did not complete: the first test stalled without progress output and the run was stopped manually; it is not acceptance evidence. A separate five-test focused rerun also did not complete because the Playwright worker exited unexpectedly (`3221226505`) on Purchase Register. |
+| `pnpm --filter lekhaly-web exec tsc --noEmit` after final General Ledger column change | Passed, exit code 0. |
+| Database, authenticated export permission, Mobile native sharing | Not run: no authorized disposable database, authenticated tenant, or native runtime supplied. |
+
+Report inventory remains **0 verified, 31 partially verified, 0 wholly blocked, and 16 not tested** across 47 unique Web/Desktop/Mobile entries. FX remeasurement remains blocked on approved accounting policy and closing-rate source. The completion gate is not passed.

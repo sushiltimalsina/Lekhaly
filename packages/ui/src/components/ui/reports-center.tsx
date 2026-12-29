@@ -402,10 +402,11 @@ export function ReportsCenter({ navigate, onBack, inventoryEnabled, inventoryErr
                       </div>
                       <button
                         type="button"
+                        disabled={!preferencesReady}
                         aria-label={`${favorite ? "Remove" : "Add"} ${report.title} ${favorite ? "from" : "to"} favorites`}
                         aria-pressed={favorite}
                         onClick={() => toggleFavorite(report.id)}
-                        className="rounded-md p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        className="rounded-md p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-wait disabled:opacity-50"
                       >
                         <Star className={`h-4 w-4 ${favorite ? "fill-amber-400 text-amber-500" : ""}`} aria-hidden="true" />
                       </button>

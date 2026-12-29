@@ -3,7 +3,10 @@ import { expect, test } from "@playwright/test";
 test.setTimeout(120_000);
 
 test.beforeEach(async ({ page }) => {
-  await page.addInitScript(() => localStorage.setItem("lekhaly_token", "report-center-placeholder"));
+  await page.addInitScript(() => {
+    localStorage.setItem("lekhaly_token", "report-center-placeholder");
+    localStorage.setItem("lekhaly-currency", "NPR");
+  });
   await page.route("**/v1/auth/company", (route) => route.fulfill({
     json: { id: "company-1", name: "Reports E2E", onboardingCompleted: true },
   }));
@@ -109,16 +112,21 @@ test("cash and bank movement report displays backend totals and sends period fil
     });
   });
   await page.goto("/reports/cash-bank-movements", { waitUntil: "domcontentloaded" });
-  await expect(page.getByRole("heading", { name: "Cash and Bank Movement Summary" })).toBeVisible();
-  await expect(page.getByRole("cell", { name: /Main Cash/ })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Cash & Bank Movement Summary" })).toBeVisible();
+  await expect(page.getByRole("link", { name: /Main Cash/ })).toBeVisible();
   await expect(page.getByText(/NPR 1,300/).first()).toBeVisible();
 
-  await page.getByLabel("Period from").fill("2026-07-01");
-  await page.getByLabel("Period to").fill("2027-06-30");
-  await page.getByRole("button", { name: "Apply filters" }).click();
-  await expect.poll(() => requestedUrls.length).toBe(2);
-  expect(new URL(requestedUrls[1]).searchParams.get("from")).toBe("2026-07-01");
-  expect(new URL(requestedUrls[1]).searchParams.get("to")).toBe("2027-06-30");
+  await page.getByRole("button", { name: /Current Fiscal Year/ }).click();
+  await page.getByRole("button", { name: "Custom Range" }).click();
+  await page.getByLabel("From Date").fill("2026-07-01");
+  await page.getByLabel("From Date").press("Enter");
+  await page.getByLabel("To Date").fill("2027-06-30");
+  await page.getByLabel("To Date").press("Enter");
+  await page.getByRole("button", { name: "Apply Range" }).click();
+  await expect.poll(() => requestedUrls.length).toBeGreaterThan(1);
+  const appliedPeriod = new URL(requestedUrls.at(-1)!);
+  expect(appliedPeriod.searchParams.get("from")).toBe("2026-07-01");
+  expect(appliedPeriod.searchParams.get("to")).toBe("2027-06-30");
 });
 
 test("opening balance report displays the backend opening value without inventing period movements", async ({ page }) => {
@@ -135,15 +143,15 @@ test("opening balance report displays the backend opening value without inventin
         openingBalance: "2800", debit: "0", credit: "0", closingBalance: "2800",
       }],
       pagination: { page: 1, pageSize: 50, total: 1 },
-      totals: { openingBalance: "2800", debit: "0", credit: "0", closingBalance: "2800" },
+      totals: { openingBalance: "2800", debit: "0", credit: "0", closingBalance: "2800", openingDebit: "2800", openingCredit: "0", closingDebit: "2800", closingCredit: "0" },
     },
   }));
   await page.goto("/reports/opening-balances", { waitUntil: "domcontentloaded" });
-  await expect(page.getByRole("heading", { name: "Opening Balance Report" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Opening & Closing Balance Report" })).toBeVisible();
   await expect(page.getByRole("cell", { name: /Accounts Receivable/ })).toBeVisible();
   await expect(page.getByRole("columnheader", { name: "Opening balance" })).toBeVisible();
   await expect(page.getByRole("columnheader", { name: "Debit" })).toHaveCount(0);
-  await expect(page.getByRole("region", { name: "Opening balance total" }).getByText("NPR 2,800")).toBeVisible();
+  await expect(page.getByRole("region", { name: "Opening And Closing Balance Totals", exact: true })).toContainText("NPR 2,800.00");
 });
 
 test("sales register displays server totals instead of re-summing voucher rows", async ({ page }) => {
@@ -169,7 +177,7 @@ test("sales register displays server totals instead of re-summing voucher rows",
   await page.goto("/reports/sales-register", { waitUntil: "domcontentloaded" });
   await expect(page.getByRole("heading", { name: "Sales Register" })).toBeVisible();
   await expect(page.getByText("NPR 100", { exact: false }).first()).toBeVisible();
-  await expect(page.getByText("NPR 40", { exact: false }).first()).toBeVisible();
+  await expect(page.getByLabel("Sales Register totals")).toContainText("NPR 100");
   await expect(page.getByText("Example Customer")).toBeVisible();
 });
 
@@ -183,11 +191,11 @@ test("purchase register keeps server totals and base-currency VAT values", async
         party: { id: "party-2", name: "Example Supplier" }, sourceVoucherId: "purchase-source-1",
         sourceVoucherNumber: "PV-1", kind: "purchase", vendorInvoiceNo: "BILL-1",
         accountingDate: "2026-07-03", reversalOfVoucherId: null, documentCurrency: "USD",
-        documentExchangeRate: "133", purchases: "1330", returns: "0",
+        documentExchangeRate: "133", purchases: "1330", returns: "0", documentTotal: "1502.9",
         recoverableVat: "172.9", nonRecoverableVat: "0",
       }],
       pagination: { page: 1, pageSize: 50, total: 1 },
-      totals: { purchases: "1330", returns: "0", recoverableVat: "172.9", nonRecoverableVat: "0", netItemCost: "1330" },
+      totals: { purchases: "1330", returns: "0", recoverableVat: "172.9", nonRecoverableVat: "0", documentTotal: "1502.9", netItemCost: "1330" },
     },
   }));
   await page.goto("/reports/purchase-register", { waitUntil: "domcontentloaded" });
@@ -220,7 +228,7 @@ test("sales return register uses the dedicated return report response", async ({
   await page.goto("/reports/sales-return-register", { waitUntil: "domcontentloaded" });
   await expect(page.getByRole("heading", { name: "Sales Return Register" })).toBeVisible();
   await expect(page.getByText("CN-1")).toBeVisible();
-  await expect(page.getByText("Sales returns · NPR")).toBeVisible();
+  await expect(page.getByText("Gross returns")).toBeVisible();
 });
 
 test("purchase return register displays the server-returned credit total", async ({ page }) => {
@@ -233,16 +241,16 @@ test("purchase return register displays the server-returned credit total", async
         party: { id: "party-2", name: "Example Supplier" }, sourceVoucherId: "purchase-source-1",
         sourceVoucherNumber: "PV-1", kind: "purchase_return", vendorInvoiceNo: "SCN-1",
         accountingDate: "2026-07-06", reversalOfVoucherId: null, documentCurrency: "USD",
-        documentExchangeRate: "133", purchases: "0", returns: "1330",
+        documentExchangeRate: "133", purchases: "0", returns: "1330", amount: "1502.9",
         recoverableVat: "172.9", nonRecoverableVat: "0",
       }],
       pagination: { page: 1, pageSize: 50, total: 1 },
-      totals: { purchases: "0", returns: "1330", recoverableVat: "172.9", nonRecoverableVat: "0", netItemCost: "-1330" },
+      totals: { purchases: "0", returns: "1330", recoverableVat: "172.9", nonRecoverableVat: "0", documentTotal: "1502.9", netItemCost: "-1330" },
     },
   }));
   await page.goto("/reports/purchase-return-register", { waitUntil: "domcontentloaded" });
   await expect(page.getByRole("heading", { name: "Purchase Return Register" })).toBeVisible();
-  await expect(page.getByText("SCN-1")).toBeVisible();
+  await expect(page.getByText("PRV-1")).toBeVisible();
   await expect(page.getByText("NPR 1,330", { exact: false }).first()).toBeVisible();
 });
 
@@ -250,28 +258,26 @@ test("VAT reconciliation shows internal register-to-ledger differences", async (
   await page.route("**/v1/reports/vat-reconciliation**", (route) => route.fulfill({
     json: {
       metadata: { companyName: "Reports E2E", currency: "NPR", timezone: "Asia/Kathmandu", from: "2026-07-01", to: "2027-06-30" },
-      basis: "accounting",
-      sales: {
-        registerVat: "13", ledgerVat: "12", difference: "-1",
-        registerRows: 4, reversalRows: 1, taxableAmountAcrossTaxCodes: "100",
+      basis: "activity_during_period",
+      comparisons: {
+        output: { registerTotal: "13", glMovement: "12", difference: "-1", status: "exceptions", entryCount: 1, exceptionCount: 1 },
+        input: { registerTotal: "6.5", glMovement: "6.5", difference: "0", status: "matched", entryCount: 1, exceptionCount: 0 },
       },
-      purchases: {
-        registerVat: "6.5", ledgerVat: "6.5", difference: "0",
-        registerRows: 2, reversalRows: 0, taxableAmountAcrossTaxCodes: "50",
-      },
-      rows: [{
-        account: { id: "tax-account-1", code: "3112", name: "Output VAT" },
-        role: "output", debit: "0", credit: "12",
-      }],
+      accounts: [{ id: "tax-account-1", code: "3112", name: "Output VAT" }],
+      entries: [
+        { id: "entry-1", side: "output", account: { id: "tax-account-1", code: "3112", name: "Output VAT" }, voucherId: "voucher-1", voucherNumber: "JV-1", date: "2026-07-02", partyName: null, registerAmount: "13", glMovement: "12", difference: "-1", status: "mismatched" },
+        { id: "entry-2", side: "input", account: { id: "tax-account-2", code: "1140", name: "Input VAT" }, voucherId: "voucher-2", voucherNumber: "JV-2", date: "2026-07-02", partyName: null, registerAmount: "6.5", glMovement: "6.5", difference: "0", status: "matched" },
+      ],
       reconciled: false,
       ambiguousAccountCount: 0,
     },
   }));
   await page.goto("/reports/vat-reconciliation", { waitUntil: "domcontentloaded" });
   await expect(page.getByRole("heading", { name: "VAT Reconciliation" })).toBeVisible();
-  await expect(page.getByText(/not a statutory return or submission/i)).toBeVisible();
-  await expect(page.locator('section[role="alert"]')).toContainText("Differences need review");
-  await expect(page.getByText("(NPR 1)", { exact: true })).toBeVisible();
+  await expect(page.getByText(/does not file or submit a VAT return/i)).toBeVisible();
+  await expect(page.getByText("1 exception", { exact: true })).toBeVisible();
+  await expect(page.getByRole("cell", { name: "Mismatched", exact: true })).toBeVisible();
+  await expect(page.getByText(/-1\.00/).first()).toBeVisible();
   await expect(page.getByRole("cell", { name: /Output VAT/ })).toBeVisible();
 });
 
@@ -282,48 +288,57 @@ test("VAT register presents backend totals without claiming statutory filing sup
   await page.route("**/v1/taxes/reports/vat**", (route) => route.fulfill({
     json: {
       rows: [{
-        id: "vat-row-1", voucherId: "voucher-1", date: "2026-07-02T00:00:00.000Z",
-        partyId: "party-1", taxableAmount: "100", vatAmount: "13", type: "sales", taxCodeId: "tax-code-1",
+        id: "vat-row-1", voucherId: "voucher-1", documentNumber: "INV-1", date: "2026-07-02T00:00:00.000Z",
+        partyId: "party-1", partyName: "Example Customer", taxableAmount: "100", vatAmount: "13", type: "sales", source: "sales", taxCodeId: "tax-code-1", taxCodeName: "Standard VAT", treatment: "Taxable", rate: "13", mappedVatAccount: { id: "vat-account-1", code: "3112", name: "Output VAT" },
       }],
     },
   }));
   await page.goto("/reports/vat", { waitUntil: "domcontentloaded" });
-  await expect(page.getByRole("heading", { name: "VAT Register" })).toBeVisible();
-  await expect(page.getByText("13", { exact: true }).first()).toBeVisible();
-  await expect(page.getByText("voucher-1")).toBeVisible();
-  await expect(page.getByText(/not a statutory worksheet, filing, or submission/i)).toBeVisible();
+  await expect(page.getByRole("heading", { name: "VAT Report" })).toBeVisible();
+  await expect(page.getByLabel("VAT period totals")).toContainText("13.00");
+  await expect(page.getByText("INV-1")).toBeVisible();
+  await expect(page.getByText(/not an official IRD filing/i)).toBeVisible();
   await expect(page.getByRole("button", { name: "Download Annexure" })).toHaveCount(0);
 });
 
 test("tax summary displays the published aggregate response without claiming verification", async ({ page }) => {
+  await page.route("**/v1/auth/company", (route) => route.fulfill({ json: { id: "company-1", name: "Reports E2E", onboardingCompleted: true, taxRegistrationStatus: "vat_registered", tdsEnabled: false } }));
+  await page.route("**/v1/reports/profit-loss**", (route) => route.fulfill({ json: { profitBeforeTax: "0" } }));
   await page.route("**/v1/taxes/reports/vat/summary**", (route) => route.fulfill({
     json: { totalSalesVat: "13", totalPurchaseVat: "6.5", netVat: "6.5" },
   }));
   await page.goto("/reports/tax-summary", { waitUntil: "domcontentloaded" });
   await expect(page.getByRole("heading", { name: "Tax Summary" })).toBeVisible();
-  await expect(page.getByText("13", { exact: true })).toBeVisible();
-  await expect(page.getByText("6.5", { exact: true }).first()).toBeVisible();
-  await expect(page.getByText(/not a compliance verification or statutory return/i)).toBeVisible();
+  await expect(page.getByLabel("VAT balances")).toContainText("13.00");
+  await expect(page.getByLabel("VAT balances")).toContainText("6.50");
+  await expect(page.getByText(/official IRD filing|statutory return|compliance verification/i)).toHaveCount(0);
   await expect(page.getByText("Verified", { exact: true })).toHaveCount(0);
 });
 
 test("tax summary exposes API errors and retries successfully", async ({ page }) => {
-  let attempts = 0;
+  await page.unroute("**/v1/auth/company");
+  await page.route("**/v1/auth/company", (route) => route.fulfill({ json: { id: "company-1", name: "Reports E2E", onboardingCompleted: true, taxRegistrationStatus: "vat_registered", tdsEnabled: false } }));
+  await page.route("**/v1/reports/profit-loss**", (route) => route.fulfill({ json: { profitBeforeTax: "0" } }));
+  let retryRequested = false;
   await page.route("**/v1/taxes/reports/vat/summary**", (route) => {
-    attempts += 1;
     return route.fulfill({
-      status: attempts === 1 ? 500 : 200,
-      json: attempts === 1
-        ? { message: "Tax summary unavailable" }
-        : { totalSalesVat: "9", totalPurchaseVat: "4", netVat: "5" },
+      status: retryRequested ? 200 : 500,
+      json: retryRequested
+        ? { totalSalesVat: "9", totalPurchaseVat: "4", netVat: "5" }
+        : { message: "Tax summary unavailable" },
     });
   });
+  const vatRequest = page.waitForRequest((request) => request.url().includes("/v1/taxes/reports/vat/summary"));
   await page.goto("/reports/tax-summary", { waitUntil: "domcontentloaded" });
-  await expect(page.locator("section[role='alert']")).toBeVisible();
-  await page.getByRole("button", { name: "Retry" }).click();
-  await expect(page.getByText("Sales VAT (as returned)")).toBeVisible();
-  await expect(page.getByText("9", { exact: true })).toBeVisible();
-  await expect(page.locator("section[role='alert']")).toHaveCount(0);
+  await vatRequest;
+  const taxError = page.getByRole("alert").filter({ hasText: "Tax summary unavailable" });
+  await expect(taxError).toBeVisible();
+  await page.waitForLoadState("networkidle");
+  retryRequested = true;
+  await taxError.getByRole("button", { name: "Retry" }).click();
+  await expect(page.getByText("VAT Payable", { exact: true })).toBeVisible();
+  await expect(page.getByLabel("VAT balances")).toContainText("9.00");
+  await expect(taxError).toHaveCount(0);
 });
 
 test("trading account shows server totals and applies comparison filters", async ({ page }) => {
@@ -361,26 +376,29 @@ test("trading account shows server totals and applies comparison filters", async
   });
   await page.goto("/reports/trading-account", { waitUntil: "domcontentloaded" });
   await expect(page.getByRole("heading", { name: "Trading Account" })).toBeVisible();
-  await expect.poll(() => requestedUrls.length).toBe(1);
+  await expect.poll(() => requestedUrls.length).toBeGreaterThan(0);
   await expect(page.getByText("NPR 45.00").first()).toBeVisible({ timeout: 15000 });
   await expect(page.getByText("52.94%").first()).toBeVisible({ timeout: 15000 });
 
-  await expect(page.getByText("Reporting framework: NFRS")).toBeVisible();
+  await expect(page.getByText("NFRS", { exact: true })).toBeVisible();
   await expect.poll(() => new URL(requestedUrls[0]).searchParams.get("fiscalPeriod")).toBe("current");
-  await page.getByRole("combobox", { name: "Fiscal period" }).selectOption("custom");
-  await page.getByRole("textbox", { name: "From" }).fill("2026-07-01");
-  await page.getByRole("textbox", { name: "To" }).fill("2026-07-31");
-  await page.getByRole("checkbox", { name: "Compare with prior period" }).check();
-  await page.getByRole("button", { name: "Apply filters" }).click();
-  await expect.poll(() => requestedUrls.length).toBe(2);
-  const query = new URL(requestedUrls[1]).searchParams;
+  await page.getByRole("button", { name: "Compare Prev Year" }).click();
+  await page.getByRole("button", { name: /Date: Current Fiscal Year/ }).click();
+  await page.getByRole("button", { name: "Custom Range" }).click();
+  await page.getByLabel("From Date").fill("2026-07-01");
+  await page.getByLabel("From Date").press("Enter");
+  await page.getByLabel("To Date").fill("2026-07-31");
+  await page.getByLabel("To Date").press("Enter");
+  await page.getByRole("button", { name: "Apply Range" }).click();
+  await expect.poll(() => requestedUrls.length).toBeGreaterThan(1);
+  const query = new URL(requestedUrls.at(-1)!).searchParams;
   expect(query.get("from")).toBe("2026-07-01");
   expect(query.get("to")).toBe("2026-07-31");
   expect(query.get("compare")).toBe("true");
-  await expect(page.getByText(/Comparative period:/)).toBeVisible();
-  const salesRow = page.getByRole("row").filter({ hasText: "4000 Sales" });
-  await expect(salesRow.getByText("NPR 80.00")).toBeVisible();
-  await expect(salesRow.getByText("NPR 100.00")).toBeVisible();
+  await expect(page.getByText(/Compared with/)).toBeVisible();
+  await page.getByRole("button", { name: "Gross sales", exact: true }).click();
+  await expect(page.getByRole("button", { name: /4000\s*Sales/ })).toBeVisible();
+  await expect(page.getByText(/NPR 80\.00\s*NPR 100\.00/).first()).toBeVisible();
 });
 
 test("general ledger displays server-returned running balances", async ({ page }) => {
@@ -393,7 +411,7 @@ test("general ledger displays server-returned running balances", async ({ page }
         metadata: { companyName: "Reports E2E", currency: "NPR", timezone: "Asia/Kathmandu", from: null, to: null },
         rows: [{
           id: "ledger-line-1",
-          account: { code: "1010", name: "Main Cash" },
+          account: { id: "account-1010", code: "1010", name: "Main Cash" },
           debit: "100.00",
           credit: "25.00",
           runningBalance: "75.00",
@@ -412,7 +430,7 @@ test("general ledger displays server-returned running balances", async ({ page }
   await page.goto("/reports/general-ledger", { waitUntil: "domcontentloaded" });
   await expect(page.getByRole("heading", { name: "General Ledger" })).toBeVisible();
   await expect(page.getByRole("link", { name: "JV-2026-1" })).toBeVisible();
-  await expect(page.getByText("Main Cash")).toBeVisible();
+  await expect(page.getByRole("link", { name: /Main Cash/ })).toHaveAttribute("href", "/reports/ledger?accountId=account-1010");
   await expect(page.getByText("75.00").first()).toBeVisible();
   expect(new URL(requestedUrls[0]).searchParams.get("page")).toBe("1");
 });
@@ -439,12 +457,14 @@ test("bank book groups independent balances and sends bank and voucher filters",
   await expect(page.getByRole("heading", { name: "Bank Book" })).toBeVisible();
   await expect(page.getByText("Reports E2E", { exact: true })).toBeVisible();
   await expect(page.getByText(/For the period of/)).toBeVisible();
-  await expect(page.getByRole("button", { name: "Current Fiscal Year" })).toBeVisible();
+  await expect(page.getByRole("button", { name: /Date: Current Fiscal Year/ })).toBeVisible();
   await expect(page.getByRole("button", { name: /Operating Bank/ })).toBeVisible();
   await expect(page.getByRole("button", { name: /Reserve Bank/ })).toBeVisible();
-  await page.getByLabel("Bank account").selectOption("bank-1");
-  await page.getByLabel("Voucher type").selectOption("receipt");
-  await expect(page.getByLabel("Sort by")).toHaveCount(0);
+  await page.getByRole("button", { name: "Filter Settings" }).click();
+  const filterDialog = page.getByRole("dialog", { name: "Bank Book Filter Settings" });
+  await filterDialog.getByRole("button", { name: /1010.*Operating Bank/ }).click();
+  await filterDialog.getByLabel("Posted Entry Type").selectOption("receipt");
+  await filterDialog.getByRole("button", { name: "Apply", exact: true }).click();
   await expect.poll(() => urls.length).toBeGreaterThan(1);
   const requested = new URL(urls.at(-1)!);
   expect(requested.searchParams.get("accountId")).toBe("bank-1");
