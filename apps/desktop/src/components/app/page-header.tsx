@@ -9,7 +9,7 @@ import { getReportCategoryTheme } from "@lekhaly/ui";
 
 type PageHeaderProps = {
   title: string;
-  description?: string;
+  description?: React.ReactNode;
   actions?: React.ReactNode;
   breadcrumb?: React.ReactNode;
   className?: string;
@@ -237,7 +237,7 @@ export default function PageHeader({ title, description, actions, breadcrumb, cl
               <span style={reportTheme ? { color: reportTheme.background } : undefined}>{t(title)}</span>
             </h1>
             {description ? (
-              <p className="text-sm text-muted-foreground max-w-2xl">{t(description)}</p>
+              <p className="text-sm text-muted-foreground max-w-2xl">              {typeof description === "string" ? t(description) : description}</p>
             ) : null}
           </div>
         </div>

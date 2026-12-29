@@ -308,6 +308,9 @@ export class PartiesService {
       where: { id, companyId: user.companyId }
     });
     if (!party) throw new NotFoundException("Party not found");
+    if (Object.keys(input).length === 1 && "isActive" in input) {
+      return this.prisma.party.update({ where: { id }, data: { isActive: input.isActive } });
+    }
 
     const nextType = (input.type ?? party.type) as any;
     await this.validateTdsRuleAssignments(
@@ -1043,6 +1046,7 @@ export class PartiesService {
       const outstanding = Prisma.Decimal.max(invoice.total.sub(allocated), new Prisma.Decimal(0));
       return [{
         id: invoice.id,
+        voucherId: invoice.voucherId,
         invoiceNo: invoice.invoiceNo,
         type: invoice.type,
         date: invoice.date,
@@ -1059,6 +1063,9 @@ export class PartiesService {
       const receivable = detail.account.controlPurpose === "trade_receivable";
       return {
         id: detail.id,
+        voucherId: party.openingVoucherId,
+        openingDetailId: detail.id,
+        accountId: detail.accountId,
         invoiceNo: detail.referenceNo,
         type: receivable ? "sales" : "purchase",
         date: detail.documentDate,
@@ -1373,7 +1380,7 @@ export class PartiesService {
 
   async list(
     user: AuthUser,
-    filters: { type?: string; isActive?: boolean; q?: string; skip?: number; take?: number; includeBalance?: boolean; financialPosition?: "net_debit" | "net_credit" | "net_zero"; asOf?: Date }
+    filters: { type?: string; isActive?: boolean; includeInactive?: boolean; q?: string; skip?: number; take?: number; includeBalance?: boolean; financialPosition?: "net_debit" | "net_credit" | "net_zero"; asOf?: Date }
   ): Promise<any[]> {
     const allocationCutoff = filters.asOf
       ? await this.accountingDateCutoff(user.companyId, filters.asOf)
@@ -1383,6 +1390,7 @@ export class PartiesService {
     else if (filters.type === "supplier") where.type = { in: ["supplier", "both"] };
     else if (filters.type) where.type = filters.type as any;
     if (filters.isActive !== undefined) where.isActive = filters.isActive;
+    else if (!filters.includeInactive) where.isActive = true;
     if (filters.q) where.OR = [
       { name: { contains: filters.q, mode: "insensitive" } },
       { email: { contains: filters.q, mode: "insensitive" } },

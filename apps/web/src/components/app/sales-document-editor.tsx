@@ -46,6 +46,7 @@ import {
   ChevronRight,
   ArrowLeft,
   ClipboardCheck,
+  ClipboardPenLine,
   TrendingUp,
 } from "lucide-react";
 import Link from "next/link";
@@ -1534,7 +1535,7 @@ function SalesDocumentContent({ mode }: { mode: DocumentMode }) {
         <div className="flex items-center justify-between mb-6">
           <div className="flex items-center gap-4">
             <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[rgb(var(--sales-accent-600))] text-white shadow-xl shadow-[rgb(var(--sales-accent-500)/0.2)]">
-              {orderMode ? <ClipboardCheck className="h-6 w-6" /> : <TrendingUp className="h-6 w-6" />}
+              {quotationMode ? <ClipboardPenLine className="h-6 w-6" /> : orderMode ? <ClipboardCheck className="h-6 w-6" /> : <TrendingUp className="h-6 w-6" />}
             </div>
             <div>
               <h1 className="text-2xl font-bold italic tracking-tight text-slate-900 dark:text-slate-100">

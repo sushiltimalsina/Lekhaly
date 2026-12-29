@@ -22,7 +22,7 @@ import {
 import { Button, Input, ReportsBackButton } from "@lekhaly/ui";
 import PageHeader from "@/components/app/page-header";
 import { MoneyText } from "@/components/app/money";
-import { PartyRecord, listParties } from "@/lib/api/parties";
+import { getPartyRole, PartyRecord, listParties } from "@/lib/api/parties";
 
 type Row = PartyRecord & { tradeReceivableBalance?: number | string; tradePayableBalance?: number | string };
 type PartyFilter = "all" | "customer" | "supplier" | "both";
@@ -58,6 +58,7 @@ export default function PartyDirectory({ kind }: { kind: PartyFilter }) {
       skip,
       take: pageSize + 1,
       includeBalance: true,
+      includeInactive: true,
       financialPosition: financialPosition || undefined,
     })
       .then((data) => {
@@ -86,7 +87,7 @@ export default function PartyDirectory({ kind }: { kind: PartyFilter }) {
   ];
 
   return <div className="space-y-6">
-    <ReportsBackButton onBack={() => window.history.length > 1 ? navigate(-1) : navigate("/dashboard")} onDestination={() => navigate("/dashboard")} accentColor="#0891B2" />
+    <ReportsBackButton onBack={() => window.history.length > 1 ? navigate(-1) : navigate("/dashboard")} onDestination={() => navigate("/dashboard")} transparent />
     <PageHeader title="Parties" description="Manage customers and suppliers together, and review their balances." icon={ContactRound} iconContainerClassName="bg-[#0891B2] shadow-lg shadow-cyan-500/20" actions={<Link to={`/${filter === "supplier" ? "vendors" : "customers"}/new`}><Button><Plus className="mr-2 h-4 w-4" />Add Party</Button></Link>} />
     <section aria-label="Visible Party Summary" className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
       <SummaryCard label="Total Parties" value={loading ? "—" : String(rows.length)} detail={`${customerCount} Customers · ${supplierCount} Suppliers · ${bothCount} Dual-Role`} icon={ContactRound} foreground="#0891B2" iconColor="#0891B2" iconBackground="#ECFEFF" />
@@ -111,13 +112,14 @@ export default function PartyDirectory({ kind }: { kind: PartyFilter }) {
           <thead><tr className="border-b bg-muted/30 text-left text-xs uppercase tracking-wide text-muted-foreground"><th className="w-10 px-4 py-3" /><th className="px-4 py-3">Party Name</th><th className="px-4 py-3">Type</th><th className="px-4 py-3 text-right">Receivable</th><th className="px-4 py-3 text-right">Payable</th><th className="px-4 py-3 text-right">Open Ledger</th></tr></thead>
           <tbody>{rows.map((row) => {
             const expanded = expandedId === row.id;
-            const roleLabel = row.type === "both" ? "Both" : row.type === "supplier" ? "Supplier" : "Customer";
-            const roleClass = row.type === "both" ? "bg-blue-500/10 text-blue-600 dark:text-blue-400" : row.type === "supplier" ? "bg-orange-500/10 text-orange-600 dark:text-orange-400" : "bg-green-500/10 text-green-600 dark:text-green-400";
+            const partyRole = getPartyRole(row);
+            const roleLabel = partyRole === "both" ? "Customer & Supplier" : partyRole === "supplier" ? "Supplier" : "Customer";
+            const roleClass = partyRole === "both" ? "bg-blue-500/10 text-blue-600 dark:text-blue-400" : partyRole === "supplier" ? "bg-orange-500/10 text-orange-600 dark:text-orange-400" : "bg-green-500/10 text-green-600 dark:text-green-400";
             return <React.Fragment key={row.id}>
               <tr tabIndex={0} aria-expanded={expanded} onClick={() => setExpandedId(expanded ? null : row.id)} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); setExpandedId(expanded ? null : row.id); } }} className="cursor-pointer border-b transition-colors hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary">
                 <td className="px-4 py-4 text-muted-foreground">{expanded ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}</td>
                 <td className="px-4 py-4"><div className="font-semibold text-foreground">{row.name}</div></td>
-                <td className="px-4 py-4"><span className={`rounded-full px-3 py-1 text-xs font-semibold ${roleClass}`}>{roleLabel}</span></td>
+                <td className="px-4 py-4"><div className="flex flex-wrap items-center gap-2"><span className={`rounded-full px-3 py-1 text-xs font-semibold ${roleClass}`}>{roleLabel}</span>{row.isActive === false && <span className="rounded-full bg-muted px-3 py-1 text-xs font-semibold text-muted-foreground">Inactive</span>}</div></td>
                 <td className="px-4 py-4 text-right font-medium text-green-600 dark:text-green-400"><MoneyText value={Number(row.tradeReceivableBalance ?? 0)} /></td>
                 <td className="px-4 py-4 text-right font-medium text-red-600 dark:text-red-400"><MoneyText value={Number(row.tradePayableBalance ?? 0)} /></td>
                 <td className="px-4 py-4 text-right"><Link to={`/reports/ledger?partyId=${encodeURIComponent(row.id)}`} aria-label={`Open ledger for ${row.name}`} onClick={(event) => event.stopPropagation()} className="inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-xs font-medium text-foreground transition-colors hover:bg-muted"><BookOpen className="h-3.5 w-3.5" />Open Ledger</Link></td>

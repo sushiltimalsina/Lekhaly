@@ -8,7 +8,7 @@ import { deleteQuotationDraft, listAllQuotations } from "@/lib/api/quotations";
 import StatusBadge, { DocStatus } from "@/components/app/status-badge";
 import { useDateFormat } from "@/lib/date-format";
 import { getDateDisplay } from "@/lib/dates/display";
-import { Plus, ChevronRight, FileText, ShoppingCart } from "lucide-react";
+import { Plus, ChevronRight, ClipboardPenLine, ShoppingCart } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { cn } from "@/lib/utils";
 import AdvancedFilterBar from "@/components/app/advanced-filter-bar";
@@ -132,7 +132,7 @@ export default function QuotationsListPage() {
             <PageHeader
                 className="relative w-full !mb-0"
                 title="Sales Quotations"
-                icon={FileText}
+                icon={ClipboardPenLine}
                 iconContainerClassName="bg-green-700 shadow-lg shadow-green-700/20"
                 description="Prepare and track customer quotations."
                 actions={
@@ -187,7 +187,7 @@ export default function QuotationsListPage() {
                 activeStatus={filters.status}
                 onSelectAll={() => setFilters((prev) => ({ ...prev, status: "all" }))}
                 onSelectDrafts={() => setFilters((prev) => ({ ...prev, status: prev.status === "draft" ? "all" : "draft" }))}
-                accent="green" totalIcon={FileText}
+                accent="green" totalIcon={ClipboardPenLine}
             />
             <AdvancedFilterBar
                 onSearch={(q) => setFilters(prev => ({ ...prev, q }))}
@@ -392,7 +392,7 @@ export default function QuotationsListPage() {
                 ) : (
                     <div className="flex flex-col items-center justify-center py-32 px-6 text-center space-y-4">
                         <div className="h-24 w-24 rounded-full bg-slate-50 dark:bg-slate-900 flex items-center justify-center border-4 border-dotted border-slate-200 dark:border-slate-800">
-                            <FileText className="h-10 w-10 text-slate-200" />
+                            <ClipboardPenLine className="h-10 w-10 text-slate-200" />
                         </div>
                         <div className="max-w-xs space-y-1">
                             <h3 className="font-black text-slate-900 dark:text-white uppercase tracking-widest text-sm text-green-700">No Invoices Found</h3>

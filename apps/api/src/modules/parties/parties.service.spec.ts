@@ -36,6 +36,32 @@ describe("PartiesService", () => {
     service = new PartiesService(prisma);
   });
 
+  it("excludes inactive parties from list queries unless explicitly requested", async () => {
+    await service.list({ companyId: "company-1" } as any, {});
+    expect(prisma.party.findMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: { companyId: "company-1", isActive: true }
+    }));
+
+    prisma.party.findMany.mockClear();
+    await service.list({ companyId: "company-1" } as any, { includeInactive: true });
+    expect(prisma.party.findMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: { companyId: "company-1" }
+    }));
+  });
+
+  it("updates a party active status without changing its other settings", async () => {
+    prisma.party.findFirst.mockResolvedValue({ id: "party-1", isActive: true });
+    prisma.party.update.mockResolvedValue({ id: "party-1", isActive: false });
+
+    await service.update({ companyId: "company-1" } as any, "party-1", { isActive: false } as any);
+
+    expect(prisma.party.update).toHaveBeenCalledWith({
+      where: { id: "party-1" },
+      data: { isActive: false }
+    });
+    expect(prisma.chartOfAccount.findFirst).not.toHaveBeenCalled();
+  });
+
   it("links customer parties to the default receivable account", async () => {
     prisma.chartOfAccount.findFirst.mockResolvedValue({ id: "ar-1" });
     prisma.party.create.mockResolvedValue({ id: "party-1", type: "customer" });
@@ -172,7 +198,7 @@ describe("PartiesService", () => {
     prisma.party.findMany.mockResolvedValue([]);
     await service.list({ companyId: "company-1" } as any, { type: "customer" });
     expect(prisma.party.findMany).toHaveBeenCalledWith(expect.objectContaining({
-      where: { companyId: "company-1", type: { in: ["customer", "both"] } }
+      where: { companyId: "company-1", isActive: true, type: { in: ["customer", "both"] } }
     }));
   });
 

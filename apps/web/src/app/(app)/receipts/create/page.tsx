@@ -53,7 +53,7 @@ type LedgerOption = {
     balance?: number;
 };
 
-type OpenVoucherBalance = { id: string; voucherNumber: string | null; voucherType: VoucherType; voucherDate: string; accountId: string; balanceAmount: string; remainingAmount: string; documentCurrency: string };
+type OpenVoucherBalance = { id: string; voucherNumber: string | null; voucherType: VoucherType; voucherDate: string; accountId: string; balanceSide: "debit" | "credit"; balanceAmount: string; remainingAmount: string; documentCurrency: string };
 
 function ReceiptsBackButton({ router }: { router: ReturnType<typeof useRouter> }) {
   const [open, setOpen] = React.useState(false);
@@ -120,7 +120,11 @@ export default function ReceiptCreatePage() {
     const id = searchParams.get("id");
     const prefillPartyId = searchParams.get("partyId");
     const prefillAmount = searchParams.get("amount") || "";
+    const prefillInvoiceId = searchParams.get("invoiceId");
+    const prefillAccountId = searchParams.get("accountId") || "";
+    const prefillOpeningDetailId = searchParams.get("openingDetailId");
     const prefillApplied = React.useRef(false);
+    const invoicePrefillApplied = React.useRef(false);
     const [loading, setLoading] = React.useState(false);
     const [error, setError] = React.useState<string | null>(null);
 
@@ -138,6 +142,7 @@ export default function ReceiptCreatePage() {
     const [openDocuments, setOpenDocuments] = React.useState<OpenVoucherBalance[]>([]);
     const [openDocumentsLoading, setOpenDocumentsLoading] = React.useState(false);
     const [selectedInvoiceId, setSelectedInvoiceId] = React.useState("");
+    const [selectedOpeningDetailId, setSelectedOpeningDetailId] = React.useState("");
     const [settlementAmount, setSettlementAmount] = React.useState("");
     const savedVoucherIdRef = React.useRef(id || "");
 
@@ -207,7 +212,7 @@ export default function ReceiptCreatePage() {
         if (!selectedPartyId) { setOpenDocuments([]); setSelectedInvoiceId(""); return; }
         let active = true;
         setOpenDocumentsLoading(true);
-        listOpenVoucherBalances(selectedPartyId).then((result) => { if (active) setOpenDocuments((result?.data ?? []).filter((row) => row.voucherType === "sales_invoice" || row.voucherType === "purchase_return").sort((a, b) => (a.voucherNumber ?? "").localeCompare(b.voucherNumber ?? "", undefined, { sensitivity: "base" }))); })
+        listOpenVoucherBalances(selectedPartyId).then((result) => { if (active) setOpenDocuments((result?.data ?? []).filter((row) => row.voucherType === "sales_invoice" || row.voucherType === "purchase_return" || (row.voucherType === "opening" && row.balanceSide === "debit")).sort((a, b) => (a.voucherNumber ?? "").localeCompare(b.voucherNumber ?? "", undefined, { sensitivity: "base" }))); })
           .catch((loadError) => { if (active) { setOpenDocuments([]); setError(loadError?.message ?? "Could not load outstanding invoices."); } })
           .finally(() => { if (active) setOpenDocumentsLoading(false); });
         return () => { active = false; };
@@ -215,6 +220,20 @@ export default function ReceiptCreatePage() {
 
     const selectedInvoice = openDocuments.find((document) => document.id === selectedInvoiceId);
     const tenderAccounts = accounts.filter((account) => !account.isGroup && account.isPostable === true && account.isActive !== false && (account.controlPurpose === "cash" || account.controlPurpose === "bank")).sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }));
+
+    React.useEffect(() => {
+        if (invoicePrefillApplied.current || !prefillInvoiceId || !selectedPartyId || openDocumentsLoading) return;
+        const invoice = openDocuments.find((document) => document.id === prefillInvoiceId && (!prefillAccountId || document.accountId === prefillAccountId));
+        if (!invoice) return;
+        invoicePrefillApplied.current = true;
+        const amount = prefillAmount || invoice.remainingAmount;
+        setSelectedInvoiceId(invoice.id);
+        setSelectedOpeningDetailId(prefillOpeningDetailId || "");
+        setSettlementAmount(amount);
+        setLines((current) => current.map((line) => line.type === "dr"
+            ? { ...line, accountId: receiveAccountId, partyId: "", description: "Cash or bank received", amount }
+            : { ...line, accountId: invoice.accountId, partyId: selectedPartyId, description: `Invoice settlement · ${invoice.voucherNumber || "Invoice"}`, amount }));
+    }, [openDocuments, openDocumentsLoading, prefillAccountId, prefillAmount, prefillInvoiceId, prefillOpeningDetailId, receiveAccountId, selectedPartyId]);
 
     React.useEffect(() => {
         if (!id) return;
@@ -396,7 +415,10 @@ export default function ReceiptCreatePage() {
         try {
             await postVoucher(voucherId);
             if (receiptMethod === "settlement" && selectedInvoice && Number(settlementAmount) > 0) {
-                try { await allocateVoucherBalance(voucherId, selectedInvoice.id, Number(settlementAmount), globalThis.crypto?.randomUUID?.() ?? `receipt-${voucherId}-${Date.now()}`); }
+                const allocationOptions = selectedOpeningDetailId
+                    ? { allocationMode: "explicit" as const, detailAllocations: [{ detailId: selectedOpeningDetailId, amount: Number(settlementAmount) }] }
+                    : undefined;
+                try { await allocateVoucherBalance(voucherId, selectedInvoice.id, Number(settlementAmount), globalThis.crypto?.randomUUID?.() ?? `receipt-${voucherId}-${Date.now()}`, allocationOptions); }
                 catch (allocationError: any) { setError(`Receipt posted, but invoice allocation failed: ${allocationError?.message ?? "open the voucher and retry the allocation"}`); router.push(`/vouchers/${voucherId}`); return; }
             }
             router.push(`/vouchers/${voucherId}`);
@@ -503,7 +525,7 @@ export default function ReceiptCreatePage() {
                             <label className="space-y-1.5"><span className="text-[10px] font-black uppercase tracking-wider text-slate-400">Select Account Where Received</span><SearchableSelect<AccountRecord> valueId={receiveAccountId} options={tenderAccounts} onChange={(id) => { setReceiveAccountId(id); setLines((current) => current.map((line) => line.type === "dr" ? { ...line, accountId: id } : line)); }} getLabel={(a) => `${a.code} · ${a.name}`} getTrailingDetail={(a) => <LedgerBalanceText value={a.closingBalance ?? 0}/>} placeholder="Select Account..." leftIcon={<Wallet className="h-4 w-4"/>} placement="below" /></label>
                         </section>}
                         {receiptMethod === "settlement" && <section className="overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900/50"><div className="flex items-center gap-3 border-b border-slate-200 px-6 py-4 dark:border-slate-800"><FileText className="h-5 w-5 text-emerald-600"/><h2 className="font-bold">Invoice Settlement</h2></div><div className="grid gap-5 p-5 lg:grid-cols-[1.5fr_0.8fr_0.8fr]">
-                            <label className="space-y-1.5"><span className="text-[10px] font-black uppercase tracking-wider text-slate-400">Find An Invoice</span><SearchableSelect<OpenVoucherBalance> valueId={selectedInvoiceId} options={openDocuments} disabled={!selectedPartyId || openDocumentsLoading} onChange={(id, doc) => { setSelectedInvoiceId(id); if (!doc) return; const amount = String(Number(doc.remainingAmount)); setSettlementAmount(amount); setLines((current) => current.map((line) => line.type === "dr" ? { ...line, accountId: receiveAccountId, partyId: "", description: "Cash or bank received", amount } : { ...line, accountId: doc.accountId, partyId: selectedPartyId, description: `Invoice settlement · ${doc.voucherNumber || "Invoice"}`, amount })); }} getLabel={(doc) => `${doc.voucherNumber || "Sales Invoice"} · ${new Date(doc.voucherDate).toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" })}`} getDetail={(doc) => doc.voucherType === "sales_invoice" ? "Sales Invoice" : "Purchase Return"} getTrailingDetail={(doc) => <MoneyText value={Number(doc.balanceAmount)}/>} placeholder={openDocumentsLoading ? "Loading Outstanding Invoices..." : "Search Invoice Number Or Date..."} leftIcon={<FileText className="h-4 w-4"/>} emptyText={selectedPartyId ? "No outstanding sales invoices" : "Select a customer first"} placement="below" /></label>
+                            <label className="space-y-1.5"><span className="text-[10px] font-black uppercase tracking-wider text-slate-400">Find An Invoice</span><SearchableSelect<OpenVoucherBalance> valueId={selectedInvoiceId} options={openDocuments} disabled={!selectedPartyId || openDocumentsLoading} onChange={(id, doc) => { setSelectedInvoiceId(id); setSelectedOpeningDetailId(""); if (!doc) return; const amount = String(Number(doc.remainingAmount)); setSettlementAmount(amount); setLines((current) => current.map((line) => line.type === "dr" ? { ...line, accountId: receiveAccountId, partyId: "", description: "Cash or bank received", amount } : { ...line, accountId: doc.accountId, partyId: selectedPartyId, description: `Invoice settlement · ${doc.voucherNumber || "Invoice"}`, amount })); }} getLabel={(doc) => `${doc.voucherNumber || "Sales Invoice"} · ${new Date(doc.voucherDate).toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" })}`} getDetail={(doc) => doc.voucherType === "sales_invoice" ? "Sales Invoice" : doc.voucherType === "opening" ? "Opening Invoice" : "Purchase Return"} getTrailingDetail={(doc) => <MoneyText value={Number(doc.balanceAmount)}/>} placeholder={openDocumentsLoading ? "Loading Outstanding Invoices..." : "Search Invoice Number Or Date..."} leftIcon={<FileText className="h-4 w-4"/>} emptyText={selectedPartyId ? "No outstanding sales invoices" : "Select a customer first"} placement="below" /></label>
                             <div className="space-y-1.5"><span className="text-[10px] font-black uppercase tracking-wider text-slate-400">Outstanding</span><div className="flex h-10 items-center rounded-xl border px-3 font-semibold">{selectedInvoice ? <MoneyText value={Number(selectedInvoice.remainingAmount)}/> : "—"}</div></div>
                             <label className="space-y-1.5"><span className="text-[10px] font-black uppercase tracking-wider text-slate-400">Settlement Amount</span><Input type="number" min="0.01" max={selectedInvoice?.remainingAmount} step="0.01" value={settlementAmount} disabled={!selectedInvoice} onChange={(e) => { setSettlementAmount(e.target.value); setLines((current) => current.map((line) => line.description.includes("Invoice settlement") || line.description.startsWith("Cash or bank") ? { ...line, amount: e.target.value } : line)); }} className="h-10 rounded-xl border-emerald-500 font-semibold dark:bg-slate-950"/></label>
                         </div></section>}

@@ -25,7 +25,7 @@ import {
 import { Button, Input, ReportsBackButton } from "@lekhaly/ui";
 import PageHeader from "@/components/app/page-header";
 import { MoneyText } from "@/components/app/money";
-import { listParties, PartyRecord } from "@/lib/api/parties";
+import { getPartyRole, listParties, PartyRecord } from "@/lib/api/parties";
 
 type Row = PartyRecord & { tradeReceivableBalance?: number | string; tradePayableBalance?: number | string };
 type PartyFilter = "all" | "customer" | "supplier" | "both";
@@ -61,6 +61,7 @@ export default function PartyDirectory({ kind }: { kind: PartyFilter }) {
       skip,
       take: pageSize + 1,
       includeBalance: true,
+      includeInactive: true,
       financialPosition: financialPosition || undefined,
     })
       .then((data) => {
@@ -95,7 +96,7 @@ export default function PartyDirectory({ kind }: { kind: PartyFilter }) {
       <ReportsBackButton
         onBack={() => window.history.length > 1 ? router.back() : router.push("/dashboard")}
         onDestination={() => router.push("/dashboard")}
-        accentColor="#0891B2"
+        transparent
       />
       <PageHeader
         title="Parties"
@@ -155,8 +156,9 @@ export default function PartyDirectory({ kind }: { kind: PartyFilter }) {
               <tbody>
                 {rows.map((row) => {
                   const expanded = expandedId === row.id;
-                  const roleLabel = row.type === "both" ? "Both" : row.type === "supplier" ? "Supplier" : "Customer";
-                  const roleClass = row.type === "both" ? "bg-blue-500/10 text-blue-600 dark:text-blue-400" : row.type === "supplier" ? "bg-orange-500/10 text-orange-600 dark:text-orange-400" : "bg-green-500/10 text-green-600 dark:text-green-400";
+                  const partyRole = getPartyRole(row);
+                  const roleLabel = partyRole === "both" ? "Customer & Supplier" : partyRole === "supplier" ? "Supplier" : "Customer";
+                  const roleClass = partyRole === "both" ? "bg-blue-500/10 text-blue-600 dark:text-blue-400" : partyRole === "supplier" ? "bg-orange-500/10 text-orange-600 dark:text-orange-400" : "bg-green-500/10 text-green-600 dark:text-green-400";
                   return <React.Fragment key={row.id}>
                     <tr
                       tabIndex={0}
@@ -167,7 +169,7 @@ export default function PartyDirectory({ kind }: { kind: PartyFilter }) {
                     >
                       <td className="px-4 py-4 text-muted-foreground">{expanded ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}</td>
                       <td className="px-4 py-4"><div className="font-semibold text-foreground">{row.name}</div></td>
-                      <td className="px-4 py-4"><span className={`rounded-full px-3 py-1 text-xs font-semibold ${roleClass}`}>{roleLabel}</span></td>
+                      <td className="px-4 py-4"><div className="flex flex-wrap items-center gap-2"><span className={`rounded-full px-3 py-1 text-xs font-semibold ${roleClass}`}>{roleLabel}</span>{row.isActive === false && <span className="rounded-full bg-muted px-3 py-1 text-xs font-semibold text-muted-foreground">Inactive</span>}</div></td>
                       <td className="px-4 py-4 text-right font-medium text-green-600 dark:text-green-400"><MoneyText value={Number(row.tradeReceivableBalance ?? 0)} /></td>
                       <td className="px-4 py-4 text-right font-medium text-red-600 dark:text-red-400"><MoneyText value={Number(row.tradePayableBalance ?? 0)} /></td>
                       <td className="px-4 py-4 text-right"><Link href={`/reports/ledger?partyId=${encodeURIComponent(row.id)}`} aria-label={`Open ledger for ${row.name}`} onClick={(event) => event.stopPropagation()} className="inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-xs font-medium text-foreground transition-colors hover:bg-muted"><BookOpen className="h-3.5 w-3.5" />Open Ledger</Link></td>

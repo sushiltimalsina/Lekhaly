@@ -48,6 +48,9 @@ export type PartyRecord = {
   overduePayable?: number | string;
   openDocuments?: Array<{
     id: string;
+    voucherId?: string | null;
+    openingDetailId?: string;
+    accountId?: string;
     invoiceNo: string | null;
     type: string;
     date: string;
@@ -58,6 +61,12 @@ export type PartyRecord = {
     overdue: boolean;
   }>;
 };
+
+export function getPartyRole(party: Pick<PartyRecord, "type" | "receivableAccountId" | "payableAccountId">): NonNullable<PartyRecord["type"]> {
+  if (party.type) return party.type;
+  if (party.receivableAccountId && party.payableAccountId) return "both";
+  return party.payableAccountId ? "supplier" : "customer";
+}
 
 export type PartyOpeningBalanceDetail = {
   id: string;
@@ -85,8 +94,13 @@ export type PartyCreateResponse = PartyRecord & {
   duplicateWarnings?: PartyDuplicateWarning[];
 };
 
-export async function listParties(params?: { type?: string; q?: string; skip?: number; take?: number; includeBalance?: boolean; financialPosition?: "net_debit" | "net_credit" | "net_zero"; asOf?: string }) {
-  const safeParams = params?.take && params.take > 100 ? { ...params, take: 100 } : params;
+export async function listParties(params?: { type?: string; q?: string; skip?: number; take?: number; includeBalance?: boolean; isActive?: boolean; includeInactive?: boolean; financialPosition?: "net_debit" | "net_credit" | "net_zero"; asOf?: string }) {
+  const { includeInactive, ...filters } = params ?? {};
+  const safeParams = {
+    ...filters,
+    isActive: filters.isActive ?? (includeInactive ? undefined : true),
+    ...(filters.take && filters.take > 100 ? { take: 100 } : {}),
+  };
   return apiRequest<PartyRecord[]>({
     method: "GET",
     path: "/parties",
@@ -124,7 +138,7 @@ export async function getParty(id: string) {
   return apiRequest<PartyRecord>({ method: "GET", path: `/parties/${id}` });
 }
 
-export async function updateParty(id: string, input: Partial<Parameters<typeof createParty>[0]>) {
+export async function updateParty(id: string, input: Partial<Parameters<typeof createParty>[0]> & { isActive?: boolean }) {
   return apiRequest<PartyRecord>({ method: "PUT", path: `/parties/${id}`, body: input });
 }
 

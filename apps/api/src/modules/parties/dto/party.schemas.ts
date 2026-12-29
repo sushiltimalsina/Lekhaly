@@ -28,6 +28,7 @@ export const UpdatePartySchema = CreatePartySchema.partial().extend({
 export const ListPartyQuerySchema = z.object({
   type: z.enum(["customer", "supplier", "both"]).optional(),
   isActive: z.coerce.boolean().optional(),
+  includeInactive: z.coerce.boolean().optional(),
   q: z.string().trim().max(120).optional(),
   skip: z.coerce.number().int().min(0).optional(),
   take: z.coerce.number().int().min(1).max(1000).optional(),

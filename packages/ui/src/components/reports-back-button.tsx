@@ -13,6 +13,7 @@ export function ReportsBackButton({
   destinationIcon,
   reportCategory,
   accentColor,
+  transparent = false,
 }: {
   onBack: () => void;
   onDestination: () => void;
@@ -20,6 +21,7 @@ export function ReportsBackButton({
   destinationIcon?: LucideIcon;
   reportCategory?: ReportCategory;
   accentColor?: string;
+  transparent?: boolean;
 }) {
   const [open, setOpen] = React.useState(false);
   const ref = React.useRef<HTMLDivElement>(null);
@@ -50,7 +52,9 @@ export function ReportsBackButton({
       <div
         className={cn(
           "inline-flex h-9 overflow-hidden rounded-full border text-xs font-bold shadow-sm transition-all",
-          hasCustomAccent
+          transparent
+            ? "border-slate-200 bg-transparent text-foreground shadow-none dark:border-zinc-700 dark:bg-transparent"
+            : hasCustomAccent
             ? "border-[var(--back-button-accent)] bg-transparent text-[var(--back-button-accent)] hover:shadow-[0_0_0_3px_rgba(23,37,84,0.18)] dark:bg-[var(--back-button-accent)] dark:text-white dark:hover:shadow-[0_0_0_3px_rgba(255,255,255,0.16)]"
             : "border-slate-200 bg-white text-slate-800 dark:border-zinc-700 dark:bg-zinc-900 dark:text-slate-200",
           reportTheme && !hasCustomAccent && "border-current"
@@ -62,7 +66,7 @@ export function ReportsBackButton({
           onClick={onBack}
           className={cn(
             "inline-flex items-center gap-2 pl-3.5 pr-2",
-            hasCustomAccent ? "text-[var(--back-button-accent)] hover:bg-transparent hover:shadow-[0_0_0_3px_rgba(23,37,84,0.18)] dark:text-white dark:hover:shadow-[0_0_0_3px_rgba(255,255,255,0.16)]" : "hover:bg-muted",
+            transparent ? "text-foreground hover:bg-muted dark:text-slate-200" : hasCustomAccent ? "text-[var(--back-button-accent)] hover:bg-transparent hover:shadow-[0_0_0_3px_rgba(23,37,84,0.18)] dark:text-white dark:hover:shadow-[0_0_0_3px_rgba(255,255,255,0.16)]" : "hover:bg-muted",
             !resolvedAccentColor && "hover:bg-blue-50 hover:text-blue-700 dark:hover:bg-blue-950/40 dark:hover:text-blue-400"
           )}
           style={reportTheme && !hasCustomAccent ? { color: reportTheme.background } : undefined}
@@ -77,7 +81,7 @@ export function ReportsBackButton({
           onClick={() => setOpen(true)}
           className={cn(
             "inline-flex items-center border-l px-2.5",
-            hasCustomAccent ? "border-current/25 text-[var(--back-button-accent)] hover:bg-transparent hover:shadow-[0_0_0_3px_rgba(23,37,84,0.18)] dark:border-white/25 dark:text-white dark:hover:shadow-[0_0_0_3px_rgba(255,255,255,0.16)]" : "border-slate-200 hover:bg-muted dark:border-zinc-700",
+            transparent ? "border-slate-200 text-muted-foreground hover:bg-muted dark:border-zinc-700" : hasCustomAccent ? "border-current/25 text-[var(--back-button-accent)] hover:bg-transparent hover:shadow-[0_0_0_3px_rgba(23,37,84,0.18)] dark:border-white/25 dark:text-white dark:hover:shadow-[0_0_0_3px_rgba(255,255,255,0.16)]" : "border-slate-200 hover:bg-muted dark:border-zinc-700",
             !resolvedAccentColor && "hover:bg-blue-50 hover:text-blue-700 dark:hover:bg-blue-950/40 dark:hover:text-blue-400"
           )}
           style={reportTheme && !hasCustomAccent ? { color: reportTheme.background, borderColor: reportTheme.background } : undefined}

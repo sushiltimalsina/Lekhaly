@@ -40,6 +40,7 @@ import {
   ShoppingBag,
   ClipboardList,
   ClipboardCheck,
+  ClipboardPenLine,
   Truck,
   RotateCcw,
   PackageMinus,
@@ -167,9 +168,9 @@ const navData: NavItem[] = [
   },
   {
     label: "Quotations",
-    icon: FileText,
+    icon: ClipboardPenLine,
     children: [
-      { label: "Add (Create)", href: "/quotations/create", icon: FileText },
+      { label: "Add (Create)", href: "/quotations/create", icon: ClipboardPenLine },
       { label: "List", href: "/quotations", icon: List },
     ]
   },
