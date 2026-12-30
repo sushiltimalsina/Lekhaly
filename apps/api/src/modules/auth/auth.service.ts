@@ -882,7 +882,7 @@ export class AuthService {
         await this.createDefaultMasterData(tx, company.id);
 
         return { companyId: company.id, userId: user.id };
-      });
+      }, { maxWait: 10_000, timeout: 30_000 });
     } catch (e: any) {
       if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002") {
         throw new ForbiddenException("Email already in use");
@@ -1464,7 +1464,7 @@ export class AuthService {
         orderBy: [{ type: "asc" }, { number: "asc" }],
       });
       return { ...updated, registrations };
-    });
+    }, { maxWait: 10_000, timeout: 30_000 });
   }
 
   async completeCompanyOnboarding(userId: string, dto: {
