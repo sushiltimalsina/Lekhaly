@@ -28,7 +28,11 @@ test("day-book searches all pages and displays the totals returned for the searc
     } });
   });
 
+  const initialResponse = page.waitForResponse((response) =>
+    response.url().includes("/v1/reports/voucher-registers/day-book") && response.status() === 200,
+  );
   await page.goto("/reports/day-book", { waitUntil: "domcontentloaded" });
+  await initialResponse;
   await expect(page.getByRole("heading", { name: "Day Book" })).toBeVisible();
   await expect.poll(() => requestUrls.length).toBeGreaterThan(0);
   await expect(page.getByRole("link", { name: "JV-001", exact: true })).toBeVisible();
@@ -64,21 +68,26 @@ test("day-book export verifies step-up and downloads the server-generated file",
       return;
     }
     expect(route.request().headers().authorization).toBe("Bearer step-up-export-token");
-    expect(route.request().postDataJSON()).toEqual({ format: "csv", q: "Alpha" });
+    expect(route.request().postDataJSON()).toMatchObject({ format: "csv", q: "Alpha" });
+    expect(route.request().postDataJSON()).not.toHaveProperty("page");
+    expect(route.request().postDataJSON()).not.toHaveProperty("pageSize");
     await route.fulfill({
       json: { fileName: "day-book-2026-07-31.csv", contentType: "text/csv", contentBase64: Buffer.from("Day Book").toString("base64") }
     });
   });
 
+  const initialResponse = page.waitForResponse((response) =>
+    response.url().includes("/v1/reports/voucher-registers/day-book") && response.status() === 200,
+  );
   await page.goto("/reports/day-book", { waitUntil: "domcontentloaded" });
+  await initialResponse;
   await expect(page.getByRole("heading", { name: "Day Book" })).toBeVisible();
-  await expect(page.getByRole("link", { name: "JV-001" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "JV-001", exact: true })).toBeVisible();
   const applied = page.waitForResponse((response) => new URL(response.url()).searchParams.get("q") === "Alpha");
-  await page.getByRole("searchbox", { name: "Search report" }).fill("Alpha");
-  await page.getByRole("button", { name: "Apply filters" }).click();
+  await page.getByPlaceholder("Search vouchers...").fill("Alpha");
   await applied;
-  await page.getByRole("searchbox", { name: "Search report" }).fill("Unapplied edit");
-  await page.getByRole("button", { name: "Export CSV" }).click();
+  await page.getByRole("button", { name: "Export" }).click();
+  await page.getByText("CSV", { exact: true }).click();
   await expect(page.getByRole("heading", { name: "Verify report export" })).toBeVisible();
   await page.getByLabel("Authenticator code").fill("123456");
   const download = page.waitForEvent("download");

@@ -724,7 +724,7 @@ export class OperationsReportsService {
       ["Debit", report.totals?.debit ?? zero], ["Credit", report.totals?.credit ?? zero],
       ["Closing balance", report.totals.closingBalance],
       ...("accountSummaries" in report && report.accountSummaries ? report.accountSummaries.flatMap((account) => [
-        ["Bank account", `${account.code} ${account.name}`], ["Opening balance", account.openingBalance],
+        [book === "cash" ? "Cash account" : "Bank account", `${account.code} ${account.name}`], ["Opening balance", account.openingBalance],
         ["Debit", account.debit], ["Credit", account.credit], ["Closing balance", account.closingBalance]
       ]) : []),
       ...(report.matchedTotals ? [

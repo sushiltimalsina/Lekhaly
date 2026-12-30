@@ -114,8 +114,12 @@ test("cash and bank movement report displays backend totals and sends period fil
       },
     });
   });
+  const reportResponse = page.waitForResponse((response) =>
+    response.url().includes("/v1/reports/cash-bank-movements") && response.status() === 200,
+  );
   await page.goto("/reports/cash-bank-movements", { waitUntil: "domcontentloaded" });
-  await expect(page.getByRole("heading", { name: "Cash & Bank Movement Summary" })).toBeVisible();
+  await reportResponse;
+  await expect(page.getByRole("heading", { name: "Cash & Bank Movement Summary", level: 1 })).toBeVisible();
   await expect(page.getByRole("link", { name: /Main Cash/ })).toBeVisible();
   await expect(page.getByText(/NPR 1,300/).first()).toBeVisible();
 

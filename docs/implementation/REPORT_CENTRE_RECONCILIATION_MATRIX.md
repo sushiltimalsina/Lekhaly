@@ -398,3 +398,30 @@ Exact checks run in this continuation:
 | `pnpm --filter lekhaly-web exec playwright test --config playwright.desktop.config.ts --workers=1 --reporter=line --timeout=60000 e2e-desktop/bank-book.spec.ts e2e/balance-sheet-report.spec.ts e2e-desktop/outstanding-summary.spec.ts` | Passed 6/6 mocked Desktop browser tests. |
 
 At this checkpoint there are no rows with zero source/contract/UI evidence, but **none of the 47 reports is fully verified**. Native Mobile UI/share acceptance and authenticated user/tenant acceptance remain unavailable. No explicitly authorized disposable database was supplied; repository configuration points to the forbidden `lekhaly_accounting` database, so no DB-backed check was attempted or performed. FX remeasurement remains blocked until its accounting policy and closing-rate source are approved. The completion gate remains open.
+
+## 2026-12-30 continuation — isolated database and rerun evidence
+
+This section supersedes the immediately preceding statement that no disposable database was available. A purpose-built disposable PostgreSQL service from `infra/docker/docker-compose.tx-test.yml` was used at `127.0.0.1:55432` with database `lekhaly_tx_reporting_verify`, database user `lekhaly_tx_test`, and a temporary filesystem-backed container. It was not `lekhaly_accounting` and no other database was contacted. The test DB was created for this run, migrations were applied there only, and report test fixtures clean up their tenant data. The repository's normal `.env` database URL was not used.
+
+### Checks completed
+
+| Check | Result | Scope / limitation |
+|---|---|---|
+| Clean Prisma migration chain against `lekhaly_tx_reporting_verify` | Passed: all 101 migrations applied. | Disposable local PostgreSQL only. The migration `20261214230000_add_company_industry` was made idempotent with `ADD COLUMN IF NOT EXISTS`, because an earlier migration in the current chain already creates that column. This preserves an existing column and does not alter any production schema. |
+| `pnpm exec jest --config jest.config.js --runInBand src/modules/reports/operations-reports.postgres.spec.ts --verbose` with `LEKHALY_REPORTING_TEST_DB=1` and `LEKHALY_TX_TEST_DATABASE_NAME=lekhaly_tx_reporting_verify` | Passed: 25/25 PostgreSQL report integration tests. | Exercises actual API/service behavior against the isolated database, including tenant scoping, report permissions in the test fixture, date validation, Day Book and cash/bank exports, cash flow direct/indirect reconciliation, VAT register/GL matching and reversal, inventory, party, and FX voucher history. This is focused integration evidence, not reconciliation of a populated customer company. |
+| `pnpm exec jest --config jest.config.js --runInBand src/modules/reports` from `apps/api` without the integration flag | Passed: 6 suites, 32 tests; 1 database suite skipped (25 tests). | The initial workspace-root invocation could not resolve Jest; an invocation through the package wrapper started workers and hit a Jest circular-error serialization crash. Running Jest serially from `apps/api` was reliable. |
+| Web Day Book, `e2e/ledger-book-search.spec.ts` with Web Playwright config | Passed: 2/2 in 3.5 minutes. | Mocked browser fixtures; verifies search/pagination totals and step-up/download interaction. This does not authenticate against a real tenant. |
+| Desktop Day Book, `e2e-desktop/ledger-book-search.spec.ts` with Desktop Playwright config | Passed: 1/1 in 22.3 seconds when run alone. | Mocked browser fixture. A simultaneous Web/Desktop run first timed out while navigating and waiting for the report response; the isolated rerun passed. |
+| Web uncovered routes plus preview pagination, `e2e/report-uncovered-routes.spec.ts e2e/report-preview-pagination.spec.ts` | Passed: 11/11 in 4.8 minutes. | Mocked browser flows, including nine report routes and Sales Profitability / Foreign Currency preview pagination. |
+| `pnpm --filter lekhaly-mobile test:reporting` | Passed: all 33 catalogued report contract and AD/BS/export assertions. | Static request-contract check only; no native screens, file save, or share sheet. |
+| `pnpm --filter lekhaly-web exec tsc --noEmit` | Passed. | Type check only. |
+| `pnpm --filter lekhaly-mobile typecheck` | Passed. | Type check only. |
+| `pnpm --filter lekhaly-desktop build` | Passed; Vite production build exited 0. Existing dynamic/static import and large-chunk warnings were emitted. | Production build. |
+| `pnpm --filter lekhaly-api exec nest build` | Passed; exited 0. | API production build. |
+| `git diff --check` | Passed; Git printed line-ending normalization notices for unrelated modified party files. | No whitespace errors. |
+
+### Current acceptance status and remaining work
+
+The inventory remains **0 fully verified, 47 partially verified, 0 wholly blocked reports, and 0 not tested** across 47 unique Web/Desktop/Mobile entries, matching the latest per-report inventory. These targeted reruns strengthen evidence but do not upgrade a report to fully verified: most browser data remains mocked, there is no authenticated test tenant for real user permission and export authorization flows, and the disposable DB suite uses isolated test fixtures rather than a complete seeded company acceptance scenario. The attempted parallel Web/Desktop startup was unstable; the affected Desktop Day Book test passed alone. Do not count the failed concurrent attempt as a pass.
+
+`adb` and `emulator` are unavailable in this environment, so native Mobile UI and share-sheet acceptance could not run. FX remeasurement remains blocked on an approved policy and closing-rate source. The full 45-entry Web/Desktop catalogue was not exercised as one complete authenticated end-to-end suite, and report-specific reconciliation beyond the PostgreSQL integration scenarios listed above remains unverified. Completion gate remains open.

@@ -324,7 +324,11 @@ export function LedgerBookReportPage({ kind, getReport, exportReport, authorizeE
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" width={190}>
         {([ ["pdf", "PDF"], ["xlsx", "Excel"], ["csv", "CSV"] ] as const).map(([format, label]) => (
-          <DropdownMenuItem key={format} onClick={() => loaded && void exportAction.download({ ...loaded.query, format })}>{label}</DropdownMenuItem>
+          <DropdownMenuItem key={format} onClick={() => {
+            if (!loaded) return;
+            const { page: _page, pageSize: _pageSize, ...exportFilters } = loaded.query;
+            void exportAction.download({ ...exportFilters, format });
+          }}>{label}</DropdownMenuItem>
         ))}
       </DropdownMenuContent>
     </DropdownMenu>

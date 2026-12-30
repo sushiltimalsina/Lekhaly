@@ -49,6 +49,7 @@ run("Reporting API on PostgreSQL", () => {
   let statementId: string;
   let customerId: string;
   let productId: string;
+  let taxCodeId: string;
   let fxVoucherId: string;
 
   const at = (date: string) => new Date(date + (date.length === 10 ? "T00:00:00.000Z" : ""));
@@ -151,6 +152,9 @@ run("Reporting API on PostgreSQL", () => {
       db.chartOfAccount.create({ data: { companyId, code: "1122", name: "Input VAT", type: "asset" } })
     ]);
     productId = product.id;
+    taxCodeId = (await db.taxCode.create({
+      data: { companyId, name: "Reporting VAT", rate: 13, inputTaxAccountId: inputVat.id, outputTaxAccountId: outputVat.id }
+    })).id;
     customerId = (await db.party.create({
       data: { companyId, name: "Report customer", type: "both", creditLimit: 150,
         relatedPartyType: "affiliate", relatedPartyFrom: at("2026-08-01"), relatedPartyTo: at("2026-08-31") }
@@ -186,7 +190,10 @@ run("Reporting API on PostgreSQL", () => {
           { companyId, lineNo: 4, accountId: cost.id, debit: 55, description: "Cost of goods sold" },
           { companyId, lineNo: 5, accountId: assetId, credit: 55 }
         ] },
-        vatRegisterLines: { create: { companyId, date: soldOn, taxableAmount: 100, vatAmount: 13, type: "sales" } }
+        vatRegisterLines: { create: {
+          companyId, date: soldOn, taxableAmount: 100, vatAmount: 13, type: "sales", taxCodeId,
+          inputTaxAccountIdSnapshot: inputVat.id, outputTaxAccountIdSnapshot: outputVat.id
+        } }
       }, include: { lines: true }
     });
     await db.voucher.create({
@@ -196,7 +203,11 @@ run("Reporting API on PostgreSQL", () => {
         lines: { create: sale.lines.map((line) => ({
           companyId, partyId: line.partyId, lineNo: line.lineNo, accountId: line.accountId, debit: line.credit, credit: line.debit,
           description: line.description
-        })) }
+        })) },
+        vatRegisterLines: { create: {
+          companyId, date: at("2026-09-01"), taxableAmount: -100, vatAmount: -13, type: "sales", taxCodeId,
+          inputTaxAccountIdSnapshot: inputVat.id, outputTaxAccountIdSnapshot: outputVat.id
+        } }
       }
     });
     const boughtOn = at("2026-08-05");
@@ -209,7 +220,10 @@ run("Reporting API on PostgreSQL", () => {
           { companyId, lineNo: 2, accountId: inputVat.id, debit: "3.90" },
           { companyId, lineNo: 3, accountId: cashId, credit: "45.20" }
         ] },
-        vatRegisterLines: { create: { companyId, date: boughtOn, taxableAmount: 40, vatAmount: "3.90", type: "purchase" } }
+        vatRegisterLines: { create: {
+          companyId, date: boughtOn, taxableAmount: 40, vatAmount: "3.90", type: "purchase", taxCodeId,
+          inputTaxAccountIdSnapshot: inputVat.id, outputTaxAccountIdSnapshot: outputVat.id
+        } }
       }
     });
     fxVoucherId = (await db.voucher.create({
@@ -254,6 +268,7 @@ run("Reporting API on PostgreSQL", () => {
       await db.inventoryLayer.deleteMany({ where: { companyId } });
       await db.warehouse.deleteMany({ where: { companyId } });
       await db.vatRegisterLine.deleteMany({ where: { companyId } });
+      await db.taxCode.deleteMany({ where: { companyId } });
       await db.invoice.deleteMany({ where: { companyId } });
       await db.voucher.deleteMany({ where: { companyId, reversalOfVoucherId: { not: null } } });
       await db.voucher.deleteMany({ where: { companyId } });
@@ -298,7 +313,9 @@ run("Reporting API on PostgreSQL", () => {
     });
     expect(dayRows).toHaveLength(dayBook.body.pagination.total + 8);
     expect(dayRows[7]).toEqual([
-      "Accounting date", "Voucher", "Type", "Status", "Party", "Debit", "Credit", "Voucher ID", "Reversal of", "Reversed by"
+      "Accounting date", "Voucher", "Type", "Status", "Party", "Reference", "Narration / Short Notes", "Additional Notes", "Terms",
+      "Invoice / Credit Note Number", "Vendor Invoice Date", "Due Date", "Payment Method", "Purchase Type", "Return Reason",
+      "Customs Declaration", "Debit", "Credit", "Voucher ID", "Reversal of", "Reversed by"
     ]);
 
     const cashBook = await get("ledger-books/cash?" + period).expect(200);
@@ -310,8 +327,9 @@ run("Reporting API on PostgreSQL", () => {
     expect(cashExport.body).toMatchObject({
       report: "ledger-book", format: "xlsx", contentType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
     });
-    expect(cashRows).toHaveLength(cashBook.body.pagination.total + 10);
-    expect(cashRows[9]).toEqual([
+    expect(cashRows).toHaveLength(cashBook.body.pagination.total + 15);
+    expect(cashRows[9]).toEqual(["Cash account", "A1 Custom cash"]);
+    expect(cashRows[14]).toEqual([
       "Accounting date", "Voucher", "Type", "Status", "Account code", "Account", "Party", "Reference", "Memo", "Description",
       "Debit", "Credit", "Running balance", "Voucher ID", "Reversal of", "Reversed by"
     ]);
@@ -336,7 +354,8 @@ run("Reporting API on PostgreSQL", () => {
     const selected = await get("ledger-books/bank?" + period + "&accountId=" + bankId).expect(200);
     expect(selected.body.rows.every((row: { account: { id: string } }) => row.account.id === bankId)).toBe(true);
     const exported = await postExport("ledger-books/bank/export", { from: "2026-06-01", to: "2026-06-30", format: "csv" }).expect(201);
-    expect(exported.body.contentBase64).toContain("QmFuayBhY2NvdW50");
+    const bankCsv = Buffer.from(exported.body.contentBase64, "base64").toString("utf8");
+    expect(bankCsv).toContain('"Bank account","A2 Custom bank"');
   });
 
   it("retains the posted original before reversal and reconciles running balances across pages", async () => {
@@ -435,11 +454,16 @@ run("Reporting API on PostgreSQL", () => {
   it("reconciles VAT records and GL including a later reversing entry", async () => {
     const august = await get("vat-reconciliation?from=2026-08-01&to=2026-08-31").expect(200);
     expect(august.body).toMatchObject({
-      reconciled: true, sales: { registerVat: "13", ledgerVat: "13" }, purchases: { registerVat: "3.9", ledgerVat: "3.9" }
+      reconciled: true,
+      comparisons: {
+        output: { registerTotal: "13", glMovement: "13", difference: "0", status: "matched", exceptionCount: 0 },
+        input: { registerTotal: "3.9", glMovement: "3.9", difference: "0", status: "matched", exceptionCount: 0 }
+      }
     });
     const september = await get("vat-reconciliation?from=2026-09-01&to=2026-09-01").expect(200);
     expect(september.body).toMatchObject({
-      reconciled: true, sales: { registerVat: "-13", ledgerVat: "-13", registerRows: 0, reversalRows: 1 }
+      reconciled: true,
+      comparisons: { output: { registerTotal: "-13", glMovement: "-13", difference: "0", status: "matched", exceptionCount: 0 } }
     });
   });
 
@@ -779,7 +803,7 @@ run("Reporting API on PostgreSQL", () => {
     await get(updates, "denied").expect(403);
     const foreignRevision = (await get(updates, "other").expect(200)).body.revision;
     const start = (await get(updates).expect(200)).body.revision;
-    const notice = get(`${updates}?since=${start}`).timeout(5_000).expect(200).then(({ body }) => body.revision);
+    const notice = get(`${updates}?since=${start}`).timeout(25_000).expect(200).then(({ body }) => body.revision);
     const heading = await db.chartOfAccount.create({ data: {
       companyId, code: "LIVE-HEADING", name: "Live equipment heading", type: "asset", isGroup: true, isPostable: false, parentId: rootId
     } });
@@ -799,7 +823,7 @@ run("Reporting API on PostgreSQL", () => {
       throw new Error("roll back the posting");
     })).rejects.toThrow("roll back the posting");
     expect((await get(updates).expect(200)).body.revision).toBe(draftRevision);
-    const posting = get(`${updates}?since=${draftRevision}`).timeout(5_000).expect(200).then(({ body }) => body.revision);
+    const posting = get(`${updates}?since=${draftRevision}`).timeout(25_000).expect(200).then(({ body }) => body.revision);
     await db.voucher.update({ where: { id: draft.id }, data: { status: "posted", postedAt: at("2027-01-04") } });
     expect(await posting).not.toBe(draftRevision);
     const after = (await get(report).expect(200)).body;

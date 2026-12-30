@@ -1,1 +1,1 @@
-ALTER TABLE "Company" ADD COLUMN "industry" TEXT;
+ALTER TABLE "Company" ADD COLUMN IF NOT EXISTS "industry" TEXT;
