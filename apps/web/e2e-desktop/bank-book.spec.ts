@@ -19,9 +19,13 @@ test("desktop bank book filters and displays separate bank balances", async ({ p
   await page.goto("/reports/bank-book", { waitUntil: "domcontentloaded" });
   await expect(page.getByRole("heading", { name: "Bank Book" })).toBeVisible();
   await expect(page.getByText("Desktop Bank Book", { exact: true })).toBeVisible();
-  await expect(page.getByText("Opening रु. 100", { exact: false })).toBeVisible();
-  await expect(page.getByRole("link", { name: "RC-1" })).toHaveAttribute("href", "/vouchers/voucher-1");
-  await page.getByLabel("Voucher type").selectOption("receipt");
+  await expect(page.getByText("Total Opening Balance:", { exact: false })).toBeVisible();
+  await expect(page.getByText(/100\.00 Dr/).first()).toBeVisible();
+  await expect(page.getByRole("link", { name: "RC-1" })).toHaveAttribute("href", "/vouchers/view/voucher-1");
+  await page.getByRole("button", { name: "Filter Settings" }).click();
+  const settings = page.getByRole("dialog", { name: "Bank Book Filter Settings" });
+  await settings.getByLabel("Posted Entry Type").selectOption("receipt");
+  await settings.getByRole("button", { name: "Apply" }).click();
   await expect(page.getByLabel("Sort by")).toHaveCount(0);
   await expect.poll(() => requests.length).toBeGreaterThan(1);
   expect(new URL(requests.at(-1)!).searchParams.get("voucherType")).toBe("receipt");

@@ -33,7 +33,10 @@ export default function FixedAssetRegisterPage() {
   const regional = useSettings();
   const { dateFormat } = useDateFormat();
   React.useEffect(() => {
-    setOpenScheduleOnLoad(new URLSearchParams(window.location.search).get("view") === "depreciation-schedule");
+    const params = new URLSearchParams(window.location.search);
+    setOpenScheduleOnLoad(params.get("view") === "depreciation-schedule");
+    const selectedAsOf = params.get("asOf");
+    if (selectedAsOf && /^\d{4}-\d{2}-\d{2}$/.test(selectedAsOf)) setAsOf(selectedAsOf);
   }, []);
   React.useEffect(() => subscribeUi((settings) => setCurrency({ currencyCode: settings.currencyCode, currencySymbol: settings.currencySymbol, numberFormat: settings.numberFormat })), []);
   React.useEffect(() => {

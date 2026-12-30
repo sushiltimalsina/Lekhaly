@@ -114,7 +114,7 @@ Audit date: 2026-12-28. The changes in this follow-up are source-level implement
 | Trial Balance | Not tested | Partially verified: static contract only | Same full-flow, permission, and export parity checks; balance reconciliation. |
 | Profit & Loss | Not tested | Partially verified: static contract only | Same full-flow, permission, and export parity checks; statement reconciliation. |
 | Balance Sheet | Partially verified: mocked Desktop browser checks cover refresh, type-filtered statement rows, comparison, and print/export UI; one reporting-settings flow still fails in the harness. | Partially verified: static contract only | Database reconciliation, authenticated export response/content, permission-denied behavior, real-account drill-through, and the reporting-settings route. |
-| Changes in Equity | Not tested | Not in Mobile catalogue | Browser flow and opening/movement/closing reconciliation. |
+| Changes in Equity | Partially verified: mocked Web browser check validates the default AD fiscal-year request, equity roll-forward row, and closing value. | Not in Mobile catalogue | Browser filter-change/export acceptance and opening/movement/closing reconciliation against live ledger data. |
 | General Ledger | Not tested | Partially verified: static contract only | Browser flow, account/page filter behavior, running balances, export parity, and source links. |
 | Account & Party Ledgers | Not tested | Partially verified: static contract only | Browser flow and selected-account/party ledger, opening, and running-balance parity. |
 | Day Book | Not tested | Partially verified: static contract only | Browser flow, status/date boundaries, source links, and export parity. |
@@ -122,7 +122,7 @@ Audit date: 2026-12-28. The changes in this follow-up are source-level implement
 | Bank Book | Not tested | Partially verified: static contract only | Browser flow, account eligibility, running balance, and export parity. |
 | Cash and Bank Movement Summary | Not tested | Not in Mobile catalogue | Browser flow and totals against cash/bank books. |
 | Opening & Closing Balance Report | Not tested | Not in Mobile catalogue | Browser flow and opening/closing balances against GL. |
-| Income & Expense Details | Not tested | Not in Mobile catalogue | Browser flow, filters, row drill-through, and export parity. |
+| Income & Expense Details | Partially verified: mocked Web browser check validates income/expense toggle visibility and ledger-link destinations. | Not in Mobile catalogue | Filter/date/export acceptance and live P&L source reconciliation. |
 | Sales Register | Not tested | Partially verified: static contract only | Browser flow, posted/reversal cases, and filtered export parity. |
 | Sales Return Register | Not tested | Partially verified: static contract only | Browser flow, posted/reversal cases, and filtered export parity. |
 | Sales Order Register | Not tested | Partially verified: static contract only | Browser flow and order status/date/export parity. |
@@ -137,22 +137,22 @@ Audit date: 2026-12-28. The changes in this follow-up are source-level implement
 | Voided Vouchers | Not tested | Partially verified: static contract only | Voided-status access, date filtering, export, and voucher drill-through. |
 | Unposted Vouchers | Not tested | Partially verified: static contract only | Draft/pending-post status access and permission/export acceptance. |
 | Party Aging | Not tested | Partially verified: static contract only | Browser flow, aging/allocations, AD/BS dates, and party drill-through. |
-| Receivable Summary | Not tested | Not in Mobile catalogue | Browser flow and reconciliation to receivable controls and party aging. |
-| Payable Summary | Not tested | Not in Mobile catalogue | Browser flow and reconciliation to payable controls and party aging. |
+| Receivable Summary | Partially verified: mocked Web and Desktop checks validate separate summary page, party values, advance label, total, and Web AD as-of query. | Not in Mobile catalogue | Live party/control-account reconciliation, export permissions/content, and real allocation/source drill-through. |
+| Payable Summary | Partially verified: mocked Web and Desktop checks validate separate summary page, party values, advance label, total, and Web API request. | Not in Mobile catalogue | Live party/control-account reconciliation, export permissions/content, and real allocation/source drill-through. |
 | Stock Ledger | Not tested | Partially verified: static contract only | Browser flow, inventory source rows, warehouse filters, export, and drill-through. |
-| Stock Aging | Not tested | Not in Mobile catalogue | Browser flow, as-of behavior, valuation policy, and export/paging parity. |
+| Stock Aging | Partially verified: mocked Web browser check validates the as-of snapshot request, rendered row, local search/empty state, and report page route. | Not in Mobile catalogue | Group/bucket/tracking filters, export content, real inventory layers/valuation reconciliation, and live permissions. |
 | Stock Valuation | Not tested | Partially verified: static contract only | Browser/native file flow and reconciliation to inventory GL/layers. |
 | Stock Summary | Not tested | Partially verified: static contract only | Browser/native file flow and reconciliation to stock ledger. |
 | VAT Report | Not tested | Partially verified: static contract only | Authenticated tax report and export flow; reconciliation to VAT GL and statutory acceptance. |
 | VAT Reconciliation | Not tested | Not in Mobile catalogue | Browser flow, account mappings, and export parity. |
 | Tax Summary | Not tested | Not in Mobile catalogue | Tax policy/source-data decisions and statutory acceptance remain required. |
-| TDS Register | Not tested | Not tested: catalogue entry outside the 29 checked keys | Contract, permission, data reconciliation, and native sharing. |
+| TDS Register | Partially verified: mocked Web browser check validates register row, period total, party grouping/filter, and party URL navigation. | Not tested: catalogue entry outside the 29 checked keys | Live withholding register reconciliation, role/permission denial, authenticated exports, and native sharing. |
 | Fixed Asset Register | Not tested | Not in Mobile catalogue | Database/browser acceptance for assets, events, filters, exports, and ledger/voucher links. |
-| Depreciation Schedule | Not tested | Not in Mobile catalogue | Database/browser acceptance of book/tax calculations, IRD boundaries, and export parity. |
+| Depreciation Schedule | Partially verified: mocked Web browser check validates schedule route rendering and propagation of URL `asOf` to the fixed-asset API. This check caught and fixed ignored `asOf` URL state. | Not in Mobile catalogue | Database-backed book/tax calculation and IRD boundary acceptance, ledger links, and schedule export parity. |
 | Integrity Vault | Not tested | Not in Mobile catalogue | Permission matrix, tenant data, and source-record drill-through. |
 | Anomaly Review | Not tested | Not in Mobile catalogue | Permission matrix, tenant data, and source-record drill-through. |
 | Cash Flow Statement | Partially verified: mocked Web browser flow renders the statement, switches direct/indirect/both, applies a custom AD date range, and completes the step-up CSV export flow. | Partially verified: static contract only | Database-backed direct/indirect/cash reconciliation, real export permission enforcement/content, and source-account transaction acceptance. Individual voucher rows remain intentionally absent from this statement UI. |
-| Performance Ratios | Not tested | Not in Mobile catalogue | Browser flow, Balance Sheet maturity inputs, denominator cases, and export parity. |
+| Performance Ratios | Partially verified: mocked Web browser check validates P&L and Balance Sheet requests plus representative gross-margin/current-ratio rendering. | Not in Mobile catalogue | Filter/date alignment, denominator edge cases, export parity, and live statement inputs. |
 | Sales Profitability | Partially verified: mocked Web browser pagination check confirms page-2 row/range and search preservation; page source has voucher-ID buttons. API export regression test covers filter forwarding and CSV/XLSX/PDF headings/values. No tenant data. | Not in Mobile catalogue | Live API navigation, voucher route acceptance, all-format permission/content parity in browser, and sales/COGS reconciliation. |
 | Foreign Currency Reports | Partially verified: mocked Web browser pagination check confirms page-2 row/range and search preservation; page source has voucher-ID buttons. API export regression test covers filter forwarding and CSV/XLSX/PDF headings/values. No tenant data. | Not in Mobile catalogue | Live API navigation, voucher route acceptance, all-format permission/content parity in browser. Period-end FX remeasurement remains blocked on approved rate and accounting policy. |
 | TDS Reconciliation | Not in Web/Desktop catalogue | Not tested: catalogue entry outside the 29 checked keys | Mobile contract, permission, GL reconciliation, and native sharing. |
@@ -309,3 +309,84 @@ This addendum supersedes the prior statement that the main mocked Web suite was 
 | Desktop production build: `pnpm --filter lekhaly-desktop build` | Passed. Vite emitted existing dynamic/static import and large-chunk warnings; build exited 0. |
 
 The inventory remains **0 verified, 31 partially verified, 0 wholly blocked, and 16 not tested** across 47 union entries. The 28 mocked Web browser tests do not upgrade reports to verified. The broader 45-entry Web/Desktop and 33-entry Mobile catalogues were not each exercised through their full route, permission, export, and drill-through flows. Desktop browser acceptance and native Mobile sharing were not run. No database or tenant was accessed; an explicitly authorized disposable database and authenticated test tenant remain required for database-backed reconciliation and real export authorization. FX remeasurement remains blocked until an accounting policy and closing-rate source are approved. Completion gate remains open.
+
+## Report Centre continuation - 2026-12-29 (acceptance rerun)
+
+This addendum records the current working-tree verification. It supersedes older statements that the Web report-center and Desktop Balance Sheet / Bank Book browser checks had not completed. All browser checks below use isolated mocked API fixtures; they are UI/request-contract acceptance, not authenticated API or accounting-data acceptance.
+
+### Report-specific browser evidence
+
+| Report | Status | Exact evidence and limit |
+|---|---|---|
+| Cash Flow Statement | Partially verified | Web `e2e/cash-flow-report.spec.ts` and `e2e/report-center.spec.ts`: direct/indirect/both views, AD date filter, retry, exception display, and step-up CSV interaction use mocked responses. No real step-up authorization, export endpoint, or cash reconciliation. |
+| Cash & Bank Movement Summary | Partially verified | Web `e2e/report-center.spec.ts`: server-shaped totals, ledger link, custom AD range, and `from`/`to` query. No comparison to Cash/Bank Book or GL. |
+| Opening & Closing Balance Report | Partially verified | Web `e2e/report-center.spec.ts`: opening-only response, correct opening column, total, and no invented movements. No GL reconciliation. |
+| Sales Register; Purchase Register; Sales Return Register; Purchase Return Register | Partially verified | Web `e2e/report-center.spec.ts`: separate mocked endpoints/response fixtures and visible returned party/totals. Does not test posted/reversal accounting with real records or export authorization/parity. |
+| VAT Reconciliation; VAT Report; Tax Summary | Partially verified | Web `e2e/report-center.spec.ts`: reconciliation exception state, VAT register totals/disclaimer, tax summary values/error/retry. No VAT GL reconciliation, statutory validation, or authenticated export. |
+| Trading Account; General Ledger; Bank Book | Partially verified | Web `e2e/report-center.spec.ts`: Trading comparison/date filters and account expansion; GL voucher/account links and running balance; Bank Book account/voucher filters. No live ledger records or report-wide export parity. |
+| Balance Sheet | Partially verified | Desktop `e2e/balance-sheet-report.spec.ts`: refresh, comparative/filter behavior, outage/reconnect, maturity override/clear, read-only state, and unposted-voucher navigation. All backend data is mocked. |
+| Bank Book | Partially verified | Desktop `e2e-desktop/bank-book.spec.ts`: separate opening balance, posted-entry filter, API query, and voucher destination. Mocked response. |
+| Trial Balance; Profit & Loss; Sales Profitability; Foreign Currency; Unposted Vouchers | Partially verified | Web focused report suite covers statement rendering/drill-through, comparison, sales-return presentation, preview paging/filter retention/voucher link, and unposted register behavior. Mocked responses. |
+
+### Status-count reconciliation
+
+At the start of this continuation, parsing the matrix's 47 per-report rows produced 30 partially verified and 17 not tested, while its prose headline said 31 and 16. This is a one-report discrepancy in the prior matrix summary. Four previously untested rows now have mocked Web route acceptance: Cash & Bank Movement Summary, Opening & Closing Balance Report, VAT Reconciliation, and Tax Summary. The row-based count is therefore **0 verified, 34 partially verified, 0 wholly blocked, and 13 not tested**. No report was upgraded to fully verified.
+
+The 13 entries still without route-level UI acceptance are: Changes in Equity, Income & Expense Details, Receivable Summary, Payable Summary, Stock Aging, TDS Register, Fixed Asset Register, Depreciation Schedule, Integrity Vault, Anomaly Review, Performance Ratios, TDS Reconciliation, and VAT Summary. Integrity/Anomaly and Mobile-only reports also lack supported runtime/API acceptance here. This list does not include reports with mocked route tests above, even where earlier per-surface cells said Web "Not tested".
+
+### Exact checks in this continuation
+
+| Check | Result |
+|---|---|
+| `pnpm --filter lekhaly-web exec playwright test --config playwright.config.ts --workers=1 --reporter=line --timeout=120000 e2e/report-center.spec.ts` | Passed: 16/16. |
+| Same Web config; `e2e/cash-flow-report.spec.ts e2e/balance-sheet-report.spec.ts e2e/trial-balance-report.spec.ts e2e/profit-loss-authoritative.spec.ts e2e/report-preview-pagination.spec.ts e2e/voucher-registers.spec.ts` | Passed: 12/12. |
+| `pnpm --filter lekhaly-web exec playwright test --config playwright.desktop.config.ts --workers=1 --reporter=line --timeout=60000 e2e-desktop/bank-book.spec.ts e2e/balance-sheet-report.spec.ts` | Passed: 5/5. |
+| `pnpm --filter lekhaly-web exec tsc --noEmit` | Passed. |
+| `pnpm --filter lekhaly-mobile typecheck` | Passed. |
+| `pnpm --filter lekhaly-mobile test:reporting` | Passed: 29 report keys plus AD/BS/export request assertions; static contract only. Node emitted a non-fatal module-type warning. |
+| `pnpm --filter lekhaly-api test -- --runInBand report-preview-export.spec.ts` | Passed: 1 suite, 2 tests for CSV/XLSX/PDF columns, filters, and representative values; stubbed service, not authorization middleware or database. |
+| `pnpm --filter lekhaly-api test -- --runInBand reports.service.spec.ts trading-account.service.spec.ts reporting-period.spec.ts report-table-export.spec.ts` | Passed: 4 suites, 27 tests. |
+| `git diff --check` | Passed; only existing line-ending conversion notices for user-modified party files. |
+
+The first full Web `report-center.spec.ts` attempt in this continuation returned 14/16: Trading Account and General Ledger timed out waiting for a mocked API response and navigation was aborted. Both tests passed in isolation (2/2), and the subsequent full rerun passed 16/16. This is recorded as transient runner/dev-server instability; its exact underlying cause was not established. The first Desktop run was 3/5 because two expectations were stale: Web-vs-Desktop unposted-voucher navigation element type and the Bank Book currency/link/filter controls. The tests now assert the implemented platform-specific button/link behavior, displayed balance, `/vouchers/view/:id` route, and Bank Book Filter Settings dialog; the full Desktop rerun passed 5/5.
+
+### Remaining acceptance blockers
+
+- No authenticated test tenant was available: real route permissions, export authorization/step-up denial, and downloaded file contents were not exercised.
+- No explicitly authorized disposable database was supplied: report-to-GL, statement equality, tax-control, inventory valuation, fixed-asset, and cash-flow reconciliation were not run. No database, including `lekhaly_accounting`, was accessed and no migrations were applied.
+- No native Mobile runtime was available (`adb`/emulator commands are absent): no screen flow, file save, share sheet, or native export acceptance was run.
+- Four Mobile catalogue keys are outside the 29-key static contract check; only the catalogue-specific table above should be used for this matrix's exact remaining reports.
+- FX remeasurement remains unapproved and blocked until accounting policy and a closing-rate source are supplied. Transaction-rate FX reporting remains a separate supported feature.
+
+The completion gate remains open. The 13 not-tested rows and all real-tenant/database/native requirements remain unresolved.
+
+### 2026-12-29 continuation — additional mocked Web routes
+
+Eight reports that had been counted as not tested now have mocked Web UI-route evidence: Changes in Equity, Income & Expense Details, Receivable Summary, Payable Summary, Stock Aging, TDS Register, Depreciation Schedule, and Performance Ratios. This moves the union inventory to **0 fully verified, 42 partially verified, 0 wholly blocked, and 5 not tested** (47 unique entries). These remain partial because the checks use intercepted API responses and do not exercise a tenant, database reconciliation, real export authorization/files, or native Mobile flows.
+
+The Depreciation Schedule check found that the deep-link `asOf` query parameter was ignored. The Web route now initializes the report date from a valid ISO `asOf` query parameter; the focused route test verifies that exact value is sent to `GET /reports/fixed-asset-register`. The balance/calculation source was not changed.
+
+| Report / check | Result and evidence | Still required |
+|---|---|---|
+| Changes in Equity | Web mocked-browser test passed: default FY AD `from`/`to`, row and closing roll-forward amount rendered. | Filter interaction, export, and reconciliation against real ledger balances. |
+| Income & Expense Details | Web mocked-browser test passed in isolation: income/expense toggle, rows, and ledger-link hrefs. It failed once in a combined run while the page remained loading; isolated rerun passed. | Stable combined acceptance, filters/export, and live P&L-to-ledger reconciliation. |
+| Receivable / Payable Summary | Web and Desktop mocked-browser tests passed. Web check validates the custom AD as-of request, rendered totals, and separate route; Desktop validates both summaries. | Live control-account reconciliation, real allocation/source drill-through, and authenticated export behavior. |
+| Stock Aging | Web mocked-browser test passed: snapshot request includes the as-of timestamp and include-zero flag; row renders, search filters it, and empty state appears. | Group/bucket/tracking filter coverage, export parity, and inventory-layer/GL reconciliation. |
+| TDS Register | Web mocked-browser test passed in isolation: withholding row and total render, party grouping/filter is available, and party URL is reached. It failed once in a combined run before the mocked row rendered. | Stable combined acceptance, real TDS-vs-GL/party reconciliation, permission-denied and authenticated export flows, native share. |
+| Performance Ratios | Web mocked-browser test passed in isolation: P&L and Balance Sheet requests and representative ratio values. It failed once in a combined run before the ratio value rendered. | Stable combined acceptance, date/filter alignment, denominator cases, export parity, and live statement inputs. |
+| Depreciation Schedule | Web mocked-browser test passed: schedule route renders and sends selected URL `asOf` to the register API. Fix applied for ignored URL `asOf`. | Real book/tax calculations, statutory timing boundary review, ledger links, and exports. |
+| Fixed Asset Register | Not tested: a focused attempt timed out on `page.goto` with `net::ERR_ABORTED` / detached frame before any assertion. This is a harness/server failure, not a passing report check. | Rerun on a stable Web server; then test asset detail, filters, voucher/ledger links, add/edit/activity, and exports. |
+
+Exact checks run in this continuation:
+
+| Command / check | Result |
+|---|---|
+| `pnpm --filter lekhaly-web exec playwright test --config playwright.config.ts --workers=1 --reporter=line --timeout=60000 e2e/report-uncovered-routes.spec.ts` | Passed 5/5 at that point (Changes in Equity, Income & Expense Details, TDS Register, Performance Ratios, Depreciation Schedule). |
+| `pnpm --filter lekhaly-web exec playwright test --config playwright.config.ts --workers=1 --reporter=line --timeout=60000 e2e/report-uncovered-routes.spec.ts --grep "Stock Aging loads"` | Passed 1/1. |
+| Same Web config and timeout; `e2e/outstanding-summary.spec.ts` | Passed 1/1. |
+| `pnpm --filter lekhaly-web exec playwright test --config playwright.desktop.config.ts --workers=1 --reporter=line --timeout=60000 e2e-desktop/outstanding-summary.spec.ts` | Passed 1/1. |
+| Combined Web command: `e2e/report-center.spec.ts e2e/report-uncovered-routes.spec.ts e2e/outstanding-summary.spec.ts` | Failed: 18 passed, 5 failed in 13.5 minutes. Failures: outstanding Web navigation/request count, Purchase Register fixture row missing, VAT Register response wait timed out, TDS Register row missing, and Performance Ratios value missing. During the run Next reported Fast Refresh full reload; isolated reruns passed for Income & Expense Details, and outstanding Web had already passed alone. Root cause of instability is not established. |
+| Same Web config; `e2e/report-uncovered-routes.spec.ts --grep "Income and Expense Details"` | Passed 1/1 when rerun alone after the combined-run failure. |
+| Same Web config; `e2e/report-uncovered-routes.spec.ts --grep "Fixed Asset Register opens"` | Failed before route assertions: `page.goto` timed out at 90 seconds with `net::ERR_ABORTED; maybe frame was detached?`. |
+
+At this checkpoint the not-tested union entries are Fixed Asset Register, Integrity Vault, Anomaly Review, Mobile-only TDS Reconciliation, and Mobile-only VAT Summary. Fixed Asset Register is a Web UI harness failure and remains actionable for a stable rerun. Integrity Vault and Anomaly Review have separate module routes/permissions; their authenticated source-record acceptance was not available. The two Mobile-only reports still lack native runtime/share acceptance. No authenticated tenant or explicitly authorized disposable database was supplied; no database was accessed. FX remeasurement remains blocked until its accounting policy and closing-rate source are approved. The completion gate remains open.

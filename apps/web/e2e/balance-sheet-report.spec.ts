@@ -499,5 +499,12 @@ test("configures reporting in settings and keeps the Balance Sheet read-only", a
   const warning = totals.locator("xpath=following-sibling::*[1]").getByText("1 unposted voucher excluded", { exact: true });
   await warning.click();
   await expect(page.getByText(/RV-1.*Draft/)).toBeVisible();
-  await expect(page.getByRole("link", { name: "View unposted vouchers" })).toHaveAttribute("href", /\/vouchers\?status=unposted&to=/);
+  const unpostedLink = page.getByRole("link", { name: "View unposted vouchers" });
+  if (await unpostedLink.count()) {
+    await expect(unpostedLink).toHaveAttribute("href", /\/vouchers\?status=unposted&to=/);
+    await unpostedLink.click();
+  } else {
+    await page.getByRole("button", { name: "View unposted vouchers" }).click();
+  }
+  await expect(page).toHaveURL(/\/vouchers\?status=unposted&to=/);
 });
