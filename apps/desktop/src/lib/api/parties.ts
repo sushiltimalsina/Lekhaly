@@ -13,6 +13,7 @@ export type PartyRecord = {
   mobileNumber?: string | null;
   mobile?: string | null;
   address?: string | null;
+  website?: string | null;
   pan?: string | null;
   panNumber?: string | null;
   vatNumber?: string | null;
@@ -119,6 +120,7 @@ export async function createParty(input: {
   phone?: string;
   mobileNumber?: string;
   address?: string;
+  website?: string;
   panNumber?: string;
   vatNumber?: string;
   registrationReference?: string;

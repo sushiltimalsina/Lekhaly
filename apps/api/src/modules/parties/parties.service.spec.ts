@@ -87,13 +87,14 @@ describe("PartiesService", () => {
     });
   });
 
-  it("persists mobile and status-specific tax reference fields on party creation", async () => {
+  it("persists optional website, mobile, and status-specific tax reference fields on party creation", async () => {
     prisma.chartOfAccount.findFirst.mockResolvedValue({ id: "ar-1" });
     prisma.party.create.mockResolvedValue({ id: "party-1", type: "customer" });
     const input = CreatePartySchema.parse({
       type: "customer",
       name: "International Customer",
       mobileNumber: "+977 9800000000",
+      website: "https://example.com",
       taxRegistrationStatus: "foreign",
       foreignRegistrationNumber: "FOREIGN-123"
     });
@@ -103,6 +104,7 @@ describe("PartiesService", () => {
     expect(prisma.party.create).toHaveBeenCalledWith({
       data: expect.objectContaining({
         mobileNumber: "+977 9800000000",
+        website: "https://example.com",
         taxRegistrationStatus: "foreign",
         foreignRegistrationNumber: "FOREIGN-123"
       })

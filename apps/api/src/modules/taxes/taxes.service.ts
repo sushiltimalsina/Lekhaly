@@ -338,7 +338,7 @@ export class TaxesService {
       receivableAccountId: input.receivableAccountId ?? null,
       ...(input.isActive === undefined ? {} : { isActive: input.isActive })
     };
-    if (!id) return this.prisma.withholdingTaxRule.create({ data: { companyId: user.companyId, ...data, isActive: false } });
+    if (!id) return this.prisma.withholdingTaxRule.create({ data: { companyId: user.companyId, ...data, isActive: data.isActive ?? false } });
     const existing = await this.prisma.withholdingTaxRule.findFirst({ where: { id, companyId: user.companyId } });
     if (!existing) throw new NotFoundException("Withholding tax rule not found");
     return this.prisma.withholdingTaxRule.update({ where: { id }, data });

@@ -16,6 +16,33 @@ describe("TaxesService", () => {
     service = new TaxesService(prisma);
   });
 
+  it("creates requested TDS rules as active", async () => {
+    prisma.company = { findFirst: jest.fn().mockResolvedValue({ tdsEnabled: true }) };
+    prisma.chartOfAccount = {
+      findMany: jest.fn().mockResolvedValue([{ id: "tds-payable", type: "liability" }])
+    };
+    prisma.withholdingTaxRule = {
+      create: jest.fn().mockResolvedValue({ id: "rule-1", isActive: true })
+    };
+
+    await service.saveWithholdingRule(user, {
+      code: "TDS-SERVICE",
+      name: "Service fee",
+      appliesTo: "payment",
+      direction: "withheld_by_company",
+      calculationBase: "net_before_vat",
+      rate: 10,
+      threshold: 0,
+      effectiveFrom: new Date("2026-12-30"),
+      payableAccountId: "tds-payable",
+      isActive: true
+    });
+
+    expect(prisma.withholdingTaxRule.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ companyId: "company-1", isActive: true })
+    });
+  });
+
   it("builds VAT summary", async () => {
     prisma.voucherLine.findMany.mockResolvedValue([
       {

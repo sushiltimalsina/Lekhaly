@@ -25,6 +25,7 @@ export const CreatePartySchema = z.object({
   phone: z.string().trim().max(40).optional(),
   mobileNumber: z.string().trim().max(40).optional(),
   address: z.string().trim().max(200).optional(),
+  website: z.string().trim().max(255).optional(),
   panNumber: z.string().trim().max(40).optional(),
   vatNumber: z.string().trim().max(40).optional(),
   registrationReference: z.string().trim().max(80).optional(),

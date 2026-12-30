@@ -497,6 +497,7 @@ model Party {
   phone   String?
   mobileNumber String?
   address String?
+  website String?
 
   // Nepal identifiers (keep both; validate format in app layer)
   panNumber             String?

@@ -274,6 +274,7 @@ export class PartiesService {
       phone: input.phone,
       mobileNumber: (input as any).mobileNumber,
       address: input.address,
+      website: input.website,
       panNumber: input.panNumber,
       vatNumber: input.vatNumber,
       registrationReference: (input as any).registrationReference,
