@@ -495,11 +495,14 @@ model Party {
 
   email   String?
   phone   String?
+  mobileNumber String?
   address String?
 
   // Nepal identifiers (keep both; validate format in app layer)
   panNumber             String?
   vatNumber             String?
+  registrationReference     String?
+  foreignRegistrationNumber String?
   taxRegistrationStatus TaxRegistrationStatus @default(unknown)
   tdsEligible           Boolean               @default(false)
   tdsPayableRuleId      String?

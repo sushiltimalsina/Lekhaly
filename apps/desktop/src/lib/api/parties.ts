@@ -10,11 +10,14 @@ export type PartyRecord = {
   type?: "customer" | "supplier" | "both";
   email?: string | null;
   phone?: string | null;
+  mobileNumber?: string | null;
   mobile?: string | null;
   address?: string | null;
   pan?: string | null;
   panNumber?: string | null;
   vatNumber?: string | null;
+  registrationReference?: string | null;
+  foreignRegistrationNumber?: string | null;
   taxRegistrationStatus?: "unknown" | "vat_registered" | "pan_registered" | "unregistered_business" | "unregistered_individual" | "foreign";
   tdsEligible?: boolean;
   tdsPayableRuleId?: string | null;
@@ -114,9 +117,12 @@ export async function createParty(input: {
   type: "customer" | "supplier" | "both";
   email?: string;
   phone?: string;
+  mobileNumber?: string;
   address?: string;
   panNumber?: string;
   vatNumber?: string;
+  registrationReference?: string;
+  foreignRegistrationNumber?: string;
   taxRegistrationStatus?: PartyRecord["taxRegistrationStatus"];
   tdsEligible?: boolean;
   tdsPayableRuleId?: string | null;

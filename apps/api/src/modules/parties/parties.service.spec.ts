@@ -1,5 +1,6 @@
 import { BadRequestException } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
+import { CreatePartySchema } from "./dto/party.schemas";
 import { PartiesService } from "./parties.service";
 
 describe("PartiesService", () => {
@@ -82,6 +83,28 @@ describe("PartiesService", () => {
         type: "customer",
         name: "Alice Customer",
         receivableAccountId: "ar-1"
+      })
+    });
+  });
+
+  it("persists mobile and status-specific tax reference fields on party creation", async () => {
+    prisma.chartOfAccount.findFirst.mockResolvedValue({ id: "ar-1" });
+    prisma.party.create.mockResolvedValue({ id: "party-1", type: "customer" });
+    const input = CreatePartySchema.parse({
+      type: "customer",
+      name: "International Customer",
+      mobileNumber: "+977 9800000000",
+      taxRegistrationStatus: "foreign",
+      foreignRegistrationNumber: "FOREIGN-123"
+    });
+
+    await service.create({ companyId: "company-1" } as any, input as any);
+
+    expect(prisma.party.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        mobileNumber: "+977 9800000000",
+        taxRegistrationStatus: "foreign",
+        foreignRegistrationNumber: "FOREIGN-123"
       })
     });
   });
