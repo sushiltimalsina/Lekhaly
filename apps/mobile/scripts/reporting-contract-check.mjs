@@ -13,10 +13,11 @@ const required = [
   "sales-register", "purchase-register", "sales-return-register", "purchase-return-register",
   "sales-order-register", "purchase-order-register",
   "customer-outstanding", "supplier-outstanding", "party-aging",
-  "stock-summary", "stock-ledger", "stock-valuation", "vat-summary"
+  "stock-summary", "stock-ledger", "stock-valuation", "vat-summary",
+  "tds-register", "tds-reconciliation", "ledger", "vat"
 ];
 
-assert.equal(reportDefinitions.filter((report) => required.includes(report.key)).length, 29);
+assert.equal(reportDefinitions.filter((report) => required.includes(report.key)).length, 33);
 for (const key of required) assert(reportDefinitions.some((report) => report.key === key), `Missing report ${key}`);
 
 const ad = buildReportRequest("profit-loss", "AD", { from: "2026-01-01", to: "2026-01-31" });
@@ -119,7 +120,11 @@ const routeExpectations = {
   "stock-summary": "/reports/stock/summary",
   "stock-ledger": "/reports/stock/ledger",
   "stock-valuation": "/inventory/valuation",
-  "vat-summary": "/taxes/reports/vat/summary"
+  "vat-summary": "/taxes/reports/vat/summary",
+  "tds-register": "/taxes/reports/withholding/register",
+  "tds-reconciliation": "/taxes/reports/withholding/reconciliation",
+  "ledger": "/reports/ledger",
+  "vat": "/taxes/reports/vat"
 };
 for (const [report, path] of Object.entries(routeExpectations)) {
   assert.equal(buildReportRequest(report, "AD").path, path, `Unexpected route for ${report}`);
@@ -140,6 +145,16 @@ assert.equal(stockSummary?.body.warehouseId, "warehouse-1");
 assert(supportedReportFormats("stock-summary", "BS").includes("pdf"));
 assert.deepEqual(supportedReportFormats("vat-summary"), []);
 assert.equal(buildReportExportRequest("vat-summary", "AD", {}, "csv"), null);
+assert.deepEqual(supportedReportFormats("tds-reconciliation"), []);
+assert.equal(buildReportExportRequest("tds-reconciliation", "AD", {}, "csv"), null);
+for (const report of ["vat-summary", "tds-reconciliation"]) {
+  const adRequest = buildReportRequest(report, "AD", { from: "2026-07-01", to: "2027-06-30" });
+  assert.equal(adRequest.query.from, "2026-07-01");
+  assert.equal(adRequest.query.to, "2027-06-30");
+  const bsRequest = buildReportRequest(report, "BS", { from: "2026-07-01", to: "2027-06-30" });
+  assert(bsRequest.query.fromBs);
+  assert(bsRequest.query.toBs);
+}
 
 const stockValuation = buildReportRequest("stock-valuation", "BS", {
   to: "2026-01-31", itemId: "item-1", warehouseId: "warehouse-1", q: "laptop"
@@ -157,4 +172,4 @@ assert(valuationExport?.body.asOfBs);
 assert.equal(valuationExport?.body.itemId, "item-1");
 assert.equal(valuationExport?.body.q, "laptop");
 
-console.log("Mobile reporting contract check passed: 29 required reports and AD/BS/export assertions.");
+console.log("Mobile reporting contract check passed: all 33 catalogued reports and AD/BS/export assertions.");

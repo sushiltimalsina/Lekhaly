@@ -111,11 +111,14 @@ test("Stock Aging loads an as-of snapshot, filters visible rows, and shows repor
   });
   await page.goto("/reports/stock-aging", { waitUntil: "domcontentloaded" });
   await expect(page.getByRole("heading", { name: "Stock Aging Report" })).toBeVisible();
+  await expect.poll(() => requests.length, { timeout: 15_000 }).toBeGreaterThan(0);
   await expect(page.getByText("Widget", { exact: true })).toBeVisible();
   await expect(page.getByText("Stock Aging by Item")).toBeVisible();
-  await expect.poll(() => requests.length).toBeGreaterThan(0);
   expect(new URL(requests[0]).searchParams.get("includeZero")).toBe("true");
-  expect(new URL(requests[0]).searchParams.get("asOf")).toMatch(/^2026-12-29T/);
+  const requestedAsOf = Date.parse(new URL(requests[0]).searchParams.get("asOf") ?? "");
+  const browserNow = await page.evaluate(() => Date.now());
+  expect(Number.isFinite(requestedAsOf)).toBe(true);
+  expect(Math.abs(requestedAsOf - browserNow)).toBeLessThan(60_000);
   await page.getByPlaceholder("Search items or SKU...").fill("not found");
   await expect(page.getByText("No stock aging records found")).toBeVisible();
 });
@@ -146,4 +149,40 @@ test("Fixed Asset Register opens an asset detail and links its source voucher an
   await expect(page).toHaveURL(/\/vouchers\/voucher-asset-1$/);
   expect(new URL(requestedUrl).pathname).toBe("/v1/reports/fixed-asset-register");
   expect(new URL(requestedUrl).searchParams.has("asOf")).toBe(true);
+});
+
+test("Integrity Vault loads verification summary and submits a voucher verification", async ({ page }) => {
+  let verifyBody: unknown;
+  await page.route("**/v1/integrity/dashboard", (route) => route.fulfill({ json: {
+    protectedRecordsCount: 12, integrityBatchCount: 2, latestMerkleRoot: "root-1", failedVerificationCount: 0, latestBatch: { id: "batch-1" },
+  } }));
+  await page.route("**/v1/integrity/records/voucher-integrity-1/verify", async (route) => {
+    verifyBody = route.request().postDataJSON();
+    await route.fulfill({ json: { voucherId: "voucher-integrity-1", valid: true } });
+  });
+  await page.goto("/integrity", { waitUntil: "domcontentloaded" });
+  await expect(page.getByRole("heading", { name: "Lekhaly Integrity Vault" })).toBeVisible();
+  await expect(page.getByText("Protected records").locator(".." )).toContainText("12");
+  await page.getByPlaceholder("Journal voucher ID").fill("voucher-integrity-1");
+  await page.getByRole("button", { name: "Verify entry" }).click();
+  await expect(page.locator("pre")).toContainText('"valid": true');
+  expect(verifyBody).toBeNull();
+});
+
+test("Anomaly Review renders alerts and sends the selected human review status", async ({ page }) => {
+  let reviewBody: unknown;
+  await page.route("**/anomalies/dashboard**", (route) => route.fulfill({ json: {
+    totalAnalyzed: 12, anomaliesFlagged: 1, highPriority: 1, pendingReviews: 1, resolved: 0,
+    alerts: [{ id: "alert-1", voucherId: "voucher-anomaly-1", voucher: { voucherNumber: "JV-AN-1" }, score: 0.9123, severity: "high", status: "pending", explanations: ["Unusual amount"] }],
+  } }));
+  await page.route("**/anomalies/alerts/alert-1/review**", async (route) => {
+    reviewBody = route.request().postDataJSON();
+    await route.fulfill({ json: { id: "alert-1", status: "dismissed" } });
+  });
+  await page.goto("/anomalies", { waitUntil: "domcontentloaded" });
+  await expect(page.getByRole("heading", { name: "Financial Anomaly Review" })).toBeVisible();
+  await expect(page.getByText("JV-AN-1")).toBeVisible();
+  await expect(page.getByText("Unusual amount")).toBeVisible();
+  await page.getByRole("button", { name: "Dismiss" }).click();
+  await expect.poll(() => reviewBody).toEqual({ status: "dismissed" });
 });
