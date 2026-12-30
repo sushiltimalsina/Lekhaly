@@ -129,8 +129,16 @@ test("live report pages and protected export work against a disposable authentic
 
   for (const route of reportPages) {
     await page.goto(route, { waitUntil: "domcontentloaded" });
-    await expect(page.locator("main").first(), `main content should render at ${route}`).toBeVisible({ timeout: 15_000 });
-    await expect(page.locator("body"), `route should not render a Next error at ${route}`).not.toContainText("Application error");
+    if (process.env.REPORT_LIVE_CLIENT === "desktop") {
+      const expectedPath = new URL(route, "http://127.0.0.1:3110").pathname;
+      await expect(page, `Desktop route should stay at ${route}`).toHaveURL((url) => url.pathname === expectedPath);
+      await expect(page.locator("#root"), `Desktop root should render at ${route}`).toBeVisible();
+      await expect(page.getByRole("heading", { level: 1 }).first(), `report heading should render at ${route}`).toBeVisible({ timeout: 15_000 });
+      await expect(page.locator("body"), `route should not render a Desktop runtime error at ${route}`).not.toContainText("React Runtime Crash!");
+    } else {
+      await expect(page.locator("main").first(), `main content should render at ${route}`).toBeVisible({ timeout: 15_000 });
+      await expect(page.locator("body"), `route should not render a Next error at ${route}`).not.toContainText("Application error");
+    }
     await page.waitForTimeout(250);
   }
 
