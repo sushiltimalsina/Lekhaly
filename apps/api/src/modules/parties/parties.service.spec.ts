@@ -1,6 +1,7 @@
 import { BadRequestException } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
 import { CreatePartySchema } from "./dto/party.schemas";
+import { UpdatePartySchema } from "./dto/party.schemas";
 import { PartiesService } from "./parties.service";
 
 describe("PartiesService", () => {
@@ -22,7 +23,7 @@ describe("PartiesService", () => {
       },
       voucherLine: {
         groupBy: jest.fn().mockResolvedValue([]),
-        findMany: jest.fn()
+        findMany: jest.fn().mockResolvedValue([])
       },
       invoice: { findMany: jest.fn().mockResolvedValue([]) },
       voucher: { findMany: jest.fn().mockResolvedValue([]), findFirst: jest.fn() },
@@ -51,16 +52,39 @@ describe("PartiesService", () => {
   });
 
   it("updates a party active status without changing its other settings", async () => {
-    prisma.party.findFirst.mockResolvedValue({ id: "party-1", isActive: true });
-    prisma.party.update.mockResolvedValue({ id: "party-1", isActive: false });
+    prisma.party.findFirst.mockResolvedValue({ id: "party-1", type: "supplier", isActive: true });
+    prisma.party.update.mockResolvedValue({ id: "party-1", type: "supplier", isActive: false });
+    const input = UpdatePartySchema.parse({ isActive: false });
 
-    await service.update({ companyId: "company-1" } as any, "party-1", { isActive: false } as any);
+    expect(input).toEqual({ isActive: false });
+    await service.update({ companyId: "company-1" } as any, "party-1", input as any);
 
     expect(prisma.party.update).toHaveBeenCalledWith({
       where: { id: "party-1" },
       data: { isActive: false }
     });
     expect(prisma.chartOfAccount.findFirst).not.toHaveBeenCalled();
+  });
+
+  it("preserves existing TDS assignments when editing unrelated party profile fields", async () => {
+    prisma.party.findFirst.mockResolvedValue({
+      id: "party-1",
+      type: "customer",
+      tdsEligible: true,
+      tdsReceivableRuleId: "rule-1",
+      receivableAccountId: "ar-1"
+    });
+    prisma.chartOfAccount.findFirst.mockResolvedValue({ id: "ar-1" });
+
+    await service.update({ companyId: "company-1" } as any, "party-1", {
+      email: "updated@example.com"
+    } as any);
+
+    expect(prisma.party.update).toHaveBeenCalledWith({
+      where: { id: "party-1" },
+      data: expect.objectContaining({ email: "updated@example.com" })
+    });
+    expect(prisma.company.findUnique).not.toHaveBeenCalled();
   });
 
   it("links customer parties to the default receivable account", async () => {
@@ -77,6 +101,7 @@ describe("PartiesService", () => {
       where: { companyId: "company-1", type: "asset", controlPurpose: "trade_receivable", isActive: true, isPostable: true },
       orderBy: [{ code: "asc" }]
     });
+
     expect(prisma.party.create).toHaveBeenCalledWith({
       data: expect.objectContaining({
         companyId: "company-1",
@@ -109,6 +134,117 @@ describe("PartiesService", () => {
         foreignRegistrationNumber: "FOREIGN-123"
       })
     });
+  });
+
+  it("persists related-party disclosure details and preserves an unclassified status", async () => {
+    prisma.chartOfAccount.findFirst.mockResolvedValue({ id: "ar-1" });
+    prisma.party.create.mockResolvedValue({ id: "party-1", type: "customer" });
+    const input = CreatePartySchema.parse({
+      type: "customer",
+      name: "Related Customer",
+      relatedPartyType: "parent_company",
+      relatedPartyFrom: "2024-01-01",
+      relatedPartyDetails: "Parent organization"
+    });
+
+    await service.create({ companyId: "company-1" } as any, input as any);
+
+    expect(prisma.party.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        relatedPartyType: "parent_company",
+        relatedPartyFrom: expect.any(Date),
+        relatedPartyDetails: "Parent organization"
+      })
+    });
+
+    const unclassifiedInput = CreatePartySchema.parse({
+      type: "customer",
+      name: "Unclassified Customer",
+      relatedPartyType: null
+    });
+    await service.create({ companyId: "company-1" } as any, unclassifiedInput as any);
+
+    expect(prisma.party.create).toHaveBeenLastCalledWith({
+      data: expect.objectContaining({ relatedPartyType: null })
+    });
+  });
+
+  it("validates party contact details and adds HTTPS to a bare website domain", () => {
+    const input = CreatePartySchema.parse({
+      type: "customer",
+      name: "Contact Customer",
+      phone: "01-5551234",
+      mobileNumber: "9841234567",
+      email: "info@company.com",
+      website: "www.company.com.np",
+      address: "Tole, वडा ५"
+    });
+
+    expect(input).toMatchObject({
+      phone: "01-5551234",
+      mobileNumber: "9841234567",
+      email: "info@company.com",
+      website: "https://www.company.com.np",
+      address: "Tole, वडा ५"
+    });
+  });
+
+  it("accepts international mobile numbers with a country calling code", () => {
+    const input = CreatePartySchema.parse({
+      type: "customer",
+      name: "International Customer",
+      mobileNumber: "+1 202 555 0123"
+    });
+
+    expect(input.mobileNumber).toBe("+1 202 555 0123");
+  });
+
+  it.each([
+    ["phone", { phone: "5551234" }],
+    ["mobile number", { mobileNumber: "1234567890" }],
+    ["foreign mobile number without a country code", { mobileNumber: "2025550123" }],
+    ["email", { email: "name @company.com" }],
+    ["website", { website: "not a valid domain" }],
+    ["address", { address: "Kathmandu @ office" }]
+  ])("rejects invalid party contact %s values", (_label, contactDetails) => {
+    expect(() => CreatePartySchema.parse({
+      type: "customer",
+      name: "Contact Customer",
+      ...contactDetails
+    })).toThrow();
+  });
+
+  it("allows an unregistered party without an optional reference number", async () => {
+    prisma.chartOfAccount.findFirst.mockResolvedValue({ id: "ar-1" });
+    prisma.party.create.mockResolvedValue({ id: "party-1", type: "customer" });
+    const input = CreatePartySchema.parse({
+      type: "customer",
+      name: "Unregistered Customer",
+      taxRegistrationStatus: "unregistered_individual"
+    });
+
+    await service.create({ companyId: "company-1" } as any, input as any);
+
+    expect(prisma.party.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        taxRegistrationStatus: "unregistered_individual",
+        registrationReference: undefined
+      })
+    });
+  });
+
+  it.each([
+    ["vat_registered", { panNumber: "123456789", vatNumber: "12345678" }],
+    ["pan_registered", { panNumber: "12345678" }]
+  ])("rejects non-nine-digit identifiers for %s parties", async (taxRegistrationStatus, identifiers) => {
+    await expect(service.create({ companyId: "company-1" } as any, {
+      type: "customer",
+      name: "Registered Customer",
+      taxRegistrationStatus,
+      ...identifiers
+    } as any)).rejects.toThrow("exactly 9 digits");
+
+    expect(prisma.party.create).not.toHaveBeenCalled();
   });
 
   it("links supplier parties to the default payable account", async () => {
@@ -243,6 +379,68 @@ describe("PartiesService", () => {
     expect(result[0].tradeReceivableBalance.toString()).toBe("130");
     expect(result[0].tradePayableBalance.toString()).toBe("80");
     expect(result[0].netFinancialExposure.toString()).toBe("50");
+  });
+
+  it("includes outstanding overdue sales invoices in party directory balances", async () => {
+    prisma.party.findMany.mockResolvedValue([{ id: "party-1", name: "Past Due Customer", type: "customer", openingVoucherId: null }]);
+    prisma.chartOfAccount.findMany.mockResolvedValue([{ id: "ar-1", controlPurpose: "trade_receivable" }]);
+    prisma.voucherLine.groupBy.mockResolvedValue([]);
+    prisma.invoice.findMany.mockResolvedValue([{
+      id: "invoice-1",
+      partyId: "party-1",
+      invoiceNo: "INV-1",
+      date: new Date("2025-01-01T00:00:00Z"),
+      dueDate: new Date("2025-01-15T00:00:00Z"),
+      total: new Prisma.Decimal(250),
+      voucherId: "voucher-1"
+    }]);
+
+    const result = await service.list({ companyId: "company-1" } as any, { includeBalance: true });
+
+    expect(result[0].overdueReceivable.toString()).toBe("250");
+    expect(result[0].overduePayable.toString()).toBe("0");
+  });
+
+  it("reduces overdue vendor balances by purchase returns and unlinked payments", async () => {
+    prisma.party.findMany.mockResolvedValue([{ id: "party-1", name: "Past Due Vendor", type: "supplier", openingVoucherId: null }]);
+    prisma.chartOfAccount.findMany.mockResolvedValue([{ id: "ap-1", controlPurpose: "trade_payable" }]);
+    prisma.voucherLine.groupBy.mockResolvedValue([]);
+    prisma.voucher.findMany.mockResolvedValue([
+      {
+        id: "purchase-1",
+        partyId: "party-1",
+        voucherType: "purchase",
+        dueDate: new Date("2025-01-15T00:00:00Z"),
+        voucherDate: new Date("2025-01-01T00:00:00Z"),
+        vendorInvoiceDate: null,
+        documentCurrency: "NPR",
+        lines: [{ partyId: "party-1", accountId: "ap-1", itemId: null, debit: new Prisma.Decimal(0), credit: new Prisma.Decimal(500) }]
+      },
+      {
+        id: "return-1",
+        partyId: "party-1",
+        voucherType: "purchase_return",
+        voucherDate: new Date("2025-01-20T00:00:00Z"),
+        createdAt: new Date("2025-01-20T00:00:00Z"),
+        documentCurrency: "NPR",
+        originalPurchaseId: "purchase-1",
+        lines: [{ partyId: "party-1", accountId: "ap-1", itemId: null, debit: new Prisma.Decimal(50), credit: new Prisma.Decimal(0) }]
+      },
+      {
+        id: "payment-1",
+        partyId: "party-1",
+        voucherType: "payment",
+        voucherDate: new Date("2025-01-21T00:00:00Z"),
+        createdAt: new Date("2025-01-21T00:00:00Z"),
+        documentCurrency: "NPR",
+        lines: [{ partyId: "party-1", accountId: "ap-1", itemId: null, debit: new Prisma.Decimal(100), credit: new Prisma.Decimal(0) }]
+      }
+    ]);
+
+    const result = await service.list({ companyId: "company-1" } as any, { includeBalance: true });
+
+    expect(result[0].overduePayable.toString()).toBe("350");
+    expect(result[0].overdueReceivable.toString()).toBe("0");
   });
 
   it("classifies net debit, net credit and net zero positions without changing party roles", async () => {
@@ -558,6 +756,70 @@ describe("PartiesService", () => {
     expect(profile.openDocuments[0].outstanding.toString()).toBe("220");
   });
 
+  it("lists source advances with available amounts after FIFO application", async () => {
+    const firstDate = new Date("2026-06-01T00:00:00Z");
+    const secondDate = new Date("2026-06-10T00:00:00Z");
+    prisma.party.findFirst.mockResolvedValue({
+      id: "vendor-1",
+      companyId: "company-1",
+      type: "supplier",
+      name: "Vendor with advances",
+      openingVoucherId: null
+    });
+    prisma.chartOfAccount.findMany.mockResolvedValue([
+      { id: "supplier-advance-1", code: "2101", name: "Supplier advances", type: "asset", isActive: true, isPostable: true, controlPurpose: "supplier_advance" }
+    ]);
+    prisma.voucherLine.groupBy.mockResolvedValue([
+      { accountId: "supplier-advance-1", _sum: { debit: new Prisma.Decimal(170), credit: new Prisma.Decimal(90) } }
+    ]);
+    prisma.voucherLine.findMany.mockResolvedValue([
+      {
+        accountId: "supplier-advance-1",
+        debit: new Prisma.Decimal(100),
+        credit: new Prisma.Decimal(0),
+        account: { code: "2101", name: "Supplier advances", controlPurpose: "supplier_advance" },
+        voucher: { id: "payment-1", voucherNumber: "PAY-1", referenceNo: null, voucherType: "payment", voucherDate: firstDate, voucherDateBs: null, createdAt: firstDate, reversalOfVoucherId: null }
+      },
+      {
+        accountId: "supplier-advance-1",
+        debit: new Prisma.Decimal(50),
+        credit: new Prisma.Decimal(0),
+        account: { code: "2101", name: "Supplier advances", controlPurpose: "supplier_advance" },
+        voucher: { id: "payment-2", voucherNumber: "PAY-2", referenceNo: null, voucherType: "payment", voucherDate: secondDate, voucherDateBs: null, createdAt: secondDate, reversalOfVoucherId: null }
+      },
+      {
+        accountId: "supplier-advance-1",
+        debit: new Prisma.Decimal(20),
+        credit: new Prisma.Decimal(0),
+        account: { code: "2101", name: "Supplier advances", controlPurpose: "supplier_advance" },
+        voucher: { id: "payment-reversed", voucherNumber: "PAY-REVERSED", referenceNo: null, voucherType: "payment", voucherDate: secondDate, voucherDateBs: null, createdAt: secondDate, reversalOfVoucherId: null }
+      },
+      {
+        accountId: "supplier-advance-1",
+        debit: new Prisma.Decimal(0),
+        credit: new Prisma.Decimal(20),
+        account: { code: "2101", name: "Supplier advances", controlPurpose: "supplier_advance" },
+        voucher: { id: "payment-reversal", voucherNumber: "REV-1", referenceNo: null, voucherType: "reversal", voucherDate: secondDate, voucherDateBs: null, createdAt: secondDate, reversalOfVoucherId: "payment-reversed" }
+      }
+    ]);
+    prisma.partyAdvanceApplication.findMany.mockResolvedValue([
+      { targetVoucherId: "purchase-1", openingDetailId: null, advanceAccountId: "supplier-advance-1", amount: new Prisma.Decimal(70) }
+    ]);
+
+    const profile = await service.get({ companyId: "company-1" } as any, "vendor-1");
+
+    expect(profile.availableAdvanceEntries.map((entry: any) => ({
+      voucherNumber: entry.voucherNumber,
+      originalAmount: entry.originalAmount.toString(),
+      netAmount: entry.netAmount.toString(),
+      appliedAmount: entry.appliedAmount.toString(),
+      availableAmount: entry.availableAmount.toString()
+    }))).toEqual([
+      { voucherNumber: "PAY-1", originalAmount: "100", netAmount: "100", appliedAmount: "70", availableAmount: "30" },
+      { voucherNumber: "PAY-2", originalAmount: "50", netAmount: "50", appliedAmount: "0", availableAmount: "50" }
+    ]);
+  });
+
   it("shows purchase invoices after FIFO payment and return settlement and reconciles the party ledger", async () => {
     prisma.party.findFirst.mockResolvedValue({
       id: "vendor-1",
@@ -757,7 +1019,8 @@ describe("PartiesService", () => {
         id: "company-1",
         baseCurrency: "NPR",
         lockDate: null,
-        activeFiscalSessionId: "session-1"
+        activeFiscalSessionId: "session-1",
+        openingBalanceAdjustmentAccountId: "opening-equity-1"
       })
     };
     prisma.fiscalSession = {
@@ -789,7 +1052,6 @@ describe("PartiesService", () => {
       openingBalance: {
         currency: "USD",
         exchangeRate: 133,
-        counterpartAccountId: "opening-equity-1",
         receivableAmount: 100,
         payableAmount: 0,
         customerAdvanceAmount: 0,

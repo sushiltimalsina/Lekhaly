@@ -10,7 +10,7 @@ import {
   validateReturnSerials, type ReturnStockMode
 } from "../../common/transactions/return-allocation";
 import { lockCompanyPosting } from "../../common/transactions/posting-lock";
-import { deriveDueDate, isCompanyVatRegistered, isVatBillSundryName, requireImportedGoodsHsCode, validateRegistrationIdentifiers } from "../../common/transactions/transaction-validation";
+import { calculateOutputVat, deriveDueDate, isCompanyVatRegistered, isCompanyVatRegisteredOnDate, isVatBillSundryName, requireImportedGoodsHsCode, validateRegistrationIdentifiers } from "../../common/transactions/transaction-validation";
 import { requireMatchingFulfillment } from "../../common/transactions/fulfilled-quantity";
 import { identitySnapshot, itemSnapshot } from "../../common/transactions/document-snapshot";
 
@@ -215,7 +215,8 @@ export class InvoicesService {
   private async validateItems(
     companyId: string,
     items: Array<{ itemId?: string; taxCodeId?: string; taxCodeIds?: string[] }>,
-    db: Prisma.TransactionClient = this.prisma
+    db: Prisma.TransactionClient = this.prisma,
+    enforceItemTaxDefaults = false
   ) {
     const itemIds = Array.from(new Set(items.map((i) => i.itemId).filter(Boolean))) as string[];
     const taxCodeIds = Array.from(
@@ -227,16 +228,30 @@ export class InvoicesService {
       )
     ) as string[];
 
+    const dbItems = itemIds.length
+      ? await db.item.findMany({ where: { id: { in: itemIds }, companyId }, select: { id: true, taxCodeId: true } })
+      : [];
     if (itemIds.length) {
-      const dbItems = await db.item.findMany({ where: { id: { in: itemIds }, companyId } });
       if (dbItems.length !== itemIds.length) throw new BadRequestException("Invalid item");
     }
     if (taxCodeIds.length) {
       const dbTax = await db.taxCode.findMany({ where: { id: { in: taxCodeIds }, companyId } });
       if (dbTax.length !== taxCodeIds.length) throw new BadRequestException("Invalid tax code");
-      const company = await db.company.findUnique({ where: { id: companyId }, select: { taxRegistrationStatus: true } });
-      if (!isCompanyVatRegistered(company?.taxRegistrationStatus) && dbTax.length) {
-        throw new BadRequestException("VAT tax codes are available only to a VAT-registered company.");
+      if (enforceItemTaxDefaults) {
+        const links = await db.itemTaxCode.findMany({ where: { itemId: { in: itemIds } }, select: { itemId: true, taxCodeId: true } });
+        const assignedByItem = new Map<string, Set<string>>();
+        for (const item of dbItems) {
+          assignedByItem.set(item.id, new Set(item.taxCodeId ? [item.taxCodeId] : []));
+        }
+        for (const link of links) assignedByItem.get(link.itemId)?.add(link.taxCodeId);
+        for (const line of items) {
+          const selected = [...new Set([...(line.taxCodeId ? [line.taxCodeId] : []), ...(line.taxCodeIds ?? [])])];
+          if (!selected.length) continue;
+          const assigned = line.itemId ? assignedByItem.get(line.itemId) : undefined;
+          if (!assigned || selected.some((id) => !assigned.has(id))) {
+            throw new BadRequestException("Invoice line tax treatment must match the item's assigned tax treatment. Update the item tax settings to change it.");
+          }
+        }
       }
     }
   }
@@ -433,6 +448,9 @@ export class InvoicesService {
     options?: { checkStock?: boolean; tx?: Prisma.TransactionClient }
   ) {
     const db = options?.tx ?? this.prisma;
+    if (input.type === "sales" && input.supplyType === "export") {
+      throw new BadRequestException("Export zero-rating is unavailable until structured eligibility and evidence checks are supported.");
+    }
     const resolvedDate = resolveAdDate(input.date, input.dateBs);
     const original = input.type === "sales_return"
       ? await this.calculateSalesReturn(db, user.companyId, input, resolvedDate.date)
@@ -444,7 +462,7 @@ export class InvoicesService {
     if (input.type === "sales" && input.items.some((line) => !line.itemId)) {
       throw new BadRequestException("Sales invoice lines require an item or service");
     }
-    await this.validateItems(user.companyId, requestedItems, db);
+    await this.validateItems(user.companyId, requestedItems, db, input.type === "sales");
     const [, selectedSaleType] = await Promise.all([
       input.paymentMethodId && db.paymentMethod.findFirstOrThrow({
         where: { id: input.paymentMethodId, companyId: user.companyId, isActive: true }, select: { id: true }
@@ -453,7 +471,8 @@ export class InvoicesService {
         where: { id: input.saleTypeId, companyId: user.companyId, appliesTo: { in: ["both", "sales"] } }, select: { id: true, name: true }
       }).catch(() => { throw new BadRequestException("Invalid sale type"); })
     ]);
-    if (selectedSaleType && !isCompanyVatRegistered((await db.company.findUnique({ where: { id: user.companyId }, select: { taxRegistrationStatus: true } }))?.taxRegistrationStatus)) {
+    const saleCompanyTax = await db.company.findUnique({ where: { id: user.companyId }, select: { taxRegistrationStatus: true, vatEffectiveDate: true } });
+    if (selectedSaleType && !isCompanyVatRegisteredOnDate(saleCompanyTax?.taxRegistrationStatus, saleCompanyTax?.vatEffectiveDate, resolvedDate.date)) {
       if (/^\s*vat(?:\s*13|_13)(?:\s*%|\s+percent)?(?:\s+(?:sales|purchase|purchases))?\s*$/i.test(selectedSaleType.name)) {
         throw new BadRequestException("VAT 13% trade type is available only to a VAT-registered company.");
       }
@@ -513,16 +532,13 @@ export class InvoicesService {
           include: { taxCode: true }
         })
         : Promise.resolve([]),
-      db.company.findUnique({ where: { id: user.companyId }, select: { taxRegistrationStatus: true } })
+      db.company.findUnique({ where: { id: user.companyId }, select: { taxRegistrationStatus: true, vatEffectiveDate: true } })
     ]);
-    const companyHasVatRegistration = isCompanyVatRegistered(companyTax?.taxRegistrationStatus);
-    const canApplyItemTax = (_tax: { name: string; rate: Prisma.Decimal }) => companyHasVatRegistration;
-
+    const companyHasVatRegistration = isCompanyVatRegisteredOnDate(companyTax?.taxRegistrationStatus, companyTax?.vatEffectiveDate, resolvedDate.date);
     const explicitTaxMap = new Map(explicitTaxCodes.map((t) => [t.id, t]));
     const itemTaxMap = new Map<string, typeof explicitTaxCodes>();
     for (const link of itemTaxLinks) {
       if (link.taxCode.companyId !== user.companyId) throw new BadRequestException("Invalid item tax code");
-      if (!canApplyItemTax(link.taxCode)) continue;
       const list = itemTaxMap.get(link.itemId) || [];
       list.push(link.taxCode);
       itemTaxMap.set(link.itemId, list);
@@ -531,7 +547,7 @@ export class InvoicesService {
       if (!item.taxCodeId) continue;
       if (itemTaxMap.has(item.id)) continue;
       const tax = explicitTaxMap.get(item.taxCodeId);
-      if (tax && canApplyItemTax(tax)) itemTaxMap.set(item.id, [tax]);
+      if (tax) itemTaxMap.set(item.id, [tax]);
     }
 
     const itemNameById = new Map(itemDefaults.map((item) => [item.id, item.name]));
@@ -552,10 +568,12 @@ export class InvoicesService {
         }
         return tax;
       });
-      const inclusiveRate = sumDecimals(taxes.filter((tax) => tax.isInclusive), (tax) => tax.rate);
+      const inclusiveRate = companyHasVatRegistration
+        ? sumDecimals(taxes.filter((tax) => tax.isInclusive), (tax) => tax.rate)
+        : new Prisma.Decimal(0);
       const net = price.mul(100).div(inclusiveRate.add(100));
       const taxBreakdown = taxes.map((tax) => ({
-        taxCodeId: tax.id, taxAmount: net.mul(tax.rate).div(100).toDecimalPlaces(2),
+        taxCodeId: tax.id, taxAmount: calculateOutputVat(net, tax, companyTax?.taxRegistrationStatus, companyTax?.vatEffectiveDate, resolvedDate.date),
         rateSnapshot: tax.rate, treatmentSnapshot: tax.treatment, nameSnapshot: tax.name,
         inputTaxAccountIdSnapshot: tax.inputTaxAccountId, outputTaxAccountIdSnapshot: tax.outputTaxAccountId
       }));
@@ -1059,7 +1077,7 @@ export class InvoicesService {
           id: true,
           activeFiscalSessionId: true,
           lockDate: true,
-          baseCurrency: true, name: true, address: true, panNumber: true, vatNumber: true, taxRegistrationStatus: true,
+          baseCurrency: true, name: true, address: true, panNumber: true, vatNumber: true, taxRegistrationStatus: true, vatEffectiveDate: true,
           invoicePrefix: true,
           invoiceSuffix: true,
           nextInvoiceNumber: true,
@@ -1121,6 +1139,12 @@ export class InvoicesService {
         select: { id: true, itemSnapshot: true }
       }) : [];
       const issuerSnapshot = preview.originalIssuer ?? identitySnapshot(numberingCompany);
+      const issuerVatEffectiveDateValue = issuerSnapshot && typeof issuerSnapshot === "object" && !Array.isArray(issuerSnapshot)
+        ? (issuerSnapshot as Record<string, unknown>).vatEffectiveDate : null;
+      const issuerVatEffectiveDateSnapshot = issuerVatEffectiveDateValue instanceof Date
+        ? issuerVatEffectiveDateValue
+        : typeof issuerVatEffectiveDateValue === "string" && Number.isFinite(Date.parse(issuerVatEffectiveDateValue))
+          ? new Date(issuerVatEffectiveDateValue) : numberingCompany.vatEffectiveDate;
       const documentCurrency = preview.originalCurrency ?? numberingCompany.baseCurrency;
       if (!isSalesReturn) {
         const customerTerms = await tx.party.findFirst({
@@ -1251,6 +1275,7 @@ export class InvoicesService {
         inputTaxAccountIdSnapshot: tax.inputTaxAccountIdSnapshot ?? null,
         outputTaxAccountIdSnapshot: tax.outputTaxAccountIdSnapshot ?? null,
         companyTaxRegistrationStatusSnapshot: String(issuerTaxSnapshot.taxRegistrationStatus ?? "unknown"),
+        companyVatEffectiveDateSnapshot: issuerVatEffectiveDateSnapshot,
         partyTaxRegistrationStatusSnapshot: String(partyTaxSnapshot?.taxRegistrationStatus ?? "unknown"),
         companyPanNumberSnapshot: typeof issuerTaxSnapshot.panNumber === "string" ? issuerTaxSnapshot.panNumber : null,
         companyVatNumberSnapshot: typeof issuerTaxSnapshot.vatNumber === "string" ? issuerTaxSnapshot.vatNumber : null,

@@ -56,6 +56,8 @@ test("party opening details and settlement reconcile through the live API", asyn
   expect(payable).toBeDefined();
   expect(cash).toBeDefined();
   expect(counterpart).toBeDefined();
+  const mappingResponse = await apiRequest.patch(`${apiBaseUrl}/auth/company`, { headers, data: { openingBalanceAdjustmentAccountId: counterpart!.id } });
+  expect(mappingResponse.ok(), await mappingResponse.text()).toBeTruthy();
 
   const partyName = `Live API Party ${suffix}`;
   const partyResponse = await apiRequest.post(`${apiBaseUrl}/parties`, {
@@ -78,7 +80,6 @@ test("party opening details and settlement reconcile through the live API", asyn
       referenceNo: `OPEN-${suffix}`,
       currency: "NPR",
       exchangeRate: 1,
-      counterpartAccountId: counterpart!.id,
       receivableAmount: 100,
       payableAmount: 0,
       customerAdvanceAmount: 0,

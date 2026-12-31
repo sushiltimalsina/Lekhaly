@@ -25,9 +25,10 @@ export type PartyRecord = {
   tdsReceivableRuleId?: string | null;
   creditDays?: number | null;
   creditLimit?: number | string | null;
-  relatedPartyType?: "none" | "subsidiary" | "associate" | "joint_venture" | "key_management" | "close_family" | "other";
+  relatedPartyType?: "none" | "parent_company" | "subsidiary" | "fellow_subsidiary" | "associate" | "joint_venture" | "key_management" | "controlling_shareholder" | "close_family" | "director_controlled" | "other" | null;
   relatedPartyFrom?: string | null;
   relatedPartyTo?: string | null;
+  relatedPartyDetails?: string | null;
   receivableAccountId?: string | null;
   payableAccountId?: string | null;
   openingVoucherId?: string | null;
@@ -47,6 +48,22 @@ export type PartyRecord = {
     controlPurpose: string;
     ledgerBalance: number | string;
     availableBalance: number | string;
+  }>;
+  availableAdvanceEntries?: Array<{
+    id: string;
+    voucherId: string;
+    voucherNumber: string | null;
+    referenceNo: string | null;
+    voucherDate: string;
+    voucherDateBs: string | null;
+    advanceAccountId: string;
+    accountCode: string;
+    accountName: string;
+    partyRole: "customer" | "supplier";
+    originalAmount: number | string;
+    netAmount: number | string;
+    appliedAmount: number | string;
+    availableAmount: number | string;
   }>;
   netFinancialExposure?: number | string;
   financialPosition?: "net_debit" | "net_credit" | "net_zero";
@@ -119,8 +136,8 @@ export async function createParty(input: {
   email?: string;
   phone?: string;
   mobileNumber?: string;
-  address?: string;
   website?: string;
+  address?: string;
   panNumber?: string;
   vatNumber?: string;
   registrationReference?: string;
@@ -132,14 +149,18 @@ export async function createParty(input: {
   creditDays?: number;
   creditLimit?: number;
   relatedPartyType?: PartyRecord["relatedPartyType"];
-  relatedPartyFrom?: string;
-  relatedPartyTo?: string;
+  relatedPartyFrom?: string | null;
+  relatedPartyTo?: string | null;
+  relatedPartyDetails?: string | null;
   receivableAccountId?: string;
   payableAccountId?: string;
   openingBalance?: {
     currency?: string;
     exchangeRate?: number;
-    counterpartAccountId: string;
+    receivableAccountId?: string;
+    payableAccountId?: string;
+    customerAdvanceAccountId?: string;
+    supplierAdvanceAccountId?: string;
     receivableAmount: number;
     payableAmount: number;
     customerAdvanceAmount: number;
@@ -167,7 +188,10 @@ export async function postPartyOpeningBalance(id: string, input: {
   referenceNo: string;
   currency?: string;
   exchangeRate: number;
-  counterpartAccountId: string;
+  receivableAccountId?: string;
+  payableAccountId?: string;
+  customerAdvanceAccountId?: string;
+  supplierAdvanceAccountId?: string;
   receivableAmount: number;
   payableAmount: number;
   customerAdvanceAmount: number;

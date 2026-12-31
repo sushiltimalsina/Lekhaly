@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import { listTaxes } from "@/lib/api/taxes";
 import { addCreditDays, lineTaxes, roundMoney, type DocumentTaxCode } from "@/lib/transaction-tax";
@@ -150,7 +150,7 @@ function SearchableSelect<T extends { id: string; name?: string }>(props: {
 }) {
   const {
     label,
-    placeholder = "Selectâ€¦",
+    placeholder = "SelectÃ¢â‚¬Â¦",
     valueId,
     onChange,
     options,
@@ -341,7 +341,7 @@ function SearchableSelect<T extends { id: string; name?: string }>(props: {
                       }
                     }
                   }}
-                  placeholder="Type to searchâ€¦"
+                  placeholder="Type to searchÃ¢â‚¬Â¦"
                   className="w-full rounded-xl border border-slate-200 bg-white py-2 pl-8 pr-3 text-sm outline-none focus:ring-2 focus:ring-[rgb(var(--sales-accent-500)/0.2)] dark:border-zinc-700 dark:bg-zinc-950"
                 />
               </div>
@@ -579,6 +579,7 @@ function SalesDocumentContent({ mode }: { mode: DocumentMode }) {
   const [paymentMethods, setPaymentMethods] = React.useState<any[]>([]);
   const [saleTypes, setSaleTypes] = React.useState<any[]>([]);
   const [companyTaxStatus, setCompanyTaxStatus] = React.useState<string>("unknown");
+  const [companyVatEffectiveDate, setCompanyVatEffectiveDate] = React.useState<string | null>(null);
   const [inventorySettings, setInventorySettings] = React.useState<InventorySettings | null>(null);
   const [warehouses, setWarehouses] = React.useState<Warehouse[]>([]);
 
@@ -674,7 +675,9 @@ function SalesDocumentContent({ mode }: { mode: DocumentMode }) {
   ]);
 
   React.useEffect(() => {
-    const vatSales = companyTaxStatus === "vat_registered" && /vat(?:\s*13|_13)/i.test(form.salesType);
+    const vatSales = companyTaxStatus === "vat_registered" && Boolean(form.invoiceDate.ad) &&
+      (!companyVatEffectiveDate || Date.parse(form.invoiceDate.ad) >= Date.parse(companyVatEffectiveDate)) &&
+      /vat(?:\s*13|_13)/i.test(form.salesType);
     setBillSundries((previous) => {
       const vatOption = sundryOptions.find((option) => /vat(?:\s*13|_13)/i.test(option.name));
       const withoutVat = previous.filter((row) => row.id !== "vat");
@@ -686,7 +689,7 @@ function SalesDocumentContent({ mode }: { mode: DocumentMode }) {
         ? [discount, { ...existing, name: vatOption?.name || existing.name || "VAT 13%", sundryId: vatOption?.id || existing.sundryId, type: "add", ratePct: "13", isManual: false }, ...otherRows]
         : [discount, { id: "vat", name: vatOption?.name || "VAT 13%", sundryId: vatOption?.id, type: "add", ratePct: "13", isManual: false }, ...otherRows];
     });
-  }, [form.salesType, sundryOptions, companyTaxStatus]);
+  }, [form.salesType, sundryOptions, companyTaxStatus, companyVatEffectiveDate, form.invoiceDate.ad]);
 
   const [showTerms, setShowTerms] = React.useState(false);
 
@@ -771,6 +774,7 @@ function SalesDocumentContent({ mode }: { mode: DocumentMode }) {
         setPaymentMethods(normalizeList<any>(pm));
         setSaleTypes(normalizeList<any>(st));
         setCompanyTaxStatus(companyInfo?.taxRegistrationStatus ?? "unknown");
+        setCompanyVatEffectiveDate(companyInfo?.vatEffectiveDate ?? null);
 
         setInventorySettings(inv as InventorySettings);
         setWarehouses(normalizeList<Warehouse>(wh));
@@ -1015,14 +1019,13 @@ function SalesDocumentContent({ mode }: { mode: DocumentMode }) {
   }, [companyTaxStatus, saleTypes]);
 
   // If a draft was already open when the company was changed to PAN-only,
-  // move it off a now-invalid VAT/export type and clear inherited tax codes.
+  // move it off a now-invalid VAT sales type while keeping item tax assignments.
   React.useEffect(() => {
     if (companyTaxStatus === "vat_registered" || !saleTypes.length) return;
     const isVat13 = (name: string) => /^\s*vat(?:\s*13|_13)(?:\s*%|\s+percent)?(?:\s+(?:sales|purchase|purchases))?\s*$/i.test(name);
     if (!isVat13(String(form.salesType ?? ""))) return;
     const fallback = saleTypes.find((type) => !isVat13(String(type.name ?? "")));
     setForm((current) => ({ ...current, saleTypeId: fallback?.id ?? "", salesType: fallback?.name ?? "PAN Sales" }));
-    setLines((current) => current.map((line) => ({ ...line, taxCodeIds: [] })));
   }, [companyTaxStatus, saleTypes, form.salesType]);
 
   const billSundryComputed = React.useMemo(() => {
@@ -1069,16 +1072,20 @@ function SalesDocumentContent({ mode }: { mode: DocumentMode }) {
 
   function selectedTaxIds(line: Line) {
     if (/exempt|non.?vat|out.?of.?scope/i.test(form.salesType)) return [];
-    if (line.taxCodeIds?.length) return line.taxCodeIds.filter((id) => taxCodes.some((code) => code.id === id));
     const item = items.find((entry) => entry.id === line.itemId);
+    const assigned = item?.taxCodeIds?.length ? item.taxCodeIds : item?.taxCodeId ? [item.taxCodeId] : [];
+    if (line.taxCodeIds?.length) return line.taxCodeIds.filter((id) => assigned.includes(id) && taxCodes.some((code) => code.id === id));
     if (companyTaxStatus === "vat_registered" && /vat(?:\s*13|_13)/i.test(form.salesType)) {
       const vat13 = taxCodes.find((code) => Math.abs(Number(code.rate) - 13) < 0.01);
       if (vat13) return [vat13.id];
     }
-    const ids = item?.taxCodeIds?.length ? item.taxCodeIds : item?.taxCodeId ? [item.taxCodeId] : [];
-    return ids.filter((id) => taxCodes.some((code) => code.id === id));
+    return assigned.filter((id) => taxCodes.some((code) => code.id === id));
   }
-  const taxesEmitted = lines.map((line) => lineTaxes(Number(line.qty) * Number(line.rate), taxCodes.filter((code) => selectedTaxIds(line).includes(code.id))));
+  const vatDateEligible = companyTaxStatus === "vat_registered" && Boolean(form.invoiceDate.ad) &&
+    (!companyVatEffectiveDate || Date.parse(form.invoiceDate.ad) >= Date.parse(companyVatEffectiveDate));
+  const taxesEmitted = lines.map((line) => vatDateEligible
+    ? lineTaxes(Number(line.qty) * Number(line.rate), taxCodes.filter((code) => selectedTaxIds(line).includes(code.id)))
+    : { vat: 0, added: 0 });
   const itemTax = taxesEmitted.reduce((sum, line) => sum + line.vat, 0);
   const total = itemsSubtotal + billSundryComputed.net + taxesEmitted.reduce((sum, line) => sum + line.added, 0);
 
@@ -1523,13 +1530,13 @@ function SalesDocumentContent({ mode }: { mode: DocumentMode }) {
   const onPrint = () => window.print();
   const onPrintPreview = () => window.print();
 
-  // âœ… Early return AFTER all hooks are declared
+  // Ã¢Å“â€¦ Early return AFTER all hooks are declared
   if (!mounted) return <div className="min-h-screen" />;
 
   return (
     <div className="space-y-6" style={salesAccent[mode]} onPaste={isEditMode ? handlePaste : undefined}>
       <div className="rounded-[28px] border bg-white p-6 shadow-sm dark:border-zinc-800 dark:bg-zinc-950">
-        {/* Hover-dropdown back button â€” same pattern as PageHeader */}
+        {/* Hover-dropdown back button Ã¢â‚¬â€ same pattern as PageHeader */}
         <SalesBackButton router={router} orderMode={orderMode} quotationMode={quotationMode} />
 
         <div className="flex items-center justify-between mb-6">
@@ -1656,7 +1663,7 @@ function SalesDocumentContent({ mode }: { mode: DocumentMode }) {
                 <div className="relative">
                   <SearchableSelect
                     buttonRef={paymentMethodRef}
-                    placeholder="Select payment methodâ€¦"
+                    placeholder="Select payment methodÃ¢â‚¬Â¦"
                     valueId={form.paymentMethodId}
                     onChange={(id, opt) => setForm((f) => ({ ...f, paymentMethodId: id, paymentMethod: opt?.name }))}
                     options={paymentMethods}
@@ -1704,7 +1711,7 @@ function SalesDocumentContent({ mode }: { mode: DocumentMode }) {
                   <div className="relative">
                     <SearchableSelect
                       buttonRef={salesTypeRef}
-                      placeholder="Select sales typeâ€¦"
+                      placeholder="Select sales typeÃ¢â‚¬Â¦"
                       valueId={form.saleTypeId}
                       onChange={(id, opt) => setForm((f) => ({ ...f, saleTypeId: id, salesType: opt?.name }))}
                       options={availableSaleTypes}
@@ -1732,10 +1739,10 @@ function SalesDocumentContent({ mode }: { mode: DocumentMode }) {
                 {!quotationMode && !orderMode ? <div className="mt-4 space-y-3">
                   <label className="block space-y-1 text-xs text-muted-foreground">Supply type
                     <select value={form.supplyType} disabled={!isEditMode} onChange={(event) => setForm((current) => ({ ...current, supplyType: event.target.value as "domestic" | "export", supplyEvidenceReference: event.target.value === "export" ? current.supplyEvidenceReference : "" }))} className="h-11 w-full rounded-2xl border border-slate-200 bg-white px-3 text-sm text-foreground dark:border-zinc-700 dark:bg-zinc-900">
-                      <option value="domestic">Domestic supply</option><option value="export">Export supply</option>
+                      <option value="domestic">Domestic supply</option><option value="export" disabled>Export supply (unavailable)</option>
                     </select>
                   </label>
-                  {form.supplyType === "export" ? <label className="block space-y-1 text-xs text-muted-foreground">Export evidence reference <Input required value={form.supplyEvidenceReference} disabled={!isEditMode} onChange={(event) => setForm((current) => ({ ...current, supplyEvidenceReference: event.target.value }))} placeholder="Customs/export document reference" /></label> : null}
+                  {form.supplyType === "export" ? <p className="text-xs text-amber-700 dark:text-amber-300">This saved export draft cannot be edited or posted until an eligibility and evidence workflow is available. A free-text reference does not establish zero-rating eligibility.</p> : null}
                 </div> : null}
               </div>
             </div>
@@ -1779,7 +1786,7 @@ function SalesDocumentContent({ mode }: { mode: DocumentMode }) {
           <div className="relative max-w-[980px]">
             <SearchableSelect<PartyRecord>
               buttonRef={customerSelectRef}
-              placeholder="Search customerâ€¦"
+              placeholder="Search customerÃ¢â‚¬Â¦"
               valueId={form.partyId}
               onChange={(id) => setForm((f) => {
                 const customer = parties.find((party) => party.id === id);
@@ -1815,11 +1822,11 @@ function SalesDocumentContent({ mode }: { mode: DocumentMode }) {
             {parties.find((party) => party.id === form.partyId) && (() => {
               const party = parties.find((entry) => entry.id === form.partyId)!;
               return <div className="mt-2 text-xs text-muted-foreground">
-                {party.address || "Address not recorded"} · {party.taxRegistrationStatus?.replaceAll("_", " ") || "registration not classified"}
-                {party.panNumber ? ` · PAN ${party.panNumber}` : ""}
-                {party.vatNumber ? ` · VAT ${party.vatNumber}` : ""}
-                {!party.panNumber && !party.vatNumber ? " · no tax number recorded" : ""}
-                {party.creditDays ? ` · ${party.creditDays} credit days` : ""}
+                {party.address || "Address not recorded"} Â· {party.taxRegistrationStatus?.replaceAll("_", " ") || "registration not classified"}
+                {party.panNumber ? ` Â· PAN ${party.panNumber}` : ""}
+                {party.vatNumber ? ` Â· VAT ${party.vatNumber}` : ""}
+                {!party.panNumber && !party.vatNumber ? " Â· no tax number recorded" : ""}
+                {party.creditDays ? ` Â· ${party.creditDays} credit days` : ""}
               </div>;
             })()}
           </div>
@@ -1895,7 +1902,7 @@ function SalesDocumentContent({ mode }: { mode: DocumentMode }) {
                           <div className="relative">
                             <SearchableSelect<ItemRecord>
                               buttonRef={(el) => { rowRefs.current.select[idx] = el; }}
-                              placeholder="Search itemâ€¦"
+                              placeholder="Search itemÃ¢â‚¬Â¦"
                               valueId={line.itemId}
                               fallbackLabel={line.description}
                               onChange={(id, item) => {
@@ -2015,7 +2022,7 @@ function SalesDocumentContent({ mode }: { mode: DocumentMode }) {
                             value={line.unit || ""}
                             readOnly
                             className="h-11 rounded-2xl bg-slate-50 text-center text-xs font-bold text-slate-500 cursor-not-allowed dark:bg-zinc-900/50"
-                            placeholder="â€”"
+                            placeholder="Ã¢â‚¬â€"
                           />
                         </td>
 
@@ -2096,7 +2103,11 @@ function SalesDocumentContent({ mode }: { mode: DocumentMode }) {
                                 onChange={(event) => updateLine(idx, { taxCodeIds: event.target.value ? [event.target.value] : [] })}>
                                 <option value="">No VAT</option>
                                 {selectedTaxIds(line).length > 1 && <option value="__multiple">Multiple configured codes</option>}
-                                {taxCodes.map((code) => <option key={code.id} value={code.id}>{code.name} ({code.rate}%)</option>)}
+                                {taxCodes.filter((code) => {
+                                  const item = items.find((entry) => entry.id === line.itemId);
+                                  const assigned = item?.taxCodeIds?.length ? item.taxCodeIds : item?.taxCodeId ? [item.taxCodeId] : [];
+                                  return assigned.includes(code.id);
+                                }).map((code) => <option key={code.id} value={code.id}>{code.name} ({code.rate}%)</option>)}
                               </select>
                             </label>}
                           </td>
@@ -2226,7 +2237,7 @@ function SalesDocumentContent({ mode }: { mode: DocumentMode }) {
                         <div className="relative">
                           <SearchableSelect<BillSundryRecord>
                             buttonRef={(el) => { sundryRefs.current.select[i] = el; }}
-                            placeholder="Search sundryâ€¦"
+                            placeholder="Search sundryÃ¢â‚¬Â¦"
                             valueId={r.sundryId || ""}
                             fallbackLabel={r.name}
                             onChange={(id, opt) => {
@@ -2562,8 +2573,8 @@ function SalesDocumentContent({ mode }: { mode: DocumentMode }) {
             <div className="mb-2 flex items-center justify-between">
               <div className="text-sm font-semibold text-slate-800 dark:text-slate-100">Additional notes</div>
               <div className="text-xs text-muted-foreground">
-                BS: <span className="font-medium text-foreground">{form.invoiceDate.bs || "â€”"}</span>{" "}
-                <span className="text-muted-foreground">({form.invoiceDate.ad || "â€”"})</span>
+                BS: <span className="font-medium text-foreground">{form.invoiceDate.bs || "Ã¢â‚¬â€"}</span>{" "}
+                <span className="text-muted-foreground">({form.invoiceDate.ad || "Ã¢â‚¬â€"})</span>
               </div>
             </div>
 

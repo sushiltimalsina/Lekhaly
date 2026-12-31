@@ -5,9 +5,9 @@ import * as React from "react";
 import { getCompany } from "@/lib/api/auth";
 import PageHeader from "@/components/app/page-header";
 import DualDateInput from "@/components/app/dual-date-input";
-import { Input, ReceiptVoucherIcon } from "@lekhaly/ui";
+import { Input, NEPALI_RUPEE_SYMBOL, ReceiptVoucherIcon } from "@lekhaly/ui";
 import { Button } from "@lekhaly/ui";
-import { FormattedAmountInput, LedgerBalanceText, MoneyText } from "@/components/app/money";
+import { FormattedAmountInput, LedgerBalanceText as SharedLedgerBalanceText, MoneyText as SharedMoneyText } from "@/components/app/money";
 import { cn } from "@/lib/utils";
 import { navigateWithUnsavedChangesGuard, useRegisterSaveDraftBeforeLeave } from "@/components/app/unsaved-changes";
 import { createVoucherDraft, updateVoucherDraft, postVoucher, listVouchers, getVoucher, listOpenVoucherBalances, allocateVoucherBalance, type VoucherRecord, type VoucherType } from "@/lib/api/vouchers";
@@ -130,6 +130,12 @@ export default function ReceiptCreatePage() {
     const [searchParams] = useSearchParams();
     const editId = searchParams.get("id");
     const prefillPartyId = searchParams.get("partyId");
+    const MoneyText = (props: React.ComponentProps<typeof SharedMoneyText>) => (
+        <SharedMoneyText {...props} symbol={prefillPartyId ? NEPALI_RUPEE_SYMBOL : props.symbol} />
+    );
+    const LedgerBalanceText = (props: React.ComponentProps<typeof SharedLedgerBalanceText>) => (
+        <SharedLedgerBalanceText {...props} symbol={prefillPartyId ? NEPALI_RUPEE_SYMBOL : props.symbol} />
+    );
     const prefillAmount = searchParams.get("amount") || "";
     const prefillInvoiceId = searchParams.get("invoiceId");
     const prefillAccountId = searchParams.get("accountId") || "";

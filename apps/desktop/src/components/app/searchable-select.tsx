@@ -286,7 +286,7 @@ export default function SearchableSelect<T extends any>(props: SearchableSelectP
                                             )}
                                         >
                                             <div className="flex items-center gap-3 min-w-0 flex-1">
-                                                <span className="truncate">{getLabel ? getLabel(o) : ((o as any).name ?? (o as any).label)}</span>
+                                                <span className="whitespace-normal break-words leading-5">{getLabel ? getLabel(o) : ((o as any).name ?? (o as any).label)}</span>
                                             </div>
                                             <div className="flex items-center gap-2 shrink-0">
                                                 {getDetail && getDetail(o) && <span className={cn("text-[11px] font-medium opacity-60", isSelected ? "text-emerald-600/70 dark:text-emerald-400/70" : "text-muted-foreground")}>{getDetail(o)}</span>}

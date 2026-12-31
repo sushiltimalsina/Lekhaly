@@ -184,6 +184,7 @@ export type PartyAdvanceApplicationRecord = {
   applicationVoucherId: string;
   targetVoucherId: string;
   advanceAccountId: string;
+  advanceAccount?: { controlPurpose: string | null };
   controlAccountId: string;
   openingDetailId: string | null;
   amount: string | number;

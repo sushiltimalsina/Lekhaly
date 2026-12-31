@@ -81,7 +81,7 @@ export function MoneyText({
   );
 }
 
-export function LedgerBalanceText({ value, className }: { value: number | string; className?: string }) {
+export function LedgerBalanceText({ value, className, symbol }: { value: number | string; className?: string; symbol?: string }) {
   const settings = useSettings();
   const amount = Number(value ?? 0);
   const safeAmount = Number.isFinite(amount) ? amount : 0;
@@ -89,7 +89,7 @@ export function LedgerBalanceText({ value, className }: { value: number | string
   return (
     <span className={["inline-flex items-baseline gap-1 whitespace-nowrap", className ?? ""].join(" ")}>
       {settings.ledgerBalanceStyle === "brackets" && negative ? "(" : null}
-      <MoneyText value={Math.abs(safeAmount)} currency={settings.ledgerShowCurrencySymbol ? undefined : ""} />
+      <MoneyText value={Math.abs(safeAmount)} currency={settings.ledgerShowCurrencySymbol ? undefined : ""} symbol={symbol} />
       {settings.ledgerBalanceStyle === "brackets" && negative ? ")" : null}
       {settings.ledgerBalanceStyle === "dr-cr" ? <span className="text-[0.8em] font-semibold opacity-70">{negative ? "Cr" : "Dr"}</span> : null}
     </span>

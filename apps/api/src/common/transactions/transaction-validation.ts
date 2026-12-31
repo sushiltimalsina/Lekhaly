@@ -10,16 +10,40 @@ export function deriveDueDate(invoiceDate: Date, creditDays: number | null | und
   ));
 }
 
-export function isVatRegistered(status: RegistrationStatus, vatNumber?: string | null) {
-  if (status === "vat_registered") return true;
-  if (status !== "unknown") return false;
-  // Existing records predate the explicit classification. A VAT number is
-  // direct registration evidence; PAN alone is deliberately not considered.
-  return Boolean(vatNumber?.trim());
+export function isVatRegistered(status: RegistrationStatus, _vatNumber?: string | null) {
+  return status === "vat_registered";
 }
 
 export function isCompanyVatRegistered(status: RegistrationStatus | string | null | undefined) {
   return status === "vat_registered";
+}
+
+export function isCompanyVatRegisteredOnDate(
+  status: RegistrationStatus | string | null | undefined,
+  effectiveDate: Date | null | undefined,
+  transactionDate: Date
+) {
+  if (!isCompanyVatRegistered(status)) return false;
+  if (!effectiveDate) return true;
+  const effectiveDay = Date.UTC(effectiveDate.getUTCFullYear(), effectiveDate.getUTCMonth(), effectiveDate.getUTCDate());
+  const transactionDay = Date.UTC(transactionDate.getUTCFullYear(), transactionDate.getUTCMonth(), transactionDate.getUTCDate());
+  return transactionDay >= effectiveDay;
+}
+
+export function calculateOutputVat(
+  netAmount: Prisma.Decimal,
+  tax: { rate: Prisma.Decimal; treatment: string },
+  companyStatus: RegistrationStatus | string | null | undefined,
+  effectiveDate: Date | null | undefined,
+  transactionDate: Date
+) {
+  if (!['standard', 'zero_rated', 'exempt'].includes(tax.treatment)) {
+    throw new BadRequestException("Unsupported item tax treatment");
+  }
+  if (!isCompanyVatRegisteredOnDate(companyStatus, effectiveDate, transactionDate) || tax.treatment !== "standard") {
+    return new Prisma.Decimal(0);
+  }
+  return netAmount.mul(tax.rate).div(100).toDecimalPlaces(2);
 }
 
 export function isVat13TradeType(name: string | null | undefined) {

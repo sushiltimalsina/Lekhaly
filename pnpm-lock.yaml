@@ -207,6 +207,9 @@ importers:
       react-dom:
         specifier: ^19.0.0
         version: 19.2.3(react@19.2.3)
+      react-international-phone:
+        specifier: ^4.8.0
+        version: 4.8.0(react@19.2.3)
       react-router-dom:
         specifier: ^7.0.0
         version: 7.14.1(react-dom@19.2.3(react@19.2.3))(react@19.2.3)
@@ -237,7 +240,7 @@ importers:
         version: 19.2.3(@types/react@19.2.8)
       '@vitejs/plugin-react':
         specifier: ^4.3.0
-        version: 4.7.0(vite@6.4.2(@types/node@20.19.30)(jiti@1.21.7)(lightningcss@1.33.0)(terser@5.46.0))
+        version: 4.7.0(vite@6.4.2(@types/node@20.19.30)(jiti@2.6.1)(lightningcss@1.33.0)(terser@5.46.0))
       autoprefixer:
         specifier: ^10.0.1
         version: 10.4.23(postcss@8.5.6)
@@ -252,7 +255,7 @@ importers:
         version: 5.9.3
       vite:
         specifier: ^6.0.0
-        version: 6.4.2(@types/node@20.19.30)(jiti@1.21.7)(lightningcss@1.33.0)(terser@5.46.0)
+        version: 6.4.2(@types/node@20.19.30)(jiti@2.6.1)(lightningcss@1.33.0)(terser@5.46.0)
 
   apps/mobile:
     dependencies:
@@ -377,6 +380,9 @@ importers:
       react-dom:
         specifier: ^19.0.0
         version: 19.2.3(react@19.2.3)
+      react-international-phone:
+        specifier: ^4.8.0
+        version: 4.8.0(react@19.2.3)
       recharts:
         specifier: ^2.15.0
         version: 2.15.4(react-dom@19.2.3(react@19.2.3))(react@19.2.3)
@@ -5713,6 +5719,11 @@ packages:
     peerDependencies:
       react: ^19.2.3
 
+  react-international-phone@4.8.0:
+    resolution: {integrity: sha512-PoyXx8t0OZNZXLupZN5UtmLb8nO6PQ6f6jQvYCAtg7VzxonuBcDs/4YA4+flqZZj5QOVqN4DLY1p39mEtJAwzw==}
+    peerDependencies:
+      react: ^16.8.0 || ^17.0.0 || ^18.0.0 || ^19.0.0
+
   react-is@16.13.1:
     resolution: {integrity: sha512-24e6ynE2H+OKt4kqsOvNd8kBpV65zoxbA4BVsEOB3ARVWQki/DHzaUoC5KuON/BiccDaCCTZBuOcfZs70kR8bQ==}
 
@@ -9316,7 +9327,7 @@ snapshots:
 
   '@ungap/structured-clone@1.4.0': {}
 
-  '@vitejs/plugin-react@4.7.0(vite@6.4.2(@types/node@20.19.30)(jiti@1.21.7)(lightningcss@1.33.0)(terser@5.46.0))':
+  '@vitejs/plugin-react@4.7.0(vite@6.4.2(@types/node@20.19.30)(jiti@2.6.1)(lightningcss@1.33.0)(terser@5.46.0))':
     dependencies:
       '@babel/core': 7.28.6
       '@babel/plugin-transform-react-jsx-self': 7.27.1(@babel/core@7.28.6)
@@ -9324,7 +9335,7 @@ snapshots:
       '@rolldown/pluginutils': 1.0.0-beta.27
       '@types/babel__core': 7.20.5
       react-refresh: 0.17.0
-      vite: 6.4.2(@types/node@20.19.30)(jiti@1.21.7)(lightningcss@1.33.0)(terser@5.46.0)
+      vite: 6.4.2(@types/node@20.19.30)(jiti@2.6.1)(lightningcss@1.33.0)(terser@5.46.0)
     transitivePeerDependencies:
       - supports-color
 
@@ -12765,6 +12776,10 @@ snapshots:
       react: 19.3.0
       scheduler: 0.27.0
 
+  react-international-phone@4.8.0(react@19.2.3):
+    dependencies:
+      react: 19.2.3
+
   react-is@16.13.1: {}
 
   react-is@18.3.1: {}
@@ -13711,7 +13726,7 @@ snapshots:
       d3-time: 3.1.0
       d3-timer: 3.0.1
 
-  vite@6.4.2(@types/node@20.19.30)(jiti@1.21.7)(lightningcss@1.33.0)(terser@5.46.0):
+  vite@6.4.2(@types/node@20.19.30)(jiti@2.6.1)(lightningcss@1.33.0)(terser@5.46.0):
     dependencies:
       esbuild: 0.25.12
       fdir: 6.5.0(picomatch@4.0.3)
@@ -13722,7 +13737,7 @@ snapshots:
     optionalDependencies:
       '@types/node': 20.19.30
       fsevents: 2.3.3
-      jiti: 1.21.7
+      jiti: 2.6.1
       lightningcss: 1.33.0
       terser: 5.46.0
 

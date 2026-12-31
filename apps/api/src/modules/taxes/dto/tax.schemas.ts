@@ -34,6 +34,11 @@ export const VatReportQuerySchema = z.object({
   to: z.coerce.date().optional(),
   toBs: z.string().trim().max(20).optional()
 });
+export const VatReportExportSchema = VatReportQuerySchema.extend({
+  format: z.enum(["csv", "xlsx", "pdf"]),
+  source: z.enum(["all", "sales", "purchase", "expense", "fixed_asset", "other"]).default("all"),
+  q: z.string().trim().max(200).optional()
+});
 
 export const ReorderSchema = z.array(
   z.object({

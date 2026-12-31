@@ -52,8 +52,8 @@ export const CreateInvoiceDraftSchema = z.object({
     ctx.addIssue({ code: "custom", message: "date or dateBs is required", path: ["date"] });
   }
   if (data.type === "sales") {
-    if (data.supplyType === "export" && !data.supplyEvidenceReference?.trim()) {
-      ctx.addIssue({ code: "custom", message: "Record the export evidence reference before saving an export invoice.", path: ["supplyEvidenceReference"] });
+    if (data.supplyType === "export") {
+      ctx.addIssue({ code: "custom", message: "Export zero-rating is unavailable until structured eligibility and evidence checks are supported.", path: ["supplyType"] });
     }
     data.items.forEach((item, index) => {
       if (item.qty <= 0 || item.adjustmentAmount !== undefined) {

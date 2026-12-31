@@ -882,7 +882,7 @@ export class AuthService {
         await this.createDefaultMasterData(tx, company.id);
 
         return { companyId: company.id, userId: user.id };
-      });
+      }, { maxWait: 10_000, timeout: 30_000 });
     } catch (e: any) {
       if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002") {
         throw new ForbiddenException("Email already in use");
@@ -943,6 +943,7 @@ export class AuthService {
         tdsEnabled: true,
         tdsPayableAccountId: true,
         tdsReceivableAccountId: true,
+        openingBalanceAdjustmentAccountId: true,
         timezone: true,
         fiscalYearStartMonth: true,
         reportingFramework: true,
@@ -1105,6 +1106,7 @@ export class AuthService {
     tdsEnabled?: boolean;
     tdsPayableAccountId?: string | null;
     tdsReceivableAccountId?: string | null;
+    openingBalanceAdjustmentAccountId?: string | null;
     timezone?: string;
     fiscalYearStartMonth?: number;
     invoicePrefix?: string;
@@ -1209,6 +1211,7 @@ export class AuthService {
     const tdsEnabled = dto.tdsEnabled ?? company.tdsEnabled;
     let tdsPayableAccountId = dto.tdsPayableAccountId === undefined ? company.tdsPayableAccountId : dto.tdsPayableAccountId;
     let tdsReceivableAccountId = dto.tdsReceivableAccountId === undefined ? company.tdsReceivableAccountId : dto.tdsReceivableAccountId;
+    const openingBalanceAdjustmentAccountId = dto.openingBalanceAdjustmentAccountId === undefined ? company.openingBalanceAdjustmentAccountId : dto.openingBalanceAdjustmentAccountId;
     const tdsAccountIds = [tdsPayableAccountId, tdsReceivableAccountId].filter(Boolean) as string[];
     if (tdsAccountIds.length) {
       const mapped = await this.prisma.chartOfAccount.findMany({
@@ -1219,8 +1222,17 @@ export class AuthService {
       if (tdsPayableAccountId && mapped.find((account) => account.id === tdsPayableAccountId)?.type !== "liability") throw new BadRequestException("The TDS payable account must be a liability account.");
       if (tdsReceivableAccountId && mapped.find((account) => account.id === tdsReceivableAccountId)?.type !== "asset") throw new BadRequestException("The TDS receivable account must be an asset account.");
     }
+    if (openingBalanceAdjustmentAccountId) {
+      const account = await this.prisma.chartOfAccount.findFirst({ where: { id: openingBalanceAdjustmentAccountId, companyId: user.companyId, type: { in: ["asset", "liability", "equity"] }, controlPurpose: { in: ["general", "general_asset", "general_liability", "opening_balance_adjustment"] }, isActive: true, isPostable: true }, select: { id: true } });
+      if (!account) throw new BadRequestException("Opening balance adjustment mapping must use an active postable general balance-sheet account belonging to this company.");
+    }
 
     return this.prisma.$transaction(async (tx) => {
+      if (openingBalanceAdjustmentAccountId) {
+        const mappedAccount = await tx.chartOfAccount.findFirst({ where: { id: openingBalanceAdjustmentAccountId, companyId: user.companyId, type: { in: ["asset", "liability", "equity"] }, controlPurpose: { in: ["general", "general_asset", "general_liability", "opening_balance_adjustment"] }, isActive: true, isPostable: true }, select: { id: true, controlPurpose: true } });
+        if (!mappedAccount) throw new BadRequestException("Opening balance adjustment mapping must use an active postable balance-sheet account belonging to this company.");
+        if (mappedAccount.controlPurpose !== "opening_balance_adjustment") await tx.chartOfAccount.update({ where: { id: mappedAccount.id }, data: { controlPurpose: "opening_balance_adjustment", purposeOverride: true } });
+      }
       const vatRegistered = (dto.taxRegistrationStatus ?? company.taxRegistrationStatus) === "vat_registered";
       if (vatRegistered || tdsEnabled) {
         const defaults = await this.coaSeeder.seedNfrs(tx, user.companyId, { vatRegistered, tdsEnabled });
@@ -1280,6 +1292,7 @@ export class AuthService {
         tdsEnabled: dto.tdsEnabled ?? undefined,
         tdsPayableAccountId: dto.tdsPayableAccountId !== undefined ? dto.tdsPayableAccountId : undefined,
         tdsReceivableAccountId: dto.tdsReceivableAccountId !== undefined ? dto.tdsReceivableAccountId : undefined,
+        openingBalanceAdjustmentAccountId: dto.openingBalanceAdjustmentAccountId !== undefined ? dto.openingBalanceAdjustmentAccountId : undefined,
         timezone: dto.timezone ?? undefined,
         fiscalYearStartMonth: dto.fiscalYearStartMonth ?? undefined,
         invoicePrefix: dto.invoicePrefix ?? undefined,
@@ -1362,6 +1375,7 @@ export class AuthService {
         tdsEnabled: true,
         tdsPayableAccountId: true,
         tdsReceivableAccountId: true,
+        openingBalanceAdjustmentAccountId: true,
         timezone: true,
         fiscalYearStartMonth: true,
         invoicePrefix: true,
@@ -1464,7 +1478,7 @@ export class AuthService {
         orderBy: [{ type: "asc" }, { number: "asc" }],
       });
       return { ...updated, registrations };
-    });
+    }, { maxWait: 10_000, timeout: 30_000 });
   }
 
   async completeCompanyOnboarding(userId: string, dto: {

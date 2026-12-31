@@ -7,6 +7,7 @@ import { ReportsBackButton } from "../reports-back-button";
 import { ReportPageIcon } from "../report-page-icon";
 import type { VatRegisterSummary } from "./vat-register-report";
 import { ReportLoadingSkeleton } from "./report-loading-skeleton";
+import { buildTaxSummaryExportRows } from "./tax-summary-export-rows";
 
 export type TaxSummaryCompany = {
   taxRegistrationStatus?: string | null;
@@ -96,18 +97,9 @@ export function TaxSummaryReport({
   const tdsPayable = -num(withholding?.payable);
   const tdsReceivable = num(withholding?.receivable);
   const incomeTaxPayable = -num(incomeTaxEstimate);
-  const exportRows: string[][] = [["Tax Summary", "Balance"]];
-  if (vatApplicable) {
-    if (matches("vat payable")) exportRows.push(["VAT Payable", balance(vatPayable, currency, amountDisplay, numberFormat, showCurrencySymbol)]);
-    if (matches("vat receivable")) exportRows.push(["VAT Receivable", balance(vatReceivable, currency, amountDisplay, numberFormat, showCurrencySymbol)]);
-    if (matches("net vat payable", "net vat receivable")) exportRows.push([netVat >= 0 ? "Net VAT Payable" : "Net VAT Receivable", balance(-netVat, currency, amountDisplay, numberFormat, showCurrencySymbol)]);
-  }
-  if (tdsApplicable) {
-    if (matches("tds payable")) exportRows.push(["TDS Payable", balance(tdsPayable, currency, amountDisplay, numberFormat, showCurrencySymbol)]);
-    if (matches("tds receivable")) exportRows.push(["TDS Receivable", balance(tdsReceivable, currency, amountDisplay, numberFormat, showCurrencySymbol)]);
-    if (matches("net tds payable", "net tds receivable")) exportRows.push([netTds >= 0 ? "Net TDS Payable" : "Net TDS Receivable", balance(-netTds, currency, amountDisplay, numberFormat, showCurrencySymbol)]);
-  }
-  if (matches("income tax", "estimated tax")) exportRows.push(["Income Tax Payable (P&L Estimate)", incomeTaxEstimate === null ? "Configure an income tax method" : balance(incomeTaxPayable, currency, amountDisplay, numberFormat, showCurrencySymbol)]);
+  const exportRows = buildTaxSummaryExportRows({ searchQuery, vatApplicable, tdsApplicable, currency, amountDisplay, numberFormat,
+    showCurrencySymbol, totalSalesVat: num(data?.totalSalesVat), totalPurchaseVat: num(data?.totalPurchaseVat), netVat,
+    withholdingPayable: num(withholding?.payable), withholdingReceivable: num(withholding?.receivable), netTds, incomeTaxEstimate });
   const hasVisiblePanel = exportRows.length > 1;
   const plainMoney = (value: number) => `${showCurrencySymbol && currency ? `${currency} ` : ""}${new Intl.NumberFormat(numberFormat, { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(Math.abs(value))}`;
 

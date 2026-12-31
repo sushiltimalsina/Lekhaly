@@ -19,7 +19,7 @@ const empty: TaxCodeInput = { name: "", rate: 13, treatment: "standard", legalRe
 const emptyRule: WithholdingTaxRuleInput = { code: "", name: "", appliesTo: "payment", direction: "withheld_by_company", calculationBase: "net_before_vat", triggerEvent: "payment", legalReference: "", applicableCategories: [], rate: 0, threshold: 0, effectiveFrom: new Date().toISOString().slice(0, 10), effectiveTo: null, payableAccountId: "", receivableAccountId: "", isActive: false };
 const standardTdsTemplate: WithholdingTaxRuleInput = { ...emptyRule, code: "NP-SERVICE-88-1-4-2083-84", name: "Qualifying resident service fee · FY 2083/84", appliesTo: "payment", direction: "withheld_by_company", calculationBase: "net_before_vat", triggerEvent: "payment", legalReference: "Income Tax Act 2058, section 88(1)(4); IRD FAQ — service fee paid to a resident VAT-registered service provider or resident entity carrying on VAT-exempt transactions. Confirm FY 2083/84 schedule and tax base before activation.", applicableCategories: ["Service fee — qualifying resident provider (VAT-registered or VAT-exempt entity)"], rate: 1.5, threshold: 0, effectiveFrom: "2026-07-17", effectiveTo: "2027-07-16", isActive: false };
 
-export function TaxConfigurationPanel({ taxRegistrationStatus = "unknown", initialTdsEnabled = false, initialPayableAccountId = "", initialReceivableAccountId = "", initialIncomeTaxMethod = null, initialIncomeTaxCustomRate = null }: { taxRegistrationStatus?: string | null; initialTdsEnabled?: boolean; initialPayableAccountId?: string | null; initialReceivableAccountId?: string | null; initialIncomeTaxMethod?: IncomeTaxMethod | null; initialIncomeTaxCustomRate?: number | string | null }) {
+export function TaxConfigurationPanel({ taxRegistrationStatus = "unknown", initialTdsEnabled = false, initialPayableAccountId = "", initialReceivableAccountId = "", initialOpeningBalanceAdjustmentAccountId = "", initialIncomeTaxMethod = null, initialIncomeTaxCustomRate = null }: { taxRegistrationStatus?: string | null; initialTdsEnabled?: boolean; initialPayableAccountId?: string | null; initialReceivableAccountId?: string | null; initialOpeningBalanceAdjustmentAccountId?: string | null; initialIncomeTaxMethod?: IncomeTaxMethod | null; initialIncomeTaxCustomRate?: number | string | null }) {
   const [codes, setCodes] = React.useState<TaxCode[]>([]);
   const [rules, setRules] = React.useState<WithholdingTaxRule[]>([]);
   const [accounts, setAccounts] = React.useState<AccountRecord[]>([]);
@@ -41,6 +41,7 @@ export function TaxConfigurationPanel({ taxRegistrationStatus = "unknown", initi
   const [tdsSetupExpanded, setTdsSetupExpanded] = React.useState(false);
   const [tdsPayableAccountId, setTdsPayableAccountId] = React.useState(initialPayableAccountId ?? "");
   const [tdsReceivableAccountId, setTdsReceivableAccountId] = React.useState(initialReceivableAccountId ?? "");
+  const [openingBalanceAdjustmentAccountId, setOpeningBalanceAdjustmentAccountId] = React.useState(initialOpeningBalanceAdjustmentAccountId ?? "");
   const [tdsSettingsBusy, setTdsSettingsBusy] = React.useState(false);
   const [incomeTaxMethod, setIncomeTaxMethod] = React.useState<IncomeTaxMethod | "">(initialIncomeTaxMethod ?? "");
   const [incomeTaxCustomRate, setIncomeTaxCustomRate] = React.useState(initialIncomeTaxCustomRate == null ? "" : String(initialIncomeTaxCustomRate));
@@ -182,6 +183,16 @@ export function TaxConfigurationPanel({ taxRegistrationStatus = "unknown", initi
     } catch (error: any) { setMessage(error?.message ?? "Could not save company TDS settings."); }
     finally { setTdsSettingsBusy(false); }
   };
+  const saveOpeningBalanceMapping = async () => {
+    if (!openingBalanceAdjustmentAccountId) { setMessage("Choose an opening balance adjustment account."); return; }
+    setTdsSettingsBusy(true); setMessage("");
+    try {
+      const updated = await updateCompany({ openingBalanceAdjustmentAccountId });
+      setOpeningBalanceAdjustmentAccountId(updated?.openingBalanceAdjustmentAccountId ?? openingBalanceAdjustmentAccountId);
+      setMessage("Opening balance adjustment account saved for this company.");
+    } catch (error: any) { setMessage(error?.message ?? "Could not save the opening balance adjustment account."); }
+    finally { setTdsSettingsBusy(false); }
+  };
   const saveIncomeTaxSettings = async () => {
     if (!incomeTaxMethod) { setMessage("Choose the income tax treatment that matches the company’s tax registration and activity."); return; }
     const customRate = Number(incomeTaxCustomRate);
@@ -241,6 +252,10 @@ export function TaxConfigurationPanel({ taxRegistrationStatus = "unknown", initi
     {sectionExpanded && <CardContent className="space-y-4">
       {message && <p role="alert" className="rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">{message}</p>}
       <div className="rounded-xl border border-blue-500/20 bg-blue-500/5 p-4 text-sm text-muted-foreground"><p><strong className="text-foreground">VAT registration and income tax are separate.</strong> PAN identifies a taxpayer; it does not itself set an income tax rate or make a business VAT registered. Select VAT registration from the company’s IRD status. Nepal’s standard VAT rate is 13%; zero-rated supplies remain distinct from exempt supplies. The FY 2083/84 5% rate is limited to specified supplies, including qualifying ride-sharing transport and electricity; it is not a general reduced rate.</p><p className="mt-2">Choose whether this tax code posts to an input tax ledger, an output tax ledger, or both. Input tax accounts must be asset ledgers; output tax accounts must be liability ledgers. Input VAT is only a potential credit when statutory invoice and eligibility requirements are met. Use the actual supply’s legal treatment and effective date when configuring a code.</p></div>
+      <section className="space-y-3 rounded-2xl border bg-card/40 p-4" aria-labelledby="opening-balance-adjustment-title">
+        <div><h3 id="opening-balance-adjustment-title" className="font-semibold">Opening balance adjustment</h3><p className="mt-1 text-sm text-muted-foreground">Choose the company ledger used automatically to balance party opening vouchers. Saving assigns it the dedicated opening balance adjustment purpose.</p></div>
+        <div className="flex flex-wrap gap-2"><SearchableSelect<AccountRecord> className="min-w-[260px] flex-1" value={openingBalanceAdjustmentAccountId} options={taxAccounts.filter((account) => ["asset", "liability", "equity"].includes(account.type) && ["general", "general_asset", "general_liability", "opening_balance_adjustment"].includes(account.controlPurpose ?? "general"))} onChange={setOpeningBalanceAdjustmentAccountId} getLabel={(account) => `${account.code} · ${account.name}`} placeholder="Select balance sheet ledger" emptyText="No eligible general balance sheet account" buttonClassName="h-10 w-full rounded-lg border bg-transparent px-3" /><Button type="button" disabled={tdsSettingsBusy || !openingBalanceAdjustmentAccountId} onClick={() => void saveOpeningBalanceMapping()}><Save className="mr-2 h-4 w-4" />Save account</Button></div>
+      </section>
       <section className="space-y-4 rounded-2xl border bg-card/40 p-4" aria-labelledby="income-tax-estimate-title">
         <div className="flex items-start gap-3"><span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-primary/10 text-primary"><Calculator className="h-4 w-4" /></span><div><h3 id="income-tax-estimate-title" className="font-semibold">Income tax estimate</h3><p className="mt-1 text-sm text-muted-foreground">Choose the tax method that matches the legal entity and business activity. PAN-only status does not determine this method.</p></div></div>
         <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(220px,0.7fr)]">

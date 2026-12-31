@@ -253,7 +253,10 @@ export class PartiesService {
     openingBalance?: {
       currency?: string;
       exchangeRate: number;
-      counterpartAccountId: string;
+      receivableAccountId?: string;
+      payableAccountId?: string;
+      customerAdvanceAccountId?: string;
+      supplierAdvanceAccountId?: string;
       receivableAmount: number;
       payableAmount: number;
       customerAdvanceAmount: number;
@@ -265,6 +268,14 @@ export class PartiesService {
     validateRegistrationIdentifiers({
       status: taxRegistrationStatus, panNumber: input.panNumber, vatNumber: input.vatNumber, label: "Party"
     });
+    const isNineDigitIdentifier = (value: string | null | undefined) => /^\d{9}$/.test(value?.trim() ?? "");
+    if (taxRegistrationStatus === "vat_registered" &&
+      (!isNineDigitIdentifier(input.panNumber) || !isNineDigitIdentifier(input.vatNumber))) {
+      throw new BadRequestException("PAN/VAT numbers for a VAT-registered party must each contain exactly 9 digits.");
+    }
+    if (taxRegistrationStatus === "pan_registered" && !isNineDigitIdentifier(input.panNumber)) {
+      throw new BadRequestException("The PAN number for a PAN-registered party must contain exactly 9 digits.");
+    }
     await this.validateTdsRuleAssignments(user.companyId, partyType, Boolean((input as any).tdsEligible), (input as any).tdsPayableRuleId, (input as any).tdsReceivableRuleId);
     const data: any = {
       companyId: user.companyId,
@@ -285,9 +296,10 @@ export class PartiesService {
       tdsReceivableRuleId: (input as any).tdsReceivableRuleId ?? null,
       creditDays: (input as any).creditDays ?? null,
       creditLimit: (input as any).creditLimit == null ? null : new Prisma.Decimal((input as any).creditLimit),
-      relatedPartyType: (input as any).relatedPartyType ?? "none",
+      relatedPartyType: (input as any).relatedPartyType === undefined ? "none" : (input as any).relatedPartyType,
       relatedPartyFrom: (input as any).relatedPartyFrom ?? null,
-      relatedPartyTo: (input as any).relatedPartyTo ?? null
+      relatedPartyTo: (input as any).relatedPartyTo ?? null,
+      relatedPartyDetails: (input as any).relatedPartyDetails ?? null
     };
 
     if (partyType === "customer" || partyType === "both") {
@@ -335,13 +347,24 @@ export class PartiesService {
     }
 
     const nextType = (input.type ?? party.type) as any;
-    await this.validateTdsRuleAssignments(
-      user.companyId,
-      nextType,
-      (input as any).tdsEligible ?? party.tdsEligible,
-      (input as any).tdsEligible === false ? null : (input as any).tdsPayableRuleId === undefined ? party.tdsPayableRuleId : (input as any).tdsPayableRuleId,
-      (input as any).tdsEligible === false ? null : (input as any).tdsReceivableRuleId === undefined ? party.tdsReceivableRuleId : (input as any).tdsReceivableRuleId
-    );
+    const tdsSettingsChanged = (input as any).tdsEligible !== undefined ||
+      (input as any).tdsPayableRuleId !== undefined ||
+      (input as any).tdsReceivableRuleId !== undefined;
+    const partyRoleChanged = input.type !== undefined && input.type !== party.type;
+    if (tdsSettingsChanged || partyRoleChanged) {
+      const company = partyRoleChanged && !tdsSettingsChanged
+        ? await this.prisma.company.findUnique({ where: { id: user.companyId }, select: { tdsEnabled: true } })
+        : null;
+      if (!partyRoleChanged || tdsSettingsChanged || company?.tdsEnabled) {
+        await this.validateTdsRuleAssignments(
+          user.companyId,
+          nextType,
+          (input as any).tdsEligible ?? party.tdsEligible,
+          (input as any).tdsEligible === false ? null : (input as any).tdsPayableRuleId === undefined ? party.tdsPayableRuleId : (input as any).tdsPayableRuleId,
+          (input as any).tdsEligible === false ? null : (input as any).tdsReceivableRuleId === undefined ? party.tdsReceivableRuleId : (input as any).tdsReceivableRuleId
+        );
+      }
+    }
     const data: any = { ...input };
     if ((input as any).tdsEligible === false) {
       data.tdsPayableRuleId = null;
@@ -388,7 +411,10 @@ export class PartiesService {
     referenceNo: string;
     currency?: string;
     exchangeRate: number;
-    counterpartAccountId: string;
+    receivableAccountId?: string;
+    payableAccountId?: string;
+    customerAdvanceAccountId?: string;
+    supplierAdvanceAccountId?: string;
     receivableAmount: number;
     payableAmount: number;
     customerAdvanceAmount: number;
@@ -407,7 +433,10 @@ export class PartiesService {
       referenceNo: string;
       currency?: string;
       exchangeRate: number;
-      counterpartAccountId: string;
+      receivableAccountId?: string;
+      payableAccountId?: string;
+      customerAdvanceAccountId?: string;
+      supplierAdvanceAccountId?: string;
       receivableAmount: number;
       payableAmount: number;
       customerAdvanceAmount: number;
@@ -427,7 +456,7 @@ export class PartiesService {
 
       const company = await tx.company.findUnique({
         where: { id: user.companyId },
-        select: { id: true, baseCurrency: true, lockDate: true, activeFiscalSessionId: true }
+        select: { id: true, baseCurrency: true, lockDate: true, activeFiscalSessionId: true, openingBalanceAdjustmentAccountId: true }
       });
       if (!company) throw new NotFoundException("Company not found");
       if (!company.activeFiscalSessionId) {
@@ -473,10 +502,11 @@ export class PartiesService {
         if (!["customer", "both"].includes(party.type)) {
           throw new BadRequestException("A receivable opening balance requires a customer or both-role party");
         }
-        const account = party.receivableAccountId
+        const requestedReceivableAccountId = input.receivableAccountId ?? party.receivableAccountId;
+        const account = requestedReceivableAccountId
           ? await tx.chartOfAccount.findFirst({
               where: {
-                id: party.receivableAccountId,
+                id: requestedReceivableAccountId,
                 companyId: user.companyId,
                 type: "asset",
                 controlPurpose: "trade_receivable",
@@ -509,10 +539,11 @@ export class PartiesService {
         if (!["supplier", "both"].includes(party.type)) {
           throw new BadRequestException("A payable opening balance requires a vendor or both-role party");
         }
-        const account = party.payableAccountId
+        const requestedPayableAccountId = input.payableAccountId ?? party.payableAccountId;
+        const account = requestedPayableAccountId
           ? await tx.chartOfAccount.findFirst({
               where: {
-                id: party.payableAccountId,
+                id: requestedPayableAccountId,
                 companyId: user.companyId,
                 type: "liability",
                 controlPurpose: "trade_payable",
@@ -547,6 +578,7 @@ export class PartiesService {
         }
         const account = await tx.chartOfAccount.findFirst({
           where: {
+            ...(input.customerAdvanceAccountId ? { id: input.customerAdvanceAccountId } : {}),
             companyId: user.companyId,
             type: "liability",
             controlPurpose: CoaControlPurpose.customer_advance,
@@ -572,6 +604,7 @@ export class PartiesService {
         }
         const account = await tx.chartOfAccount.findFirst({
           where: {
+            ...(input.supplierAdvanceAccountId ? { id: input.supplierAdvanceAccountId } : {}),
             companyId: user.companyId,
             type: "asset",
             controlPurpose: CoaControlPurpose.supplier_advance,
@@ -591,18 +624,18 @@ export class PartiesService {
         });
       }
 
-      const counterpart = await tx.chartOfAccount.findFirst({
+      const counterpart = company.openingBalanceAdjustmentAccountId ? await tx.chartOfAccount.findFirst({
         where: {
-          id: input.counterpartAccountId,
+          id: company.openingBalanceAdjustmentAccountId,
           companyId: user.companyId,
           type: { in: ["asset", "liability", "equity"] },
-          controlPurpose: "general",
+          controlPurpose: "opening_balance_adjustment",
           isActive: true,
           isPostable: true
         }
-      });
+      }) : null;
       if (!counterpart) {
-        throw new BadRequestException("Counterpart must be an active postable balance-sheet account with general purpose");
+        throw new BadRequestException("Configure an active postable balance-sheet account with opening balance adjustment purpose in company settings");
       }
 
       const debitTotal = lines.reduce((sum, line) => sum.add(line.debit), new Prisma.Decimal(0));
@@ -956,7 +989,7 @@ export class PartiesService {
       where: { id, companyId: user.companyId }
     });
     if (!party) throw new NotFoundException("Party not found");
-    const [company, controlAccounts, balanceLines, openInvoices, vouchers, allocations, advanceApplications, openingDetails] = await Promise.all([
+    const [company, controlAccounts, balanceLines, openInvoices, vouchers, advanceSourceLines, allocations, advanceApplications, openingDetails] = await Promise.all([
       this.prisma.company.findUnique({ where: { id: user.companyId }, select: { baseCurrency: true } }),
       this.prisma.chartOfAccount.findMany({
         where: {
@@ -1022,13 +1055,42 @@ export class PartiesService {
         },
         orderBy: [{ voucherDate: "asc" }, { createdAt: "asc" }]
       }),
+      this.prisma.voucherLine.findMany({
+        where: {
+          companyId: user.companyId,
+          partyId: id,
+          account: { controlPurpose: { in: ["customer_advance", "supplier_advance"] } },
+          voucher: {
+            ...postedVoucherWhere(user.companyId),
+            voucherType: { in: [VoucherType.receipt, VoucherType.payment, VoucherType.opening, VoucherType.reversal] }
+          }
+        },
+        select: {
+          accountId: true,
+          debit: true,
+          credit: true,
+          account: { select: { code: true, name: true, controlPurpose: true } },
+          voucher: {
+            select: {
+              id: true,
+              voucherNumber: true,
+              referenceNo: true,
+              voucherType: true,
+              voucherDate: true,
+              voucherDateBs: true,
+              createdAt: true,
+              reversalOfVoucherId: true
+            }
+          }
+        }
+      }),
       this.prisma.voucherSettlementAllocation.findMany({
         where: { companyId: user.companyId, partyId: id, reversedAt: null },
         select: { sourceVoucherId: true, targetVoucherId: true, openingDetailId: true, amount: true }
       }),
       this.prisma.partyAdvanceApplication.findMany({
         where: { companyId: user.companyId, partyId: id, reversedAt: null },
-        select: { targetVoucherId: true, openingDetailId: true, amount: true }
+        select: { targetVoucherId: true, openingDetailId: true, advanceAccountId: true, amount: true }
       }),
       this.prisma.partyOpeningBalanceDetail.findMany({
         where: {
@@ -1082,6 +1144,115 @@ export class PartiesService {
       else if (purpose === "trade_payable") trade.payable = trade.payable.add(credit).sub(debit);
       else if (purpose === "customer_advance") trade.customerAdvance = trade.customerAdvance.add(credit).sub(debit);
       else if (purpose === "supplier_advance") trade.supplierAdvance = trade.supplierAdvance.add(debit).sub(credit);
+    }
+
+    const sourceTypes = new Set<VoucherType>([VoucherType.receipt, VoucherType.payment, VoucherType.opening]);
+    type AdvanceSource = {
+      accountId: string;
+      accountCode: string;
+      accountName: string;
+      partyRole: "customer" | "supplier";
+      voucherId: string;
+      voucherNumber: string | null;
+      referenceNo: string | null;
+      voucherDate: Date;
+      voucherDateBs: string | null;
+      createdAt: Date;
+      amount: Prisma.Decimal;
+    };
+    const advanceSourceByKey = new Map<string, AdvanceSource>();
+    const reversalAmountBySource = new Map<string, Prisma.Decimal>();
+    for (const line of advanceSourceLines) {
+      const partyRole = line.account.controlPurpose === "customer_advance" ? "customer" : "supplier";
+      const normalAmount = partyRole === "customer"
+        ? line.credit.sub(line.debit)
+        : line.debit.sub(line.credit);
+      const sourceVoucher = line.voucher.voucherType === VoucherType.reversal
+        ? line.voucher.reversalOfVoucherId
+        : sourceTypes.has(line.voucher.voucherType) ? line.voucher.id : null;
+      if (!sourceVoucher) continue;
+      const key = `${line.accountId}:${sourceVoucher}`;
+      if (line.voucher.voucherType === VoucherType.reversal) {
+        reversalAmountBySource.set(
+          key,
+          (reversalAmountBySource.get(key) ?? new Prisma.Decimal(0)).add(normalAmount)
+        );
+        continue;
+      }
+      const source = advanceSourceByKey.get(key) ?? {
+        accountId: line.accountId,
+        accountCode: line.account.code,
+        accountName: line.account.name,
+        partyRole,
+        voucherId: line.voucher.id,
+        voucherNumber: line.voucher.voucherNumber,
+        referenceNo: line.voucher.referenceNo,
+        voucherDate: line.voucher.voucherDate,
+        voucherDateBs: line.voucher.voucherDateBs,
+        createdAt: line.voucher.createdAt,
+        amount: new Prisma.Decimal(0)
+      };
+      source.amount = source.amount.add(normalAmount);
+      advanceSourceByKey.set(key, source);
+    }
+    const applicationsByAdvanceAccount = new Map<string, Prisma.Decimal>();
+    for (const application of advanceApplications) {
+      applicationsByAdvanceAccount.set(
+        application.advanceAccountId,
+        (applicationsByAdvanceAccount.get(application.advanceAccountId) ?? new Prisma.Decimal(0)).add(application.amount)
+      );
+    }
+    const availableAdvanceEntries: Array<{
+      id: string;
+      voucherId: string;
+      voucherNumber: string | null;
+      referenceNo: string | null;
+      voucherDate: Date;
+      voucherDateBs: string | null;
+      advanceAccountId: string;
+      accountCode: string;
+      accountName: string;
+      partyRole: "customer" | "supplier";
+      originalAmount: Prisma.Decimal;
+      netAmount: Prisma.Decimal;
+      appliedAmount: Prisma.Decimal;
+      availableAmount: Prisma.Decimal;
+    }> = [];
+    const advanceSourcesByAccount = new Map<string, Array<AdvanceSource & { netAmount: Prisma.Decimal }>>();
+    for (const [key, source] of advanceSourceByKey) {
+      const amount = source.amount.add(reversalAmountBySource.get(key) ?? new Prisma.Decimal(0));
+      if (amount.lte(0)) continue;
+      const rows = advanceSourcesByAccount.get(source.accountId) ?? [];
+      rows.push({ ...source, netAmount: amount });
+      advanceSourcesByAccount.set(source.accountId, rows);
+    }
+    for (const [accountId, sources] of advanceSourcesByAccount) {
+      sources.sort((left, right) =>
+        left.voucherDate.getTime() - right.voucherDate.getTime() ||
+        left.createdAt.getTime() - right.createdAt.getTime() ||
+        left.voucherId.localeCompare(right.voucherId)
+      );
+      let unappliedApplications = applicationsByAdvanceAccount.get(accountId) ?? new Prisma.Decimal(0);
+      for (const source of sources) {
+        const applied = Prisma.Decimal.min(unappliedApplications, source.netAmount);
+        unappliedApplications = unappliedApplications.sub(applied);
+        availableAdvanceEntries.push({
+          id: `${accountId}:${source.voucherId}`,
+          voucherId: source.voucherId,
+          voucherNumber: source.voucherNumber,
+          referenceNo: source.referenceNo,
+          voucherDate: source.voucherDate,
+          voucherDateBs: source.voucherDateBs,
+          advanceAccountId: source.accountId,
+          accountCode: source.accountCode,
+          accountName: source.accountName,
+          partyRole: source.partyRole,
+          originalAmount: source.amount,
+          netAmount: source.netAmount,
+          appliedAmount: applied,
+          availableAmount: source.netAmount.sub(applied)
+        });
+      }
     }
 
     const allocatedByVoucher = new Map<string, Prisma.Decimal>();
@@ -1334,6 +1505,7 @@ export class PartiesService {
       supplierAdvanceBalance: trade.supplierAdvance.add(unappliedSupplierPaymentBalance),
       unappliedSupplierPaymentBalance,
       advanceAccountBalances,
+      availableAdvanceEntries,
       unagedOpeningReceivableBalance: unagedOpening.receivable,
       unagedOpeningPayableBalance: unagedOpening.payable,
       netFinancialExposure: net,
@@ -1614,6 +1786,246 @@ export class PartiesService {
     };
   }
 
+  private async getOverdueBalances(
+    user: AuthUser,
+    parties: Array<{ id: string; openingVoucherId: string | null }>,
+    controlAccounts: Array<{ id: string; controlPurpose: string | null }>
+  ) {
+    const partyIds = parties.map((party) => party.id);
+    const openingVoucherIds = parties
+      .map((party) => party.openingVoucherId)
+      .filter((id): id is string => Boolean(id));
+    const [company, invoices, vouchers, allocations, advanceApplications, openingDetails] = await Promise.all([
+      this.prisma.company.findUnique({ where: { id: user.companyId }, select: { baseCurrency: true } }),
+      this.prisma.invoice.findMany({
+        where: { companyId: user.companyId, partyId: { in: partyIds }, type: "sales", status: "posted" },
+        select: { id: true, partyId: true, invoiceNo: true, date: true, dueDate: true, total: true, voucherId: true }
+      }),
+      this.prisma.voucher.findMany({
+        where: {
+          companyId: user.companyId,
+          partyId: { in: partyIds },
+          status: "posted",
+          voucherType: { in: [VoucherType.purchase, VoucherType.purchase_return, VoucherType.payment] }
+        },
+        select: {
+          id: true,
+          partyId: true,
+          voucherNumber: true,
+          referenceNo: true,
+          voucherType: true,
+          voucherDate: true,
+          dueDate: true,
+          vendorInvoiceNo: true,
+          vendorInvoiceDate: true,
+          documentCurrency: true,
+          originalPurchaseId: true,
+          createdAt: true,
+          lines: { select: { accountId: true, partyId: true, itemId: true, debit: true, credit: true } }
+        }
+      }),
+      this.prisma.voucherSettlementAllocation.findMany({
+        where: { companyId: user.companyId, partyId: { in: partyIds }, reversedAt: null },
+        select: { partyId: true, sourceVoucherId: true, targetVoucherId: true, openingDetailId: true, amount: true }
+      }),
+      this.prisma.partyAdvanceApplication.findMany({
+        where: { companyId: user.companyId, partyId: { in: partyIds }, reversedAt: null },
+        select: { partyId: true, targetVoucherId: true, openingDetailId: true, amount: true }
+      }),
+      this.prisma.partyOpeningBalanceDetail.findMany({
+        where: { companyId: user.companyId, partyId: { in: partyIds }, openingVoucherId: { in: openingVoucherIds } },
+        select: {
+          id: true,
+          partyId: true,
+          accountId: true,
+          amount: true,
+          documentDate: true,
+          dueDate: true,
+          account: { select: { controlPurpose: true } }
+        }
+      })
+    ]);
+    if (!company) throw new NotFoundException("Company not found");
+
+    const purposeByAccount = new Map(controlAccounts.map((account) => [account.id, account.controlPurpose]));
+    const now = new Date();
+    const baseCurrency = company.baseCurrency.toUpperCase();
+    const result = new Map<string, { overdueReceivable: Prisma.Decimal; overduePayable: Prisma.Decimal }>();
+
+    for (const party of parties) {
+      const partyAllocations = allocations.filter((allocation) => allocation.partyId === party.id);
+      const partyApplications = advanceApplications.filter((application) => application.partyId === party.id);
+      const allocatedByVoucher = new Map<string, Prisma.Decimal>();
+      const allocatedByDetail = new Map<string, Prisma.Decimal>();
+      const addAmount = (map: Map<string, Prisma.Decimal>, key: string, amount: Prisma.Decimal) => {
+        map.set(key, (map.get(key) ?? new Prisma.Decimal(0)).add(amount));
+      };
+      for (const allocation of partyAllocations) {
+        addAmount(allocatedByVoucher, allocation.sourceVoucherId, allocation.amount);
+        addAmount(allocatedByVoucher, allocation.targetVoucherId, allocation.amount);
+        if (allocation.openingDetailId) addAmount(allocatedByDetail, allocation.openingDetailId, allocation.amount);
+      }
+      for (const application of partyApplications) {
+        addAmount(allocatedByVoucher, application.targetVoucherId, application.amount);
+        if (application.openingDetailId) addAmount(allocatedByDetail, application.openingDetailId, application.amount);
+      }
+
+      const receivableDocuments = invoices
+        .filter((invoice) => invoice.partyId === party.id && invoice.total !== null)
+        .map((invoice) => ({
+          dueDate: invoice.dueDate,
+          outstanding: Prisma.Decimal.max(
+            invoice.total!.sub(invoice.voucherId ? allocatedByVoucher.get(invoice.voucherId) ?? new Prisma.Decimal(0) : new Prisma.Decimal(0)),
+            new Prisma.Decimal(0)
+          )
+        }));
+      const partyOpeningDetails = openingDetails.filter((detail) => detail.partyId === party.id);
+      const openingDocuments = partyOpeningDetails.map((detail) => ({
+        id: detail.id,
+        accountId: detail.accountId,
+        type: detail.account.controlPurpose === "trade_receivable" ? "sales" as const : "purchase" as const,
+        date: detail.documentDate,
+        dueDate: detail.dueDate,
+        currency: baseCurrency,
+        outstanding: Prisma.Decimal.max(
+          detail.amount.sub(allocatedByDetail.get(detail.id) ?? new Prisma.Decimal(0)),
+          new Prisma.Decimal(0)
+        )
+      }));
+      const payableInvoices = vouchers
+        .filter((voucher) => voucher.partyId === party.id && voucher.voucherType === VoucherType.purchase)
+        .map((voucher) => {
+          const total = voucher.lines.reduce((sum, line) => {
+            if (line.partyId !== party.id || line.itemId || purposeByAccount.get(line.accountId) !== "trade_payable") return sum;
+            return sum.add(line.credit).sub(line.debit);
+          }, new Prisma.Decimal(0));
+          const outstanding = Prisma.Decimal.max(
+            total.sub(allocatedByVoucher.get(voucher.id) ?? new Prisma.Decimal(0)),
+            new Prisma.Decimal(0)
+          );
+          return {
+            id: voucher.id,
+            dueDate: voucher.dueDate,
+            date: voucher.vendorInvoiceDate ?? voucher.voucherDate,
+            currency: (voucher.documentCurrency || company.baseCurrency).toUpperCase(),
+            outstanding
+          };
+        })
+        .filter((invoice) => invoice.outstanding.gt(0));
+
+      type FifoDocument = {
+        id: string;
+        voucherId: string | null;
+        openingDetailId: string | null;
+        date: Date;
+        dueDate: Date | null;
+        currency: string;
+        outstanding: Prisma.Decimal;
+      };
+      const fifoDocuments: FifoDocument[] = [
+        ...payableInvoices.map((invoice) => ({
+          ...invoice,
+          voucherId: invoice.id,
+          openingDetailId: null
+        })),
+        ...openingDocuments
+          .filter((document) => document.type === "purchase")
+          .map((document) => ({
+            ...document,
+            voucherId: null,
+            openingDetailId: document.id
+          }))
+      ].sort((left, right) => {
+        const leftDate = left.dueDate?.getTime() ?? left.date.getTime();
+        const rightDate = right.dueDate?.getTime() ?? right.date.getTime();
+        return leftDate - rightDate || left.date.getTime() - right.date.getTime() || left.id.localeCompare(right.id);
+      });
+      const autoAllocatedByVoucher = new Map<string, Prisma.Decimal>();
+      const autoAllocatedByDetail = new Map<string, Prisma.Decimal>();
+      const applyCredit = (amount: Prisma.Decimal, preferredVoucherId?: string | null) => {
+        let remaining = amount;
+        const applyTo = (document: FifoDocument) => {
+          if (document.currency !== baseCurrency || remaining.lte(0) || document.outstanding.lte(0)) return;
+          const applied = Prisma.Decimal.min(remaining, document.outstanding);
+          document.outstanding = document.outstanding.sub(applied);
+          remaining = remaining.sub(applied);
+          if (document.voucherId) addAmount(autoAllocatedByVoucher, document.voucherId, applied);
+          if (document.openingDetailId) addAmount(autoAllocatedByDetail, document.openingDetailId, applied);
+        };
+        if (preferredVoucherId) {
+          const preferred = fifoDocuments.find((document) => document.voucherId === preferredVoucherId);
+          if (preferred) applyTo(preferred);
+        }
+        for (const document of fifoDocuments) {
+          if (remaining.lte(0)) break;
+          if (document.voucherId === preferredVoucherId) continue;
+          applyTo(document);
+        }
+      };
+      const settlementCredits = vouchers
+        .filter((voucher) =>
+          voucher.partyId === party.id &&
+          (voucher.voucherType === VoucherType.purchase_return || voucher.voucherType === VoucherType.payment)
+        )
+        .map((voucher) => ({
+          voucher,
+          amount: Prisma.Decimal.max(
+            voucher.lines.reduce((sum, line) => {
+              if (line.partyId !== party.id || line.itemId || purposeByAccount.get(line.accountId) !== "trade_payable") return sum;
+              return sum.add(line.debit).sub(line.credit);
+            }, new Prisma.Decimal(0)).sub(allocatedByVoucher.get(voucher.id) ?? new Prisma.Decimal(0)),
+            new Prisma.Decimal(0)
+          )
+        }))
+        .filter(({ amount }) => amount.gt(0))
+        .sort((left, right) =>
+          left.voucher.voucherDate.getTime() - right.voucher.voucherDate.getTime() ||
+          left.voucher.createdAt.getTime() - right.voucher.createdAt.getTime()
+        );
+      for (const { voucher, amount } of settlementCredits) {
+        if ((voucher.documentCurrency || company.baseCurrency).toUpperCase() !== baseCurrency) continue;
+        applyCredit(amount, voucher.voucherType === VoucherType.purchase_return ? voucher.originalPurchaseId : null);
+      }
+
+      const overdueReceivable = [
+        ...receivableDocuments,
+        ...openingDocuments.filter((document) => document.type === "sales")
+      ].reduce(
+        (total, document) => document.dueDate && document.dueDate < now && document.outstanding.gt(0)
+          ? total.add(document.outstanding)
+          : total,
+        new Prisma.Decimal(0)
+      );
+      const overduePayable = [
+        ...payableInvoices.map((invoice) => ({
+          dueDate: invoice.dueDate,
+          outstanding: Prisma.Decimal.max(
+            invoice.outstanding.sub(autoAllocatedByVoucher.get(invoice.id) ?? new Prisma.Decimal(0)),
+            new Prisma.Decimal(0)
+          )
+        })),
+        ...openingDocuments
+          .filter((document) => document.type === "purchase")
+          .map((document) => ({
+            dueDate: document.dueDate,
+            outstanding: Prisma.Decimal.max(
+              document.outstanding.sub(autoAllocatedByDetail.get(document.id) ?? new Prisma.Decimal(0)),
+              new Prisma.Decimal(0)
+            )
+          }))
+      ].reduce(
+        (total, document) => document.dueDate && document.dueDate < now && document.outstanding.gt(0)
+          ? total.add(document.outstanding)
+          : total,
+        new Prisma.Decimal(0)
+      );
+
+      result.set(party.id, { overdueReceivable, overduePayable });
+    }
+
+    return result;
+  }
+
   async list(
     user: AuthUser,
     filters: { type?: string; isActive?: boolean; includeInactive?: boolean; q?: string; skip?: number; take?: number; includeBalance?: boolean; financialPosition?: "net_debit" | "net_credit" | "net_zero"; asOf?: Date }
@@ -1841,12 +2253,16 @@ export class PartiesService {
       const filtered = filters.financialPosition
         ? withPositions.filter(party => party.financialPosition === filters.financialPosition)
         : withPositions;
-      if (needsBalanceFilter) {
-        const skip = filters.skip ? Number(filters.skip) : 0;
-        const take = filters.take ? Number(filters.take) : 1000;
-        return filtered.slice(skip, skip + take);
-      }
-      return filtered;
+      const page = needsBalanceFilter
+        ? filtered.slice(Number(filters.skip) || 0, (Number(filters.skip) || 0) + (Number(filters.take) || 1000))
+        : filtered;
+      const overdueByParty = await this.getOverdueBalances(user, page, controlAccounts);
+      const withOverdue = page.map((party) => ({
+        ...party,
+        overdueReceivable: overdueByParty.get(party.id)?.overdueReceivable ?? new Prisma.Decimal(0),
+        overduePayable: overdueByParty.get(party.id)?.overduePayable ?? new Prisma.Decimal(0)
+      }));
+      return withOverdue;
     }
 
     return parties;

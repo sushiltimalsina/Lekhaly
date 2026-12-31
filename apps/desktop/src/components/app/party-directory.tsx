@@ -3,21 +3,28 @@ import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import {
   ArrowDownLeft,
   ArrowUpRight,
+  BadgePercent,
   BookOpen,
-  Building2,
+  BookPlus,
+  CalendarClock,
   ChevronDown,
   ChevronRight,
   Clock3,
   ContactRound,
+  FileCheck2,
   Handshake,
+  IdCard,
   Loader2,
+  Link as LinkIcon,
   Mail,
   MapPin,
   Phone,
-  Plus,
   Search,
+  Scale,
   Truck,
+  UserPlus,
   UserRound,
+  WalletCards,
 } from "lucide-react";
 import { Button, Input, ReportsBackButton } from "@lekhaly/ui";
 import PageHeader from "@/components/app/page-header";
@@ -88,7 +95,7 @@ export default function PartyDirectory({ kind }: { kind: PartyFilter }) {
 
   return <div className="space-y-6">
     <ReportsBackButton onBack={() => window.history.length > 1 ? navigate(-1) : navigate("/dashboard")} onDestination={() => navigate("/dashboard")} transparent />
-    <PageHeader title="Parties" description="Manage customers and vendors together, and review their balances." icon={ContactRound} iconContainerClassName="bg-[#0891B2] shadow-lg shadow-cyan-500/20" actions={<Link to={`/customers/new?type=${filter === "supplier" ? "supplier" : filter === "both" ? "both" : "customer"}`}><Button><Plus className="mr-2 h-4 w-4" />Add New Party</Button></Link>} />
+    <PageHeader title="Parties" description="Manage customers and vendors together, and review their balances." icon={ContactRound} iconContainerClassName="bg-[#0891B2] shadow-lg shadow-cyan-500/20" actions={<div className="flex flex-wrap justify-end gap-2"><Button onClick={() => navigate("/coa")} className="h-12 rounded-2xl bg-emerald-600 px-5 font-bold text-white shadow-2xl shadow-emerald-600/20 hover:bg-emerald-700"><BookPlus className="mr-2 h-5 w-5" />Add Ledger Account</Button><Link to={`/customers/new?type=${filter === "supplier" ? "supplier" : filter === "both" ? "both" : "customer"}`}><Button className="h-12 rounded-2xl bg-gradient-to-r from-cyan-600 to-blue-600 px-5 font-bold text-white shadow-xl shadow-cyan-600/20 transition-all hover:-translate-y-0.5 hover:from-cyan-700 hover:to-blue-700"><UserPlus className="mr-2 h-5 w-5" />Add New Party</Button></Link></div>} />
     <section aria-label="Visible Party Summary" className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
       <SummaryCard label="Total Parties" value={loading ? "—" : String(rows.length)} detail={`${customerCount} Customers · ${vendorCount} Vendors · ${bothCount} Dual-Role`} icon={ContactRound} foreground="#0891B2" iconColor="#0891B2" iconBackground="#ECFEFF" />
       <SummaryCard label="Total Receivables" value={<MoneyText value={receivables} />} detail="Visible Page · Trade Receivables" icon={ArrowDownLeft} foreground="#059669" iconColor="#059669" iconBackground="#ECFDF5" />
@@ -125,8 +132,8 @@ export default function PartyDirectory({ kind }: { kind: PartyFilter }) {
                 <td className="px-4 py-4 text-right"><Link to={`/reports/ledger?partyId=${encodeURIComponent(row.id)}`} aria-label={`Open ledger for ${row.name}`} onClick={(event) => event.stopPropagation()} className="inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-xs font-medium text-foreground transition-colors hover:bg-muted"><BookOpen className="h-3.5 w-3.5" />Open Ledger</Link></td>
               </tr>
               {expanded && <tr className="border-b bg-muted/20"><td colSpan={6} className="px-6 py-5">
-                <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4"><Detail label="Phone" value={row.phone || row.mobile || "—"} icon={Phone} /><Detail label="Email" value={row.email || "—"} icon={Mail} /><Detail label="Address" value={row.address || "—"} icon={MapPin} /><Detail label="PAN / VAT" value={[row.panNumber ?? row.pan, row.vatNumber].filter(Boolean).join(" · ") || "—"} icon={Building2} /><Detail label="Financial position" value={row.financialPosition?.replace(/_/g, " ") ?? "Net zero"} icon={ContactRound} /><Detail label="Tax registration" value={row.taxRegistrationStatus?.replace(/_/g, " ") ?? "Unknown"} icon={Building2} /><Detail label="Credit days" value={row.creditDays == null ? "—" : String(row.creditDays)} icon={Phone} /><Detail label="Credit limit" value={row.creditLimit == null ? "—" : String(row.creditLimit)} icon={Building2} /></div>
-                <div className="mt-5 flex justify-end"><Link to={`/parties/${row.id}`} onClick={(event) => event.stopPropagation()}><Button size="sm">Open full profile<ChevronRight className="ml-2 h-4 w-4" /></Button></Link></div>
+                <div className="mb-4 flex justify-end"><Link to={`/parties/${row.id}`} onClick={(event) => event.stopPropagation()}><Button size="sm">Open full profile<ChevronRight className="ml-2 h-4 w-4" /></Button></Link></div>
+                <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4"><Detail label="Phone" value={row.phone || row.mobile || "—"} icon={Phone} /><Detail label="Email" value={row.email || "—"} icon={Mail} /><Detail label="Address" value={row.address || "—"} icon={MapPin} /><Detail label="PAN" value={row.panNumber ?? row.pan ?? "—"} icon={IdCard} /><Detail label="VAT" value={row.vatNumber || "—"} icon={BadgePercent} /><Detail label="Tax registration" value={row.taxRegistrationStatus?.replace(/_/g, " ") ?? "Unknown"} icon={FileCheck2} /><Detail label="Credit days" value={row.creditDays == null ? "—" : String(row.creditDays)} icon={CalendarClock} /><Detail label="Credit limit" value={row.creditLimit == null ? "—" : String(row.creditLimit)} icon={WalletCards} /><Detail label="Related party" value={row.relatedPartyType?.replace(/_/g, " ") ?? "None"} icon={LinkIcon} /><Detail label="Financial position" value={row.financialPosition?.replace(/_/g, " ") ?? "Net zero"} icon={Scale} /></div>
               </td></tr>}
             </React.Fragment>;
           })}</tbody>

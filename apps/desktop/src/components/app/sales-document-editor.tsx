@@ -566,6 +566,7 @@ function SalesDocumentContent({ mode }: { mode: DocumentMode }) {
   const [paymentMethods, setPaymentMethods] = React.useState<any[]>([]);
   const [saleTypes, setSaleTypes] = React.useState<any[]>([]);
   const [companyTaxStatus, setCompanyTaxStatus] = React.useState<string>("unknown");
+  const [companyVatEffectiveDate, setCompanyVatEffectiveDate] = React.useState<string | null>(null);
   const [inventorySettings, setInventorySettings] = React.useState<InventorySettings | null>(null);
   const [warehouses, setWarehouses] = React.useState<Warehouse[]>([]);
 
@@ -659,7 +660,9 @@ function SalesDocumentContent({ mode }: { mode: DocumentMode }) {
   ]);
 
   React.useEffect(() => {
-    const vatSales = companyTaxStatus === "vat_registered" && /vat(?:\s*13|_13)/i.test(form.salesType);
+      const vatSales = companyTaxStatus === "vat_registered" && Boolean(form.invoiceDate.ad) &&
+        (!companyVatEffectiveDate || Date.parse(form.invoiceDate.ad) >= Date.parse(companyVatEffectiveDate)) &&
+        /vat(?:\s*13|_13)/i.test(form.salesType);
     setBillSundries((previous) => {
       const vatOption = sundryOptions.find((option) => /vat(?:\s*13|_13)/i.test(option.name));
       const withoutVat = previous.filter((row) => row.id !== "vat");
@@ -671,7 +674,7 @@ function SalesDocumentContent({ mode }: { mode: DocumentMode }) {
         ? [discount, { ...existing, name: vatOption?.name || existing.name || "VAT 13%", sundryId: vatOption?.id || existing.sundryId, type: "add", ratePct: "13", isManual: false }, ...otherRows]
         : [discount, { id: "vat", name: vatOption?.name || "VAT 13%", sundryId: vatOption?.id, type: "add", ratePct: "13", isManual: false }, ...otherRows];
     });
-  }, [form.salesType, sundryOptions, companyTaxStatus]);
+  }, [form.salesType, sundryOptions, companyTaxStatus, companyVatEffectiveDate, form.invoiceDate.ad]);
 
   const [showTerms, setShowTerms] = React.useState(false);
 
@@ -757,6 +760,7 @@ function SalesDocumentContent({ mode }: { mode: DocumentMode }) {
         setPaymentMethods(normalizeList<any>(pm));
         setSaleTypes(normalizeList<any>(st));
         setCompanyTaxStatus(companyInfo?.taxRegistrationStatus ?? "unknown");
+        setCompanyVatEffectiveDate(companyInfo?.vatEffectiveDate ?? null);
 
         setInventorySettings(inv as InventorySettings);
         setWarehouses(normalizeList<Warehouse>(wh));
@@ -1060,7 +1064,11 @@ function SalesDocumentContent({ mode }: { mode: DocumentMode }) {
     const ids = item?.taxCodeIds?.length ? item.taxCodeIds : item?.taxCodeId ? [item.taxCodeId] : [];
     return ids.filter((id) => taxCodes.some((code) => code.id === id));
   }
-  const taxesEmitted = lines.map((line) => lineTaxes(Number(line.qty) * Number(line.rate), taxCodes.filter((code) => selectedTaxIds(line).includes(code.id))));
+  const vatDateEligible = companyTaxStatus === "vat_registered" && Boolean(form.invoiceDate.ad) &&
+    (!companyVatEffectiveDate || Date.parse(form.invoiceDate.ad) >= Date.parse(companyVatEffectiveDate));
+  const taxesEmitted = lines.map((line) => vatDateEligible
+    ? lineTaxes(Number(line.qty) * Number(line.rate), taxCodes.filter((code) => selectedTaxIds(line).includes(code.id)))
+    : { vat: 0, added: 0 });
   const itemTax = taxesEmitted.reduce((sum, line) => sum + line.vat, 0);
   const total = itemsSubtotal + billSundryComputed.net + taxesEmitted.reduce((sum, line) => sum + line.added, 0);
 

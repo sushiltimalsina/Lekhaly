@@ -13,7 +13,7 @@ import { lockCompanyPosting, runSettlementTransaction } from "../../common/trans
 import { requireMatchingFulfillment } from "../../common/transactions/fulfilled-quantity";
 import { identitySnapshot, itemSnapshot } from "../../common/transactions/document-snapshot";
 import { purchaseVat } from "../../common/transactions/purchase-vat";
-import { deriveDueDate, isCompanyVatRegistered, isVat13TradeType, isVatBillSundryName, isVatRegistered, requireImportedGoodsHsCode, requireSupplierVatEvidence, validateRegistrationIdentifiers } from "../../common/transactions/transaction-validation";
+import { deriveDueDate, isCompanyVatRegistered, isCompanyVatRegisteredOnDate, isVat13TradeType, isVatBillSundryName, isVatRegistered, requireImportedGoodsHsCode, requireSupplierVatEvidence, validateRegistrationIdentifiers } from "../../common/transactions/transaction-validation";
 import { CreateVoucherDraftSchema } from "./dto/voucher.schemas";
 
 type DraftInput = PurchaseReturnDetails & {
@@ -561,10 +561,9 @@ export class VouchersService {
     if (parties.length !== partyIds.size) throw new BadRequestException("Invalid party");
     if (items.length !== itemIds.size) throw new BadRequestException("Invalid item");
     if (taxCodes.length !== taxCodeIds.size) throw new BadRequestException("Invalid tax code");
-    if (taxCodes.length) {
-      const company = await db.company.findUnique({ where: { id: companyId }, select: { taxRegistrationStatus: true } });
-      if (!isCompanyVatRegistered(company?.taxRegistrationStatus)) throw new BadRequestException("VAT tax codes are available only to a VAT-registered company.");
-    }
+    // Tax codes describe the item's/document's tax treatment. PAN-only and
+    // pre-effective-date companies still need to record supplier VAT charged;
+    // recoverability is decided during posting from registration and evidence.
     if (withholdingRules.length !== withholdingRuleIds.size) throw new BadRequestException("Invalid or inactive withholding tax rule");
 
     if (accounts.some((a) => !a.isActive || !a.isPostable)) {
@@ -681,10 +680,8 @@ export class VouchersService {
     }
 
     const taxCodes = await db.taxCode.findMany({ where: { id: { in: taxCodeIds }, companyId } });
-    if (taxCodes.length) {
-      const company = await db.company.findUnique({ where: { id: companyId }, select: { taxRegistrationStatus: true } });
-      if (!isCompanyVatRegistered(company?.taxRegistrationStatus)) throw new BadRequestException("VAT tax codes are available only to a VAT-registered company.");
-    }
+    // A tax code is a treatment snapshot, not proof that VAT can be recovered.
+    // PAN-only buyers must be able to persist VAT charged by a supplier.
     const sourceTaxes = originalPurchaseId ? await db.voucherLine.findMany({
       where: {
         companyId, voucherId: originalPurchaseId, itemId: null, partyId: null,
@@ -1364,6 +1361,7 @@ export class VouchersService {
       },
       orderBy: [{ applicationVoucher: { voucherDate: "asc" } }, { id: "asc" }],
       include: {
+        advanceAccount: { select: { controlPurpose: true } },
         applicationVoucher: { select: { id: true, voucherNumber: true, voucherDate: true, status: true } },
         targetVoucher: { select: { id: true, voucherNumber: true, voucherType: true, voucherDate: true, dueDate: true } },
         openingDetail: { select: { id: true, referenceNo: true, documentDate: true, dueDate: true } },
@@ -2195,7 +2193,7 @@ export class VouchersService {
         const purchaseTaxLines = postingLines.filter((line) => line.taxCodeId);
         if (purchaseTaxLines.length) {
           const [company, supplier, taxes] = await Promise.all([
-            tx.company.findUnique({ where: { id: user.companyId }, select: { name: true, address: true, panNumber: true, vatNumber: true, taxRegistrationStatus: true } }),
+            tx.company.findUnique({ where: { id: user.companyId }, select: { name: true, address: true, panNumber: true, vatNumber: true, taxRegistrationStatus: true, vatEffectiveDate: true } }),
             tx.party.findFirst({ where: { id: voucher.partyId!, companyId: user.companyId }, select: { name: true, address: true, panNumber: true, vatNumber: true, taxRegistrationStatus: true } }),
             tx.taxCode.findMany({ where: { companyId: user.companyId, isActive: true, id: { in: purchaseTaxLines.map((line) => line.taxCodeId!) } } })
           ]);
@@ -2203,6 +2201,7 @@ export class VouchersService {
             const tax = taxes.find((entry) => entry.id === line.taxCodeId);
             if (!tax) throw new BadRequestException("Select an active purchase tax code");
             if (!company || !supplier) throw new BadRequestException("Purchaser or vendor is unavailable");
+            const companyVatRegistered = isCompanyVatRegisteredOnDate(company.taxRegistrationStatus, company.vatEffectiveDate, voucher.voucherDate);
             validateRegistrationIdentifiers({
               status: company.taxRegistrationStatus, panNumber: company.panNumber, vatNumber: company.vatNumber, label: "Purchasing company"
             });
@@ -2231,7 +2230,7 @@ export class VouchersService {
               throw new BadRequestException("Remove the input VAT amount when the vendor invoice does not show VAT");
             }
             if (hasImportTaxDocument && !hasSupplierVatInvoice && !recoveryPercent.isZero()) {
-              if (!isCompanyVatRegistered(company.taxRegistrationStatus)) {
+              if (!companyVatRegistered) {
                 throw new BadRequestException("Recoverable import VAT requires a VAT-registered purchasing company");
               }
             } else {
@@ -2249,7 +2248,7 @@ export class VouchersService {
               if (line.inputVatDocumentAmount === null) {
                 throw new BadRequestException("Enter the VAT amount shown on the import customs document.");
               }
-              if (recoveryPercent.gt(0) && !isCompanyVatRegistered(company.taxRegistrationStatus)) {
+              if (recoveryPercent.gt(0) && !companyVatRegistered) {
                 throw new BadRequestException("Recoverable import VAT requires a VAT-registered purchasing company");
               }
               const totalVat = line.inputVatDocumentAmount;
@@ -2257,7 +2256,7 @@ export class VouchersService {
               breakdown = { net: line.debit, totalVat, recoverable, nonRecoverable: totalVat.sub(recoverable) };
             } else if (inputVatCharged) {
               breakdown = purchaseVat(line.debit, tax, recoveryPercent,
-                isCompanyVatRegistered(company.taxRegistrationStatus), hasInputVatEvidence);
+                companyVatRegistered, hasInputVatEvidence);
             }
             if (!line.taxAmount.equals(breakdown.totalVat)) throw new BadRequestException("Purchase VAT no longer matches the tax code and line value");
             const debit = breakdown.net.add(breakdown.nonRecoverable);
@@ -2532,14 +2531,15 @@ export class VouchersService {
           inputTaxAccountIdSnapshot: purchaseTaxById.get(line.taxCodeId!)?.inputTaxAccountId ?? null,
           outputTaxAccountIdSnapshot: purchaseTaxById.get(line.taxCodeId!)?.outputTaxAccountId ?? null,
           companyTaxRegistrationStatusSnapshot: company.taxRegistrationStatus,
+          companyVatEffectiveDateSnapshot: company.vatEffectiveDate,
           partyTaxRegistrationStatusSnapshot: (postedPartySnapshot as { taxRegistrationStatus?: string | null } | undefined)?.taxRegistrationStatus ?? null,
           companyPanNumberSnapshot: company.panNumber,
           companyVatNumberSnapshot: company.vatNumber,
           partyPanNumberSnapshot: (postedPartySnapshot as { panNumber?: string | null } | undefined)?.panNumber ?? null,
           partyVatNumberSnapshot: (postedPartySnapshot as { vatNumber?: string | null } | undefined)?.vatNumber ?? null,
           transactionTypeSnapshot: voucher.purchaseSupplyType ?? "domestic",
-          evidenceReferenceSnapshot: voucher.vendorInvoiceNo ?? voucher.customsDeclarationNo ?? null,
-          evidenceDateSnapshot: voucher.vendorInvoiceDate ?? voucher.customsDeclarationDate ?? null,
+          evidenceReferenceSnapshot: voucher.purchaseSupplyType === "import" ? voucher.customsDeclarationNo ?? voucher.vendorInvoiceNo ?? null : voucher.vendorInvoiceNo ?? voucher.customsDeclarationNo ?? null,
+          evidenceDateSnapshot: voucher.purchaseSupplyType === "import" ? voucher.customsDeclarationDate ?? voucher.vendorInvoiceDate ?? null : voucher.vendorInvoiceDate ?? voucher.customsDeclarationDate ?? null,
           inputVatCharged: Boolean(line.inputVatCharged),
           nonRecoverableVatAmount: line.nonRecoverableVat ?? new Prisma.Decimal(0),
           taxableAmount: isPurchaseReturn ? line.credit.neg() : line.debit.sub(line.nonRecoverableVat ?? 0),
@@ -2922,6 +2922,7 @@ export class VouchersService {
           taxCodeNameSnapshot: row.taxCodeNameSnapshot, inputTaxAccountIdSnapshot: row.inputTaxAccountIdSnapshot,
           outputTaxAccountIdSnapshot: row.outputTaxAccountIdSnapshot,
           companyTaxRegistrationStatusSnapshot: row.companyTaxRegistrationStatusSnapshot,
+          companyVatEffectiveDateSnapshot: row.companyVatEffectiveDateSnapshot,
           partyTaxRegistrationStatusSnapshot: row.partyTaxRegistrationStatusSnapshot,
           companyPanNumberSnapshot: row.companyPanNumberSnapshot,
           companyVatNumberSnapshot: row.companyVatNumberSnapshot,

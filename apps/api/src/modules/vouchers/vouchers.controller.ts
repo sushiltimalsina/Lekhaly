@@ -18,6 +18,15 @@ export class VouchersController {
     return this.vouchers.listOpenBalances(user, query.partyId);
   }
 
+  @Get("advance-applications")
+  @RequirePerm("voucher.preview")
+  listPartyAdvanceApplications(
+    @CurrentUser() user: AuthUser,
+    @Query(new ZodValidationPipe(ListPartyAdvanceApplicationsSchema)) query: any
+  ) {
+    return this.vouchers.listPartyAdvanceApplications(user, query.partyId, query.asOf);
+  }
+
   @Post("draft")
   @RequirePerm("voucher.draft.create")
   createDraft(
@@ -149,15 +158,6 @@ export class VouchersController {
     @Headers("Idempotency-Key") idempotencyKey?: string
   ) {
     return this.vouchers.applyPartyAdvance(user, body, idempotencyKey);
-  }
-
-  @Get("advance-applications")
-  @RequirePerm("voucher.preview")
-  listPartyAdvanceApplications(
-    @CurrentUser() user: AuthUser,
-    @Query(new ZodValidationPipe(ListPartyAdvanceApplicationsSchema)) query: any
-  ) {
-    return this.vouchers.listPartyAdvanceApplications(user, query.partyId, query.asOf);
   }
 
   @Post("advance-applications/:id/reverse")

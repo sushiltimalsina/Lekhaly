@@ -22,6 +22,11 @@ export type VatRegisterRow = {
   taxCodeId: string | null;
   taxCodeName: string | null;
   treatment: string | null;
+  companyTaxRegistrationStatus?: string | null;
+  companyVatEffectiveDate?: string | null;
+  nonRecoverableVatAmount?: string | null;
+  vatChargedAmount?: string | null;
+  vatExplanation?: string | null;
   rate: string | null;
   mappedVatAccount: { id: string; code: string; name: string } | null;
 };
@@ -76,7 +81,7 @@ export function VatRegisterReport({ rows, filterBar, searchQuery, sourceFilter, 
     if (key === "document") return row.documentNumber ?? row.voucherId;
     if (key === "party") return row.partyName ?? "—";
     if (key === "source") return sourceLabels[row.source];
-    if (key === "taxCode") return [row.taxCodeName, row.treatment].filter(Boolean).join(" · ") || "—";
+    if (key === "taxCode") return [row.taxCodeName, row.treatment, row.vatExplanation].filter(Boolean).join(" · ") || "—";
     if (key === "taxableAmount") return formatMoney(row.taxableAmount);
     if (key === "rate") return row.rate ? `${row.rate}%` : "—";
     if (key === "vatAmount") return formatMoney(row.vatAmount);
@@ -88,7 +93,7 @@ export function VatRegisterReport({ rows, filterBar, searchQuery, sourceFilter, 
     if (key === "document") return <td key={key} className="px-4 py-3 font-semibold text-primary">{row.documentNumber ?? row.voucherId}</td>;
     if (key === "party") return <td key={key} className="px-4 py-3">{row.partyName ?? "—"}</td>;
     if (key === "source") return <td key={key} className="px-4 py-3">{sourceLabels[row.source]}</td>;
-    if (key === "taxCode") return <td key={key} className="px-4 py-3"><div className="font-medium">{row.taxCodeName ?? "—"}</div><div className="text-xs text-muted-foreground">{row.treatment ?? "Treatment unavailable"}</div></td>;
+    if (key === "taxCode") return <td key={key} className="px-4 py-3"><div className="font-medium">{row.taxCodeName ?? "—"}</div><div className="text-xs text-muted-foreground">{row.treatment ?? "Treatment unavailable"}</div>{row.vatExplanation ? <div className="text-xs text-amber-700 dark:text-amber-300">{row.vatExplanation}</div> : null}</td>;
     if (key === "taxableAmount") return <td key={key} className="whitespace-nowrap px-4 py-3 text-right tabular-nums">{formatMoney(row.taxableAmount)}</td>;
     if (key === "rate") return <td key={key} className="whitespace-nowrap px-4 py-3 text-right tabular-nums">{row.rate ? `${row.rate}%` : "—"}</td>;
     if (key === "vatAmount") return <td key={key} className="whitespace-nowrap px-4 py-3 text-right font-semibold tabular-nums">{formatMoney(row.vatAmount)}</td>;

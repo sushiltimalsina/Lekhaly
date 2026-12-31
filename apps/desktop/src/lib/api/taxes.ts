@@ -95,6 +95,13 @@ export async function getVatReport(params?: Record<string, any>) {
   });
 }
 
+export async function exportVatReport(body: Record<string, any>, stepUpToken?: string) {
+  return apiRequest<{ contentBase64: string; contentType: string; fileName: string }>({
+    method: "POST", path: "/taxes/reports/vat/export", body,
+    ...(stepUpToken ? { auth: false, headers: { Authorization: `Bearer ${stepUpToken}` } } : {})
+  });
+}
+
 export async function getTaxCodeReport(params?: Record<string, any>) {
   return apiRequest<TaxCodeReportData>({ method: "GET", path: "/taxes/reports/tax-codes", query: params });
 }

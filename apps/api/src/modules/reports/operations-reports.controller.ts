@@ -30,7 +30,7 @@ import { ControlReportsService } from "./control-reports.service";
 import { InventoryReconciliationReportService } from "./inventory-reconciliation-report.service";
 import { encodeReportPdf } from "./report-pdf-export";
 import { encodeReportTable } from "./report-table-export";
-import { OperationsReportExportSchema } from "./dto/operations-report.schemas";
+import { OperationsReportExportSchema, VatReconciliationExportSchema, type VatReconciliationExportQuery } from "./dto/operations-report.schemas";
 import { Prisma } from "@prisma/client";
 
 function flattenExportRow(value: unknown, prefix = ""): Record<string, unknown> {
@@ -262,10 +262,17 @@ export class OperationsReportsController {
   @RequireStep("sensitive")
   async exportVatReconciliation(
     @CurrentUser() user: AuthUser,
-    @Body(new ZodValidationPipe(OperationsReportExportSchema)) body: OperationsReportExportQuery
+    @Body(new ZodValidationPipe(VatReconciliationExportSchema)) body: VatReconciliationExportQuery
   ) {
     const { format, ...filters } = body;
     const data = await this.vat.run(user.companyId, filters);
+    const entries = data.entries.filter((entry) => {
+      const accountMatches = !filters.accountId || filters.accountId === "all" ||
+        (filters.accountId === "unmapped" ? !entry.account : entry.account?.id === filters.accountId);
+      const statusMatches = !filters.status || filters.status === "all" ||
+        (filters.status === "exceptions" ? entry.status !== "matched" : entry.status === filters.status);
+      return accountMatches && statusMatches;
+    });
     return {
       report: "vat-reconciliation",
       format,
@@ -273,7 +280,7 @@ export class OperationsReportsController {
       ...await encodeOperationExport("VAT Reconciliation", "vat-reconciliation", [
         { side: "output", ...data.comparisons.output },
         { side: "input", ...data.comparisons.input },
-        ...data.entries
+        ...entries
       ], format)
     };
   }

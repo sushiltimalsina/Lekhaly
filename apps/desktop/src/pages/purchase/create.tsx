@@ -429,6 +429,7 @@ export default function PurchaseCreatePage() {
     const [purchaseTypes, setPurchaseTypes] = React.useState<any[]>([]);
     const [taxCodes, setTaxCodes] = React.useState<DocumentTaxCode[]>([]);
     const [companyTaxStatus, setCompanyTaxStatus] = React.useState("unknown");
+    const [companyVatEffectiveDate, setCompanyVatEffectiveDate] = React.useState<string | null>(null);
     const [inventorySettings, setInventorySettings] = React.useState<InventorySettings | null>(null);
     const [warehouses, setWarehouses] = React.useState<Warehouse[]>([]);
 
@@ -579,6 +580,7 @@ export default function PurchaseCreatePage() {
                 setPurchaseTypes(normalizeList<any>(pt));
                 setTaxCodes(normalizeList<DocumentTaxCode>(taxes));
                 setCompanyTaxStatus(company?.taxRegistrationStatus ?? "unknown");
+                setCompanyVatEffectiveDate(company?.vatEffectiveDate ?? null);
 
                 setInventorySettings(inv as InventorySettings);
                 setWarehouses(normalizeList<Warehouse>(wh));
@@ -816,7 +818,7 @@ export default function PurchaseCreatePage() {
         return taxCodes.find((code) => code.id === id);
     }
     function purchaseLineTax(line: Line) {
-        if (companyTaxStatus !== "vat_registered" || !line.inputVatCharged) return { vat: 0, added: 0 };
+        if (!line.inputVatCharged) return { vat: 0, added: 0 };
         if (form.purchaseSupplyType === "import") {
             const amount = Math.max(0, Number(line.inputVatDocumentAmount || 0));
             return { vat: amount, added: amount };
@@ -832,7 +834,9 @@ export default function PurchaseCreatePage() {
         form.purchaseDocumentKind === "supplier_invoice" && form.vendorInvoiceNo.trim() && form.vendorInvoiceDate.ad
     );
     const importVatDocumentAvailable = Boolean(form.purchaseSupplyType === "import" && form.customsDeclarationNo.trim() && form.customsDeclarationDate.ad);
-    const inputVatEvidenceAvailable = companyTaxStatus === "vat_registered" && (supplierVatInvoiceAvailable || importVatDocumentAvailable);
+    const inputVatEvidenceAvailable = supplierVatInvoiceAvailable || importVatDocumentAvailable;
+    const companyVatEligibleForDate = companyTaxStatus === "vat_registered" && Boolean(form.purchaseDate.ad) &&
+        (!companyVatEffectiveDate || Date.parse(form.purchaseDate.ad) >= Date.parse(companyVatEffectiveDate));
     React.useEffect(() => {
         if (companyTaxStatus === "vat_registered" || !purchaseTypes.length) return;
         const isVat13 = (name: string) => /^\s*vat(?:\s*13|_13)(?:\s*%|\s+percent)?(?:\s+(?:sales|purchase|purchases))?\s*$/i.test(name);
@@ -845,7 +849,6 @@ export default function PurchaseCreatePage() {
         setLines((current) => current.map((line) => ({
             ...line,
             taxCodeId: line.taxCodeId && taxCodes.some((code) => code.id === line.taxCodeId) ? line.taxCodeId : undefined,
-            inputVatCharged: false
         })));
     }, [companyTaxStatus, purchaseTypes, form.purchaseTypeId, form.purchaseType, taxCodes]);    const itemTax = lines.reduce((sum, line) => sum + purchaseLineTax(line).vat, 0);
     const total = itemsSubtotal + billSundryComputed.net + itemTax;
@@ -973,7 +976,7 @@ export default function PurchaseCreatePage() {
                     ...(qty != null ? { qty } : {}),
                     ...(qty != null && rate != null ? { debit: fromOrder ? Math.round(qty * rate * 100) / 100 : qty * rate } : {}),
                     ...(selectedTax(l) ? { taxCodeId: selectedTax(l)?.id, inputVatCharged: Boolean(l.inputVatCharged) } : {}),
-                    ...(taxAmount > 0 ? { taxAmount, inputVatRecoveryPercent: Number(form.inputVatRecoveryPercent) } : {}),
+                    ...(taxAmount > 0 ? { taxAmount, inputVatRecoveryPercent: companyVatEligibleForDate ? Number(form.inputVatRecoveryPercent) : 0 } : {}),
                     ...(l.description ? { description: l.description } : {}),
                     ...(l.unit ? { unit: l.unit } : {}),
                     ...(l.warehouseId ? { warehouseId: l.warehouseId } : {}),
@@ -997,7 +1000,7 @@ export default function PurchaseCreatePage() {
                 taxCodeId: selectedTax(l)?.id,
                 inputVatCharged: Boolean(selectedTax(l) && l.inputVatCharged),
                 ...(form.purchaseSupplyType === "import" && l.inputVatCharged ? { inputVatDocumentAmount: Number(l.inputVatDocumentAmount || 0) } : {}),
-                inputVatRecoveryPercent: taxAmount > 0 ? Number(form.inputVatRecoveryPercent) : undefined,
+                inputVatRecoveryPercent: taxAmount > 0 ? (companyVatEligibleForDate ? Number(form.inputVatRecoveryPercent) : 0) : undefined,
                 taxAmount: taxAmount || undefined,
                 qty,
                 description: l.description || "Purchase",
