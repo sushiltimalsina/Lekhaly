@@ -108,6 +108,7 @@ export const CompanySchema = z.object({
   tdsEnabled: z.boolean().optional(),
   tdsPayableAccountId: z.string().uuid().nullable().optional(),
   tdsReceivableAccountId: z.string().uuid().nullable().optional(),
+  openingBalanceAdjustmentAccountId: z.string().uuid().nullable().optional(),
   timezone: z.string().trim().min(2).max(120).optional(),
   fiscalYearStartMonth: z.number().int().min(1).max(12).optional(),
   invoicePrefix: z.string().trim().min(1).max(10).optional(),

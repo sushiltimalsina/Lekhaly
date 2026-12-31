@@ -5,7 +5,7 @@ const AccountFields = z.object({
   name: z.string().trim().min(2).max(120),
   type: z.enum(["asset", "liability", "equity", "income", "expense"]).optional(),
   balanceSheetClass: z.enum(["current", "current_quick", "non_current"]).nullish(),
-  controlPurpose: z.enum(["general", "general_asset", "general_liability", "general_income", "general_expense", "cash", "bank", "inventory", "fixed_asset", "trade_receivable", "trade_payable", "customer_advance", "supplier_advance"]).optional(),
+  controlPurpose: z.enum(["general", "general_asset", "general_liability", "general_income", "general_expense", "cash", "bank", "inventory", "fixed_asset", "trade_receivable", "trade_payable", "customer_advance", "supplier_advance", "opening_balance_adjustment"]).optional(),
   purposeOverride: z.boolean().optional(),
   parentId: z.string().uuid().nullish(),
   isGroup: z.boolean().optional(),

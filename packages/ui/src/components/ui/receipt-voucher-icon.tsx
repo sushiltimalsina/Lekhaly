@@ -1,4 +1,5 @@
 import * as React from "react";
+import { NEPALI_RUPEE_ICON_GLYPH } from "../../lib/currency-symbols";
 
 type ReceiptVoucherIconProps = React.SVGProps<SVGSVGElement> & {
   size?: number | string;
@@ -33,7 +34,7 @@ export function ReceiptVoucherIcon({
         fontSize="9.5"
         fontWeight="700"
       >
-        रु
+        {NEPALI_RUPEE_ICON_GLYPH}
       </text>
     </svg>
   );

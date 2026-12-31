@@ -7,9 +7,9 @@ export const fallbackPurpose = (type: CoaType): CoaControlPurpose => ({
 } as Record<CoaType, CoaControlPurpose>)[type];
 
 const allowed: Record<CoaType, string[]> = {
-  asset: ["general", "general_asset", "cash", "bank", "inventory", "fixed_asset", "trade_receivable", "supplier_advance"],
-  liability: ["general", "general_liability", "trade_payable", "customer_advance"],
-  equity: ["general"], income: ["general", "general_income"], expense: ["general", "general_expense"]
+  asset: ["general", "general_asset", "cash", "bank", "inventory", "fixed_asset", "trade_receivable", "supplier_advance", "opening_balance_adjustment"],
+  liability: ["general", "general_liability", "trade_payable", "customer_advance", "opening_balance_adjustment"],
+  equity: ["general", "opening_balance_adjustment"], income: ["general", "general_income"], expense: ["general", "general_expense"]
 };
 
 export function assertCompatiblePurpose(type: CoaType, purpose: CoaControlPurpose) {

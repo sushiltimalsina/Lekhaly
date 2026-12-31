@@ -5,9 +5,9 @@ import { getCurrencySettings } from "@/lib/store/ui";
 import { getCompany } from "@/lib/api/auth";
 import PageHeader from "@/components/app/page-header";
 import DualDateInput from "@/components/app/dual-date-input";
-import { Input, ReceiptVoucherIcon } from "@lekhaly/ui";
+import { Input, NEPALI_RUPEE_SYMBOL, ReceiptVoucherIcon } from "@lekhaly/ui";
 import { Button } from "@lekhaly/ui";
-import { FormattedAmountInput, LedgerBalanceText, MoneyText } from "@/components/app/money";
+import { FormattedAmountInput, LedgerBalanceText as SharedLedgerBalanceText, MoneyText as SharedMoneyText } from "@/components/app/money";
 import { cn } from "@/lib/utils";
 import { createVoucherDraft, getVoucher, listVouchers, updateVoucherDraft, listOpenVoucherBalances, allocateVoucherBalance, postVoucher, type VoucherRecord, type VoucherType } from "@/lib/api/vouchers";
 import { isOfflineQueuedResponse } from "@/lib/api/client";
@@ -119,6 +119,12 @@ export default function ReceiptCreatePage() {
     const searchParams = useSearchParams();
     const id = searchParams.get("id");
     const prefillPartyId = searchParams.get("partyId");
+    const MoneyText = (props: React.ComponentProps<typeof SharedMoneyText>) => (
+        <SharedMoneyText {...props} symbol={prefillPartyId ? NEPALI_RUPEE_SYMBOL : props.symbol} />
+    );
+    const LedgerBalanceText = (props: React.ComponentProps<typeof SharedLedgerBalanceText>) => (
+        <SharedLedgerBalanceText {...props} symbol={prefillPartyId ? NEPALI_RUPEE_SYMBOL : props.symbol} />
+    );
     const prefillAmount = searchParams.get("amount") || "";
     const prefillInvoiceId = searchParams.get("invoiceId");
     const prefillAccountId = searchParams.get("accountId") || "";
@@ -438,7 +444,7 @@ export default function ReceiptCreatePage() {
                             <ReceiptVoucherIcon className="h-6 w-6" />
                         </div>
                         <div>
-                            <h1 className="text-2xl font-bold italic tracking-tight text-slate-900 dark:text-slate-100 italic">Money Receipt</h1>
+                            <h1 className="text-2xl font-bold italic tracking-tight text-slate-900 dark:text-slate-100">Money Receipt</h1>
                             <p className="text-xs text-muted-foreground mt-0.5 font-medium">Record incoming funds</p>
                         </div>
                     </div>

@@ -3,7 +3,7 @@
 import * as React from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { cn } from "@/lib/utils";
-import { ArrowLeft, List } from "lucide-react";
+import { ArrowLeft, ChevronDown, ChevronUp, PanelsTopLeft } from "lucide-react";
 import { useTranslation } from "@/lib/i18n";
 import { getReportCategoryTheme } from "@lekhaly/ui";
 
@@ -21,6 +21,7 @@ type PageHeaderProps = {
   backLabel?: string;
   onBack?: () => void;
   backClassName?: string;
+  backContainerClassName?: string;
 };
 
 const detailRoots = new Set([
@@ -52,30 +53,6 @@ function getFallbackHref(pathname: string) {
   return "/dashboard";
 }
 
-function getRegistryLabel(pathname: string, backHref?: string) {
-  const target = backHref || getFallbackHref(pathname);
-  const map: Record<string, string> = {
-    "/dashboard": "Dashboard",
-    "/sales": "Sales Register",
-    "/purchase": "Purchase Register",
-    "/sales-return": "Sales Returns",
-    "/purchase-return": "Purchase Returns",
-    "/sales-orders": "Sales Orders",
-    "/purchase-orders": "Purchase Orders",
-    "/quotations": "Quotations",
-    "/vouchers": "View All Vouchers",
-    "/items": "Items",
-    "/receipts": "Receipts",
-    "/payments": "Payments",
-    "/journals": "Journals",
-    "/customers": "Customers",
-    "/vendors": "Vendors",
-    "/inventory/stock-counts": "Stock Counts",
-    "/inventory": "Inventory",
-  };
-  return map[target] || "Register";
-}
-
 function shouldAutoShowBack(pathname: string, breadcrumb?: React.ReactNode) {
   if (breadcrumb) return false;
   if (!pathname || pathname === "/" || pathname === "/dashboard") return false;
@@ -88,18 +65,20 @@ function shouldAutoShowBack(pathname: string, breadcrumb?: React.ReactNode) {
 
 function BackButton({
   onBack,
-  onRegistry,
-  registryLabel,
+  onDashboard,
+  backLabel,
   backClassName,
+  backContainerClassName,
   reportTheme,
-  onHoverChange,
+  onMenuOpenChange,
 }: {
   onBack: () => void;
-  onRegistry: () => void;
-  registryLabel: string;
+  onDashboard: () => void;
+  backLabel: string;
   backClassName?: string;
+  backContainerClassName?: string;
   reportTheme?: ReturnType<typeof getReportCategoryTheme>;
-  onHoverChange: (hovered: boolean) => void;
+  onMenuOpenChange: (open: boolean) => void;
 }) {
   const t = useTranslation();
   const [open, setOpen] = React.useState(false);
@@ -110,47 +89,99 @@ function BackButton({
     function handler(e: MouseEvent) {
       if (ref.current && !ref.current.contains(e.target as Node)) {
         setOpen(false);
-        onHoverChange(false);
+        onMenuOpenChange(false);
+      }
+    }
+    function handleKeyDown(e: KeyboardEvent) {
+      if (e.key === "Escape") {
+        setOpen(false);
+        onMenuOpenChange(false);
       }
     }
     document.addEventListener("mousedown", handler);
-    return () => document.removeEventListener("mousedown", handler);
-  }, [onHoverChange]);
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", handler);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [onMenuOpenChange]);
+
+  const accentStyle = reportTheme && !backClassName
+    ? { color: reportTheme.background, borderColor: reportTheme.background }
+    : undefined;
+  const backButtonClass = cn(
+    "inline-flex h-9 items-center gap-2 pl-3.5 pr-4 text-xs font-bold transition-colors",
+    backClassName || "text-indigo-600 hover:bg-indigo-500/10 dark:text-indigo-400"
+  );
+  const menuButtonClass = cn(
+    "flex min-h-0 w-full items-center gap-2.5 rounded-xl px-3.5 py-2 text-left text-xs font-bold transition-colors",
+    backClassName || "text-indigo-600 hover:bg-indigo-500/10 dark:text-indigo-400"
+  );
 
   return (
     <div
       ref={ref}
       className="relative inline-flex"
-      onMouseLeave={() => { setOpen(false); onHoverChange(false); }}
+      onMouseEnter={() => {
+        setOpen(true);
+        onMenuOpenChange(true);
+      }}
+      onMouseLeave={() => {
+        setOpen(false);
+        onMenuOpenChange(false);
+      }}
     >
-      {/* Main back button - Direct click goes back in history */}
-      <button
-        type="button"
-        onClick={onBack}
-        onMouseEnter={() => { setOpen(true); onHoverChange(true); }}
-        className={cn("inline-flex h-9 items-center gap-2 rounded-full border pl-3.5 pr-4 text-xs font-bold shadow-sm transition-all", backClassName || (reportTheme ? "border-current bg-white hover:bg-muted dark:bg-zinc-900" : "border-slate-200 bg-white text-slate-800 hover:border-orange-500 hover:bg-orange-50 hover:text-orange-600 dark:border-zinc-700 dark:bg-zinc-900 dark:text-slate-200 dark:hover:border-orange-500 dark:hover:bg-orange-950/40 dark:hover:text-orange-400"))}
-        style={reportTheme && !backClassName ? { color: reportTheme.background, borderColor: reportTheme.background } : undefined}
-      >
-        <ArrowLeft className="h-3.5 w-3.5" />
-        {t("Back")}
-      </button>
-
-      {/* Hover dropdown showing single Back to Registry shortcut */}
       <div
         className={cn(
-          "absolute left-0 top-full z-50 pt-1.5 min-w-[210px] transition-all duration-150 ease-out",
-          open ? "pointer-events-auto translate-y-0 opacity-100 scale-100" : "pointer-events-none -translate-y-1 opacity-0 scale-95"
+          "inline-flex overflow-hidden rounded-full border bg-background shadow-sm transition-shadow hover:shadow-md",
+          backContainerClassName || (backClassName ? "" : "border-indigo-500")
+        )}
+        style={accentStyle}
+      >
+        <button
+          type="button"
+          onClick={onBack}
+          className={backButtonClass}
+        >
+          <ArrowLeft className="h-3.5 w-3.5" />
+          {t(backLabel)}
+        </button>
+        <button
+          type="button"
+          aria-label="Show dashboard shortcut"
+          aria-expanded={open}
+          aria-haspopup="menu"
+          onClick={() => {
+            if (!open) {
+              setOpen(true);
+              onMenuOpenChange(true);
+            }
+          }}
+          className={cn(
+            "grid h-9 w-9 place-items-center border-l transition-colors",
+            backClassName || "border-indigo-500 text-indigo-600 hover:bg-indigo-500/10 dark:text-indigo-400"
+          )}
+          style={accentStyle}
+        >
+          {open ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
+        </button>
+      </div>
+      <div
+        className={cn(
+          "absolute left-0 top-full z-50 w-fit min-w-[210px] max-w-[calc(100vw_-_2rem)] pt-1.5 transition-all duration-150 ease-out",
+          open ? "pointer-events-auto translate-y-0 opacity-100 scale-100" : "pointer-events-none -translate-y-2 opacity-0 scale-[0.98]"
         )}
       >
-        <div className="overflow-hidden rounded-2xl border border-slate-200/90 bg-white p-1 shadow-2xl shadow-slate-900/10 dark:border-zinc-800 dark:bg-zinc-900">
+        <div role="menu" className="overflow-hidden rounded-2xl border border-border bg-card p-1 shadow-2xl shadow-slate-900/15">
           <button
             type="button"
-            onClick={() => { setOpen(false); onHoverChange(false); onRegistry(); }}
-            className={cn("flex w-full items-center gap-2.5 rounded-xl px-3.5 py-2 text-left text-xs font-bold transition-colors", backClassName || (reportTheme ? "hover:bg-muted" : "text-slate-700 hover:bg-orange-50 hover:text-orange-600 dark:text-slate-200 dark:hover:bg-orange-950/40 dark:hover:text-orange-400"))}
-            style={reportTheme && !backClassName ? { color: reportTheme.background } : undefined}
+            role="menuitem"
+            onClick={() => { setOpen(false); onMenuOpenChange(false); onDashboard(); }}
+            className={menuButtonClass}
+            style={accentStyle}
           >
-            <List className="h-4 w-4 shrink-0" />
-            <span>{registryLabel === "View All Vouchers" ? registryLabel : `${t("Back to")} ${t(registryLabel)}`}</span>
+            <PanelsTopLeft className="h-4 w-4 shrink-0" />
+            <span>{t("Go to Dashboard")}</span>
           </button>
         </div>
       </div>
@@ -158,20 +189,18 @@ function BackButton({
   );
 }
 
-export default function PageHeader({ title, description, actions, breadcrumb, className, headerClassName, icon: Icon, iconContainerClassName, showBack, backHref, backLabel = "Back", onBack, backClassName }: PageHeaderProps) {
+export default function PageHeader({ title, description, actions, breadcrumb, className, headerClassName, icon: Icon, iconContainerClassName, showBack, backHref, backLabel = "Back", onBack, backClassName, backContainerClassName }: PageHeaderProps) {
   const t = useTranslation();
   const navigate = useNavigate();
   const location = useLocation();
   const reportTheme = getReportCategoryTheme(location.pathname);
   const HeaderIcon = Icon ?? reportTheme?.icon;
   const shouldShowBack = showBack ?? shouldAutoShowBack(location.pathname, breadcrumb);
-  const registryLabel = getRegistryLabel(location.pathname, backHref);
   const isCreateOrEditRoute = location.pathname.split("/").some((segment) =>
     segment === "create" || segment === "new" || segment === "edit"
   );
   const resolvedHeaderClassName = headerClassName ?? (shouldShowBack && isCreateOrEditRoute ? "mt-14" : undefined);
-  const hasHeaderTopSpacing = (resolvedHeaderClassName ?? "").split(/\s+/).some((className) => className.startsWith("mt-"));
-  const [backHovered, setBackHovered] = React.useState(false);
+  const [backMenuOpen, setBackMenuOpen] = React.useState(false);
 
   const handleBack = () => {
     const navigateBack = () => {
@@ -194,28 +223,28 @@ export default function PageHeader({ title, description, actions, breadcrumb, cl
     navigateBack();
   };
 
-  const handleRegistry = () => {
-    const target = backHref || getFallbackHref(location.pathname);
-    const navigateRegistry = () => navigate(target);
+  const handleDashboard = () => {
+    const navigateDashboard = () => navigate("/dashboard");
 
     if (typeof window !== "undefined") {
       const guard = (window as any).lekhalyUnsavedChanges;
-      if (guard && !guard.requestNavigation(navigateRegistry)) return;
+      if (guard && !guard.requestNavigation(navigateDashboard)) return;
     }
 
-    navigateRegistry();
+    navigateDashboard();
   };
 
   return (
-    <div className={cn("mb-6 flex flex-col gap-3 transition-[gap] duration-200", className, backHovered && !hasHeaderTopSpacing && "gap-[56px]")}>
+    <div className={cn("mb-6 flex flex-col gap-3 transition-[gap] duration-200", className, backMenuOpen && "gap-[48px]")}>
       {shouldShowBack && (
         <BackButton
           onBack={handleBack}
-          onRegistry={handleRegistry}
-          registryLabel={registryLabel}
+          onDashboard={handleDashboard}
+          backLabel={backLabel}
           backClassName={backClassName}
+          backContainerClassName={backContainerClassName}
           reportTheme={reportTheme}
-          onHoverChange={setBackHovered}
+          onMenuOpenChange={setBackMenuOpen}
         />
       )}
       <div className={cn("flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between", resolvedHeaderClassName)}>

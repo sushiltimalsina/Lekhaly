@@ -1364,6 +1364,7 @@ export class VouchersService {
       },
       orderBy: [{ applicationVoucher: { voucherDate: "asc" } }, { id: "asc" }],
       include: {
+        advanceAccount: { select: { controlPurpose: true } },
         applicationVoucher: { select: { id: true, voucherNumber: true, voucherDate: true, status: true } },
         targetVoucher: { select: { id: true, voucherNumber: true, voucherType: true, voucherDate: true, dueDate: true } },
         openingDetail: { select: { id: true, referenceNo: true, documentDate: true, dueDate: true } },

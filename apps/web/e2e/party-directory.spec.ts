@@ -146,7 +146,6 @@ test("customer directory shows live party data and opens a filtered statement", 
   await page.getByLabel("Reference").fill("OPEN-UI-1");
   await page.getByLabel("Currency").fill("USD");
   await page.getByLabel("Exchange rate").fill("133");
-  await page.getByLabel("Opening trial-balance counterpart").selectOption("equity-1");
   await page.getByLabel("Trade receivable amount").fill("120");
   await page.getByLabel("Customer advance amount").fill("30");
   await page.getByLabel("Trade payable amount").fill("80");
@@ -159,7 +158,6 @@ test("customer directory shows live party data and opens a filtered statement", 
     referenceNo: "OPEN-UI-1",
     currency: "USD",
     exchangeRate: 133,
-    counterpartAccountId: "equity-1",
     receivableAmount: 120,
     payableAmount: 80,
     customerAdvanceAmount: 30,
