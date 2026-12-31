@@ -1,10 +1,12 @@
 import { Body, Controller, Delete, Get, Param, Patch, Post, Put, Query } from "@nestjs/common";
 import { Audit } from "../../common/audit/audit.decorator";
-import { CurrentUser, RequirePerm } from "../../common/auth/auth.decorator";
+import { CurrentUser, RequirePerm, RequireStep } from "../../common/auth/auth.decorator";
 import { ZodValidationPipe } from "../../common/zod/zod.pipe";
 import type { AuthUser } from "../../common/auth/auth.types";
-import { TaxCodeSchema, TaxCodeUpdateSchema, TaxListQuerySchema, VatReportQuerySchema, ReorderSchema, WithholdingTaxRuleSchema, CreateTdsRemittanceSchema, CreateTdsCertificateSchema, MatchTdsCertificateSchema } from "./dto/tax.schemas";
+import { TaxCodeSchema, TaxCodeUpdateSchema, TaxListQuerySchema, VatReportQuerySchema, VatReportExportSchema, ReorderSchema, WithholdingTaxRuleSchema, CreateTdsRemittanceSchema, CreateTdsCertificateSchema, MatchTdsCertificateSchema } from "./dto/tax.schemas";
 import { TaxesService } from "./taxes.service";
+import { encodeReportTable } from "../reports/report-table-export";
+import { encodeReportPdf } from "../reports/report-pdf-export";
 
 @Controller("taxes")
 @Audit({ entityType: "tax", idParam: "id" })
@@ -138,6 +140,42 @@ export class TaxesController {
     @Query(new ZodValidationPipe(VatReportQuerySchema)) query: any
   ) {
     return this.taxes.vatReport(user, query.from, query.to, query.fromBs, query.toBs);
+  }
+
+  @Post("reports/vat/export")
+  @Audit({ entityType: "report_export" })
+  @RequirePerm("reports.view", "export.pdf")
+  @RequireStep("sensitive")
+  async exportVatReport(@CurrentUser() user: AuthUser, @Body(new ZodValidationPipe(VatReportExportSchema)) body: any) {
+    const report = await this.taxes.vatReport(user, body.from, body.to, body.fromBs, body.toBs);
+    const query = String(body.q ?? "").toLocaleLowerCase();
+    const rows = report.rows.filter((row) => (body.source === "all" || row.source === body.source) && (!query || [
+      row.documentNumber ?? "", row.partyName ?? "", row.taxCodeName ?? "", row.treatment ?? "", row.vatExplanation ?? "",
+      row.companyTaxRegistrationStatus ?? "", row.partyTaxRegistrationStatus ?? "", row.transactionType ?? "", row.evidenceReference ?? ""
+    ].some((value) => value.toLocaleLowerCase().includes(query))));
+    const outputVat = rows.filter((row) => row.type === "sales").reduce((sum, row) => sum + Number(row.vatAmount), 0);
+    const recoverableVat = rows.filter((row) => row.type === "purchase").reduce((sum, row) => sum + Number(row.vatAmount), 0);
+    const nonRecoverableVat = rows.reduce((sum, row) => sum + Number(row.nonRecoverableVatAmount ?? 0), 0);
+    const table: string[][] = [
+      ["VAT Register"], ["From", body.from?.toISOString?.() ?? body.fromBs ?? "All dates"], ["To", body.to?.toISOString?.() ?? body.toBs ?? "Current"],
+      ["Source filter", body.source], ...(body.q ? [["Search", body.q]] : []),
+      ["Output VAT", outputVat.toFixed(2)], ["Recoverable Input VAT", recoverableVat.toFixed(2)],
+      ["Nonrecoverable VAT", nonRecoverableVat.toFixed(2)], ["Net VAT", (outputVat - recoverableVat).toFixed(2)], [],
+      ["Date", "Document", "Party", "Source", "Tax code", "Treatment", "Company registration", "VAT effective date", "Party registration",
+        "Transaction type", "Evidence reference", "Evidence date", "Taxable amount", "VAT charged", "Recoverable VAT", "Nonrecoverable VAT", "Explanation", "Mapped VAT account"]
+    ];
+    for (const row of rows) table.push([
+      row.date.toISOString(), row.documentNumber ?? row.voucherId, row.partyName ?? "", row.source, row.taxCodeName ?? "", row.treatment ?? "",
+      row.companyTaxRegistrationStatus ?? "unknown", row.companyVatEffectiveDate?.toISOString() ?? "", row.partyTaxRegistrationStatus ?? "",
+      row.transactionType ?? "", row.evidenceReference ?? "", row.evidenceDate?.toISOString() ?? "", row.taxableAmount.toFixed(2),
+      row.vatChargedAmount.toFixed(2), row.type === "purchase" ? row.vatAmount.toFixed(2) : "0.00",
+      row.nonRecoverableVatAmount.toFixed(2), row.vatExplanation ?? "", row.mappedVatAccount ? `${row.mappedVatAccount.code} · ${row.mappedVatAccount.name}` : "Unmapped"
+    ]);
+    const format = body.format as "csv" | "xlsx" | "pdf";
+    const encoded = format === "pdf"
+      ? await encodeReportPdf("VAT Register", table.map((line) => line.join(" | ")), "landscape")
+      : encodeReportTable(format, table, "VAT Register");
+    return { report: "vat-register", format, fileName: `vat-register.${format}`, ...encoded };
   }
 
   @Get("reports/tax-codes")

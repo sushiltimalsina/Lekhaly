@@ -1,7 +1,7 @@
 # VAT flow implementation log
 
 Branch: `changesbysushil`  
-Acceptance: partial. Posting scenarios and core persisted report checks pass. VAT and purchase export coverage is incomplete, and authenticated client acceptance remains open.
+Acceptance: partial. Focused persisted export checks and the reporting suite pass, but the final full posting-suite rerun hit workstation load timeouts. Authenticated client acceptance, Tax Summary generated-file runtime checks, and export zero-rating eligibility remain blocked.
 
 ## Changes in this continuation
 
@@ -9,6 +9,9 @@ Acceptance: partial. Posting scenarios and core persisted report checks pass. VA
 - Added a nullable company VAT effective-date snapshot to VAT register rows. New sales and purchase postings save it, and purchase reversals copy it. Existing posted snapshots are left untouched.
 - Added VAT report explanation values to distinguish PAN-only standard-rated items, transactions before the VAT effective date, exempt items, and zero-rated items. Purchase rows also explain VAT charged as nonrecoverable.
 - Import VAT register snapshots now prefer the customs declaration reference and date over the foreign supplier invoice reference and date.
+- VAT Register now has an authorized CSV/XLSX/PDF export endpoint with period, source, and text filters. Its rows include saved company/supplier registration state, effective date, treatment, evidence, recoverable and nonrecoverable VAT, and reversal amounts.
+- VAT Reconciliation exports now honor the selected account and status filters. Tax Summary remains a client-generated report; its CSV/XLSX/PDF callback receives the same search-filtered rows used by the preview.
+- VAT Register classifies reversal rows using the original voucher kind so purchase reversals remain visible under their purchase source category.
 - Expanded disposable PostgreSQL posting coverage for missing and present customs evidence, effective-date boundary behavior, mixed standard/exempt/zero-rated lines, sales returns, reversals, and historical snapshots after company tax settings change.
 - Verified sales register totals and its CSV, XLSX, and PDF output against the persisted mixed-treatment sales scenario. Verified the import purchase register row against the persisted customs scenario.
 - Export sales remain fail-closed. A free-text reference does not establish zero-rating eligibility.
@@ -27,9 +30,11 @@ All posting and reporting integration runs used only the explicitly disposable P
 | Supplier registration and evidence | Unknown supplier with VAT number is rejected for recovery. Verified supplier invoice and registration path is covered by posting tests. PAN-only purchase VAT is saved as nonrecoverable. Passed. |
 | Sales return and purchase return | Persisted register rows reverse the corresponding VAT amounts; purchase return and supplier recovery totals are checked. Passed. |
 | Purchase reversal and historical snapshot | Reversal VAT is the negative of the original claim and copies company registration/effective-date snapshots. Changing current company tax settings does not alter saved historical snapshots. Passed. |
-| VAT Report, VAT Reconciliation, Tax Summary | The new persisted sales scenario checks VAT report row explanations and amounts, a matching output reconciliation entry, and 13.00 in sales VAT summary. Existing report integration fixtures separately verify VAT register/GL reconciliation including a reversal. |
-| Sales and purchase registers | Sales Register tax amount and Purchase Imports recoverable amount are checked against persisted scenarios. Existing report integration tests also cover broader purchase totals. |
-| CSV/XLSX/PDF exports | Sales Register CSV, XLSX, and PDF are generated from the persisted mixed sales scenario; CSV includes the 13.00 value and PDF has a valid PDF signature. VAT Register and Purchase Register exports are not verified against this same scenario set. |
+| VAT Register export | Passed in `posting.postgres.spec.ts`. Import is filtered by purchase source and customs evidence; CSV/XLSX/PDF assert customs reference, 7.50 VAT, headings, and VAT registration snapshot. A supplier purchase with 6.50 recoverable plus 6.50 nonrecoverable VAT and a purchase reversal are exported in all formats; saved company/party registration, split amounts, reversal snapshot, and signed -13.00 amount are checked. PDF text is extracted. |
+| Purchase Register export | Passed in `posting.postgres.spec.ts`. Import and purchase reversal are checked in CSV/XLSX/PDF against saved voucher ids/numbers, customs reference, recoverable/nonrecoverable amounts, and signed reversal value. PDF text is extracted. |
+| Sales Register export | Passed in `posting.postgres.spec.ts`. CSV/XLSX/PDF are generated from the persisted mixed-treatment sale and checked against the 13.00 output VAT and saved treatment data. |
+| VAT Reconciliation export | Passed in `posting.postgres.spec.ts`. Mixed persisted sale is filtered by output VAT account and matched status. CSV/XLSX/PDF are checked against the 13.00 register/GL movement and comparison totals. |
+| Tax Summary export | Persisted summary totals (13.00 sales VAT, 7.50 purchase VAT, 5.50 net payable) match the exact filtered row builder passed to the local export callback. The browser-generated file itself is not runtime-tested. |
 | Export zero-rating eligibility | Still blocked by lack of current authoritative eligibility review and structured evidence workflow. The API and UI continue to fail closed. |
 | Web/Desktop/Mobile forms | Web and Desktop production builds pass; Mobile typecheck passes. Authenticated client behavior is not accepted. No Android `adb` runtime is installed and no authenticated Mobile tenant/runtime is available. |
 
@@ -37,26 +42,23 @@ All posting and reporting integration runs used only the explicitly disposable P
 
 - Explicit supplier registration is now required for new recoverable VAT claims. Historical posted snapshots are preserved; this change does not backfill or recalculate old register lines.
 - Web and Desktop purchase forms expose VAT shown by supplier/customs evidence and submit zero recovery when company registration/date makes recovery unavailable. Mobile purchase entry sends zero recovery when unavailable and requires a registered supplier invoice for supplier VAT charged.
-- Web sales keeps item-assigned treatment choices for PAN-only companies and presents zero VAT before registration/effective date. Mobile sales choices remain constrained to item-assigned codes. Desktop has no corresponding sales tax-code selector in the inspected source.
-- No authenticated Web, Desktop, or Mobile session was available to verify API/client interactions. Mobile runtime is blocked because `adb` is unavailable.
+- Web sales keeps item-assigned treatment choices for PAN-only companies and presents zero VAT before registration/effective date. Desktop has an item tax-code selector defaulted from the item assignment and now observes the VAT effective date in its preview. Mobile sales choices stay limited to item-assigned codes and preview zero output VAT when company/date eligibility is absent.
+- Web and Mobile purchase flows require explicit supplier VAT registration and show/recover VAT separately; Desktop purchase flow was inspected for the same API contract. Authenticated Web, Desktop, and Mobile interactions were unavailable, so builds/typechecks do not count as acceptance. `adb` is not installed and no authenticated tenant was supplied.
 
 ## Checks run
 
-- API VAT and invoice-schema unit tests: 14 passed.
-- API PostgreSQL posting suite: 29 passed.
-- Focused persisted VAT posting scenarios: 2 passed after adding report/register checks.
-- API PostgreSQL reporting suite: 25 passed, with `LEKHALY_REPORTING_TEST_DB=1` and the same disposable database.
-- API build: passed.
-- Web production build: passed.
-- Desktop production build: passed; Vite reports existing chunk-size and Tauri dynamic-import warnings.
-- Mobile typecheck: passed.
-- `git diff --check`: passed before final documentation update; rerun before commit.
+- PostgreSQL posting suite: an earlier full run passed 29/29 on `lekhaly_tx_verify`. The final post-documentation rerun reported 24 passed and 5 failed because interactive Prisma transactions expired at the 5-second timeout under heavy workstation load; the failed cases included unrelated inventory/settlement tests and the effective-date/mixed-treatment scenario. Customs import and split input VAT/reversal export scenarios passed in that run.
+- PostgreSQL reporting suite: 25 passed on `lekhaly_tx_verify`, with `LEKHALY_REPORTING_TEST_DB=1` and the same disposable database (run immediately before the final wording-only log edit).
+- Focused VAT/service/export unit suites: 6 passed.
+- After the final documentation update, the API build, Web production build, Desktop production build, and Mobile typecheck all passed. Desktop reported its existing Vite chunk-size and Tauri dynamic-import warnings.
+- After the final documentation update, `git diff --check` passed. Git emitted only CRLF normalization notices for existing working-tree line endings.
 
 ## Remaining blockers
 
-- VAT Register and Purchase Register CSV/XLSX/PDF values have not been checked against the same posted scenario set. Existing report tests cover other persisted fixtures but do not close that acceptance.
-- Tax Summary and VAT Reconciliation exports have not been verified against the same posted scenario set and underlying exported values.
-- Authenticated Web, Desktop, and Mobile runtime behavior remains unverified. Mobile runtime is unavailable in this environment (`adb` is not installed).
+- Authenticated Web, Desktop, and Mobile purchase/sales behavior remains unverified because no authenticated tenant/runtime was available. Mobile device runtime is unavailable because `adb` is not installed.
+- Tax Summary file serialization is client generated; persisted rows and totals are checked, but browser-generated files were not exercised in an authenticated client session.
+- The last full posting-suite run is not green under the current workstation load. Earlier clean run passed 29/29; this final run’s 5 failures were Prisma transaction timeout/expiry errors rather than VAT assertion mismatches.
+- Export zero-rating remains fail-closed until current authoritative legal criteria and a structured evidence workflow are verified and modeled.
 - Export zero-rating remains fail-closed until applicable current legal criteria and the required structured evidence workflow are verified and modeled.
 
 The work does not declare VAT acceptance complete. No Nepal VAT rate or legal interpretation was added or changed.

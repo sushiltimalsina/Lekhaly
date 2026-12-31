@@ -2,9 +2,10 @@
 
 import * as React from "react";
 import { useRouter } from "next/navigation";
-import { VatRegisterReport, type VatRegisterColumn, type VatRegisterRow, type VatRegisterSource } from "@lekhaly/ui";
+import { VatRegisterReport, useReportDownload, type VatRegisterColumn, type VatRegisterRow, type VatRegisterSource } from "@lekhaly/ui";
 import AdvancedFilterBar, { type FilterValueState } from "@/components/app/advanced-filter-bar";
-import { getVatReport } from "@/lib/api/taxes";
+import { exportVatReport, getVatReport } from "@/lib/api/taxes";
+import { stepUp } from "@/lib/api/auth";
 import { getCurrencySettings, subscribeUi } from "@/lib/store/ui";
 import { useSettings } from "@/lib/store/settings";
 import { useDateFormat } from "@/lib/date-format";
@@ -26,7 +27,8 @@ export default function VatReportPage() {
   const [from, setFrom] = React.useState("");
   const [to, setTo] = React.useState("");
   const [currencySettings, setCurrencySettings] = React.useState(() => getCurrencySettings());
-  const [exportBusy, setExportBusy] = React.useState(false);
+  const exportAction = useReportDownload<{ from?: string; to?: string; source: VatRegisterSource | "all"; q?: string; format: "csv" | "xlsx" | "pdf" }>(
+    (body, token) => exportVatReport(body, token), stepUp);
   const regionalSettings = useSettings();
   const { dateFormat } = useDateFormat();
   React.useEffect(() => subscribeUi((settings) => setCurrencySettings({ currencyCode: settings.currencyCode, currencySymbol: settings.currencySymbol, numberFormat: settings.numberFormat })), []);
@@ -49,24 +51,6 @@ export default function VatReportPage() {
     }
   };
 
-  const exportRows = async (format: "csv" | "xlsx" | "pdf", tableRows: string[][]) => {
-    setExportBusy(true); setError(null);
-    try {
-      if (format === "csv") {
-        const csv = tableRows.map((row) => row.map((cell) => `"${cell.replace(/"/g, '""')}"`).join(",")).join("\n");
-        const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
-        const link = document.createElement("a"); link.href = url; link.download = "vat-register.csv"; link.click(); URL.revokeObjectURL(url); return;
-      }
-      if (format === "xlsx") {
-        const XLSX = await import("xlsx"); const workbook = XLSX.utils.book_new();
-        XLSX.utils.book_append_sheet(workbook, XLSX.utils.aoa_to_sheet(tableRows), "VAT Register"); XLSX.writeFile(workbook, "vat-register.xlsx"); return;
-      }
-      const [{ default: jsPDF }, { default: autoTable }] = await Promise.all([import("jspdf"), import("jspdf-autotable")]);
-      const pdf = new jsPDF({ orientation: "landscape" }); pdf.text("VAT Transaction Register", 14, 16); autoTable(pdf, { head: [tableRows[0] ?? []], body: tableRows.slice(1), startY: 22 }); pdf.save("vat-register.pdf");
-    } catch (cause) { setError(cause instanceof Error ? cause.message : "Could not export VAT transaction register."); }
-    finally { setExportBusy(false); }
-  };
-
   const filterBar = <AdvancedFilterBar config={{
     search: { enabled: true, placeholder: "Search documents, parties, tax codes, or accounts..." },
     dateRange: { enabled: true, defaultRange: "this_year", allowCustom: true, allowComparison: false, rangeLabels: { this_year: "Current Fiscal Year" } },
@@ -84,5 +68,5 @@ export default function VatReportPage() {
     ], theme: { accentColor: "orange", density: "comfortable", variant: "flat" },
   }} onChange={handleFilterChange} className="w-full border-none bg-transparent p-0 shadow-none" />;
 
-  return <VatRegisterReport rows={rows} filterBar={filterBar} searchQuery={searchQuery} sourceFilter={sourceFilter} visibleColumns={visibleColumns} currencySymbol={currencySettings.currencySymbol} numberFormat={currencySettings.numberFormat} showCurrencySymbol={regionalSettings.ledgerShowCurrencySymbol} formatDate={(date) => getDateDisplay({ ad: date, format: dateFormat }).primary} loading={loading || !initialized} error={error} exportBusy={exportBusy} onExport={exportRows} onVoucherClick={(id) => router.push(`/vouchers/${encodeURIComponent(id)}`)} onLedgerClick={(id) => router.push(`/reports/ledger?accountId=${encodeURIComponent(id)}`)} onRetry={() => void load({ from: from || undefined, to: to || undefined })} onBack={() => router.push("/reports")} onDashboard={() => router.push("/dashboard")} />;
+  return <><VatRegisterReport rows={rows} filterBar={filterBar} searchQuery={searchQuery} sourceFilter={sourceFilter} visibleColumns={visibleColumns} currencySymbol={currencySettings.currencySymbol} numberFormat={currencySettings.numberFormat} showCurrencySymbol={regionalSettings.ledgerShowCurrencySymbol} formatDate={(date) => getDateDisplay({ ad: date, format: dateFormat }).primary} loading={loading || !initialized} error={error} exportBusy={exportAction.busy} onExport={(format) => exportAction.download({ from: from || undefined, to: to || undefined, source: sourceFilter, q: searchQuery, format })} onVoucherClick={(id) => router.push(`/vouchers/${encodeURIComponent(id)}`)} onLedgerClick={(id) => router.push(`/reports/ledger?accountId=${encodeURIComponent(id)}`)} onRetry={() => void load({ from: from || undefined, to: to || undefined })} onBack={() => router.push("/reports")} onDashboard={() => router.push("/dashboard")} />{exportAction.feedback}</>;
 }

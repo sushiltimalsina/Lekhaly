@@ -127,6 +127,12 @@ export const OperationsReportExportSchema = ReportingPeriodSchema.extend({
   warehouseId: z.uuid().optional()
 });
 export type OperationsReportExportQuery = z.infer<typeof OperationsReportExportSchema>;
+export const VatReconciliationExportSchema = ReportingPeriodSchema.extend({
+  format: z.enum(["csv", "xlsx", "pdf"]),
+  accountId: z.union([z.uuid(), z.enum(["all", "unmapped"])]).optional(),
+  status: z.enum(["exceptions", "all", "matched", "mismatched", "register_only", "gl_only"]).optional(),
+});
+export type VatReconciliationExportQuery = z.infer<typeof VatReconciliationExportSchema>;
 export const StockHealthReportSchema = z.enum(["low-stock", "overstock", "slow-moving", "dead-stock"]);
 export const StockHealthQuerySchema = ReconciliationStatementQuerySchema.extend({
   asOf: z.iso.date().optional(),

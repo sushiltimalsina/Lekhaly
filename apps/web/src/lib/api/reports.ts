@@ -206,6 +206,11 @@ export async function getVatReconciliation(params: { from?: string; to?: string 
   });
 }
 
+export async function exportVatReconciliation(body: { from?: string; to?: string; accountId?: string; status?: string; format: "csv" | "xlsx" | "pdf" }, stepUpToken?: string) {
+  return apiRequest<{ contentBase64: string; contentType: string; fileName: string }>({ method: "POST", path: "/reports/vat-reconciliation/export", body,
+    ...(stepUpToken ? { auth: false, headers: { Authorization: `Bearer ${stepUpToken}` } } : {}) });
+}
+
 export async function getTrialBalance(params?: TrialBalanceReportParams) {
   return apiRequest<TrialBalanceReportResponse>({
     method: "GET",

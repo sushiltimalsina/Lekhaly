@@ -1,4 +1,7 @@
 import { CoaControlPurpose, Prisma } from "@prisma/client";
+import { execFileSync } from "node:child_process";
+import * as XLSX from "xlsx";
+import { buildTaxSummaryExportRows } from "../../../../../packages/ui/src/components/ui/tax-summary-export-rows";
 import type { AuthUser } from "../auth/auth.types";
 import { PrismaService } from "../prisma/prisma.service";
 import { InvoicesService } from "../../modules/invoices/invoices.service";
@@ -11,8 +14,10 @@ import { ReportsService } from "../../modules/reports/reports.service";
 import { PurchaseReportsService } from "../../modules/reports/purchase-reports.service";
 import { SalesReportsService } from "../../modules/reports/sales-reports.service";
 import { VatReconciliationReportService } from "../../modules/reports/vat-reconciliation-report.service";
+import { OperationsReportsController } from "../../modules/reports/operations-reports.controller";
 import { localDateLabel } from "../../modules/reports/reporting-period";
 import { TaxesService } from "../../modules/taxes/taxes.service";
+import { TaxesController } from "../../modules/taxes/taxes.controller";
 import { DashboardService } from "../../modules/reports/dashboard.service";
 import { ItemsService } from "../../modules/items/items.service";
 import { PartiesService } from "../../modules/parties/parties.service";
@@ -25,6 +30,17 @@ import { INestApplication } from "@nestjs/common";
 import { JwtService } from "@nestjs/jwt";
 import request from "supertest";
 import { AppModule } from "../../app.module";
+
+function exportedPdfText(contentBase64: string) {
+  const script = [
+    "const { PDFParse } = require(process.argv[1]);",
+    "const parser = new PDFParse({ data: require('node:fs').readFileSync(0) });",
+    "parser.getText().then(result => process.stdout.write(result.text)).finally(() => parser.destroy());"
+  ].join("\n");
+  return execFileSync(process.execPath, ["-e", script, require.resolve("pdf-parse")], {
+    input: Buffer.from(contentBase64, "base64"), encoding: "utf8", timeout: 40_000
+  });
+}
 
 const enabled = process.env.LEKHALY_TX_TEST_DB === "1";
 const run = enabled ? describe : describe.skip;
@@ -709,6 +725,26 @@ run("Transaction posting on PostgreSQL", () => {
     });
     const importRegisterRow = purchaseRegister.rows.find((row) => "voucherId" in row && row.voucherId === importDraft.id);
     expect(importRegisterRow && "recoverableVat" in importRegisterRow ? importRegisterRow.recoverableVat.toFixed(2) : null).toBe("7.50");
+    const taxesController = new TaxesController(new TaxesService(db));
+    for (const format of ["csv", "xlsx", "pdf"] as const) {
+      const exported = await taxesController.exportVatReport(user, {
+        from: date, to: new Date("2026-12-07T00:00:00.000Z"), source: "purchase", q: "CUSTOMS-VAT-01", format
+      });
+      expect(exported.contentBase64.length).toBeGreaterThan(0);
+      if (format === "csv") {
+        const csv = Buffer.from(exported.contentBase64, "base64").toString("utf8");
+        expect(csv).toContain("VAT Register"); expect(csv).toContain("CUSTOMS-VAT-01"); expect(csv).toContain("7.50");
+        expect(csv).toContain("vat_registered"); expect(csv).toContain("Recoverable Input VAT");
+      } else if (format === "xlsx") {
+        const workbook = XLSX.read(Buffer.from(exported.contentBase64, "base64"), { type: "buffer" });
+        const sheet = XLSX.utils.sheet_to_csv(workbook.Sheets[workbook.SheetNames[0]]);
+        expect(sheet).toContain("CUSTOMS-VAT-01"); expect(sheet).toContain("7.50"); expect(sheet).toContain("vat_registered");
+      } else {
+        expect(Buffer.from(exported.contentBase64, "base64").subarray(0, 4).toString()).toBe("%PDF");
+        const pdf = exportedPdfText(exported.contentBase64);
+        expect(pdf).toContain("CUSTOMS-VAT-01"); expect(pdf).toContain("7.50"); expect(pdf).toContain("vat_registered");
+      }
+    }
     await assertBalanced(importDraft.id);
   });
 
@@ -774,8 +810,53 @@ run("Transaction posting on PostgreSQL", () => {
     }
     const taxSummary = await new TaxesService(db).vatSummary(user, beforeDate, endDate);
     expect(taxSummary.totalSalesVat.toFixed(2)).toBe("13.00");
+    expect(buildTaxSummaryExportRows({
+      searchQuery: "vat", vatApplicable: true, tdsApplicable: false, currency: "NPR", amountDisplay: "brackets", numberFormat: "en-IN",
+      showCurrencySymbol: false, totalSalesVat: Number(taxSummary.totalSalesVat), totalPurchaseVat: Number(taxSummary.totalPurchaseVat),
+      netVat: Number(taxSummary.netVat), incomeTaxEstimate: null
+    })).toEqual([["Tax Summary", "Balance"], ["VAT Payable", "(13.00)"], ["VAT Receivable", "7.50"], ["Net VAT Payable", "(5.50)"]]);
     const reconciliation = await new VatReconciliationReportService(db).run(user.companyId, { from: beforeDate, to: endDate });
     expect(reconciliation.entries.find((entry) => entry.voucherId === effective.voucherId && entry.side === "output")).toMatchObject({ registerAmount: new Prisma.Decimal(13), glMovement: new Prisma.Decimal(13), difference: new Prisma.Decimal(0), status: "matched" });
+    const salesReports = new SalesReportsService(db);
+    const purchaseReports = new PurchaseReportsService(db);
+    const reconciliationReports = new VatReconciliationReportService(db);
+    const reportsController = new OperationsReportsController({} as any, {} as any, salesReports, purchaseReports,
+      reconciliationReports, {} as any, {} as any, {} as any, {} as any);
+    for (const format of ["csv", "xlsx", "pdf"] as const) {
+      const purchaseExport = await reportsController.exportPurchaseReport(user, "imports", {
+        from: beforeDate, to: endDate, format
+      });
+      expect(purchaseExport.contentBase64.length).toBeGreaterThan(0);
+      if (format === "csv") {
+        const csv = Buffer.from(purchaseExport.contentBase64, "base64").toString("utf8");
+        expect(csv).toContain("CUSTOMS-VAT-01"); expect(csv).toContain("7.50"); expect(csv).toContain("recoverableVat");
+      }
+      if (format === "xlsx") {
+        const workbook = XLSX.read(Buffer.from(purchaseExport.contentBase64, "base64"), { type: "buffer" });
+        const sheet = XLSX.utils.sheet_to_csv(workbook.Sheets[workbook.SheetNames[0]]);
+        expect(sheet).toContain("CUSTOMS-VAT-01"); expect(sheet).toContain("7.5"); expect(sheet).toContain("nonRecoverableVat");
+      }
+      if (format === "pdf") {
+        expect(Buffer.from(purchaseExport.contentBase64, "base64").subarray(0, 4).toString()).toBe("%PDF");
+        const pdf = exportedPdfText(purchaseExport.contentBase64);
+        expect(pdf).toContain("CUSTOMS-VAT-01"); expect(pdf).toContain("recoverableVat"); expect(pdf).toContain("7.5");
+      }
+
+      const reconciliationExport = await reportsController.exportVatReconciliation(user, {
+        from: beforeDate, to: endDate, accountId: outputAccount.id, status: "matched", format
+      });
+      expect(reconciliationExport.contentBase64.length).toBeGreaterThan(0);
+      if (format === "csv") expect(Buffer.from(reconciliationExport.contentBase64, "base64").toString("utf8")).toContain("13");
+      if (format === "xlsx") {
+        const workbook = XLSX.read(Buffer.from(reconciliationExport.contentBase64, "base64"), { type: "buffer" });
+        expect(XLSX.utils.sheet_to_csv(workbook.Sheets[workbook.SheetNames[0]])).toContain("13");
+      }
+      if (format === "pdf") {
+        expect(Buffer.from(reconciliationExport.contentBase64, "base64").subarray(0, 4).toString()).toBe("%PDF");
+        const pdf = exportedPdfText(reconciliationExport.contentBase64);
+        expect(pdf).toContain("VAT Reconciliation"); expect(pdf).toContain("13");
+      }
+    }
     const standardLine = persisted.items.find((line) => line.itemId === standardItem.id)!;
     const returnDraft = await invoices.createDraft(user, {
       type: "sales_return", date: endDate, partyId: customer.id, receivableAccountId: receivableId,
@@ -814,7 +895,7 @@ run("Transaction posting on PostgreSQL", () => {
     const input = {
       voucherType: "purchase" as const, voucherDate: date, partyId: vendorId, vendorInvoiceNo: "VAT-PURCHASE-01", vendorInvoiceDate: date, paymentMethodId,
       lines: [
-        { itemId, accountId: expenseId, qty: 2, debit: 100, taxCodeId: vatId, taxAmount: 13, inputVatRecoveryPercent: 50 },
+        { itemId, accountId: expenseId, qty: 2, debit: 100, taxCodeId: vatId, taxAmount: 13, inputVatCharged: true, inputVatDocumentAmount: 13, inputVatRecoveryPercent: 50 },
         { partyId: vendorId, accountId: payableId, credit: 113 }
       ]
     };
@@ -837,6 +918,24 @@ run("Transaction posting on PostgreSQL", () => {
     expect(source.nonRecoverableVat?.toFixed(2)).toBe("6.50");
     expect(source.taxAmount.toFixed(2)).toBe("6.50");
     await assertBalanced(draft.id);
+    const supplierPurchaseNumber = (await db.voucher.findUniqueOrThrow({ where: { id: draft.id }, select: { voucherNumber: true } })).voucherNumber!;
+    for (const format of ["csv", "xlsx", "pdf"] as const) {
+      const exported = await new TaxesController(new TaxesService(db)).exportVatReport(user, {
+        from: date, to: new Date("2026-12-07T00:00:00.000Z"), source: "expense", q: supplierPurchaseNumber, format
+      });
+      if (format === "csv") {
+        const csv = Buffer.from(exported.contentBase64, "base64").toString("utf8");
+        expect(csv).toContain(supplierPurchaseNumber); expect(csv).toContain("vat_registered");
+        expect(csv).toContain("6.50"); expect(csv).toContain("VAT charged 6.50, nonrecoverable");
+      } else if (format === "xlsx") {
+        const workbook = XLSX.read(Buffer.from(exported.contentBase64, "base64"), { type: "buffer" });
+        const sheet = XLSX.utils.sheet_to_csv(workbook.Sheets[workbook.SheetNames[0]]);
+        expect(sheet).toContain(supplierPurchaseNumber); expect(sheet).toContain("vat_registered"); expect(sheet).toContain("6.50");
+      } else {
+        const pdf = exportedPdfText(exported.contentBase64);
+        expect(pdf).toContain(supplierPurchaseNumber); expect(pdf).toContain("vat_registered"); expect(pdf).toContain("6.50");
+      }
+    }
 
     await db.party.update({ where: { id: vendorId }, data: { taxRegistrationStatus: "unknown", vatNumber: "987654321" } });
     const unverifiedSupplierDraft = await vouchers.createDraft(user, {
@@ -918,7 +1017,50 @@ run("Transaction posting on PostgreSQL", () => {
     expect(reversalVatSnapshot.companyTaxRegistrationStatusSnapshot).toBe(sourceVatSnapshot.companyTaxRegistrationStatusSnapshot);
     expect(reversalVatSnapshot.companyVatEffectiveDateSnapshot?.toISOString()).toBe(sourceVatSnapshot.companyVatEffectiveDateSnapshot?.toISOString());
     await assertBalanced(reversalVoucher.id);
-  });
+    for (const format of ["csv", "xlsx", "pdf"] as const) {
+      const vatExport = await new TaxesController(new TaxesService(db)).exportVatReport(user, {
+        from: date, to: new Date("2027-01-01T00:00:00.000Z"), source: "expense", q: reversalVoucher.voucherNumber!, format
+      });
+      expect(vatExport.contentBase64.length).toBeGreaterThan(0);
+      if (format === "csv") {
+        const csv = Buffer.from(vatExport.contentBase64, "base64").toString("utf8");
+        expect(csv).toContain(reversalVoucher.voucherNumber!); expect(csv).toContain("-13.00");
+        expect(csv).toContain(sourceVatSnapshot.companyTaxRegistrationStatusSnapshot!);
+      }
+      if (format === "xlsx") {
+        const workbook = XLSX.read(Buffer.from(vatExport.contentBase64, "base64"), { type: "buffer" });
+        const sheet = XLSX.utils.sheet_to_csv(workbook.Sheets[workbook.SheetNames[0]]);
+        expect(sheet).toContain(reversalVoucher.voucherNumber!); expect(sheet).toContain("-13.00");
+      }
+      if (format === "pdf") {
+        expect(Buffer.from(vatExport.contentBase64, "base64").subarray(0, 4).toString()).toBe("%PDF");
+        const pdf = exportedPdfText(vatExport.contentBase64);
+        expect(pdf).toContain(reversalVoucher.voucherNumber!); expect(pdf).toContain("Recoverable Input VAT"); expect(pdf).toContain("-13.00");
+      }
+    }
+    const purchaseReportsController = new OperationsReportsController({} as any, {} as any, new SalesReportsService(db),
+      new PurchaseReportsService(db), new VatReconciliationReportService(db), {} as any, {} as any, {} as any, {} as any);
+    for (const format of ["csv", "xlsx", "pdf"] as const) {
+      const exported = await purchaseReportsController.exportPurchaseReport(user, "register", {
+        from: date, to: new Date("2027-01-01T00:00:00.000Z"), format
+      });
+      expect(exported.contentBase64.length).toBeGreaterThan(0);
+      if (format === "csv") {
+        const csv = Buffer.from(exported.contentBase64, "base64").toString("utf8");
+        expect(csv).toContain(reversalVoucher.id); expect(csv).toContain("-13.00"); expect(csv).toContain(reversalPurchase.id);
+      }
+      if (format === "xlsx") {
+        const workbook = XLSX.read(Buffer.from(exported.contentBase64, "base64"), { type: "buffer" });
+        const sheet = XLSX.utils.sheet_to_csv(workbook.Sheets[workbook.SheetNames[0]]);
+        expect(sheet).toContain(reversalVoucher.id); expect(sheet).toContain("-13");
+      }
+      if (format === "pdf") {
+        expect(Buffer.from(exported.contentBase64, "base64").subarray(0, 4).toString()).toBe("%PDF");
+        const pdf = exportedPdfText(exported.contentBase64);
+        expect(pdf).toContain(reversalVoucher.voucherNumber!); expect(pdf).toContain("-13");
+      }
+    }
+  }, 60_000);
 
   it("keeps physical stock returns valued at cost and financial-only value adjustments quantity-neutral", async () => {
     await db.inventorySettings.update({ where: { companyId: user.companyId }, data: { inventoryTrackingEnabled: true } });

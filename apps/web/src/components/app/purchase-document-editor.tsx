@@ -999,8 +999,7 @@ function PurchaseDocumentContent({ mode }: { mode: PurchaseDocumentMode }) {
     const selectedSupplier = parties.find((party) => party.id === form.partyId);
     const supplierVatInvoiceAvailable = Boolean(
         selectedSupplier &&
-        (selectedSupplier.taxRegistrationStatus === "vat_registered" ||
-            (selectedSupplier.taxRegistrationStatus === "unknown" && selectedSupplier.vatNumber?.trim())) &&
+        selectedSupplier.taxRegistrationStatus === "vat_registered" &&
         form.purchaseDocumentKind === "supplier_invoice" && form.vendorInvoiceNo.trim() && form.vendorInvoiceDate.ad
     );
     const importVatDocumentAvailable = Boolean(form.purchaseSupplyType === "import" && form.customsDeclarationNo.trim() && form.customsDeclarationDate);

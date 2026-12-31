@@ -439,6 +439,7 @@ export class TaxesService {
         taxCode: { select: { id: true, name: true, rate: true, treatment: true, inputTaxAccountId: true, outputTaxAccountId: true } },
         voucher: { select: {
           voucherNumber: true, voucherDate: true, voucherType: true, issuerSnapshot: true,
+            reversalOfVoucher: { select: { voucherType: true } },
           party: { select: { id: true, name: true } },
           lines: { select: { taxCodeId: true, taxAmount: true, account: { select: { id: true, name: true, type: true, controlPurpose: true } }, item: { select: { name: true, group: { select: { name: true } } } } } }
         } }
@@ -523,25 +524,37 @@ export class TaxesService {
       return "purchase";
     };
     return rawRows.map((row) => {
+      const voucher = row.voucher;
+      const voucherType = voucher && "reversalOfVoucher" in voucher
+        ? voucher.reversalOfVoucher?.voucherType ?? voucher.voucherType
+        : voucher?.voucherType ?? "other";
+      const partyRegistration = "partyTaxRegistrationStatusSnapshot" in row ? row.partyTaxRegistrationStatusSnapshot : null;
+      const transactionType = "transactionTypeSnapshot" in row ? row.transactionTypeSnapshot : null;
+      const evidenceReference = "evidenceReferenceSnapshot" in row ? row.evidenceReferenceSnapshot : null;
+      const evidenceDate = "evidenceDateSnapshot" in row ? row.evidenceDateSnapshot : null;
       const accountId = row.type === "sales"
         ? row.outputTaxAccountIdSnapshot ?? row.taxCode?.outputTaxAccountId ?? null
         : row.inputTaxAccountIdSnapshot ?? row.taxCode?.inputTaxAccountId ?? null;
       return {
         id: "id" in row ? row.id : undefined,
         voucherId: row.voucherId,
-        documentNumber: row.voucher.voucherNumber,
+        documentNumber: row.voucher?.voucherNumber ?? null,
         date: row.date,
         partyId: row.partyId,
-        partyName: row.party?.name ?? row.voucher.party?.name ?? null,
+        partyName: row.party?.name ?? row.voucher?.party?.name ?? null,
         taxableAmount: row.taxableAmount,
         vatAmount: row.vatAmount,
         type: row.type,
-        source: classifySource(row.voucher.voucherType, row.voucher.lines, row.taxCodeId, row.vatAmount, accountId),
+        source: classifySource(voucherType, voucher?.lines ?? [], row.taxCodeId, row.vatAmount, accountId),
         taxCodeId: row.taxCodeId,
         taxCodeName: row.taxCodeNameSnapshot ?? row.taxCode?.name ?? null,
         treatment: row.treatmentSnapshot ?? row.taxCode?.treatment ?? null,
         companyTaxRegistrationStatus: row.companyTaxRegistrationStatusSnapshot ?? "unknown",
         companyVatEffectiveDate: row.companyVatEffectiveDateSnapshot ?? null,
+        partyTaxRegistrationStatus: partyRegistration ?? null,
+        transactionType: transactionType ?? "domestic",
+        evidenceReference: evidenceReference ?? null,
+        evidenceDate: evidenceDate ?? null,
         nonRecoverableVatAmount: row.nonRecoverableVatAmount ?? new Prisma.Decimal(0),
         vatChargedAmount: row.type === "purchase"
           ? row.vatAmount.add(row.nonRecoverableVatAmount ?? 0)

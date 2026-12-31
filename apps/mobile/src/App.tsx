@@ -1922,7 +1922,7 @@ export default function App() {
         ? <SalesReturnSheet token={token} saving={savingSale} calendar={preferences.calendar} language={preferences.language}
           devanagariDigits={preferences.devanagariDigits} warehouses={warehouses} onClose={() => setSaleOpen(false)} onSave={createSaleDraft} />
         : <SaleSheet visible={saleOpen} documentType="sales" calendar={preferences.calendar} language={preferences.language} devanagariDigits={preferences.devanagariDigits} palette={{ ...C }}
-          onClose={() => setSaleOpen(false)} catalog={saleCatalog} parties={partyList} items={itemList} online={isOnline} saving={savingSale} onSave={createSaleDraft} />}
+          onClose={() => setSaleOpen(false)} catalog={saleCatalog} parties={partyList} items={itemList} company={company} online={isOnline} saving={savingSale} onSave={createSaleDraft} />}
       {purchaseReturnOpen && token && <PurchaseReturnSheet token={token} saving={savingTransaction}
         calendar={preferences.calendar} language={preferences.language} devanagariDigits={preferences.devanagariDigits}
         warehouses={warehouses}
@@ -4345,10 +4345,10 @@ function PurchaseReturnSheet({ token, saving, calendar, language, devanagariDigi
   </Modal>;
 }
 
-function SaleSheet({ visible, documentType, calendar, language, devanagariDigits, palette, onClose, catalog, parties, items, online, saving, onSave }: {
+function SaleSheet({ visible, documentType, calendar, language, devanagariDigits, palette, onClose, catalog, parties, items, company, online, saving, onSave }: {
   documentType: InvoiceDraftInput["type"];
   calendar: AppPreferences["calendar"]; language: AppPreferences["language"]; devanagariDigits: boolean; palette: typeof C;
-  visible: boolean; onClose: () => void; catalog: SaleCatalog | null; parties: RecordRow[]; items: RecordRow[];
+  visible: boolean; onClose: () => void; catalog: SaleCatalog | null; parties: RecordRow[]; items: RecordRow[]; company: RecordRow | null;
   online: boolean; saving: boolean; onSave: (draft: InvoiceDraftInput) => void;
 }) {
   const [party, setParty] = useState<RecordRow | null>(null);
@@ -4367,6 +4367,15 @@ function SaleSheet({ visible, documentType, calendar, language, devanagariDigits
   const customers = parties.filter((entry) => entry.type === "customer" || entry.type === "both");
   const discounts = (catalog?.billSundries || []).filter((entry) => entry.type === "less" && entry.accountId);
   const subtotal = lines.reduce((sum, line) => sum + line.qty * line.rate, 0);
+  const vatDateEligible = company?.taxRegistrationStatus === "vat_registered" &&
+    (!company.vatEffectiveDate || Date.parse(date) >= Date.parse(String(company.vatEffectiveDate)));
+  const outputVat = vatDateEligible ? lines.reduce((sum, line) => {
+    const assigned = Array.isArray(line.item.taxCodeIds) ? line.item.taxCodeIds : line.item.taxCodeId ? [line.item.taxCodeId] : [];
+    return sum + line.taxCodeIds.filter((id) => assigned.includes(id)).reduce((lineSum, id) => {
+      const tax = catalog?.taxes.find((entry) => entry.id === id);
+      return lineSum + (tax?.treatment === "standard" ? line.qty * line.rate * Number(tax.rate) / 100 : 0);
+    }, 0);
+  }, 0) : 0;
   const selectedDiscount = discounts.find((entry) => entry.id === discountId);
   const filteredItems = items.filter((entry) => (saleLineMode === "inventory" ? entry.type !== "service" && entry.type !== "services" && entry.trackInventory !== false : entry.type === "service" || entry.type === "services" || entry.trackInventory === false) && `${entry.name} ${entry.sku || ""} ${entry.code || ""} ${entry.barcode || ""}`.toLowerCase().includes(itemSearch.trim().toLowerCase()));
 
@@ -4502,7 +4511,7 @@ function SaleSheet({ visible, documentType, calendar, language, devanagariDigits
       </>}
       <Field label="MEMO" value={memo} onChangeText={setMemo} placeholder="Invoice reference or short memo" />
       <Field label="NOTES" value={additionalNote} onChangeText={setAdditionalNote} placeholder="Additional customer-facing notes" />
-      <View style={s.totalPreview}><View><Text style={s.totalLabel}>ESTIMATED TOTAL</Text><Text style={s.totalCaption}>{lines.length} line{lines.length === 1 ? "" : "s"} · tax calculated by Lekhaly</Text></View><Text style={s.totalAmount}>{money(subtotal - Number(discountAmount || 0))}</Text></View>
+      <View style={s.totalPreview}><View><Text style={s.totalLabel}>ESTIMATED TOTAL</Text><Text style={s.totalCaption}>{lines.length} line{lines.length === 1 ? "" : "s"} · {vatDateEligible ? `VAT ${money(outputVat)}` : "no VAT charged for this company/date"}</Text></View><Text style={s.totalAmount}>{money(subtotal - Number(discountAmount || 0) + outputVat)}</Text></View>
     </ScrollView>
     <PrimaryButton label={online ? "Save invoice draft" : "Save proforma offline"} onPress={submit} busy={saving} disabled={!party || !lines.length} />
     <Text style={s.draftHint}><Ionicons name={online ? "cloud-outline" : "cloud-offline-outline"} size={14} color={online ? C.muted : C.amber} />  {online ? "The draft will not receive an invoice number until posted" : "Queued for automatic sync; the final invoice number comes from the server"}</Text>
@@ -4624,7 +4633,7 @@ function TransactionSheet({ visible, onClose, kind, calendar, language, devanaga
     }
     if (kind === "purchase" && purchaseLines.some((line) => line.inputVatCharged &&
       (alternativeEvidence || !supplierInvoiceDate || !purchaseEvidence.trim() ||
-        !(party?.taxRegistrationStatus === "vat_registered" || (party?.taxRegistrationStatus === "unknown" && String(party?.vatNumber || "").trim()))))) {
+        party?.taxRegistrationStatus !== "vat_registered"))) {
       Alert.alert("VAT invoice evidence required", "Supplier VAT can be recorded only from an invoice for a VAT-registered supplier. Alternative references do not establish a VAT invoice."); return;
     }
     if (kind === "purchase" && purchaseLines.some((line) => !Number.isFinite(Number(line.recoveryPercent)) || Number(line.recoveryPercent) < 0 || Number(line.recoveryPercent) > 100)) {

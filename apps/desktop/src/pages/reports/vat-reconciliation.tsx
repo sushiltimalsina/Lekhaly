@@ -1,8 +1,9 @@
 import React from "react";
 import { useNavigate } from "react-router-dom";
-import { VatReconciliationReport, type VatReconciliationColumn, type VatReconciliationResponse, type VatReconciliationStatus } from "@lekhaly/ui";
+import { VatReconciliationReport, useReportDownload, type VatReconciliationColumn, type VatReconciliationResponse, type VatReconciliationStatus } from "@lekhaly/ui";
 import AdvancedFilterBar, { type FilterValueState } from "@/components/app/advanced-filter-bar";
-import { getVatReconciliation } from "@/lib/api/reports";
+import { exportVatReconciliation, getVatReconciliation } from "@/lib/api/reports";
+import { stepUp } from "@/lib/api/auth";
 import { getCurrencySettings, subscribeUi } from "@/lib/store/ui";
 import { useSettings } from "@/lib/store/settings";
 import { useDateFormat } from "@/lib/date-format";
@@ -23,7 +24,8 @@ export default function VatReconciliationPage() {
   const [from, setFrom] = React.useState("");
   const [to, setTo] = React.useState("");
   const [currencySettings, setCurrencySettings] = React.useState(() => getCurrencySettings());
-  const [exportBusy, setExportBusy] = React.useState(false);
+  const exportAction = useReportDownload<{ from?: string; to?: string; accountId?: string; status: string; format: "csv" | "xlsx" | "pdf" }>(
+    (body, token) => exportVatReconciliation(body, token), stepUp);
   const regionalSettings = useSettings();
   const { dateFormat } = useDateFormat();
   React.useEffect(() => subscribeUi((settings) => setCurrencySettings({ currencyCode: settings.currencyCode, currencySymbol: settings.currencySymbol, numberFormat: settings.numberFormat })), []);
@@ -44,24 +46,6 @@ export default function VatReconciliationPage() {
     if (nextFrom && nextTo && (nextFrom !== from || nextTo !== to)) {
       setFrom(nextFrom); setTo(nextTo); void load({ from: nextFrom, to: nextTo });
     }
-  };
-
-  const exportRows = async (format: "csv" | "xlsx" | "pdf", rows: string[][]) => {
-    setExportBusy(true); setError(null);
-    try {
-      if (format === "csv") {
-        const csv = rows.map((row) => row.map((cell) => `"${cell.replace(/"/g, '""')}"`).join(",")).join("\n");
-        const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
-        const link = document.createElement("a"); link.href = url; link.download = "vat-reconciliation.csv"; link.click(); URL.revokeObjectURL(url); return;
-      }
-      if (format === "xlsx") {
-        const XLSX = await import("xlsx"); const workbook = XLSX.utils.book_new();
-        XLSX.utils.book_append_sheet(workbook, XLSX.utils.aoa_to_sheet(rows), "VAT Reconciliation"); XLSX.writeFile(workbook, "vat-reconciliation.xlsx"); return;
-      }
-      const [{ default: jsPDF }, { default: autoTable }] = await Promise.all([import("jspdf"), import("jspdf-autotable")]);
-      const pdf = new jsPDF(); pdf.text("VAT Reconciliation", 14, 16); autoTable(pdf, { head: [rows[0] ?? []], body: rows.slice(1), startY: 22 }); pdf.save("vat-reconciliation.pdf");
-    } catch (cause) { setError(cause instanceof Error ? cause.message : "Could not export VAT reconciliation."); }
-    finally { setExportBusy(false); }
   };
 
   const filterBar = <AdvancedFilterBar config={{
@@ -85,5 +69,5 @@ export default function VatReconciliationPage() {
     ], theme: { accentColor: "orange", density: "comfortable", variant: "flat" },
   }} onChange={handleFilterChange} className="w-full border-none bg-transparent p-0 shadow-none" />;
 
-  return <VatReconciliationReport data={data} loading={loading || !initialized} error={error} filterBar={filterBar} accountFilter={accountFilter} statusFilter={statusFilter} visibleColumns={visibleColumns} currencySymbol={currencySettings.currencySymbol} showCurrencySymbol={regionalSettings.ledgerShowCurrencySymbol} numberFormat={currencySettings.numberFormat} formatDate={(date) => getDateDisplay({ ad: date, format: dateFormat }).primary} exportBusy={exportBusy} onExport={exportRows} onVoucherClick={(id) => navigate(`/vouchers/view/${encodeURIComponent(id)}`)} onLedgerClick={(id) => navigate(`/reports/ledger?accountId=${encodeURIComponent(id)}`)} onRetry={() => void load({ from: from || undefined, to: to || undefined })} onBack={() => navigate("/reports")} onDashboard={() => navigate("/dashboard")} />;
+  return <><VatReconciliationReport data={data} loading={loading || !initialized} error={error} filterBar={filterBar} accountFilter={accountFilter} statusFilter={statusFilter} visibleColumns={visibleColumns} currencySymbol={currencySettings.currencySymbol} showCurrencySymbol={regionalSettings.ledgerShowCurrencySymbol} numberFormat={currencySettings.numberFormat} formatDate={(date) => getDateDisplay({ ad: date, format: dateFormat }).primary} exportBusy={exportAction.busy} onExport={(format) => exportAction.download({ from: from || undefined, to: to || undefined, accountId: accountFilter, status: statusFilter, format })} onVoucherClick={(id) => navigate(`/vouchers/view/${encodeURIComponent(id)}`)} onLedgerClick={(id) => navigate(`/reports/ledger?accountId=${encodeURIComponent(id)}`)} onRetry={() => void load({ from: from || undefined, to: to || undefined })} onBack={() => navigate("/reports")} onDashboard={() => navigate("/dashboard")} />{exportAction.feedback}</>;
 }

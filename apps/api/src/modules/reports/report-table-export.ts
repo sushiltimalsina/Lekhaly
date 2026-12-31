@@ -17,7 +17,7 @@ export function assertReportExportRowLimit(count: number) {
 function csvCell(value: Cell) {
   if (value instanceof Prisma.Decimal) return value.toFixed(2);
   if (typeof value === "number") return String(value);
-  const text = protectSpreadsheetText(value ?? "");
+  const text = protectSpreadsheetText(String(value ?? ""));
   return `"${text.replace(/"/g, '""')}"`;
 }
 
