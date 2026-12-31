@@ -13,7 +13,7 @@ import { lockCompanyPosting, runSettlementTransaction } from "../../common/trans
 import { requireMatchingFulfillment } from "../../common/transactions/fulfilled-quantity";
 import { identitySnapshot, itemSnapshot } from "../../common/transactions/document-snapshot";
 import { purchaseVat } from "../../common/transactions/purchase-vat";
-import { deriveDueDate, isCompanyVatRegistered, isVat13TradeType, isVatBillSundryName, isVatRegistered, requireImportedGoodsHsCode, requireSupplierVatEvidence, validateRegistrationIdentifiers } from "../../common/transactions/transaction-validation";
+import { deriveDueDate, isCompanyVatRegistered, isCompanyVatRegisteredOnDate, isVat13TradeType, isVatBillSundryName, isVatRegistered, requireImportedGoodsHsCode, requireSupplierVatEvidence, validateRegistrationIdentifiers } from "../../common/transactions/transaction-validation";
 import { CreateVoucherDraftSchema } from "./dto/voucher.schemas";
 
 type DraftInput = PurchaseReturnDetails & {
@@ -2196,7 +2196,7 @@ export class VouchersService {
         const purchaseTaxLines = postingLines.filter((line) => line.taxCodeId);
         if (purchaseTaxLines.length) {
           const [company, supplier, taxes] = await Promise.all([
-            tx.company.findUnique({ where: { id: user.companyId }, select: { name: true, address: true, panNumber: true, vatNumber: true, taxRegistrationStatus: true } }),
+            tx.company.findUnique({ where: { id: user.companyId }, select: { name: true, address: true, panNumber: true, vatNumber: true, taxRegistrationStatus: true, vatEffectiveDate: true } }),
             tx.party.findFirst({ where: { id: voucher.partyId!, companyId: user.companyId }, select: { name: true, address: true, panNumber: true, vatNumber: true, taxRegistrationStatus: true } }),
             tx.taxCode.findMany({ where: { companyId: user.companyId, isActive: true, id: { in: purchaseTaxLines.map((line) => line.taxCodeId!) } } })
           ]);
@@ -2204,6 +2204,7 @@ export class VouchersService {
             const tax = taxes.find((entry) => entry.id === line.taxCodeId);
             if (!tax) throw new BadRequestException("Select an active purchase tax code");
             if (!company || !supplier) throw new BadRequestException("Purchaser or vendor is unavailable");
+            const companyVatRegistered = isCompanyVatRegisteredOnDate(company.taxRegistrationStatus, company.vatEffectiveDate, voucher.voucherDate);
             validateRegistrationIdentifiers({
               status: company.taxRegistrationStatus, panNumber: company.panNumber, vatNumber: company.vatNumber, label: "Purchasing company"
             });
@@ -2232,7 +2233,7 @@ export class VouchersService {
               throw new BadRequestException("Remove the input VAT amount when the vendor invoice does not show VAT");
             }
             if (hasImportTaxDocument && !hasSupplierVatInvoice && !recoveryPercent.isZero()) {
-              if (!isCompanyVatRegistered(company.taxRegistrationStatus)) {
+              if (!companyVatRegistered) {
                 throw new BadRequestException("Recoverable import VAT requires a VAT-registered purchasing company");
               }
             } else {
@@ -2250,7 +2251,7 @@ export class VouchersService {
               if (line.inputVatDocumentAmount === null) {
                 throw new BadRequestException("Enter the VAT amount shown on the import customs document.");
               }
-              if (recoveryPercent.gt(0) && !isCompanyVatRegistered(company.taxRegistrationStatus)) {
+              if (recoveryPercent.gt(0) && !companyVatRegistered) {
                 throw new BadRequestException("Recoverable import VAT requires a VAT-registered purchasing company");
               }
               const totalVat = line.inputVatDocumentAmount;
@@ -2258,7 +2259,7 @@ export class VouchersService {
               breakdown = { net: line.debit, totalVat, recoverable, nonRecoverable: totalVat.sub(recoverable) };
             } else if (inputVatCharged) {
               breakdown = purchaseVat(line.debit, tax, recoveryPercent,
-                isCompanyVatRegistered(company.taxRegistrationStatus), hasInputVatEvidence);
+                companyVatRegistered, hasInputVatEvidence);
             }
             if (!line.taxAmount.equals(breakdown.totalVat)) throw new BadRequestException("Purchase VAT no longer matches the tax code and line value");
             const debit = breakdown.net.add(breakdown.nonRecoverable);
