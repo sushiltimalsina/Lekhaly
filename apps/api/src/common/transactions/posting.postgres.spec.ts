@@ -16,6 +16,7 @@ import { ItemsService } from "../../modules/items/items.service";
 import { PartiesService } from "../../modules/parties/parties.service";
 import { QuotationsService } from "../../modules/quotations/quotations.service";
 import { AccountsService } from "../../modules/accounts/accounts.service";
+import { CoaSeederService } from "../../modules/accounts/coa-seeder.service";
 import { AuthService } from "../../modules/auth/auth.service";
 import { Test } from "@nestjs/testing";
 import { INestApplication } from "@nestjs/common";
@@ -44,6 +45,7 @@ run("Transaction posting on PostgreSQL", () => {
   let customerAdvanceId: string;
   let supplierAdvanceId: string;
   let openingEquityId: string;
+  let openingAdjustmentId: string;
   let cashId: string;
   let bankId: string;
   let expenseId: string;
@@ -70,9 +72,14 @@ run("Transaction posting on PostgreSQL", () => {
     const customsMigration = fs.readFileSync(path.resolve(process.cwd(), "prisma/migrations/20261208090000_purchase_customs_declaration/migration.sql"), "utf8")
       .replace(/--.*$/gm, "").trim().replace(/;$/, "");
     await db.$executeRawUnsafe(customsMigration);
-    const partyControlPurposeMigration = fs.readFileSync(path.resolve(process.cwd(), "prisma/migrations/20261208100000_party_control_account_purpose/migration.sql"), "utf8")
-      .replace(/--.*$/gm, "").trim().replace(/;$/, "");
-    await db.$executeRawUnsafe(partyControlPurposeMigration);
+    const controlPurposeColumn = await db.$queryRaw<Array<{ exists: boolean }>>`
+      SELECT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'ChartOfAccount' AND column_name = 'controlPurpose') AS exists
+    `;
+    if (!controlPurposeColumn[0]?.exists) {
+      const partyControlPurposeMigration = fs.readFileSync(path.resolve(process.cwd(), "prisma/migrations/20261208100000_party_control_account_purpose/migration.sql"), "utf8")
+        .replace(/--.*$/gm, "").trim().replace(/;$/, "");
+      await db.$executeRawUnsafe(partyControlPurposeMigration);
+    }
     const openingDetailTable = await db.$queryRaw<Array<{ exists: boolean }>>`
       SELECT to_regclass('"PartyOpeningBalanceDetail"') IS NOT NULL AS exists
     `;
@@ -95,7 +102,10 @@ run("Transaction posting on PostgreSQL", () => {
     salesOrders = new SalesOrdersService(db, invoices);
     purchaseOrders = new PurchaseOrdersService(db, vouchers);
     quotations = new QuotationsService(db);
-    const company = await db.company.create({ data: { name: "Posting test company", address: "Test billing address", vatNumber: "123456789" } });
+    const company = await db.company.create({ data: {
+      name: "Posting test company", address: "Test billing address", panNumber: "123456789", vatNumber: "123456789",
+      taxRegistrationStatus: "vat_registered", vatEffectiveDate: new Date("2026-01-01T00:00:00.000Z")
+    } });
     const author = await db.user.create({ data: { companyId: company.id, email: "posting-test@example.invalid", passwordHash: "fixture" } });
     user = { sub: author.id, companyId: company.id } as AuthUser;
     const fiscal = await db.fiscalSession.create({
@@ -109,20 +119,23 @@ run("Transaction posting on PostgreSQL", () => {
         companyId: company.id, code, name, type, isPostable: true,
         controlPurpose: code === "1121" ? "trade_receivable" : code === "3111" ? "trade_payable" : controlPurpose
       } });
-    const [ar, ap, expense, income, inputTax, outputTax, cash, bank, customerAdvance, supplierAdvance, equity] = await Promise.all([
+    const [ar, ap, expense, income, inputTax, outputTax, cash, bank, customerAdvance, supplierAdvance, equity, openingAdjustment] = await Promise.all([
       account("1121", "Receivable", "asset"), account("3111", "Payable", "liability"),
       account("5110", "Cost of Goods Sold", "expense"), account("4000", "Revenue", "income"),
       account("1110", "Input VAT", "asset"), account("2111", "Output VAT", "liability"),
       account("1130", "Inventory", "asset"), account("1010", "Cash", "asset"), account("1020", "Bank", "asset"),
       account("2120", "Customer Advances", "liability", "customer_advance"),
       account("1140", "Supplier Advances", "asset", "supplier_advance"),
-      account("3100", "Opening Equity", "equity")
+      account("3100", "Opening Equity", "equity"),
+      account("3990", "Opening Balance Adjustment", "equity", "opening_balance_adjustment")
     ]);
     receivableId = ar.id;
     payableId = ap.id;
     customerAdvanceId = customerAdvance.id;
     supplierAdvanceId = supplierAdvance.id;
     openingEquityId = equity.id;
+    openingAdjustmentId = openingAdjustment.id;
+    await db.company.update({ where: { id: company.id }, data: { openingBalanceAdjustmentAccountId: openingAdjustment.id } });
     cashId = cash.id;
     bankId = bank.id;
     await db.bankAccount.create({ data: { companyId: company.id, accountId: bank.id, bankName: "Test Bank" } });
@@ -150,6 +163,14 @@ run("Transaction posting on PostgreSQL", () => {
     if (db) await db.onModuleDestroy();
   });
 
+  beforeEach(async () => {
+    await db.company.update({ where: { id: user.companyId }, data: {
+      taxRegistrationStatus: "unknown", vatNumber: null, address: "Test billing address",
+      openingBalanceAdjustmentAccountId: openingAdjustmentId
+    } });
+    await db.party.updateMany({ where: { id: { in: [customerId, vendorId] } }, data: { address: "Party test address" } });
+  });
+
   async function assertBalanced(voucherId: string) {
     const totals = await db.voucherLine.aggregate({ where: { voucherId }, _sum: { debit: true, credit: true } });
     expect(totals._sum.debit?.equals(totals._sum.credit ?? 0)).toBe(true);
@@ -175,7 +196,7 @@ run("Transaction posting on PostgreSQL", () => {
   });
 
   it("creates, updates, scopes and deletes normalized company registrations", async () => {
-    const auth = new AuthService(db, {} as JwtService, {} as any, {} as any, {} as any);
+    const auth = new AuthService(db, {} as JwtService, {} as any, { seedNfrs: jest.fn().mockResolvedValue({ vatReceivable: null, vatPayable: null }) } as unknown as CoaSeederService, {} as any);
     const updatedCompany = await auth.updateCompany(user.sub, {
       panVat: "LEGACY-PAN-VAT-200", taxRegistrationStatus: "vat_registered", vatNumber: "123456789",
       tradeName: "Checkpoint Trading", website: "https://example.invalid", country: "Nepal"
@@ -267,7 +288,7 @@ run("Transaction posting on PostgreSQL", () => {
     } as any);
     const draft = await invoices.createDraft(user, {
       type: "sales", date, partyId: party.id, receivableAccountId: customReceivable.id, paymentMethodId,
-      items: [{ itemId, qty: 2, rate: 65 }]
+      items: [{ itemId, qty: 2, rate: 65, taxCodeIds: [] }]
     });
     await invoices.post(user, draft.id);
     const invoice = await db.invoice.findUniqueOrThrow({ where: { id: draft.id }, select: { voucherId: true } });
@@ -478,12 +499,14 @@ run("Transaction posting on PostgreSQL", () => {
   it("posts a taxable service invoice once and serializes two competing sales returns", async () => {
     const scenarioDate = new Date("2027-06-29T00:00:00.000Z");
     const scenarioEndDate = new Date("2027-06-30T00:00:00.000Z");
+    await db.company.update({ where: { id: user.companyId }, data: { taxRegistrationStatus: "vat_registered", vatNumber: "123456789" } });
     const scenarioCustomer = await db.party.create({
       data: {
         companyId: user.companyId, type: "customer", name: "Customer <print>",
         address: "Customer address", receivableAccountId: receivableId
       }
     });
+    await db.item.update({ where: { id: itemId }, data: { taxCodeId: vatId } });
     const created = await invoices.createDraft(user, {
       type: "sales", date: scenarioDate, partyId: scenarioCustomer.id, receivableAccountId: receivableId, paymentMethodId,
       items: [{ itemId, qty: 3, rate: 10, taxCodeId: vatId }]
@@ -575,7 +598,27 @@ run("Transaction posting on PostgreSQL", () => {
     });
     await db.company.update({ where: { id: user.companyId }, data: { taxRegistrationStatus: "vat_registered", vatNumber: null } });
     await expect(invoices.post(user, identityCheckDraft.id)).rejects.toThrow("Issuing company is classified VAT registered but has no VAT number");
-    await db.company.update({ where: { id: user.companyId }, data: { taxRegistrationStatus: "unknown", vatNumber: "123456789" } });
+    await db.company.update({ where: { id: user.companyId }, data: { taxRegistrationStatus: "pan_registered", panNumber: "123456789", vatNumber: null } });
+    const panOnlyDraft = await invoices.createDraft(user, {
+      type: "sales", date: scenarioDate, partyId: scenarioCustomer.id, receivableAccountId: receivableId,
+      paymentMethodId,
+      items: [{ itemId, qty: 1, rate: 10 }]
+    });
+    await invoices.post(user, panOnlyDraft.id);
+    const panOnlyInvoice = await db.invoice.findUniqueOrThrow({ where: { id: panOnlyDraft.id }, include: { items: true } });
+    const panOnlyRegister = await db.vatRegisterLine.findFirstOrThrow({ where: { voucherId: panOnlyInvoice.voucherId! } });
+    expect(panOnlyInvoice.total?.toFixed(2)).toBe("10.00");
+    expect(panOnlyInvoice.vatAmount.toFixed(2)).toBe("0.00");
+    const panOnlyItemTax = await db.invoiceItemTax.findFirstOrThrow({ where: { invoiceItemId: panOnlyInvoice.items[0].id } });
+    expect(panOnlyItemTax.treatmentSnapshot).toBe("standard");
+    expect(panOnlyRegister.companyTaxRegistrationStatusSnapshot).toBe("pan_registered");
+    expect(panOnlyRegister.treatmentSnapshot).toBe("standard");
+    expect(panOnlyRegister.vatAmount.toFixed(2)).toBe("0.00");
+    const panReport = await new TaxesService(db).vatReport(user, scenarioDate, scenarioEndDate);
+    expect(panReport.rows.find((row) => row.voucherId === panOnlyInvoice.voucherId)).toMatchObject({
+      treatment: "standard", companyTaxRegistrationStatus: "pan_registered", vatAmount: new Prisma.Decimal(0)
+    });
+    await db.company.update({ where: { id: user.companyId }, data: { taxRegistrationStatus: "vat_registered", vatNumber: "123456789" } });
     await db.party.update({ where: { id: scenarioCustomer.id }, data: { taxRegistrationStatus: "vat_registered", vatNumber: null } });
     await expect(invoices.post(user, identityCheckDraft.id)).rejects.toThrow("Customer is classified VAT registered but has no VAT number");
     await db.party.update({ where: { id: scenarioCustomer.id }, data: { taxRegistrationStatus: "unknown", vatNumber: "998877665" } });
@@ -585,6 +628,39 @@ run("Transaction posting on PostgreSQL", () => {
     await db.party.update({ where: { id: scenarioCustomer.id }, data: { taxRegistrationStatus: "pan_registered", panNumber: null } });
     await expect(invoices.post(user, identityCheckDraft.id)).rejects.toThrow("Customer is classified PAN registered but has no PAN number");
     await db.party.update({ where: { id: scenarioCustomer.id }, data: { taxRegistrationStatus: "unknown", panNumber: null } });
+    await db.item.update({ where: { id: itemId }, data: { taxCodeId: null } });
+  });
+
+  it("persists VAT charged on a supplier invoice as non-recoverable for a PAN-only buyer", async () => {
+    const supplier = await db.party.create({ data: {
+      companyId: user.companyId, type: "supplier", name: "PAN buyer VAT supplier", address: "Supplier invoice address",
+      taxRegistrationStatus: "vat_registered", vatNumber: "998877665", payableAccountId: payableId
+    } });
+    await db.company.update({ where: { id: user.companyId }, data: { taxRegistrationStatus: "pan_registered", vatNumber: null, panNumber: "123456789" } });
+    const draft = await vouchers.createDraft(user, {
+      voucherType: "purchase", voucherDate: date, partyId: supplier.id, vendorInvoiceNo: "PAN-BUYER-VAT-01",
+      vendorInvoiceDate: date, paymentMethodId,
+      lines: [
+        { itemId, accountId: expenseId, qty: 1, debit: 100, taxCodeId: vatId, taxAmount: 13, inputVatCharged: true, inputVatRecoveryPercent: 0 },
+        { partyId: supplier.id, accountId: payableId, credit: 113 }
+      ]
+    }) as { id: string };
+    await vouchers.post(user, draft.id);
+    const [source, register] = await Promise.all([
+      db.voucherLine.findFirstOrThrow({ where: { voucherId: draft.id, itemId } }),
+      db.vatRegisterLine.findFirstOrThrow({ where: { voucherId: draft.id } })
+    ]);
+    expect(source.taxAmount.toFixed(2)).toBe("0.00");
+    expect(source.nonRecoverableVat?.toFixed(2)).toBe("13.00");
+    expect(source.debit.toFixed(2)).toBe("113.00");
+    expect(register.vatAmount.toFixed(2)).toBe("0.00");
+    expect(register.nonRecoverableVatAmount?.toFixed(2)).toBe("13.00");
+    expect(register.companyTaxRegistrationStatusSnapshot).toBe("pan_registered");
+    const report = await new TaxesService(db).vatReport(user, date, new Date("2026-12-07T00:00:00.000Z"));
+    expect(report.rows.find((row) => row.voucherId === draft.id)).toMatchObject({
+      treatment: "standard", companyTaxRegistrationStatus: "pan_registered", vatAmount: new Prisma.Decimal(0)
+    });
+    await assertBalanced(draft.id);
   });
 
   it("rolls back posting and sequence assignment when the fiscal session is locked", async () => {
@@ -603,6 +679,7 @@ run("Transaction posting on PostgreSQL", () => {
   });
 
   it("splits input VAT, prevents duplicate vendor invoices, and reverses only the original claim", async () => {
+    await db.company.update({ where: { id: user.companyId }, data: { taxRegistrationStatus: "vat_registered", vatNumber: "123456789" } });
     const input = {
       voucherType: "purchase" as const, voucherDate: date, partyId: vendorId, vendorInvoiceNo: "VAT-PURCHASE-01", vendorInvoiceDate: date, paymentMethodId,
       lines: [
@@ -1439,8 +1516,8 @@ run("Transaction posting on PostgreSQL", () => {
       expect(lineFor(openingCustomerAdvance.id)?.partyId).toBe(openingParty.id);
       expect(lineFor(openingSupplierAdvance.id)?.debit.toFixed(2)).toBe("1330.00");
       expect(lineFor(openingSupplierAdvance.id)?.partyId).toBe(openingParty.id);
-      expect(lineFor(counterpart.id)?.credit.toFixed(2)).toBe("2660.00");
-      expect(lineFor(counterpart.id)?.partyId).toBeNull();
+      expect(lineFor(openingAdjustmentId)?.credit.toFixed(2)).toBe("2660.00");
+      expect(lineFor(openingAdjustmentId)?.partyId).toBeNull();
 
       const savedParty = await db.party.findUniqueOrThrow({ where: { id: openingParty.id } });
       expect(savedParty).toMatchObject({ type: "both", openingVoucherId });

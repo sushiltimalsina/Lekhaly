@@ -561,10 +561,9 @@ export class VouchersService {
     if (parties.length !== partyIds.size) throw new BadRequestException("Invalid party");
     if (items.length !== itemIds.size) throw new BadRequestException("Invalid item");
     if (taxCodes.length !== taxCodeIds.size) throw new BadRequestException("Invalid tax code");
-    if (taxCodes.length) {
-      const company = await db.company.findUnique({ where: { id: companyId }, select: { taxRegistrationStatus: true } });
-      if (!isCompanyVatRegistered(company?.taxRegistrationStatus)) throw new BadRequestException("VAT tax codes are available only to a VAT-registered company.");
-    }
+    // Tax codes describe the item's/document's tax treatment. PAN-only and
+    // pre-effective-date companies still need to record supplier VAT charged;
+    // recoverability is decided during posting from registration and evidence.
     if (withholdingRules.length !== withholdingRuleIds.size) throw new BadRequestException("Invalid or inactive withholding tax rule");
 
     if (accounts.some((a) => !a.isActive || !a.isPostable)) {
@@ -681,10 +680,8 @@ export class VouchersService {
     }
 
     const taxCodes = await db.taxCode.findMany({ where: { id: { in: taxCodeIds }, companyId } });
-    if (taxCodes.length) {
-      const company = await db.company.findUnique({ where: { id: companyId }, select: { taxRegistrationStatus: true } });
-      if (!isCompanyVatRegistered(company?.taxRegistrationStatus)) throw new BadRequestException("VAT tax codes are available only to a VAT-registered company.");
-    }
+    // A tax code is a treatment snapshot, not proof that VAT can be recovered.
+    // PAN-only buyers must be able to persist VAT charged by a supplier.
     const sourceTaxes = originalPurchaseId ? await db.voucherLine.findMany({
       where: {
         companyId, voucherId: originalPurchaseId, itemId: null, partyId: null,

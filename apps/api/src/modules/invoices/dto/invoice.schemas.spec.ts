@@ -34,12 +34,16 @@ describe("amount-based sales return schema", () => {
     }).success).toBe(false);
   });
 
-  it("requires an evidence reference for an export invoice", () => {
+  it("rejects export zero-rating until eligibility evidence is structured and verifiable", () => {
     const sale = {
       type: "sales", supplyType: "export", date: "2026-12-09T00:00:00.000Z", ...ids,
       items: [{ itemId: "33333333-3333-4333-8333-333333333333", qty: 1, rate: 100 }]
     };
     expect(CreateInvoiceDraftSchema.safeParse(sale).success).toBe(false);
-    expect(CreateInvoiceDraftSchema.safeParse({ ...sale, supplyEvidenceReference: "DOC-1" }).success).toBe(true);
+    const result = CreateInvoiceDraftSchema.safeParse({ ...sale, supplyEvidenceReference: "DOC-1" });
+    expect(result.success).toBe(false);
+    if (!result.success) expect(result.error.issues.map((issue) => issue.message)).toContain(
+      "Export zero-rating is unavailable until structured eligibility and evidence checks are supported."
+    );
   });
 });

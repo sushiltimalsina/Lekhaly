@@ -1929,7 +1929,7 @@ export default function App() {
         onClose={() => setPurchaseReturnOpen(false)} onSave={savePurchaseReturn} />}
       <TransactionSheet visible={transactionOpen} onClose={() => setTransactionOpen(false)} kind={transactionKind}
         calendar={preferences.calendar} language={preferences.language} devanagariDigits={preferences.devanagariDigits} palette={{ ...C }} catalog={saleCatalog} parties={partyList} online={isOnline} saving={savingTransaction}
-        canPost={hasPermission("voucher.post")} onSave={saveTransaction} />
+        company={company} canPost={hasPermission("voucher.post")} onSave={saveTransaction} />
       <OrderDraftSheet visible={orderOpen} kind={orderKind} onClose={() => setOrderOpen(false)}
         calendar={preferences.calendar} language={preferences.language} devanagariDigits={preferences.devanagariDigits} palette={{ ...C }}
         parties={partyList} items={itemList} saving={savingOrder} onSave={createOrder} />
@@ -4402,6 +4402,8 @@ function SaleSheet({ visible, documentType, calendar, language, devanagariDigits
   const toggleTax = (index: number, taxId: string) => {
     const line = lines[index];
     if (!line) return;
+    const assignedTaxIds: string[] = Array.isArray(line.item.taxCodeIds) ? line.item.taxCodeIds : line.item.taxCodeId ? [line.item.taxCodeId] : [];
+    if (!assignedTaxIds.includes(taxId)) return;
     const taxCodeIds = line.taxCodeIds.includes(taxId)
       ? line.taxCodeIds.filter((id) => id !== taxId)
       : [...line.taxCodeIds, taxId];
@@ -4481,7 +4483,10 @@ function SaleSheet({ visible, documentType, calendar, language, devanagariDigits
           <View style={s.saleLineField}><Text style={s.fieldLabel}>RATE</Text><TextInput keyboardType="decimal-pad" value={String(line.rate)} onChangeText={(value) => setLine(index, { rate: Number(value) })} style={s.smallInput} /></View>
           <Text style={s.saleLineAmount}>{money(line.qty * line.rate)}</Text>
         </View>
-        {!!catalog?.taxes.length && <View style={s.taxChoices}>{catalog.taxes.map((tax) => <Pressable key={tax.id} onPress={() => toggleTax(index, tax.id)} style={[s.taxChip, line.taxCodeIds.includes(tax.id) && s.taxChipActive]}><Text style={[s.taxChipText, line.taxCodeIds.includes(tax.id) && s.choiceTextActive]}>{tax.name} · {Number(tax.rate)}%</Text></Pressable>)}</View>}
+        {!!catalog?.taxes.length && <View style={s.taxChoices}>{catalog.taxes.filter((tax) => {
+          const assignedTaxIds: string[] = Array.isArray(line.item.taxCodeIds) ? line.item.taxCodeIds : line.item.taxCodeId ? [line.item.taxCodeId] : [];
+          return assignedTaxIds.includes(tax.id);
+        }).map((tax) => <Pressable key={tax.id} onPress={() => toggleTax(index, tax.id)} style={[s.taxChip, line.taxCodeIds.includes(tax.id) && s.taxChipActive]}><Text style={[s.taxChipText, line.taxCodeIds.includes(tax.id) && s.choiceTextActive]}>{tax.name} · {Number(tax.rate)}%</Text></Pressable>)}</View>}
       </View>)}
       <Text style={[s.formSection, { marginTop: 18 }]}>DISCOUNT</Text>
       {discounts.length ? <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.choiceRail}>{discounts.map((entry) => <Pressable key={entry.id} onPress={() => setDiscountId(entry.id)} style={[s.choiceChip, discountId === entry.id && s.choiceChipActive]}><Text style={[s.choiceText, discountId === entry.id && s.choiceTextActive]}>{entry.name}</Text></Pressable>)}</ScrollView> : <Text style={s.emptyFieldHint}>Configure a discount account to apply invoice discounts.</Text>}
@@ -4507,13 +4512,14 @@ function SaleSheet({ visible, documentType, calendar, language, devanagariDigits
   }} /></>;
 }
 
-function TransactionSheet({ visible, onClose, kind, calendar, language, devanagariDigits, palette, catalog, parties, online, saving, canPost, onSave }: {
+function TransactionSheet({ visible, onClose, kind, calendar, language, devanagariDigits, palette, catalog, parties, online, saving, company, canPost, onSave }: {
   visible: boolean;
   onClose: () => void;
   kind: "receipt" | "payment" | "purchase";
   calendar: AppPreferences["calendar"]; language: AppPreferences["language"]; devanagariDigits: boolean; palette: typeof C;
   catalog: SaleCatalog | null;
   parties: RecordRow[];
+  company: RecordRow | null;
   online: boolean;
   saving: boolean;
   canPost: boolean;
@@ -4574,6 +4580,8 @@ function TransactionSheet({ visible, onClose, kind, calendar, language, devanaga
   const purchaseItems = (catalog?.items || []).filter((item) => item.isActive !== false &&
     `${item.name} ${item.sku || ""} ${item.code || ""}`.toLowerCase().includes(purchaseItemSearch.trim().toLowerCase()));
   const purchaseExpenseAccounts = accounts.filter((account) => account.type === "expense" && account.isActive !== false && account.isPostable !== false);
+  const companyVatEligibleForDate = company?.taxRegistrationStatus === "vat_registered" &&
+    (!company.vatEffectiveDate || Date.parse(date) >= Date.parse(String(company.vatEffectiveDate)));
   const updatePurchaseLine = (id: string, patch: Partial<PurchaseLine>) => setPurchaseLines((current) => current.map((line) => line.id === id ? { ...line, ...patch } : line));
   const addPurchaseItem = (item: RecordRow) => {
     setPurchaseLines((current) => [...current, { id: Crypto.randomUUID(), kind: "item", itemId: item.id, accountId: item.expenseAccountId || "", qty: "1", rate: String(Number(item.purchasePrice ?? item.costPrice ?? 0)), description: item.name, taxCodeId: item.taxCodeId || "", inputVatCharged: false, recoveryPercent: "100" }]);
@@ -4614,6 +4622,11 @@ function TransactionSheet({ visible, onClose, kind, calendar, language, devanaga
     if (kind === "purchase" && purchaseLines.some((line) => line.inputVatCharged && !line.taxCodeId)) {
       Alert.alert("Select the VAT code", "Choose the tax code shown on the supplier invoice for each line where VAT was charged."); return;
     }
+    if (kind === "purchase" && purchaseLines.some((line) => line.inputVatCharged &&
+      (alternativeEvidence || !supplierInvoiceDate || !purchaseEvidence.trim() ||
+        !(party?.taxRegistrationStatus === "vat_registered" || (party?.taxRegistrationStatus === "unknown" && String(party?.vatNumber || "").trim()))))) {
+      Alert.alert("VAT invoice evidence required", "Supplier VAT can be recorded only from an invoice for a VAT-registered supplier. Alternative references do not establish a VAT invoice."); return;
+    }
     if (kind === "purchase" && purchaseLines.some((line) => !Number.isFinite(Number(line.recoveryPercent)) || Number(line.recoveryPercent) < 0 || Number(line.recoveryPercent) > 100)) {
       Alert.alert("Check VAT recovery", "VAT recovery must be between 0 and 100 percent."); return;
     }
@@ -4652,7 +4665,7 @@ function TransactionSheet({ visible, onClose, kind, calendar, language, devanaga
               const net = Number(line.qty) * Number(line.rate);
               const tax = catalog?.taxes.find((candidate) => candidate.id === line.taxCodeId);
               const documentVat = line.inputVatCharged && tax ? Math.round(net * Number(tax.rate) * 100) / 100 : 0;
-              return { accountId: line.accountId, ...(line.itemId ? { itemId: line.itemId } : {}), qty: Number(line.qty), debit: net, credit: 0, description: line.description || (line.kind === "expense" ? accounts.find((a) => a.id === line.accountId)?.name : "Supplier purchase"), ...(documentVat > 0 && tax ? { taxCodeId: tax.id, taxAmount: documentVat, inputVatCharged: true, inputVatRecoveryPercent: Number(line.recoveryPercent) } : {}) };
+              return { accountId: line.accountId, ...(line.itemId ? { itemId: line.itemId } : {}), qty: Number(line.qty), debit: net, credit: 0, description: line.description || (line.kind === "expense" ? accounts.find((a) => a.id === line.accountId)?.name : "Supplier purchase"), ...(documentVat > 0 && tax ? { taxCodeId: tax.id, taxAmount: documentVat, inputVatCharged: true, inputVatRecoveryPercent: companyVatEligibleForDate ? Number(line.recoveryPercent) : 0 } : {}) };
             }),
             { accountId: partyAccountId, partyId: party?.id, debit: 0, credit: value, description: `Payable to ${party?.name}` }
           ]
@@ -4741,7 +4754,7 @@ function TransactionSheet({ visible, onClose, kind, calendar, language, devanaga
               {purchaseExpenseAccounts.slice(0, 30).map((account) => <Pressable key={account.id} style={s.itemChoice} onPress={() => setPurchaseLines((current) => [...current, { id: Crypto.randomUUID(), kind: "expense", itemId: "", accountId: account.id, qty: "1", rate: "", description: account.name, taxCodeId: "", inputVatCharged: false, recoveryPercent: "100" }])}><View style={s.itemChoiceMark}><Ionicons name="add" size={17} color={C.green} /></View><View style={s.itemChoiceCopy}><Text style={s.itemChoiceName}>{account.code ? `${account.code} · ` : ""}{account.name}</Text><Text style={s.itemChoicePrice}>Add expense line</Text></View></Pressable>)}
             </>}
             {purchaseLines.map((line) => <View key={line.id} style={s.saleLineCard}><View style={s.orderLineHeading}><Text style={s.itemChoiceName} numberOfLines={1}>{line.description || accounts.find((account) => account.id === line.accountId)?.name || "Purchase line"}</Text><Pressable onPress={() => setPurchaseLines((current) => current.filter((entry) => entry.id !== line.id))}><Ionicons name="close-circle-outline" size={19} color={C.red} /></Pressable></View><View style={s.orderLineInputs}><TextInput value={line.qty} onChangeText={(text) => updatePurchaseLine(line.id, { qty: text })} keyboardType="decimal-pad" style={s.smallInput} placeholder="Qty" placeholderTextColor={C.muted} /><TextInput value={line.rate} onChangeText={(text) => updatePurchaseLine(line.id, { rate: text })} keyboardType="decimal-pad" style={[s.smallInput, { flex: 1 }]} placeholder="Unit cost" placeholderTextColor={C.muted} /><Text style={s.orderLineTotal}>{money((Number(line.qty) || 0) * (Number(line.rate) || 0))}</Text></View>
-              {!!catalog?.taxes.length && <><Text style={[s.qtyLabel, { marginTop: 8 }]}>SUPPLIER VAT EVIDENCE</Text><View style={s.choiceRail}><Pressable style={[s.choiceChip, !line.inputVatCharged && s.choiceChipActive]} onPress={() => updatePurchaseLine(line.id, { inputVatCharged: false })}><Text style={[s.choiceText, !line.inputVatCharged && s.choiceTextActive]}>No VAT charged</Text></Pressable><Pressable style={[s.choiceChip, line.inputVatCharged && s.choiceChipActive]} onPress={() => updatePurchaseLine(line.id, { inputVatCharged: true })}><Text style={[s.choiceText, line.inputVatCharged && s.choiceTextActive]}>VAT on invoice</Text></Pressable></View>{line.inputVatCharged && <><ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.choiceRail}>{catalog.taxes.filter((tax) => tax.isActive !== false).map((tax) => <Pressable key={tax.id} style={[s.choiceChip, line.taxCodeId === tax.id && s.choiceChipActive]} onPress={() => updatePurchaseLine(line.id, { taxCodeId: tax.id })}><Text style={[s.choiceText, line.taxCodeId === tax.id && s.choiceTextActive]}>{tax.name} · {Number(tax.rate)}%</Text></Pressable>)}</ScrollView><Field label="VAT RECOVERY %" value={line.recoveryPercent} onChangeText={(text) => updatePurchaseLine(line.id, { recoveryPercent: text })} placeholder="0–100" keyboardType="decimal-pad" /></>}</>}
+              {!!catalog?.taxes.length && <><Text style={[s.qtyLabel, { marginTop: 8 }]}>SUPPLIER VAT EVIDENCE</Text><View style={s.choiceRail}><Pressable style={[s.choiceChip, !line.inputVatCharged && s.choiceChipActive]} onPress={() => updatePurchaseLine(line.id, { inputVatCharged: false })}><Text style={[s.choiceText, !line.inputVatCharged && s.choiceTextActive]}>No VAT charged</Text></Pressable><Pressable style={[s.choiceChip, line.inputVatCharged && s.choiceChipActive]} onPress={() => updatePurchaseLine(line.id, { inputVatCharged: true })}><Text style={[s.choiceText, line.inputVatCharged && s.choiceTextActive]}>VAT on invoice</Text></Pressable></View>{line.inputVatCharged && <><ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.choiceRail}>{catalog.taxes.filter((tax) => tax.isActive !== false).map((tax) => <Pressable key={tax.id} style={[s.choiceChip, line.taxCodeId === tax.id && s.choiceChipActive]} onPress={() => updatePurchaseLine(line.id, { taxCodeId: tax.id })}><Text style={[s.choiceText, line.taxCodeId === tax.id && s.choiceTextActive]}>{tax.name} · {Number(tax.rate)}%</Text></Pressable>)}</ScrollView><Field label={companyVatEligibleForDate ? "VAT RECOVERY %" : "VAT RECOVERY % · 0 (not eligible)"} value={companyVatEligibleForDate ? line.recoveryPercent : "0"} onChangeText={(text) => { if (companyVatEligibleForDate) updatePurchaseLine(line.id, { recoveryPercent: text }); }} placeholder="0–100" keyboardType="decimal-pad" /></>}</>}
             </View>)}
             <View style={s.totalPreview}><Text style={s.totalLabel}>BILL TOTAL</Text><Text style={s.totalAmount}>{money(purchaseTotal)}</Text></View>
           </>}

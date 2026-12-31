@@ -448,6 +448,9 @@ export class InvoicesService {
     options?: { checkStock?: boolean; tx?: Prisma.TransactionClient }
   ) {
     const db = options?.tx ?? this.prisma;
+    if (input.type === "sales" && input.supplyType === "export") {
+      throw new BadRequestException("Export zero-rating is unavailable until structured eligibility and evidence checks are supported.");
+    }
     const resolvedDate = resolveAdDate(input.date, input.dateBs);
     const original = input.type === "sales_return"
       ? await this.calculateSalesReturn(db, user.companyId, input, resolvedDate.date)

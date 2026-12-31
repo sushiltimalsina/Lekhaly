@@ -486,6 +486,7 @@ function PurchaseDocumentContent({ mode }: { mode: PurchaseDocumentMode }) {
     const [paymentMethods, setPaymentMethods] = React.useState<any[]>([]);
     const [purchaseTypes, setPurchaseTypes] = React.useState<any[]>([]);
     const [companyTaxStatus, setCompanyTaxStatus] = React.useState<string>("unknown");
+    const [companyVatEffectiveDate, setCompanyVatEffectiveDate] = React.useState<string | null>(null);
     const [inventorySettings, setInventorySettings] = React.useState<InventorySettings | null>(null);
     const [warehouses, setWarehouses] = React.useState<Warehouse[]>([]);
 
@@ -650,6 +651,7 @@ function PurchaseDocumentContent({ mode }: { mode: PurchaseDocumentMode }) {
                 setPaymentMethods(normalizeList<any>(pm));
                 setPurchaseTypes(normalizeList<any>(pt));
                 setCompanyTaxStatus(companyInfo?.taxRegistrationStatus ?? "unknown");
+                setCompanyVatEffectiveDate(companyInfo?.vatEffectiveDate ?? null);
 
                 setInventorySettings(inv as InventorySettings);
                 setWarehouses(normalizeList<Warehouse>(wh));
@@ -986,7 +988,7 @@ function PurchaseDocumentContent({ mode }: { mode: PurchaseDocumentMode }) {
         return taxCodes.find((code) => code.id === id);
     }
     function purchaseLineTax(line: Line) {
-        if (!orderMode && (companyTaxStatus !== "vat_registered" || !line.inputVatCharged)) return { vat: 0, added: 0 };
+        if (!orderMode && !line.inputVatCharged) return { vat: 0, added: 0 };
         if (!orderMode && form.purchaseSupplyType === "import") {
             const amount = Math.max(0, Number(line.inputVatDocumentAmount || 0));
             return { vat: amount, added: amount };
@@ -1002,7 +1004,9 @@ function PurchaseDocumentContent({ mode }: { mode: PurchaseDocumentMode }) {
         form.purchaseDocumentKind === "supplier_invoice" && form.vendorInvoiceNo.trim() && form.vendorInvoiceDate.ad
     );
     const importVatDocumentAvailable = Boolean(form.purchaseSupplyType === "import" && form.customsDeclarationNo.trim() && form.customsDeclarationDate);
-    const inputVatEvidenceAvailable = companyTaxStatus === "vat_registered" && (supplierVatInvoiceAvailable || importVatDocumentAvailable);
+    const inputVatEvidenceAvailable = supplierVatInvoiceAvailable || importVatDocumentAvailable;
+    const companyVatEligibleForDate = companyTaxStatus === "vat_registered" && Boolean(form.purchaseDate.ad) &&
+        (!companyVatEffectiveDate || Date.parse(form.purchaseDate.ad) >= Date.parse(companyVatEffectiveDate));
     React.useEffect(() => {
         if (companyTaxStatus === "vat_registered" || !purchaseTypes.length) return;
         const isVat13 = (name: string) => /^\s*vat(?:\s*13|_13)(?:\s*%|\s+percent)?(?:\s+(?:sales|purchase|purchases))?\s*$/i.test(name);
@@ -1015,7 +1019,6 @@ function PurchaseDocumentContent({ mode }: { mode: PurchaseDocumentMode }) {
         setLines((current) => current.map((line) => ({
             ...line,
             taxCodeId: line.taxCodeId && taxCodes.some((code) => code.id === line.taxCodeId) ? line.taxCodeId : undefined,
-            inputVatCharged: false
         })));
     }, [companyTaxStatus, purchaseTypes, form.purchaseTypeId, form.purchaseType, taxCodes]);    const itemTax = lines.reduce((sum, line) => sum + purchaseLineTax(line).vat, 0);
     const total = itemsSubtotal + billSundryComputed.net + lines.reduce((sum, line) => sum + purchaseLineTax(line).added, 0);
@@ -1153,7 +1156,7 @@ function PurchaseDocumentContent({ mode }: { mode: PurchaseDocumentMode }) {
                 taxCodeId: code?.id,
                 inputVatCharged: Boolean(code && l.inputVatCharged),
                 ...(form.purchaseSupplyType === "import" && l.inputVatCharged ? { inputVatDocumentAmount: Number(l.inputVatDocumentAmount || 0) } : {}),
-                inputVatRecoveryPercent: taxAmount > 0 ? Number(form.inputVatRecoveryPercent) : undefined,
+                  inputVatRecoveryPercent: taxAmount > 0 ? (companyVatEligibleForDate ? Number(form.inputVatRecoveryPercent) : 0) : undefined,
                 taxAmount: taxAmount || undefined,
                 qty,
                 description: l.description || item?.name || (l.lineType === "expense" ? "Expense / service" : "Purchase"),
@@ -1590,8 +1593,9 @@ function PurchaseDocumentContent({ mode }: { mode: PurchaseDocumentMode }) {
                             </label>}
                             {!orderMode && form.purchaseDocumentKind === "supplier_invoice" && itemTax > 0 && <label className="block space-y-1 text-sm">
                                 <span className="text-xs text-muted-foreground">Eligible input VAT recovery %</span>
-                                <Input type="number" min="0" max="100" step="0.01" value={form.inputVatRecoveryPercent} disabled={!isEditMode}
+                                <Input type="number" min="0" max="100" step="0.01" value={form.inputVatRecoveryPercent} disabled={!isEditMode || !companyVatEligibleForDate}
                                     onChange={(event) => setForm((current) => ({ ...current, inputVatRecoveryPercent: event.target.value }))} />
+                                {!companyVatEligibleForDate ? <span className="text-xs text-muted-foreground">VAT remains part of purchase cost until the company is VAT registered for this purchase date.</span> : null}
                             </label>}
                             {!orderMode && form.purchaseDocumentKind === "alternative" && <label className="block space-y-1 text-sm">
                                 <span className="text-xs text-muted-foreground">Evidence reference</span>

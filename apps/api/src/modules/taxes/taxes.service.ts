@@ -438,7 +438,7 @@ export class TaxesService {
         party: { select: { id: true, name: true } },
         taxCode: { select: { id: true, name: true, rate: true, treatment: true, inputTaxAccountId: true, outputTaxAccountId: true } },
         voucher: { select: {
-          voucherNumber: true, voucherDate: true, voucherType: true,
+          voucherNumber: true, voucherDate: true, voucherType: true, issuerSnapshot: true,
           party: { select: { id: true, name: true } },
           lines: { select: { taxCodeId: true, taxAmount: true, account: { select: { id: true, name: true, type: true, controlPurpose: true } }, item: { select: { name: true, group: { select: { name: true } } } } } }
         } }
@@ -487,6 +487,8 @@ export class TaxesService {
         outputTaxAccountIdSnapshot: line.taxCode?.outputTaxAccountId ?? null,
         rateSnapshot: line.taxCode?.rate ?? null,
         treatmentSnapshot: line.taxCode?.treatment ?? null,
+        companyTaxRegistrationStatusSnapshot: line.voucher.issuerSnapshot && typeof line.voucher.issuerSnapshot === "object" && !Array.isArray(line.voucher.issuerSnapshot)
+          ? String((line.voucher.issuerSnapshot as Prisma.JsonObject).taxRegistrationStatus ?? "unknown") : "unknown",
         taxCodeNameSnapshot: line.taxCode?.name ?? null,
         voucher: line.voucher,
         party: line.voucher.party,
@@ -494,7 +496,7 @@ export class TaxesService {
       }];
     });
     const rawRows = [
-      ...recordedRows.map((row) => ({ ...row, sourceAccount: null })),
+      ...recordedRows.map((row) => ({ ...row, taxCode: row.taxCode ?? null, sourceAccount: null })),
       ...legacyRows
     ];
     const mappedAccountIds = [...new Set(rawRows.flatMap((row) => {
@@ -535,6 +537,7 @@ export class TaxesService {
         taxCodeId: row.taxCodeId,
         taxCodeName: row.taxCodeNameSnapshot ?? row.taxCode?.name ?? null,
         treatment: row.treatmentSnapshot ?? row.taxCode?.treatment ?? null,
+          companyTaxRegistrationStatus: row.companyTaxRegistrationStatusSnapshot ?? "unknown",
         rate: row.rateSnapshot ?? row.taxCode?.rate ?? null,
         mappedVatAccount: accountId ? accountById.get(accountId) ?? null : null
       };
