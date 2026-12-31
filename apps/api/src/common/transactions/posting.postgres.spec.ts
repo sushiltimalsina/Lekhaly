@@ -9,6 +9,8 @@ import { PurchaseOrdersService } from "../../modules/purchase-orders/purchase-or
 import { PdfService } from "../../modules/pdf/pdf.service";
 import { ReportsService } from "../../modules/reports/reports.service";
 import { PurchaseReportsService } from "../../modules/reports/purchase-reports.service";
+import { SalesReportsService } from "../../modules/reports/sales-reports.service";
+import { VatReconciliationReportService } from "../../modules/reports/vat-reconciliation-report.service";
 import { localDateLabel } from "../../modules/reports/reporting-period";
 import { TaxesService } from "../../modules/taxes/taxes.service";
 import { DashboardService } from "../../modules/reports/dashboard.service";
@@ -616,12 +618,13 @@ run("Transaction posting on PostgreSQL", () => {
     expect(panOnlyRegister.vatAmount.toFixed(2)).toBe("0.00");
     const panReport = await new TaxesService(db).vatReport(user, scenarioDate, scenarioEndDate);
     expect(panReport.rows.find((row) => row.voucherId === panOnlyInvoice.voucherId)).toMatchObject({
-      treatment: "standard", companyTaxRegistrationStatus: "pan_registered", vatAmount: new Prisma.Decimal(0)
+      treatment: "standard", companyTaxRegistrationStatus: "pan_registered", vatAmount: new Prisma.Decimal(0),
+      vatExplanation: "No VAT charged: PAN-only company"
     });
     await db.company.update({ where: { id: user.companyId }, data: { taxRegistrationStatus: "vat_registered", vatNumber: "123456789" } });
     await db.party.update({ where: { id: scenarioCustomer.id }, data: { taxRegistrationStatus: "vat_registered", vatNumber: null } });
     await expect(invoices.post(user, identityCheckDraft.id)).rejects.toThrow("Customer is classified VAT registered but has no VAT number");
-    await db.party.update({ where: { id: scenarioCustomer.id }, data: { taxRegistrationStatus: "unknown", vatNumber: "998877665" } });
+    await db.party.update({ where: { id: scenarioCustomer.id }, data: { taxRegistrationStatus: "vat_registered", vatNumber: "998877665" } });
     await db.company.update({ where: { id: user.companyId }, data: { address: null } });
     await expect(invoices.post(user, identityCheckDraft.id)).rejects.toThrow("company and customer billing addresses");
     await db.company.update({ where: { id: user.companyId }, data: { address: "Test billing address" } });
@@ -658,9 +661,137 @@ run("Transaction posting on PostgreSQL", () => {
     expect(register.companyTaxRegistrationStatusSnapshot).toBe("pan_registered");
     const report = await new TaxesService(db).vatReport(user, date, new Date("2026-12-07T00:00:00.000Z"));
     expect(report.rows.find((row) => row.voucherId === draft.id)).toMatchObject({
-      treatment: "standard", companyTaxRegistrationStatus: "pan_registered", vatAmount: new Prisma.Decimal(0)
+      treatment: "standard", companyTaxRegistrationStatus: "pan_registered", vatAmount: new Prisma.Decimal(0),
+      vatExplanation: "VAT charged 13.00, nonrecoverable"
     });
     await assertBalanced(draft.id);
+  });
+
+  it("requires customs evidence for import VAT and reconciles a documented import claim", async () => {
+    const effectiveDate = new Date("2026-12-06T00:00:00.000Z");
+    await db.company.update({ where: { id: user.companyId }, data: { taxRegistrationStatus: "vat_registered", vatNumber: "123456789", vatEffectiveDate: effectiveDate } });
+    const importedItem = await db.item.create({ data: {
+      companyId: user.companyId, name: "Customs evidence item", type: "goods", unit: "each", origin: "imported", hsCode: "123456",
+      incomeAccountId: (await db.chartOfAccount.findFirstOrThrow({ where: { companyId: user.companyId, code: "4000" } })).id,
+      expenseAccountId: expenseId, taxCodeId: vatId
+    } });
+    const supplier = await db.party.create({ data: {
+      companyId: user.companyId, type: "supplier", name: "Foreign customs vendor", address: "Foreign supplier address",
+      taxRegistrationStatus: "foreign", payableAccountId: payableId
+    } });
+    const missingCustomsDraft = await vouchers.createDraft(user, {
+      voucherType: "purchase", purchaseSupplyType: "import", voucherDate: date, partyId: supplier.id, paymentMethodId, vendorInvoiceNo: "FOREIGN-INV-01", vendorInvoiceDate: date,
+      lines: [
+        { itemId: importedItem.id, accountId: expenseId, qty: 1, debit: 100, taxCodeId: vatId, taxAmount: 7.5, inputVatCharged: true, inputVatDocumentAmount: 7.5, inputVatRecoveryPercent: 100 },
+        { partyId: supplier.id, accountId: payableId, credit: 107.5 }
+      ]
+    }) as { id: string };
+    await expect(vouchers.post(user, missingCustomsDraft.id)).rejects.toThrow("Input VAT needs a VAT vendor invoice or import customs declaration showing VAT");
+    const importDraft = await vouchers.createDraft(user, {
+      voucherType: "purchase", purchaseSupplyType: "import", voucherDate: date, partyId: supplier.id, paymentMethodId, vendorInvoiceNo: "FOREIGN-INV-01", vendorInvoiceDate: date,
+      customsDeclarationNo: "CUSTOMS-VAT-01", customsDeclarationDate: date,
+      lines: [
+        { itemId: importedItem.id, accountId: expenseId, qty: 1, debit: 100, taxCodeId: vatId, taxAmount: 7.5, inputVatCharged: true, inputVatDocumentAmount: 7.5, inputVatRecoveryPercent: 100 },
+        { partyId: supplier.id, accountId: payableId, credit: 107.5 }
+      ]
+    }) as { id: string };
+    await vouchers.post(user, importDraft.id);
+    const [register, summary] = await Promise.all([
+      db.vatRegisterLine.findFirstOrThrow({ where: { voucherId: importDraft.id } }),
+      new TaxesService(db).vatReport(user, date, new Date("2026-12-07T00:00:00.000Z"))
+    ]);
+    expect(register.transactionTypeSnapshot).toBe("import");
+    expect(register.evidenceReferenceSnapshot).toBe("CUSTOMS-VAT-01");
+    expect(register.evidenceDateSnapshot?.toISOString()).toContain("2026-12-06");
+    expect(register.vatAmount.toFixed(2)).toBe("7.50");
+    expect(summary.rows.find((row) => row.voucherId === importDraft.id)?.vatChargedAmount.toFixed(2)).toBe("7.50");    const purchaseRegister = await new PurchaseReportsService(db).run(user.companyId, "imports", {
+      from: date, to: new Date("2026-12-07T00:00:00.000Z"), page: 1, pageSize: 50
+    });
+    const importRegisterRow = purchaseRegister.rows.find((row) => "voucherId" in row && row.voucherId === importDraft.id);
+    expect(importRegisterRow && "recoverableVat" in importRegisterRow ? importRegisterRow.recoverableVat.toFixed(2) : null).toBe("7.50");
+    await assertBalanced(importDraft.id);
+  });
+
+  it("persists effective-date, mixed-treatment, return, report, and historical VAT snapshots", async () => {
+    const beforeDate = new Date("2026-12-06T00:00:00.000Z");
+    const effectiveDate = new Date("2026-12-07T00:00:00.000Z");
+    const endDate = new Date("2026-12-08T00:00:00.000Z");
+    await db.company.update({ where: { id: user.companyId }, data: {
+      taxRegistrationStatus: "vat_registered", vatNumber: "123456789", vatEffectiveDate: effectiveDate
+    } });
+    const outputAccount = await db.chartOfAccount.findFirstOrThrow({ where: { companyId: user.companyId, code: "2111" } });
+    const inputAccount = await db.chartOfAccount.findFirstOrThrow({ where: { companyId: user.companyId, code: "1110" } });
+    const [exemptCode, zeroCode] = await Promise.all([
+      db.taxCode.create({ data: { companyId: user.companyId, name: "Acceptance Exempt", rate: 0, treatment: "exempt", outputTaxAccountId: outputAccount.id, inputTaxAccountId: inputAccount.id } }),
+      db.taxCode.create({ data: { companyId: user.companyId, name: "Acceptance Zero Rated", rate: 0, treatment: "zero_rated", outputTaxAccountId: outputAccount.id, inputTaxAccountId: inputAccount.id } })
+    ]);
+    const [standardItem, exemptItem, zeroItem, customer] = await Promise.all([
+      db.item.update({ where: { id: itemId }, data: { taxCodeId: vatId } }),
+      db.item.create({ data: { companyId: user.companyId, name: "Exempt service", type: "services", unit: "hour", incomeAccountId: (await db.chartOfAccount.findFirstOrThrow({ where: { companyId: user.companyId, code: "4000" } })).id, expenseAccountId: expenseId, taxCodeId: exemptCode.id } }),
+      db.item.create({ data: { companyId: user.companyId, name: "Zero rated service", type: "services", unit: "hour", incomeAccountId: (await db.chartOfAccount.findFirstOrThrow({ where: { companyId: user.companyId, code: "4000" } })).id, expenseAccountId: expenseId, taxCodeId: zeroCode.id } }),
+      db.party.create({ data: { companyId: user.companyId, type: "customer", name: "VAT acceptance customer", address: "Acceptance address", receivableAccountId: receivableId } })
+    ]);
+    const beforeDraft = await invoices.createDraft(user, {
+      type: "sales", date: beforeDate, partyId: customer.id, receivableAccountId: receivableId, paymentMethodId,
+      items: [{ itemId: standardItem.id, qty: 1, rate: 100 }]
+    });
+    const before = await invoices.post(user, beforeDraft.id);
+    const effectiveDraft = await invoices.createDraft(user, {
+      type: "sales", date: effectiveDate, partyId: customer.id, receivableAccountId: receivableId, paymentMethodId,
+      items: [
+        { itemId: standardItem.id, qty: 1, rate: 100 },
+        { itemId: exemptItem.id, qty: 1, rate: 100 },
+        { itemId: zeroItem.id, qty: 1, rate: 100 }
+      ]
+    });
+    const effective = await invoices.post(user, effectiveDraft.id);
+    const persisted = await db.invoice.findUniqueOrThrow({ where: { id: effective.id }, include: { items: { include: { taxes: true } } } });
+    expect(persisted.total?.toFixed(2)).toBe("313.00");
+    expect(persisted.vatAmount.toFixed(2)).toBe("13.00");
+    expect(persisted.items.map((line) => line.taxes[0]?.treatmentSnapshot)).toEqual(["standard", "exempt", "zero_rated"]);
+    const beforeRegister = await db.vatRegisterLine.findFirstOrThrow({ where: { voucherId: before.voucherId! } });
+    expect(beforeRegister.vatAmount.toFixed(2)).toBe("0.00");
+    expect(beforeRegister.companyVatEffectiveDateSnapshot?.toISOString()).toContain("2026-12-07");
+    const report = await new TaxesService(db).vatReport(user, beforeDate, endDate);
+    const beforeReport = report.rows.find((row) => row.voucherId === before.voucherId);
+    expect(beforeReport).toMatchObject({ vatAmount: new Prisma.Decimal(0), vatExplanation: "No VAT charged: before VAT effective date" });
+    expect(beforeReport?.companyVatEffectiveDate?.toISOString()).toContain("2026-12-07");
+    const mixedRows = report.rows.filter((row) => row.voucherId === effective.voucherId);
+    expect(mixedRows.map((row) => [row.treatment, row.vatExplanation]).sort((a, b) => String(a[0]).localeCompare(String(b[0])))).toEqual([
+      ["exempt", "Exempt item"], ["standard", null], ["zero_rated", "Zero-rated item"]
+    ]);
+    const salesRegister = await new SalesReportsService(db).run(user.companyId, "register", {
+      from: beforeDate, to: endDate, page: 1, pageSize: 50
+    });
+    const mixedSalesRegisterRow = salesRegister.rows.find((row) => "voucherId" in row && row.voucherId === effective.voucherId);
+    expect(mixedSalesRegisterRow && "tax" in mixedSalesRegisterRow ? mixedSalesRegisterRow.tax.toFixed(2) : null).toBe("13.00");
+    for (const format of ["csv", "xlsx", "pdf"] as const) {
+      const exported = await new SalesReportsService(db).exportRegister(user.companyId, "register", { from: beforeDate, to: endDate }, format);
+      expect(exported.format).toBe(format);
+      expect(exported.contentBase64.length).toBeGreaterThan(0);
+      if (format === "csv") expect(Buffer.from(exported.contentBase64, "base64").toString("utf8")).toContain("13.00");
+      if (format === "pdf") expect(Buffer.from(exported.contentBase64, "base64").subarray(0, 4).toString()).toBe("%PDF");
+    }
+    const taxSummary = await new TaxesService(db).vatSummary(user, beforeDate, endDate);
+    expect(taxSummary.totalSalesVat.toFixed(2)).toBe("13.00");
+    const reconciliation = await new VatReconciliationReportService(db).run(user.companyId, { from: beforeDate, to: endDate });
+    expect(reconciliation.entries.find((entry) => entry.voucherId === effective.voucherId && entry.side === "output")).toMatchObject({ registerAmount: new Prisma.Decimal(13), glMovement: new Prisma.Decimal(13), difference: new Prisma.Decimal(0), status: "matched" });
+    const standardLine = persisted.items.find((line) => line.itemId === standardItem.id)!;
+    const returnDraft = await invoices.createDraft(user, {
+      type: "sales_return", date: endDate, partyId: customer.id, receivableAccountId: receivableId,
+      originalInvoiceId: effective.id, returnReason: "VAT snapshot check", returnStockMode: "financial_only",
+      items: [{ originalLineId: standardLine.id, itemId: standardItem.id, qty: 1, rate: 100 }]
+    });
+    const returned = await invoices.post(user, returnDraft.id);
+    const returnRegister = await db.vatRegisterLine.findFirstOrThrow({ where: { voucherId: returned.voucherId! } });
+    expect(returnRegister.vatAmount.toFixed(2)).toBe("-13.00");
+    expect(returnRegister.companyVatEffectiveDateSnapshot?.toISOString()).toContain("2026-12-07");
+    await db.company.update({ where: { id: user.companyId }, data: { taxRegistrationStatus: "pan_registered", vatEffectiveDate: null } });
+    const retainedSnapshot = await db.vatRegisterLine.findFirstOrThrow({ where: { voucherId: before.voucherId! } });
+    expect(retainedSnapshot.companyTaxRegistrationStatusSnapshot).toBe("vat_registered");
+    expect(retainedSnapshot.companyVatEffectiveDateSnapshot?.toISOString()).toContain("2026-12-07");
+    await assertBalanced(effective.voucherId!);
+    await assertBalanced(returned.voucherId!);
   });
 
   it("rolls back posting and sequence assignment when the fiscal session is locked", async () => {
@@ -679,7 +810,7 @@ run("Transaction posting on PostgreSQL", () => {
   });
 
   it("splits input VAT, prevents duplicate vendor invoices, and reverses only the original claim", async () => {
-    await db.company.update({ where: { id: user.companyId }, data: { taxRegistrationStatus: "vat_registered", vatNumber: "123456789" } });
+    await db.company.update({ where: { id: user.companyId }, data: { taxRegistrationStatus: "vat_registered", vatNumber: "123456789", vatEffectiveDate: new Date("2026-01-01T00:00:00.000Z") } });
     const input = {
       voucherType: "purchase" as const, voucherDate: date, partyId: vendorId, vendorInvoiceNo: "VAT-PURCHASE-01", vendorInvoiceDate: date, paymentMethodId,
       lines: [
@@ -694,7 +825,7 @@ run("Transaction posting on PostgreSQL", () => {
     expect(editedPurchase.lines.find((line: any) => line.itemId)?.qty.toNumber()).toBe(2);
     await db.party.update({ where: { id: vendorId }, data: { taxRegistrationStatus: "vat_registered", vatNumber: null } });
     await expect(vouchers.post(user, draft.id)).rejects.toThrow("Vendor is classified VAT registered but has no VAT number");
-    await db.party.update({ where: { id: vendorId }, data: { taxRegistrationStatus: "unknown", vatNumber: "987654321" } });
+    await db.party.update({ where: { id: vendorId }, data: { taxRegistrationStatus: "vat_registered", vatNumber: "987654321" } });
     await db.party.update({ where: { id: vendorId }, data: { address: null } });
     await expect(vouchers.post(user, draft.id)).rejects.toThrow("vendor address from its VAT invoice");
     await db.party.update({ where: { id: vendorId }, data: { address: "Supplier address" } });
@@ -706,6 +837,14 @@ run("Transaction posting on PostgreSQL", () => {
     expect(source.nonRecoverableVat?.toFixed(2)).toBe("6.50");
     expect(source.taxAmount.toFixed(2)).toBe("6.50");
     await assertBalanced(draft.id);
+
+    await db.party.update({ where: { id: vendorId }, data: { taxRegistrationStatus: "unknown", vatNumber: "987654321" } });
+    const unverifiedSupplierDraft = await vouchers.createDraft(user, {
+      ...input,
+      vendorInvoiceNo: "VAT-UNKNOWN-STATUS-01"
+    }) as { id: string };
+    await expect(vouchers.post(user, unverifiedSupplierDraft.id)).rejects.toThrow("Input VAT needs a VAT vendor invoice or import customs declaration showing VAT");
+    await db.party.update({ where: { id: vendorId }, data: { taxRegistrationStatus: "vat_registered", vatNumber: "987654321" } });
 
     const duplicate = await vouchers.createDraft(user, { ...input, vendorInvoiceNo: "vat-purchase-01" }) as { id: string };
     await expect(vouchers.post(user, duplicate.id)).rejects.toThrow("vendor invoice reference");
@@ -755,14 +894,30 @@ run("Transaction posting on PostgreSQL", () => {
     const taxCode = await db.taxCode.findUniqueOrThrow({ where: { id: vatId } });
     if (!taxCode.inputTaxAccountId) throw new Error("Fixture VAT code is missing its input account");
     const vatRegister = await new TaxesService(db).vatReport(user, date, new Date("2026-12-07T00:00:00.000Z"));
-    const purchaseVat = vatRegister.rows.filter((row) => row.type === "purchase")
+    const purchaseVat = vatRegister.rows.filter((row) => row.type === "purchase" && [draft.id, returnDraft.id].includes(row.voucherId))
       .reduce((sum, row) => sum.add(row.vatAmount), new Prisma.Decimal(0));
     const inputVatGl = await db.voucherLine.aggregate({
-      where: { companyId: user.companyId, accountId: taxCode.inputTaxAccountId, voucher: { status: "posted" } },
+      where: { companyId: user.companyId, accountId: taxCode.inputTaxAccountId, voucherId: { in: [draft.id, returnDraft.id] }, voucher: { status: "posted" } },
       _sum: { debit: true, credit: true }
     });
     expect(purchaseVat.toFixed(2)).toBe("3.25");
     expect((inputVatGl._sum.debit ?? new Prisma.Decimal(0)).sub(inputVatGl._sum.credit ?? new Prisma.Decimal(0)).toFixed(2)).toBe("3.25");
+    const reversalPurchase = await vouchers.createDraft(user, {
+      voucherType: "purchase", voucherDate: date, partyId: vendorId, vendorInvoiceNo: "VAT-REVERSAL-SNAPSHOT-01", vendorInvoiceDate: date, paymentMethodId,
+      lines: [
+        { itemId, accountId: expenseId, qty: 1, debit: 100, taxCodeId: vatId, taxAmount: 13, inputVatCharged: true, inputVatDocumentAmount: 13, inputVatRecoveryPercent: 100 },
+        { partyId: vendorId, accountId: payableId, credit: 113 }
+      ]
+    }) as { id: string };
+    await vouchers.post(user, reversalPurchase.id);
+    const sourceVatSnapshot = await db.vatRegisterLine.findFirstOrThrow({ where: { voucherId: reversalPurchase.id } });
+    await vouchers.void(user, reversalPurchase.id);
+    const reversalVoucher = await db.voucher.findFirstOrThrow({ where: { reversalOfVoucherId: reversalPurchase.id } });
+    const reversalVatSnapshot = await db.vatRegisterLine.findFirstOrThrow({ where: { voucherId: reversalVoucher.id } });
+    expect(reversalVatSnapshot.vatAmount.toFixed(2)).toBe(sourceVatSnapshot.vatAmount.neg().toFixed(2));
+    expect(reversalVatSnapshot.companyTaxRegistrationStatusSnapshot).toBe(sourceVatSnapshot.companyTaxRegistrationStatusSnapshot);
+    expect(reversalVatSnapshot.companyVatEffectiveDateSnapshot?.toISOString()).toBe(sourceVatSnapshot.companyVatEffectiveDateSnapshot?.toISOString());
+    await assertBalanced(reversalVoucher.id);
   });
 
   it("keeps physical stock returns valued at cost and financial-only value adjustments quantity-neutral", async () => {

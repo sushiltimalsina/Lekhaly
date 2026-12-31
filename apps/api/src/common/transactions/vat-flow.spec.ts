@@ -25,10 +25,15 @@ describe("VAT flow decisions", () => {
     expect(calculateOutputVat(d(100), { rate: d(13), treatment: "standard" }, "vat_registered", effectiveDate, transactionDate).toFixed(2)).toBe("0.00");
   });
 
-  it("preserves the legacy VAT-number fallback while requiring explicit registration for new statuses", () => {
-    expect(isVatRegistered("unknown", "123456789")).toBe(true);
+  it("requires an explicit VAT registration status even when a legacy VAT number is stored", () => {
+    expect(isVatRegistered("unknown", "123456789")).toBe(false);
     expect(isVatRegistered("vat_registered", "123456789")).toBe(true);
     expect(isVatRegistered("pan_registered", "123456789")).toBe(false);
+    expect(() => requireSupplierVatEvidence({
+      companyStatus: "vat_registered", companyVatNumber: "111111111",
+      supplierStatus: "unknown", supplierVatNumber: "123456789",
+      hasSupplierInvoice: true, recoveryPercent: d(100)
+    })).toThrow("Recoverable input VAT requires a VAT-registered vendor");
   });
 
   it("does not create input VAT when the supplier document has no VAT", () => {

@@ -10,13 +10,8 @@ export function deriveDueDate(invoiceDate: Date, creditDays: number | null | und
   ));
 }
 
-export function isVatRegistered(status: RegistrationStatus, vatNumber?: string | null) {
-  if (status === "vat_registered") return true;
-  if (status !== "unknown") return false;
-  // Preserve compatibility for legacy records created before explicit party
-  // status was available. A stored VAT number remains the existing evidence
-  // signal; new and updated records should use the explicit status instead.
-  return Boolean(vatNumber?.trim());
+export function isVatRegistered(status: RegistrationStatus, _vatNumber?: string | null) {
+  return status === "vat_registered";
 }
 
 export function isCompanyVatRegistered(status: RegistrationStatus | string | null | undefined) {

@@ -1077,7 +1077,7 @@ export class InvoicesService {
           id: true,
           activeFiscalSessionId: true,
           lockDate: true,
-          baseCurrency: true, name: true, address: true, panNumber: true, vatNumber: true, taxRegistrationStatus: true,
+          baseCurrency: true, name: true, address: true, panNumber: true, vatNumber: true, taxRegistrationStatus: true, vatEffectiveDate: true,
           invoicePrefix: true,
           invoiceSuffix: true,
           nextInvoiceNumber: true,
@@ -1139,6 +1139,12 @@ export class InvoicesService {
         select: { id: true, itemSnapshot: true }
       }) : [];
       const issuerSnapshot = preview.originalIssuer ?? identitySnapshot(numberingCompany);
+      const issuerVatEffectiveDateValue = issuerSnapshot && typeof issuerSnapshot === "object" && !Array.isArray(issuerSnapshot)
+        ? (issuerSnapshot as Record<string, unknown>).vatEffectiveDate : null;
+      const issuerVatEffectiveDateSnapshot = issuerVatEffectiveDateValue instanceof Date
+        ? issuerVatEffectiveDateValue
+        : typeof issuerVatEffectiveDateValue === "string" && Number.isFinite(Date.parse(issuerVatEffectiveDateValue))
+          ? new Date(issuerVatEffectiveDateValue) : numberingCompany.vatEffectiveDate;
       const documentCurrency = preview.originalCurrency ?? numberingCompany.baseCurrency;
       if (!isSalesReturn) {
         const customerTerms = await tx.party.findFirst({
@@ -1269,6 +1275,7 @@ export class InvoicesService {
         inputTaxAccountIdSnapshot: tax.inputTaxAccountIdSnapshot ?? null,
         outputTaxAccountIdSnapshot: tax.outputTaxAccountIdSnapshot ?? null,
         companyTaxRegistrationStatusSnapshot: String(issuerTaxSnapshot.taxRegistrationStatus ?? "unknown"),
+        companyVatEffectiveDateSnapshot: issuerVatEffectiveDateSnapshot,
         partyTaxRegistrationStatusSnapshot: String(partyTaxSnapshot?.taxRegistrationStatus ?? "unknown"),
         companyPanNumberSnapshot: typeof issuerTaxSnapshot.panNumber === "string" ? issuerTaxSnapshot.panNumber : null,
         companyVatNumberSnapshot: typeof issuerTaxSnapshot.vatNumber === "string" ? issuerTaxSnapshot.vatNumber : null,

@@ -489,6 +489,9 @@ export class TaxesService {
         treatmentSnapshot: line.taxCode?.treatment ?? null,
         companyTaxRegistrationStatusSnapshot: line.voucher.issuerSnapshot && typeof line.voucher.issuerSnapshot === "object" && !Array.isArray(line.voucher.issuerSnapshot)
           ? String((line.voucher.issuerSnapshot as Prisma.JsonObject).taxRegistrationStatus ?? "unknown") : "unknown",
+        companyVatEffectiveDateSnapshot: line.voucher.issuerSnapshot && typeof line.voucher.issuerSnapshot === "object" && !Array.isArray(line.voucher.issuerSnapshot) && typeof (line.voucher.issuerSnapshot as Prisma.JsonObject).vatEffectiveDate === "string"
+          ? new Date(String((line.voucher.issuerSnapshot as Prisma.JsonObject).vatEffectiveDate)) : null,
+        nonRecoverableVatAmount: new Prisma.Decimal(0),
         taxCodeNameSnapshot: line.taxCode?.name ?? null,
         voucher: line.voucher,
         party: line.voucher.party,
@@ -537,11 +540,50 @@ export class TaxesService {
         taxCodeId: row.taxCodeId,
         taxCodeName: row.taxCodeNameSnapshot ?? row.taxCode?.name ?? null,
         treatment: row.treatmentSnapshot ?? row.taxCode?.treatment ?? null,
+        companyTaxRegistrationStatus: row.companyTaxRegistrationStatusSnapshot ?? "unknown",
+        companyVatEffectiveDate: row.companyVatEffectiveDateSnapshot ?? null,
+        nonRecoverableVatAmount: row.nonRecoverableVatAmount ?? new Prisma.Decimal(0),
+        vatChargedAmount: row.type === "purchase"
+          ? row.vatAmount.add(row.nonRecoverableVatAmount ?? 0)
+          : row.vatAmount,
+        vatExplanation: this.vatExplanation({
+          type: row.type,
+          treatment: row.treatmentSnapshot ?? row.taxCode?.treatment ?? null,
+          vatAmount: row.vatAmount,
+          nonRecoverableVatAmount: row.nonRecoverableVatAmount ?? new Prisma.Decimal(0),
           companyTaxRegistrationStatus: row.companyTaxRegistrationStatusSnapshot ?? "unknown",
+          companyVatEffectiveDate: row.companyVatEffectiveDateSnapshot ?? null,
+          date: row.date
+        }),
         rate: row.rateSnapshot ?? row.taxCode?.rate ?? null,
         mappedVatAccount: accountId ? accountById.get(accountId) ?? null : null
       };
     }).sort((a, b) => a.date.getTime() - b.date.getTime() || (a.documentNumber ?? "").localeCompare(b.documentNumber ?? ""));
+  }
+
+  private vatExplanation(args: {
+    type: string;
+    treatment: string | null;
+    vatAmount: Prisma.Decimal;
+    nonRecoverableVatAmount: Prisma.Decimal;
+    companyTaxRegistrationStatus: string;
+    companyVatEffectiveDate: Date | null;
+    date: Date;
+  }) {
+    if (args.type === "purchase" && args.nonRecoverableVatAmount.gt(0)) {
+      return `VAT charged ${args.nonRecoverableVatAmount.toFixed(2)}, nonrecoverable`;
+    }
+    if (args.treatment === "exempt") return "Exempt item";
+    if (args.treatment === "zero_rated") return "Zero-rated item";
+    if (!args.vatAmount.isZero()) return null;
+    if (args.companyTaxRegistrationStatus === "pan_registered") return "No VAT charged: PAN-only company";
+    if (args.companyTaxRegistrationStatus === "vat_registered" && args.companyVatEffectiveDate) {
+      const dateDay = Date.UTC(args.date.getUTCFullYear(), args.date.getUTCMonth(), args.date.getUTCDate());
+      const effectiveDay = Date.UTC(args.companyVatEffectiveDate.getUTCFullYear(), args.companyVatEffectiveDate.getUTCMonth(), args.companyVatEffectiveDate.getUTCDate());
+      if (dateDay < effectiveDay) return "No VAT charged: before VAT effective date";
+    }
+    if (args.companyTaxRegistrationStatus !== "vat_registered") return "No VAT charged: company not VAT registered";
+    return args.treatment === "standard" ? "Standard-rated item, no VAT charged" : null;
   }
 
   async vatReport(user: AuthUser, from?: Date, to?: Date, fromBs?: string, toBs?: string) {

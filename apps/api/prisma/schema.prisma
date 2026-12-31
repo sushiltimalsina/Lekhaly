@@ -1952,6 +1952,7 @@ model VatRegisterLine {
   inputTaxAccountIdSnapshot            String?
   outputTaxAccountIdSnapshot           String?
   companyTaxRegistrationStatusSnapshot String?
+  companyVatEffectiveDateSnapshot      DateTime?
   partyTaxRegistrationStatusSnapshot   String?
   companyPanNumberSnapshot             String?
   companyVatNumberSnapshot             String?
