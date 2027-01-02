@@ -1,7 +1,44 @@
 # VAT flow implementation log
 
-Branch: `changesbysushil`  
-Acceptance: partial. Focused persisted export checks and the reporting suite pass, but the final full posting-suite rerun hit workstation load timeouts. Authenticated client acceptance, Tax Summary generated-file runtime checks, and export zero-rating eligibility remain blocked.
+## Current continuation — 2027-01-02
+
+The earlier acceptance notes below record prior VAT-register, purchase, and export work. This continuation adds item-level classification and turnover monitoring. It does **not** mark the complete VAT feature accepted.
+
+### Implemented in this continuation
+
+- Added an item `taxTreatment` field independent of tax-code rate calculation, with `standard`, `exempt`, `zero_rated`, and `unclassified` states. Existing unambiguous item tax-code assignments are backfilled. Conflicting/missing historical assignments stay unclassified; invoice-item treatments are backfilled only from saved `InvoiceItemTax` snapshots.
+- Web and Desktop item forms let PAN companies edit classification only while tracking is enabled. Turning tracking off leaves existing treatment and tax-code assignments unchanged. VAT registered companies cannot turn tracking off through the existing company settings validation.
+- Sales posting now derives line treatment from its item assignment or chosen tax code, rejects mismatched assigned treatments, and rejects unclassified lines for VAT registered companies. A standard-rated VAT registered line needs an active VAT code. PAN sales keep the saved classification but calculate no output VAT.
+- Invoice items persist treatment snapshots. Sales VAT register rows now include classified lines with zero VAT, including lines with no tax code; the row keeps treatment, goods/services category, registration snapshots, and the amount. Sales returns preserve the original line classification and write signed zero-tax treatment rows as well. Exempt, zero-rated, unclassified, PAN-only standard-rated, and pre-effective-date standard-rated cases have distinct explanations.
+- Web and Desktop VAT reports show a 12-month turnover monitor and an unclassified-item review panel for VAT registered companies. The panel links unresolved items to their existing edit forms. Mobile sales lines and VAT report rows show the saved treatment and VAT explanation; Mobile does not have an item-maintenance screen, so classification edits remain on Web/Desktop.
+- Added a reports-scoped, company-scoped endpoint for unclassified items and audit logging on item create/edit classification changes.
+- Added `20270102140000_item_tax_classification_snapshots` and `20270102150000_backfill_item_tax_treatment_links` migrations.
+
+### Turnover monitoring limits and legal source
+
+- The monitor uses the general NPR 5,000,000 goods and NPR 3,000,000 services/mixed thresholds, with the prior NPR 2,000,000 services/mixed amount for as-of dates before 2024-07-16. These values are based on the IRD consolidated VAT Rules, Rule 7; the IRD currently lists a consolidated version with the 27th amendment dated 18 Poush 2082. Sources: [IRD consolidated VAT Rules listing](https://ird.gov.np/category/valueaddedtaxrules/) and [IRD consolidated rules PDF](https://ird.gov.np/public/pdf/1365577538.pdf).
+- The monitor is explicitly an advisory screen over **saved sales lines only**. It splits known goods/services taxable sales, reports exempt and unclassified sales separately, and never updates registration status. It does not include the full legal turnover basis, purchases, special mandatory-registration categories, projected activity, or an item-by-item legal taxability assessment. It must not be treated as a legal registration determination. Threshold compliance acceptance remains partial until those criteria and data sources are modeled against the current Act/Rules.
+- Export zero-rating remains fail-closed. No eligibility is inferred from free text.
+
+### Verification in this continuation
+
+- `pnpm --filter lekhaly-api exec jest src/modules/taxes/taxes.service.spec.ts src/modules/invoices/invoices.service.spec.ts --runInBand`: 7/7 passed.
+- `posting.postgres.spec.ts --runInBand`: 29/29 passed against the explicitly disposable `lekhaly_tx_verify` database at `127.0.0.1:55432`. This run covered existing sales/purchase posting, VAT date boundaries, mixed treatments, supplier recovery, customs evidence, returns/reversals, reports, and export assertions. Test export date bounds were widened to include reversals created on the current date.
+- Applied the migration chain, including the new item snapshot migration, only to `lekhaly_tx_verify`; applied the subsequent item-link backfill migration to that same database. No production or unknown database was accessed.
+- Final checks for this continuation: API Nest build passed; Web and Desktop production builds passed; Mobile TypeScript check passed; focused invoice/tax unit tests passed 7/7; PostgreSQL posting integration suite passed 29/29 after the complete migration chain; `git diff --check` passed (Git only printed line-ending normalization notices).
+- No authenticated Web/Desktop/Mobile tenant acceptance has been run. Builds and typechecks are not client acceptance.
+
+### Remaining acceptance
+
+- Add client-runtime checks for PAN tracking on/off and VAT registration transition, including Mobile authenticated sales/purchase flows. No authenticated tenant/runtime is available in this workspace.
+- Turnover monitoring is advisory-only until the full current statutory basis and exceptions are verified and represented. The current implementation must not be called a legal threshold determination.
+- Mobile can display saved classification, but has no item maintenance workflow for changing a treatment.
+- Authenticated historical-review usability and high-volume unclassified-item handling (the review endpoint currently returns at most 200 items) remain unaccepted.
+
+---
+
+Branch recorded by earlier work: `changesbysushil` (current working tree branch was not changed during this continuation).
+Acceptance: partial. The final full posting suite passed 29/29 on the authorized disposable database. Authenticated client acceptance, Tax Summary generated-file runtime checks, and export zero-rating eligibility remain blocked.
 
 ## Changes in this continuation
 
@@ -47,7 +84,7 @@ All posting and reporting integration runs used only the explicitly disposable P
 
 ## Checks run
 
-- PostgreSQL posting suite: an earlier full run passed 29/29 on `lekhaly_tx_verify`. The final post-documentation rerun reported 24 passed and 5 failed because interactive Prisma transactions expired at the 5-second timeout under heavy workstation load; the failed cases included unrelated inventory/settlement tests and the effective-date/mixed-treatment scenario. Customs import and split input VAT/reversal export scenarios passed in that run.
+- PostgreSQL posting suite: the current final rerun passed 29/29 on `lekhaly_tx_verify` after the full migration chain. An earlier run had transient Prisma transaction timeouts under workstation load; those results are superseded by the green final rerun.
 - PostgreSQL reporting suite: 25 passed on `lekhaly_tx_verify`, with `LEKHALY_REPORTING_TEST_DB=1` and the same disposable database (run immediately before the final wording-only log edit).
 - Focused VAT/service/export unit suites: 6 passed.
 - After the final documentation update, the API build, Web production build, Desktop production build, and Mobile typecheck all passed. Desktop reported its existing Vite chunk-size and Tauri dynamic-import warnings.
@@ -57,7 +94,7 @@ All posting and reporting integration runs used only the explicitly disposable P
 
 - Authenticated Web, Desktop, and Mobile purchase/sales behavior remains unverified because no authenticated tenant/runtime was available. Mobile device runtime is unavailable because `adb` is not installed.
 - Tax Summary file serialization is client generated; persisted rows and totals are checked, but browser-generated files were not exercised in an authenticated client session.
-- The last full posting-suite run is not green under the current workstation load. Earlier clean run passed 29/29; this final run’s 5 failures were Prisma transaction timeout/expiry errors rather than VAT assertion mismatches.
+- The final PostgreSQL posting suite is green (29/29). This supersedes the earlier timeout run documented in prior progress notes.
 - Export zero-rating remains fail-closed until current authoritative legal criteria and a structured evidence workflow are verified and modeled.
 - Export zero-rating remains fail-closed until applicable current legal criteria and the required structured evidence workflow are verified and modeled.
 

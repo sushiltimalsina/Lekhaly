@@ -22,6 +22,7 @@ export type VatRegisterRow = {
   taxCodeId: string | null;
   taxCodeName: string | null;
   treatment: string | null;
+  supplyCategory?: string | null;
   companyTaxRegistrationStatus?: string | null;
   companyVatEffectiveDate?: string | null;
   nonRecoverableVatAmount?: string | null;
@@ -67,7 +68,7 @@ function SummaryCard({ title, amount, color }: { title: string; amount: string; 
 
 export function VatRegisterReport({ rows, filterBar, searchQuery, sourceFilter, visibleColumns, currencySymbol, numberFormat, showCurrencySymbol, formatDate, loading, error, exportBusy = false, onExport, onVoucherClick, onLedgerClick, onRetry, onBack, onDashboard }: Props) {
   const query = searchQuery.trim().toLocaleLowerCase();
-  const visibleRows = rows.filter((row) => (sourceFilter === "all" || row.source === sourceFilter) && (!query || [row.documentNumber ?? "", row.voucherId, row.partyName ?? "", row.taxCodeName ?? "", row.treatment ?? "", row.mappedVatAccount?.code ?? "", row.mappedVatAccount?.name ?? "", sourceLabels[row.source]].some((text) => text.toLocaleLowerCase().includes(query))));
+  const visibleRows = rows.filter((row) => (sourceFilter === "all" || row.source === sourceFilter) && (!query || [row.documentNumber ?? "", row.voucherId, row.partyName ?? "", row.taxCodeName ?? "", row.treatment ?? "", row.supplyCategory ?? "", row.mappedVatAccount?.code ?? "", row.mappedVatAccount?.name ?? "", sourceLabels[row.source]].some((text) => text.toLocaleLowerCase().includes(query))));
   const outputCents = visibleRows.filter((row) => row.type === "sales").reduce((sum, row) => sum + Math.round(value(row.vatAmount) * 100), 0);
   const inputCents = visibleRows.filter((row) => row.type === "purchase").reduce((sum, row) => sum + Math.round(value(row.vatAmount) * 100), 0);
   const outputVat = outputCents / 100;
@@ -81,7 +82,7 @@ export function VatRegisterReport({ rows, filterBar, searchQuery, sourceFilter, 
     if (key === "document") return row.documentNumber ?? row.voucherId;
     if (key === "party") return row.partyName ?? "—";
     if (key === "source") return sourceLabels[row.source];
-    if (key === "taxCode") return [row.taxCodeName, row.treatment, row.vatExplanation].filter(Boolean).join(" · ") || "—";
+    if (key === "taxCode") return [row.taxCodeName, row.treatment, row.supplyCategory, row.vatExplanation].filter(Boolean).join(" · ") || "—";
     if (key === "taxableAmount") return formatMoney(row.taxableAmount);
     if (key === "rate") return row.rate ? `${row.rate}%` : "—";
     if (key === "vatAmount") return formatMoney(row.vatAmount);
@@ -93,7 +94,7 @@ export function VatRegisterReport({ rows, filterBar, searchQuery, sourceFilter, 
     if (key === "document") return <td key={key} className="px-4 py-3 font-semibold text-primary">{row.documentNumber ?? row.voucherId}</td>;
     if (key === "party") return <td key={key} className="px-4 py-3">{row.partyName ?? "—"}</td>;
     if (key === "source") return <td key={key} className="px-4 py-3">{sourceLabels[row.source]}</td>;
-    if (key === "taxCode") return <td key={key} className="px-4 py-3"><div className="font-medium">{row.taxCodeName ?? "—"}</div><div className="text-xs text-muted-foreground">{row.treatment ?? "Treatment unavailable"}</div>{row.vatExplanation ? <div className="text-xs text-amber-700 dark:text-amber-300">{row.vatExplanation}</div> : null}</td>;
+    if (key === "taxCode") return <td key={key} className="px-4 py-3"><div className="font-medium">{row.taxCodeName ?? "—"}</div><div className="text-xs text-muted-foreground">{[row.treatment ?? "Treatment unavailable", row.supplyCategory].filter(Boolean).join(" · ")}</div>{row.vatExplanation ? <div className="text-xs text-amber-700 dark:text-amber-300">{row.vatExplanation}</div> : null}</td>;
     if (key === "taxableAmount") return <td key={key} className="whitespace-nowrap px-4 py-3 text-right tabular-nums">{formatMoney(row.taxableAmount)}</td>;
     if (key === "rate") return <td key={key} className="whitespace-nowrap px-4 py-3 text-right tabular-nums">{row.rate ? `${row.rate}%` : "—"}</td>;
     if (key === "vatAmount") return <td key={key} className="whitespace-nowrap px-4 py-3 text-right font-semibold tabular-nums">{formatMoney(row.vatAmount)}</td>;

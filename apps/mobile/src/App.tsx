@@ -3080,9 +3080,9 @@ function ReportsSheet({ token, visible, calendar, language, devanagariDigits, pa
       value: `${Number(row.totalQty ?? 0).toLocaleString()} ${row.unit || "units"} · ${reportAmount(row.totalValue, currencyCode)}`
     }));
     if (report === "vat") return (previewData.rows || []).map((row: RecordRow) => ({
-      section: `${row.type || "Tax"}${row.taxCodeId ? ` · ${row.taxCodeId}` : ""}`,
-      name: `${String(row.date || "").slice(0, 10)} ${row.voucherNumber || row.voucherId || row.partyName || row.partyId || ""}`.trim(),
-      value: `Taxable ${reportAmount(row.taxableAmount, currencyCode)} · VAT ${reportAmount(row.vatAmount, currencyCode)}`
+      section: `${row.type || "Tax"} · ${String(row.treatment || "unclassified").replace("_", " ")}${row.supplyCategory ? ` · ${row.supplyCategory}` : ""}`,
+      name: `${String(row.date || "").slice(0, 10)} ${row.documentNumber || row.voucherNumber || row.voucherId || row.partyName || row.partyId || ""}`.trim(),
+      value: `Taxable ${reportAmount(row.taxableAmount, currencyCode)} · VAT ${reportAmount(row.vatAmount, currencyCode)}${row.vatExplanation ? ` · ${row.vatExplanation}` : ""}`
     }));
     if (report === "vat-summary") return [
       { section: "VAT summary", name: "Sales VAT", value: reportAmount(previewData.totalSalesVat, currencyCode) },
@@ -4486,7 +4486,7 @@ function SaleSheet({ visible, documentType, calendar, language, devanagariDigits
       <View style={{ flexDirection: "row", gap: 8 }}><TextInput value={itemSearch} onChangeText={setItemSearch} style={[s.searchInput, { flex: 1 }]} placeholder="Search item, SKU or barcode" placeholderTextColor="#A7B0BF" /><Pressable style={s.secondaryButtonSmall} accessibilityLabel="Scan barcode" onPress={() => setScannerOpen(true)}><Ionicons name="barcode-outline" size={20} color={C.blue} /></Pressable></View>
       {filteredItems.length ? <View style={s.itemChoices}>{filteredItems.slice(0, 40).map((entry) => <Pressable key={entry.id} onPress={() => addItem(entry)} style={s.itemChoice}><View style={s.itemChoiceMark}><Ionicons name="add-circle-outline" size={17} color={C.blue} /></View><View style={s.itemChoiceCopy}><Text style={s.itemChoiceName} numberOfLines={1}>{entry.name}</Text><Text style={s.itemChoicePrice}>{entry.sku || entry.code || entry.unit || "Product"}</Text></View><Text style={s.itemChoicePrice}>{money(entry.salesPrice)}</Text></Pressable>)}</View> : <Text style={s.emptyFieldHint}>No matching cached products.</Text>}
       {lines.map((line, index) => <View key={line.item.id} style={s.saleLineCard}>
-        <View style={s.saleLineHeading}><Text style={s.itemChoiceName} numberOfLines={1}>{line.item.name}</Text><Pressable onPress={() => setLines((current) => current.filter((_, i) => i !== index))}><Ionicons name="trash-outline" size={16} color={C.red} /></Pressable></View>
+        <View style={s.saleLineHeading}><View style={{ flex: 1 }}><Text style={s.itemChoiceName} numberOfLines={1}>{line.item.name}</Text><Text style={s.itemChoicePrice}>{String(line.item.taxTreatment || "unclassified").replace("_", " ")} · {vatDateEligible && line.item.taxTreatment === "standard" ? "VAT calculated from assigned tax code" : "no VAT charged"}</Text></View><Pressable onPress={() => setLines((current) => current.filter((_, i) => i !== index))}><Ionicons name="trash-outline" size={16} color={C.red} /></Pressable></View>
         <View style={s.saleLineInputs}>
           <View style={s.saleLineField}><Text style={s.fieldLabel}>QTY</Text><TextInput keyboardType="decimal-pad" value={String(line.qty)} onChangeText={(value) => setLine(index, { qty: Number(value) })} style={s.smallInput} /></View>
           <View style={s.saleLineField}><Text style={s.fieldLabel}>RATE</Text><TextInput keyboardType="decimal-pad" value={String(line.rate)} onChangeText={(value) => setLine(index, { rate: Number(value) })} style={s.smallInput} /></View>
