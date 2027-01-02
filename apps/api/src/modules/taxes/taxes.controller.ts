@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, Param, Patch, Post, Put, Query } from "@nestjs/common";
+import { BadRequestException, Body, Controller, Delete, Get, Param, Patch, Post, Put, Query } from "@nestjs/common";
 import { Audit } from "../../common/audit/audit.decorator";
 import { CurrentUser, RequirePerm, RequireStep } from "../../common/auth/auth.decorator";
 import { ZodValidationPipe } from "../../common/zod/zod.pipe";
@@ -142,6 +142,14 @@ export class TaxesController {
     return this.taxes.vatReport(user, query.from, query.to, query.fromBs, query.toBs);
   }
 
+  @Get("reports/vat/turnover-monitoring")
+  @RequirePerm("reports.view")
+  taxableTurnoverMonitoring(@CurrentUser() user: AuthUser, @Query("asOf") asOf?: string) {
+    const date = asOf ? new Date(asOf) : new Date();
+    if (Number.isNaN(date.getTime())) throw new BadRequestException("Invalid monitoring date.");
+    return this.taxes.taxableTurnoverMonitoring(user, date);
+  }
+
   @Post("reports/vat/export")
   @Audit({ entityType: "report_export" })
   @RequirePerm("reports.view", "export.pdf")
@@ -150,7 +158,7 @@ export class TaxesController {
     const report = await this.taxes.vatReport(user, body.from, body.to, body.fromBs, body.toBs);
     const query = String(body.q ?? "").toLocaleLowerCase();
     const rows = report.rows.filter((row) => (body.source === "all" || row.source === body.source) && (!query || [
-      row.documentNumber ?? "", row.partyName ?? "", row.taxCodeName ?? "", row.treatment ?? "", row.vatExplanation ?? "",
+      row.documentNumber ?? "", row.partyName ?? "", row.taxCodeName ?? "", row.treatment ?? "", row.supplyCategory ?? "", row.vatExplanation ?? "",
       row.companyTaxRegistrationStatus ?? "", row.partyTaxRegistrationStatus ?? "", row.transactionType ?? "", row.evidenceReference ?? ""
     ].some((value) => value.toLocaleLowerCase().includes(query))));
     const outputVat = rows.filter((row) => row.type === "sales").reduce((sum, row) => sum + Number(row.vatAmount), 0);
@@ -161,12 +169,12 @@ export class TaxesController {
       ["Source filter", body.source], ...(body.q ? [["Search", body.q]] : []),
       ["Output VAT", outputVat.toFixed(2)], ["Recoverable Input VAT", recoverableVat.toFixed(2)],
       ["Nonrecoverable VAT", nonRecoverableVat.toFixed(2)], ["Net VAT", (outputVat - recoverableVat).toFixed(2)], [],
-      ["Date", "Document", "Party", "Source", "Tax code", "Treatment", "Company registration", "VAT effective date", "Party registration",
+      ["Date", "Document", "Party", "Source", "Tax code", "Treatment", "Supply category", "Company registration", "VAT effective date", "Party registration",
         "Transaction type", "Evidence reference", "Evidence date", "Taxable amount", "VAT charged", "Recoverable VAT", "Nonrecoverable VAT", "Explanation", "Mapped VAT account"]
     ];
     for (const row of rows) table.push([
       row.date.toISOString(), row.documentNumber ?? row.voucherId, row.partyName ?? "", row.source, row.taxCodeName ?? "", row.treatment ?? "",
-      row.companyTaxRegistrationStatus ?? "unknown", row.companyVatEffectiveDate?.toISOString() ?? "", row.partyTaxRegistrationStatus ?? "",
+      row.supplyCategory ?? "", row.companyTaxRegistrationStatus ?? "unknown", row.companyVatEffectiveDate?.toISOString() ?? "", row.partyTaxRegistrationStatus ?? "",
       row.transactionType ?? "", row.evidenceReference ?? "", row.evidenceDate?.toISOString() ?? "", row.taxableAmount.toFixed(2),
       row.vatChargedAmount.toFixed(2), row.type === "purchase" ? row.vatAmount.toFixed(2) : "0.00",
       row.nonRecoverableVatAmount.toFixed(2), row.vatExplanation ?? "", row.mappedVatAccount ? `${row.mappedVatAccount.code} · ${row.mappedVatAccount.name}` : "Unmapped"

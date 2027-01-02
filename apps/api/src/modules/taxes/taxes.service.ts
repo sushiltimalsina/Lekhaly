@@ -549,6 +549,7 @@ export class TaxesService {
         taxCodeId: row.taxCodeId,
         taxCodeName: row.taxCodeNameSnapshot ?? row.taxCode?.name ?? null,
         treatment: row.treatmentSnapshot ?? row.taxCode?.treatment ?? null,
+        supplyCategory: "supplyCategorySnapshot" in row ? row.supplyCategorySnapshot ?? null : null,
         companyTaxRegistrationStatus: row.companyTaxRegistrationStatusSnapshot ?? "unknown",
         companyVatEffectiveDate: row.companyVatEffectiveDateSnapshot ?? null,
         partyTaxRegistrationStatus: partyRegistration ?? null,
@@ -588,6 +589,7 @@ export class TaxesService {
     }
     if (args.treatment === "exempt") return "Exempt item";
     if (args.treatment === "zero_rated") return "Zero-rated item";
+    if (args.treatment === "unclassified") return "Unclassified item: review tax treatment";
     if (!args.vatAmount.isZero()) return null;
     if (args.companyTaxRegistrationStatus === "pan_registered") return "No VAT charged: PAN-only company";
     if (args.companyTaxRegistrationStatus === "vat_registered" && args.companyVatEffectiveDate) {
@@ -604,6 +606,67 @@ export class TaxesService {
     const toResolved = to || (toBs ? resolveAdDate(undefined, toBs).date : undefined);
     const rows = await this.buildVatRegister(user.companyId, fromResolved, toResolved);
     return { rows };
+  }
+
+  async taxableTurnoverMonitoring(user: AuthUser, asOf = new Date()) {
+    const end = new Date(Date.UTC(asOf.getUTCFullYear(), asOf.getUTCMonth(), asOf.getUTCDate(), 23, 59, 59, 999));
+    const start = new Date(end);
+    start.setUTCDate(1);
+    start.setUTCMonth(start.getUTCMonth() - 11);
+    start.setUTCHours(0, 0, 0, 0);
+    const [company, invoices] = await Promise.all([
+      this.prisma.company.findUnique({ where: { id: user.companyId }, select: { taxRegistrationStatus: true, vatEffectiveDate: true, trackTaxableExemptSales: true } }),
+      this.prisma.invoice.findMany({
+        where: { companyId: user.companyId, status: "posted", type: { in: ["sales", "sales_return"] }, date: { gte: start, lte: end } },
+        select: { id: true, type: true, date: true, items: { select: { amount: true, taxTreatmentSnapshot: true, supplyCategorySnapshot: true } } }
+      })
+    ]);
+    const total = () => new Prisma.Decimal(0);
+    let goods = total(); let services = total(); let unclassified = total(); let exempt = total();
+    for (const invoice of invoices) {
+      const sign = invoice.type === "sales_return" ? -1 : 1;
+      for (const line of invoice.items) {
+        const amount = line.amount.mul(sign);
+        if (line.taxTreatmentSnapshot === "unclassified") { unclassified = unclassified.add(amount); continue; }
+        if (line.taxTreatmentSnapshot === "exempt") { exempt = exempt.add(amount); continue; }
+        if (line.taxTreatmentSnapshot !== "standard" && line.taxTreatmentSnapshot !== "zero_rated") continue;
+        if (line.supplyCategorySnapshot === "services") services = services.add(amount);
+        else if (line.supplyCategorySnapshot === "goods") goods = goods.add(amount);
+        else unclassified = unclassified.add(amount);
+      }
+    }
+    const mixed = goods.gt(0) && services.gt(0);
+    const activity = mixed ? "mixed" : services.gt(0) ? "services" : "goods";
+    const effectiveDate = new Date("2024-07-16T00:00:00.000Z");
+    const currentCriteriaApplies = end >= effectiveDate;
+    const goodsThreshold = new Prisma.Decimal(5_000_000);
+    const servicesThreshold = new Prisma.Decimal(currentCriteriaApplies ? 3_000_000 : 2_000_000);
+    const applicableThreshold = activity === "goods" ? goodsThreshold : servicesThreshold;
+    const knownTaxableTurnover = goods.add(services);
+    return {
+      period: { from: start, to: end, months: 12 },
+      activity,
+      amounts: {
+        goodsTaxableSales: goods.toFixed(2), servicesTaxableSales: services.toFixed(2),
+        knownTaxableSales: knownTaxableTurnover.toFixed(2), exemptSales: exempt.toFixed(2),
+        unclassifiedSales: unclassified.toFixed(2)
+      },
+      criteria: {
+        source: "IRD VAT Rules Rule 7 and VAT Act Section 9 small-business exemption; indicator only",
+        effectiveFrom: currentCriteriaApplies ? effectiveDate : null,
+        goodsThresholdNpr: goodsThreshold.toFixed(2),
+        servicesOrMixedThresholdNpr: servicesThreshold.toFixed(2),
+        applicableThresholdNpr: applicableThreshold.toFixed(2),
+        thresholdIndicator: knownTaxableTurnover.gte(applicableThreshold) ? "review_registration" : "below_threshold",
+        usesRecordedSalesOnly: true,
+        limitation: "This is a software monitoring indicator based on saved sales classifications. It excludes purchases and unclassified turnover from the threshold comparison and does not assess special mandatory-registration rules or decide legal registration status. Review the full facts with the IRD or a qualified adviser."
+      },
+      company: {
+        taxRegistrationStatus: company?.taxRegistrationStatus ?? "unknown",
+        vatEffectiveDate: company?.vatEffectiveDate ?? null,
+        trackingEnabled: isCompanyVatRegistered(company?.taxRegistrationStatus) || Boolean(company?.trackTaxableExemptSales)
+      }
+    };
   }
 
   async taxCodeReport(user: AuthUser, from?: Date, to?: Date, fromBs?: string, toBs?: string) {
