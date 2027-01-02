@@ -95,6 +95,10 @@ export async function getVatReport(params?: Record<string, any>) {
   });
 }
 
+export async function getVatTurnoverMonitoring(params?: Record<string, any>) {
+  return apiRequest<any>({ method: "GET", path: "/taxes/reports/vat/turnover-monitoring", query: params });
+}
+
 export async function exportVatReport(body: Record<string, any>, stepUpToken?: string) {
   return apiRequest<{ contentBase64: string; contentType: string; fileName: string }>({
     method: "POST", path: "/taxes/reports/vat/export", body,

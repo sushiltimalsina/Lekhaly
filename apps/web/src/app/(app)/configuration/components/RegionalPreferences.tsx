@@ -1,27 +1,15 @@
 "use client";
 
 import * as React from "react";
-import { Monitor, ChevronDown, ChevronRight, Ruler, Search, Calculator } from "lucide-react";
-import { Card, CardHeader, CardTitle, CardDescription, CardContent, Switch } from "@lekhaly/ui";
+import { Monitor, ChevronRight, Ruler, Search, Calculator } from "lucide-react";
+import { Card, CardHeader, CardTitle, CardDescription, CardContent } from "@lekhaly/ui";
 import { cn } from "@/lib/utils";
 import { useDateFormat } from "@/lib/date-format";
 import { getCurrencySettings, setCurrencySymbol, setNumberFormat, subscribeUi } from "@/lib/store/ui";
 import { getSettings, setCalendarPreference, setDefaultDateRange, setLedgerDisplayPreferences, subscribeSettings, type LedgerBalanceStyle } from "@/lib/store/settings";
 import { MoneyText } from "@/components/app/money";
 
-interface RegionalPreferencesProps {
-  expanded: boolean;
-  onToggle: () => void;
-  printLogo: boolean;
-  onPrintLogoChange: (v: boolean) => void;
-}
-
-export function RegionalPreferences({
-  expanded,
-  onToggle,
-  printLogo,
-  onPrintLogoChange
-}: RegionalPreferencesProps) {
+export function RegionalPreferences() {
   const { dateFormat, setDateFormat } = useDateFormat();
   const [currencySymbol, setCurrencySymbolState] = React.useState(getCurrencySettings().currencySymbol);
   const [numberFormat, setNumberFormatState] = React.useState(getCurrencySettings().numberFormat);
@@ -55,14 +43,8 @@ export function RegionalPreferences({
 
   return (
     <Card className={cn("glass-card overflow-hidden lg:col-span-2")}>
-      <CardHeader
-        onClick={onToggle}
-        className={cn("flex flex-row items-center justify-between cursor-pointer hover:bg-accent/10 transition-colors select-none", expanded ? "pb-2" : "pb-4")}
-      >
+      <CardHeader className="flex flex-row items-center justify-between pb-2">
         <div className="flex items-center gap-3">
-           <div className="h-8 w-8 rounded-lg flex items-center justify-center hover:bg-accent transition-colors">
-             {expanded ? <ChevronDown className="h-5 w-5 text-muted-foreground" /> : <ChevronRight className="h-5 w-5 text-muted-foreground" />}
-           </div>
           <div>
             <CardTitle className="text-lg flex items-center gap-2">
               <Monitor className="h-5 w-5 text-blue-600" />
@@ -72,7 +54,6 @@ export function RegionalPreferences({
           </div>
         </div>
       </CardHeader>
-      {expanded && (
         <CardContent className="animate-in fade-in slide-in-from-top-1 duration-200 lg:p-8">
           <div className="grid gap-8 md:grid-cols-2 lg:grid-cols-4">
             {/* Calendar preference */}
@@ -255,20 +236,7 @@ export function RegionalPreferences({
             </div>
           </div>
 
-          <div className="mt-8 pt-8 border-t border-border/10">
-            <div className="flex items-center justify-between p-4 rounded-2xl bg-indigo-50/50 dark:bg-indigo-950/20 border border-indigo-100 dark:border-indigo-900/40">
-              <div className="flex items-center gap-3">
-                <Monitor className="h-5 w-5 text-indigo-500" />
-                <div className="text-sm font-bold text-foreground">Print Logo on Documents</div>
-              </div>
-              <Switch
-                checked={printLogo}
-                onCheckedChange={onPrintLogoChange}
-              />
-            </div>
-          </div>
         </CardContent>
-      )}
     </Card>
   );
 }

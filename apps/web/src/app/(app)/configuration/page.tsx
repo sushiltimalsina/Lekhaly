@@ -11,7 +11,7 @@ import { listPaymentMethods, deletePaymentMethod, reorderPaymentMethods } from "
 import { listSaleTypes, deleteSaleType, reorderSaleTypes } from "@/lib/api/sale-types";
 import { listPurchaseTypes, deletePurchaseType, reorderPurchaseTypes } from "@/lib/api/purchase-types";
 import { deleteTradeType, reorderTradeTypes, type TradeTypeRecord } from "@/lib/api/trade-types";
-import { AlertCircle, Building2, ChevronDown, ChevronRight, Printer, ArrowUpRight, Settings2 } from "lucide-react";
+import { AlertCircle, ArrowRight, Building2, CalendarDays, ChevronDown, ChevronRight, Printer, ArrowUpRight, Save, Settings2, ShieldCheck, FileBadge, MapPin, Contact, Globe2, Mail } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { cn } from "@/lib/utils";
 import DualDateInput from "@/components/app/dual-date-input";
@@ -42,6 +42,7 @@ import {
 import { formatVoucherNumber, getActiveFiscalSession, listFiscalSessions, switchFiscalSession, lockFiscalSession, createNextFiscalSession, updateFiscalSessionNumbering, type FiscalSessionRecord } from "@/lib/api/fiscal-sessions";
 import { getInventorySettings, updateInventorySettings, type InventorySettings } from "@/lib/api/inventory";
 import { listWarehouses, type Warehouse } from "@/lib/api/warehouses";
+import { PhoneInput } from "react-international-phone";
 
 // Refactored Components
 import { UnitsPanel } from "./components/UnitsPanel";
@@ -87,9 +88,30 @@ function normalizeList<T>(input: unknown): T[] {
   return obj?.items ?? obj?.data ?? [];
 }
 
+function registrationTypeHasExpiry(type?: string | null) {
+  return ["municipal_business", "industry_registration", "dftqc", "exim_code", "excise_license", "other_registration"].includes(type ?? "");
+}
+
 function apiDateTime(value?: string | null) {
   if (!value) return null;
   return /^\d{4}-\d{2}-\d{2}$/.test(value) ? `${value}T00:00:00.000Z` : value;
+}
+
+async function readCompanyLogo(file: File): Promise<string> {
+  let image: Blob = file;
+  const { isHeic, heicTo } = await import("heic-to/csp");
+  if (/\.(?:heic|heif)$/i.test(file.name) || await isHeic(file)) image = await heicTo({ blob: file, type: "image/jpeg", quality: 0.88 });
+  else if (!image.type) {
+    const extension = file.name.split(".").pop()?.toLowerCase();
+    const types: Record<string, string> = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", webp: "image/webp", gif: "image/gif", bmp: "image/bmp", avif: "image/avif" };
+    if (extension && types[extension]) image = new Blob([file], { type: types[extension] });
+  }
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => typeof reader.result === "string" ? resolve(reader.result) : reject(new Error("Logo conversion returned no image data."));
+    reader.onerror = () => reject(new Error("The selected logo could not be read."));
+    reader.readAsDataURL(image);
+  });
 }
 
 function RegistrationEditorWeb({
@@ -158,11 +180,11 @@ function RegistrationEditorWeb({
 
   return (
     <div className="grid gap-3 border-t p-3 sm:grid-cols-2">
-      {draft.type === "other_registration" && <label className="space-y-1 text-xs font-medium">Custom Name<Input value={draft.name ?? ""} onChange={(event) => setDraft((current) => ({ ...current, name: event.target.value }))} /></label>}
+      {draft.type === "other_registration" && <label className="space-y-1 text-xs font-medium">Registration name<Input placeholder="e.g., Professional Council License" value={draft.name ?? ""} onChange={(event) => setDraft((current) => ({ ...current, name: event.target.value }))} /></label>}
       <label className="space-y-1 text-xs font-medium">Registration Number<Input value={draft.number} onChange={(event) => setDraft((current) => ({ ...current, number: event.target.value }))} /></label>
       <label className="space-y-1 text-xs font-medium">Issuing Authority<Input value={draft.issuingAuthority ?? ""} onChange={(event) => setDraft((current) => ({ ...current, issuingAuthority: event.target.value }))} /></label>
-      <label className="space-y-1 text-xs font-medium">Issue Date<Input type="date" value={draft.issuedAt?.slice(0,10) ?? ""} onChange={(event) => setDraft((current) => ({ ...current, issuedAt: event.target.value || null }))} /></label>
-      <label className="space-y-1 text-xs font-medium">Expiry Date<Input type="date" value={draft.expiresAt?.slice(0,10) ?? ""} onChange={(event) => setDraft((current) => ({ ...current, expiresAt: event.target.value || null }))} /></label>
+      <DualDateInput label="Issue Date" value={{ ad: draft.issuedAt?.slice(0, 10) ?? "", bs: "" }} onChange={(value) => setDraft((current) => ({ ...current, issuedAt: value.ad || null }))} />
+      {registrationTypeHasExpiry(draft.type) && <div className="space-y-1"><DualDateInput label="Expiry / Renewal Date (optional)" value={{ ad: draft.expiresAt?.slice(0, 10) ?? "", bs: "" }} onChange={(value) => setDraft((current) => ({ ...current, expiresAt: value.ad || null }))} /><p className="text-xs text-muted-foreground">Enter this only when the certificate or your issuing authority specifies a date.</p></div>}
       <div className="flex justify-end gap-2 sm:col-span-2"><Button type="button" variant="outline" size="sm" onClick={() => void remove()} disabled={busy}>Remove</Button><Button type="button" size="sm" onClick={() => void save()} disabled={busy}>{busy ? "Saving..." : "Save"}</Button></div>
     </div>
   );
@@ -235,6 +257,7 @@ function ConfigurationContent() {
   const [fiscalYearStartDate, setFiscalYearStartDate] = React.useState({ ad: "", bs: "" });
   const [fiscalYearEndDate, setFiscalYearEndDate] = React.useState({ ad: "", bs: "" });
   const [companyExpanded, setCompanyExpanded] = React.useState(onboarding);
+  const [companyTab, setCompanyTab] = React.useState<"company" | "taxation" | "registrations" | "address" | "contact" | "preferences">("company");
 
   const [confirmState, setConfirmState] = React.useState<{
     id: string;
@@ -276,7 +299,9 @@ function ConfigurationContent() {
       setSaleTypes(normalizeList<any>(stRes));
       setPurchaseTypes(normalizeList<any>(ptRes));
       setCompany(cRes);
-      setCompanyForm({ ...cRes, ...(activeFiscalSession ?? {}) });
+      // Fiscal sessions also expose a `name` field. Preserve their other
+      // numbering values, but keep the company name authoritative in this form.
+      setCompanyForm({ ...cRes, ...(activeFiscalSession ?? {}), name: cRes.name });
       if (cRes?.onboardingCompleted) {
         try {
           setRegistrations(await listCompanyRegistrations());
@@ -347,8 +372,10 @@ function ConfigurationContent() {
       // Keep locally edited fields if an older API response omits an optional
       // registration property, so saving never makes the controls disappear.
       setCompanyForm((current: any) => ({ ...current, ...res }));
+      return true;
     } catch (e: any) {
       setError(e?.message ?? "Failed to update company settings.");
+      return false;
     } finally {
       setBusy(false);
     }
@@ -416,6 +443,7 @@ function ConfigurationContent() {
         panVatNumber: companyTaxNumber || null,
         vatNumber: companyForm.taxRegistrationStatus === "vat_registered" ? companyTaxNumber || null : null,
         taxRegistrationStatus: companyForm.taxRegistrationStatus,
+        logoDataUrl: companyForm.logoDataUrl || null,
         panRegistrationDate: apiDateTime(companyForm.panRegistrationDate),
         vatEffectiveDate: apiDateTime(companyForm.vatEffectiveDate),
         taxOfficeName: companyForm.taxOfficeName || null,
@@ -640,6 +668,51 @@ function ConfigurationContent() {
   const selectedProvince = NEPAL_ADDRESS_DATA.find((province) => province.name === companyForm.province);
   const selectedDistrict = selectedProvince?.districts.find((district) => district.name === companyForm.district);
   const selectedLocalLevel = selectedDistrict?.localLevels.find((localLevel) => localLevel.name === companyForm.localLevel);
+  const companyTabOrder = ["company", "taxation", "registrations", "address", "contact", "preferences"] as const;
+  const saveCompanyConfiguration = () => saveCompanySettings({
+    name: companyForm.name,
+    address: companyForm.address,
+    phone: companyForm.phone,
+    mobileNumber: companyForm.mobileNumber,
+    email: companyForm.email?.trim() || null,
+    ownerName: companyForm.ownerName,
+    panNumber: companyTaxNumber || null,
+    panVatNumber: companyTaxNumber || null,
+    vatNumber: companyForm.taxRegistrationStatus === "vat_registered" ? companyTaxNumber || null : null,
+    taxRegistrationStatus: companyForm.taxRegistrationStatus,
+    trackTaxableExemptSales: companyForm.taxRegistrationStatus === "vat_registered" || Boolean(companyForm.trackTaxableExemptSales),
+    tdsEnabled: Boolean(companyForm.tdsEnabled),
+    tradeName: companyForm.tradeName,
+    legalStructure: companyForm.legalStructure,
+    businessActivity: companyForm.businessActivity,
+    website: companyForm.website || null,
+    logoDataUrl: companyForm.logoDataUrl || null,
+    country: companyForm.country || null,
+    panRegistrationDate: apiDateTime(companyForm.panRegistrationDate),
+    vatEffectiveDate: apiDateTime(companyForm.vatEffectiveDate),
+    taxOfficeName: companyForm.taxOfficeName || null,
+    taxOfficeCode: companyForm.taxOfficeCode || null,
+    taxApplicationReference: companyForm.taxApplicationReference || null,
+    companyRegistrationNumber: companyForm.companyRegistrationNumber || null,
+    businessRegistrationDate: apiDateTime(companyForm.businessRegistrationDate),
+    registrationAuthority: companyForm.registrationAuthority || null,
+    foreignCountryOfIncorp: companyForm.foreignCountryOfIncorp || null,
+    foreignRegistrationNumber: companyForm.foreignRegistrationNumber || null,
+    foreignTaxIdentifier: companyForm.foreignTaxIdentifier || null,
+    province: companyForm.province,
+    district: companyForm.district,
+    localLevel: companyForm.localLevel,
+    ward: companyForm.ward,
+    tole: companyForm.tole,
+    fiscalYearStartMonth: companyForm.fiscalYearStartMonth,
+  });
+  const saveAndContinue = async () => {
+    if (!await saveCompanyConfiguration()) return;
+    const currentIndex = companyTabOrder.indexOf(companyTab);
+    const nextTab = companyTabOrder[currentIndex + 1];
+    if (nextTab) setCompanyTab(nextTab);
+    else setCompanyExpanded(false);
+  };
 
   return (
     <div className="flex flex-col gap-6">
@@ -705,6 +778,35 @@ function ConfigurationContent() {
         )}
         </div>
         {companyExpanded && <div className="space-y-5 px-5 pb-5 sm:px-6 sm:pb-6">
+          <div className="flex flex-wrap items-center gap-4 rounded-2xl border border-border/70 bg-gradient-to-br from-card via-card to-primary/[0.06] p-4 shadow-sm sm:p-5">
+            <div className="grid h-16 w-16 shrink-0 place-items-center overflow-hidden rounded-2xl bg-primary/10 text-xl font-bold text-primary ring-1 ring-primary/15">
+              {(companyForm.logoDataUrl || company?.logoDataUrl) ? <img src={companyForm.logoDataUrl || company?.logoDataUrl} alt={`${companyForm.name || company?.name || "Company"} logo`} className="h-full w-full object-contain p-1" /> : (companyForm.name || company?.name || "C").trim().split(/\s+/).slice(0, 2).map((part: string) => part[0]).join("").toUpperCase()}
+            </div>
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-lg font-semibold">{companyForm.name || company?.name || "Your company"}</p>
+              <p className="mt-0.5 text-sm text-muted-foreground">{[companyForm.localLevel, companyForm.province, companyForm.country].filter(Boolean).join(", ") || "Business profile and preferences"}</p>
+              <div className="mt-2 flex flex-wrap gap-2">
+                {companyForm.legalStructure && <span className="rounded-full border border-primary/15 bg-primary/5 px-2.5 py-1 text-xs font-medium text-primary">{companyForm.legalStructure}</span>}
+                <span className="rounded-full border border-emerald-500/20 bg-emerald-500/10 px-2.5 py-1 text-xs font-medium text-emerald-700 dark:text-emerald-400">{companyForm.taxRegistrationStatus === "vat_registered" ? "VAT registered" : companyForm.taxRegistrationStatus === "pan_registered" ? "PAN registered" : companyForm.taxRegistrationStatus === "pending" ? "Registration pending" : "Tax status not set"}</span>
+              </div>
+            </div>
+            <span className={`inline-flex items-center gap-2 rounded-full px-3 py-1.5 text-xs font-semibold ${company?.onboardingCompleted ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400" : "bg-amber-500/10 text-amber-700 dark:text-amber-300"}`}>
+              <span className={`h-2 w-2 rounded-full ${company?.onboardingCompleted ? "bg-emerald-500" : "bg-amber-500"}`} />{company?.onboardingCompleted ? "Active" : "Setup in progress"}
+            </span>
+          </div>
+
+          <nav aria-label="Company configuration sections" className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1">
+            {([
+              ["company", "Company", Building2], ["taxation", "Taxation", ShieldCheck], ["registrations", "Registrations", FileBadge],
+              ["address", "Address", MapPin], ["contact", "Contact", Contact], ["preferences", "Preferences", Globe2],
+            ] as const).map(([id, label, Icon]) => (
+              <button key={id} type="button" aria-current={companyTab === id ? "page" : undefined} onClick={() => setCompanyTab(id)}
+                className={`inline-flex min-h-11 shrink-0 items-center gap-2 rounded-xl border px-4 text-sm font-medium transition ${companyTab === id ? "border-primary/40 bg-primary/10 text-primary shadow-sm" : "border-border/70 bg-card text-muted-foreground hover:border-primary/25 hover:bg-muted/40 hover:text-foreground"}`}>
+                <Icon className="h-4 w-4" />{label}
+              </button>
+            ))}
+          </nav>
+
           <div className="rounded-2xl border border-primary/15 bg-gradient-to-br from-primary/[0.06] via-card to-card p-4 sm:p-5">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div>
@@ -729,8 +831,8 @@ function ConfigurationContent() {
             </div>
           </div>
           <div className="grid gap-4 sm:grid-cols-2">
-            <details open className="sm:col-span-2 rounded-xl border">
-              <summary className="cursor-pointer px-4 py-3 text-sm font-semibold">Company Information</summary>
+            <details open className={`sm:col-span-2 rounded-xl border ${companyTab === "company" ? "" : "hidden"}`}>
+              <summary className="flex cursor-pointer list-none items-center gap-3 px-4 py-3 text-sm font-semibold"><span className="grid h-10 w-10 place-items-center rounded-xl bg-primary/10 text-primary"><Building2 className="h-5 w-5" /></span><span><span className="block text-base">Company Information</span><span className="mt-0.5 block text-xs font-normal text-muted-foreground">Legal identity and business details</span></span><ChevronDown className="ml-auto h-4 w-4 text-muted-foreground" /></summary>
               <div className="grid gap-4 border-t p-4 sm:grid-cols-2">
             <div className="space-y-2 sm:col-span-2">
               <label htmlFor="company-name" className="text-sm font-medium">Company Name{!company?.onboardingCompleted && <span className="text-destructive"> *</span>}</label>
@@ -748,11 +850,56 @@ function ConfigurationContent() {
               <Input id="company-owner-name" className="h-11" required={!company?.onboardingCompleted} value={companyForm.ownerName ?? ""} onChange={(event) => setCompanyForm({ ...companyForm, ownerName: event.target.value })} />
             </div>
               </div>
-            </details>
+                        <div className="border-t border-border/60 p-4">
+            <div className="flex flex-wrap items-center gap-4 rounded-2xl border border-border/70 bg-muted/20 p-4 sm:col-span-2">
+              <div className="grid h-20 w-20 shrink-0 place-items-center overflow-hidden rounded-2xl border bg-background text-xl font-bold text-primary">
+                {companyForm.logoDataUrl ? <img src={companyForm.logoDataUrl} alt="Company logo preview" className="h-full w-full object-contain p-1" /> : (companyForm.name || company?.name || "C").trim().split(/\s+/).slice(0, 2).map((part: string) => part[0]).join("").toUpperCase()}
+              </div>
+              <div className="min-w-0 flex-1">
+                <p className="text-sm font-semibold">Company logo <span className="font-normal text-muted-foreground">(optional)</span></p>
+                <p className="mt-1 text-xs text-muted-foreground">PNG, JPEG, WebP, GIF, BMP, AVIF, or HEIC/HEIF · up to 5 MB. HEIC is converted for previews and documents.</p>
+                <div className="mt-3 flex flex-wrap gap-2">
+                  <label htmlFor="company-logo-upload" className="inline-flex min-h-9 cursor-pointer items-center rounded-xl border border-border bg-background px-3 text-xs font-semibold hover:bg-muted">{companyForm.logoDataUrl ? "Replace logo" : "Upload logo"}</label>
+                  {companyForm.logoDataUrl && <Button type="button" variant="outline" size="sm" onClick={() => setCompanyForm((current: any) => ({ ...current, logoDataUrl: null }))}>Remove logo</Button>}
+                  <input id="company-logo-upload" type="file" accept=".png,.jpg,.jpeg,.webp,.gif,.bmp,.avif,.heic,.heif,image/png,image/jpeg,image/webp,image/gif,image/bmp,image/avif,image/heic,image/heif" className="sr-only" onChange={async (event) => {
+                    const file = event.currentTarget.files?.[0];
+                    if (!file) return;
+                    const extension = file.name.split(".").pop()?.toLowerCase();
+                    if (!new Set(["png", "jpg", "jpeg", "webp", "gif", "bmp", "avif", "heic", "heif"]).has(extension || "") || file.size > 5 * 1024 * 1024) {
+                      setError("Choose a PNG, JPEG, WebP, GIF, BMP, AVIF, HEIC, or HEIF logo no larger than 5 MB.");
+                      event.currentTarget.value = "";
+                      return;
+                    }
+                    try {
+                      const logoDataUrl = await readCompanyLogo(file);
+                      setCompanyForm((current: any) => ({ ...current, logoDataUrl }));
+                    } catch (logoError: any) {
+                      setError(logoError?.message || "The selected logo could not be read.");
+                    }
+                  }} />
+                </div>
+              </div>
+            </div>
 
-            <details open className="sm:col-span-2 rounded-xl border">
-              <summary className="cursor-pointer px-4 py-3 text-sm font-semibold">Tax Registration</summary>
+            </div>
+            </details>
+<details open className={`sm:col-span-2 rounded-xl border ${companyTab === "taxation" ? "" : "hidden"}`}>
+              <summary className="flex cursor-pointer list-none items-center gap-3 px-4 py-3 text-sm font-semibold"><span className="grid h-10 w-10 place-items-center rounded-xl bg-emerald-500/10 text-emerald-600"><ShieldCheck className="h-5 w-5" /></span><span><span className="block text-base">Tax Registration</span><span className="mt-0.5 block text-xs font-normal text-muted-foreground">PAN and VAT registration status</span></span><ChevronDown className="ml-auto h-4 w-4 text-muted-foreground" /></summary>
               <div className="grid gap-4 border-t p-4 sm:grid-cols-2">
+            <div className="rounded-2xl border border-emerald-500/20 bg-emerald-500/[0.04] p-4 sm:col-span-2 sm:p-5">
+              <div className="flex flex-wrap items-start justify-between gap-4">
+                <div>
+                  <p className="text-xs font-semibold uppercase tracking-[0.12em] text-muted-foreground">Current registration status</p>
+                  <p className="mt-1 text-xl font-semibold text-foreground">{companyForm.taxRegistrationStatus === "vat_registered" ? "VAT registered" : companyForm.taxRegistrationStatus === "pan_registered" ? "PAN registered" : companyForm.taxRegistrationStatus === "pending" ? "Registration pending" : "Not registered"}</p>
+                  <p className="mt-1 text-sm text-muted-foreground">{companyForm.taxRegistrationStatus === "vat_registered" ? `PAN ${companyTaxNumber || "not entered"} · effective ${companyForm.vatEffectiveDate ? companyForm.vatEffectiveDate.slice(0, 10) : "date not set"}` : `PAN ${companyTaxNumber || "not entered"}`}</p>
+                </div>
+                {companyForm.taxRegistrationStatus === "pan_registered" && <Button type="button" variant="outline" className="rounded-xl" onClick={() => {
+                  setCompanyForm((current: any) => ({ ...current, taxRegistrationStatus: "vat_registered", trackTaxableExemptSales: true, vatNumber: current.panNumber || current.panVatNumber || current.vatNumber || "" }));
+                  setAdditionalTaxExpanded(true);
+                }}><ShieldCheck className="mr-2 h-4 w-4" />Record VAT registration</Button>}
+                {companyForm.taxRegistrationStatus === "vat_registered" && <Button type="button" variant="outline" className="rounded-xl" onClick={() => setAdditionalTaxExpanded(true)}>Edit VAT registration</Button>}
+              </div>
+            </div>
             <div className="space-y-3 sm:col-span-2">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <label className="text-sm font-medium">Tax Registration</label>
@@ -774,6 +921,7 @@ function ConfigurationContent() {
                         return {
                           ...current,
                           taxRegistrationStatus: value,
+                          trackTaxableExemptSales: value === "vat_registered" ? true : current.trackTaxableExemptSales,
                           panNumber: taxNumber,
                           panVatNumber: taxNumber,
                           vatNumber: value === "vat_registered" ? taxNumber : "",
@@ -807,16 +955,30 @@ function ConfigurationContent() {
               {additionalTaxExpanded && <div className="grid gap-3 border-t p-4 sm:grid-cols-2">
                 {(companyForm.taxRegistrationStatus === "pan_registered" || companyForm.taxRegistrationStatus === "vat_registered") && <DualDateInput label="PAN Registration Date" required value={{ ad: companyForm.panRegistrationDate?.slice(0, 10) ?? "", bs: "" }} onChange={(value) => setCompanyForm((current: any) => ({ ...current, panRegistrationDate: value.ad || null }))} />}
                 {companyForm.taxRegistrationStatus === "vat_registered" && <DualDateInput label="VAT Registration Effective Date" required value={{ ad: companyForm.vatEffectiveDate?.slice(0, 10) ?? "", bs: "" }} onChange={(value) => setCompanyForm((current: any) => ({ ...current, vatEffectiveDate: value.ad || null }))} />}
-                <div className="space-y-2"><label className="text-xs font-medium">Tax Office Name / Metadata</label><Input value={companyForm.taxOfficeName ?? ""} placeholder="Manual entry" onChange={(event) => setCompanyForm((current: any) => ({ ...current, taxOfficeName: event.target.value }))} /></div>
-                <div className="space-y-2"><label className="text-xs font-medium">Tax Office Code</label><Input value={companyForm.taxOfficeCode ?? ""} placeholder="Manual entry" onChange={(event) => setCompanyForm((current: any) => ({ ...current, taxOfficeCode: event.target.value }))} /></div>
-                <div className="space-y-2 sm:col-span-2"><label className="text-xs font-medium">Registration Application Reference</label><Input value={companyForm.taxApplicationReference ?? ""} onChange={(event) => setCompanyForm((current: any) => ({ ...current, taxApplicationReference: event.target.value }))} /></div>
+                <div className="space-y-2"><label className="text-xs font-medium">Tax Office Name (optional)</label><Input value={companyForm.taxOfficeName ?? ""} placeholder="Enter tax office name" onChange={(event) => setCompanyForm((current: any) => ({ ...current, taxOfficeName: event.target.value }))} /></div>
+                <div className="space-y-2"><label className="text-xs font-medium">Tax Office Code (optional)</label><Input value={companyForm.taxOfficeCode ?? ""} placeholder="Enter tax office code" onChange={(event) => setCompanyForm((current: any) => ({ ...current, taxOfficeCode: event.target.value }))} /></div>
+                <div className="space-y-2 sm:col-span-2"><label className="text-xs font-medium">Registration Application Reference (optional)</label><Input value={companyForm.taxApplicationReference ?? ""} placeholder="Enter application reference" onChange={(event) => setCompanyForm((current: any) => ({ ...current, taxApplicationReference: event.target.value }))} /></div>
                 <p className="text-xs text-muted-foreground sm:col-span-2">Official tax-office master data is not verified in this interface. The fields above use manual entry.</p>
               </div>}
             </div>
+            <div className="space-y-1 sm:col-span-2">
+              <div className="flex items-center justify-between gap-4 rounded-2xl border border-emerald-500/20 bg-gradient-to-r from-emerald-500/[0.06] via-card to-primary/[0.03] p-4 sm:p-5">
+                <div className="min-w-0">
+                  <p className="font-semibold">Track taxable, zero-rated &amp; exempt sales</p>
+                  <p className="mt-1 text-sm text-muted-foreground">{companyForm.taxRegistrationStatus === "vat_registered" ? "Required for VAT registration. VAT is applied according to each transaction’s treatment and effective date." : "Keep a sales breakdown by tax treatment without charging VAT while the company is PAN-only."}</p>
+                  {companyForm.taxRegistrationStatus === "vat_registered" && <span className="mt-2 inline-flex rounded-full bg-emerald-500/10 px-2.5 py-1 text-xs font-semibold text-emerald-700 dark:text-emerald-400">Required · always on</span>}
+                </div>
+                <button type="button" role="switch" aria-checked={companyForm.taxRegistrationStatus === "vat_registered" || Boolean(companyForm.trackTaxableExemptSales)} aria-label="Track taxable, zero-rated, and exempt sales" disabled={companyForm.taxRegistrationStatus === "vat_registered"} onClick={() => setCompanyForm((current: any) => ({ ...current, trackTaxableExemptSales: !current.trackTaxableExemptSales }))} className={`relative inline-flex h-7 w-12 shrink-0 items-center rounded-full p-1 transition ${companyForm.taxRegistrationStatus === "vat_registered" || companyForm.trackTaxableExemptSales ? "bg-emerald-600" : "bg-muted-foreground/30"} ${companyForm.taxRegistrationStatus === "vat_registered" ? "cursor-not-allowed opacity-80" : "cursor-pointer"}`}><span className={`h-5 w-5 rounded-full bg-white shadow transition-transform ${companyForm.taxRegistrationStatus === "vat_registered" || companyForm.trackTaxableExemptSales ? "translate-x-5" : "translate-x-0"}`} /></button>
+              </div>
+              <div className="flex items-center justify-between gap-4 rounded-2xl border border-border/70 bg-card p-4 sm:p-5">
+                <div className="min-w-0"><p className="font-semibold">Enable TDS management</p><p className="mt-1 text-sm text-muted-foreground">Manage withholding settings here, then maintain applicable rules in Tax Configuration.</p></div>
+                <button type="button" role="switch" aria-checked={Boolean(companyForm.tdsEnabled)} aria-label="Enable TDS management" onClick={() => setCompanyForm((current: any) => ({ ...current, tdsEnabled: !current.tdsEnabled }))} className={`relative inline-flex h-7 w-12 shrink-0 items-center rounded-full p-1 transition ${companyForm.tdsEnabled ? "bg-emerald-600" : "bg-muted-foreground/30"}`}><span className={`h-5 w-5 rounded-full bg-white shadow transition-transform ${companyForm.tdsEnabled ? "translate-x-5" : "translate-x-0"}`} /></button>
+              </div>
+            </div>
               </div>
             </details>
-            <details open className="sm:col-span-2 rounded-xl border">
-              <summary className="cursor-pointer px-4 py-3 text-sm font-semibold">Business Registration</summary>
+                        <details open className={`sm:col-span-2 rounded-xl border ${companyTab === "registrations" ? "" : "hidden"}`}>
+              <summary className="flex cursor-pointer list-none items-center gap-3 px-4 py-3 text-sm font-semibold"><span className="grid h-10 w-10 place-items-center rounded-xl bg-primary/10 text-primary"><FileBadge className="h-5 w-5" /></span><span><span className="block text-base">Business Registration</span><span className="mt-0.5 block text-xs font-normal text-muted-foreground">Registration number and authority</span></span><ChevronDown className="ml-auto h-4 w-4 text-muted-foreground" /></summary>
               <div className="grid gap-3 border-t p-4 sm:grid-cols-2">
                 <label className="space-y-1 text-xs font-medium">Company / Business Registration Number<Input value={companyForm.companyRegistrationNumber ?? ""} onChange={(event) => setCompanyForm((current: any) => ({ ...current, companyRegistrationNumber: event.target.value }))} /></label>
                 <DualDateInput label="Business Registration Date" value={{ ad: companyForm.businessRegistrationDate?.slice(0, 10) ?? "", bs: "" }} onChange={(value) => setCompanyForm((current: any) => ({ ...current, businessRegistrationDate: value.ad || null }))} />
@@ -829,7 +991,7 @@ function ConfigurationContent() {
                 <p className="text-xs text-muted-foreground sm:col-span-2">Additional registrations are stored separately using the normalized registration API.</p>
               </div>
             </details>
-            <div className="sm:col-span-2 rounded-xl border">
+            <div className={`sm:col-span-2 rounded-xl border ${companyTab === "registrations" ? "" : "hidden"}`}>
               <div className="flex items-center justify-between px-4 py-3">
                 <button type="button" className="flex flex-1 items-center justify-between text-left" onClick={() => setAdditionalRegistrationsExpanded((open) => !open)} aria-expanded={additionalRegistrationsExpanded}>
                   <span className="text-sm font-semibold">Additional Registrations</span>
@@ -842,7 +1004,7 @@ function ConfigurationContent() {
                 {company?.onboardingCompleted ? <>
                   <div className="grid gap-3 sm:grid-cols-2">
                     <label className="space-y-1 text-xs font-medium">Registration Type
-                      <select className="h-10 w-full border border-input bg-background px-3 text-sm" value={newRegistrationType} onChange={(event) => setNewRegistrationType(event.target.value)}>
+                      <select className="h-10 w-full border border-input bg-background px-3 text-sm" value={newRegistrationType} onChange={(event) => { const type = event.target.value; setNewRegistrationType(type); setNewRegistration((current) => ({ ...current, expiresAt: registrationTypeHasExpiry(type) ? current.expiresAt : undefined })); }}>
                         <option value="">Select registration</option>
                         <option value="municipal_business">Municipal Business Registration</option>
                         <option value="industry_registration">Industry Registration</option>
@@ -853,11 +1015,11 @@ function ConfigurationContent() {
                         <option value="other_registration">Other Registration</option>
                       </select>
                     </label>
-                    {newRegistrationType === "other_registration" && <label className="space-y-1 text-xs font-medium">Custom Name<Input value={newRegistration.name ?? ""} onChange={(event) => setNewRegistration((current) => ({ ...current, name: event.target.value }))} /></label>}
+                    {newRegistrationType === "other_registration" && <label className="space-y-1 text-xs font-medium">Registration name<Input placeholder="e.g., Professional Council License" value={newRegistration.name ?? ""} onChange={(event) => setNewRegistration((current) => ({ ...current, name: event.target.value }))} /></label>}
                     <label className="space-y-1 text-xs font-medium">Registration Number<Input value={newRegistration.number ?? ""} onChange={(event) => setNewRegistration((current) => ({ ...current, number: event.target.value }))} /></label>
                     <label className="space-y-1 text-xs font-medium">Issuing Authority<Input value={newRegistration.issuingAuthority ?? ""} onChange={(event) => setNewRegistration((current) => ({ ...current, issuingAuthority: event.target.value }))} /></label>
-                    <label className="space-y-1 text-xs font-medium">Issue Date<Input type="date" value={newRegistration.issuedAt?.slice(0,10) ?? ""} onChange={(event) => setNewRegistration((current) => ({ ...current, issuedAt: event.target.value || undefined }))} /></label>
-                    <label className="space-y-1 text-xs font-medium">Expiry Date<Input type="date" value={newRegistration.expiresAt?.slice(0,10) ?? ""} onChange={(event) => setNewRegistration((current) => ({ ...current, expiresAt: event.target.value || undefined }))} /></label>
+                    <DualDateInput label="Issue Date" value={{ ad: newRegistration.issuedAt?.slice(0, 10) ?? "", bs: "" }} onChange={(value) => setNewRegistration((current) => ({ ...current, issuedAt: value.ad || undefined }))} />
+                    {registrationTypeHasExpiry(newRegistrationType) && <div className="space-y-1"><DualDateInput label="Expiry / Renewal Date (optional)" value={{ ad: newRegistration.expiresAt?.slice(0, 10) ?? "", bs: "" }} onChange={(value) => setNewRegistration((current) => ({ ...current, expiresAt: value.ad || undefined }))} /><p className="text-xs text-muted-foreground">Enter this only when the certificate or your issuing authority specifies a date.</p></div>}
                   </div>
                   <div className="flex justify-end"><Button type="button" size="sm" onClick={() => void addRegistration()} disabled={registrationBusy}>{registrationBusy ? "Saving..." : "Add Registration"}</Button></div>
                 </> : <p className="text-xs text-muted-foreground">Complete company creation before creating normalized registrations.</p>}
@@ -873,8 +1035,8 @@ function ConfigurationContent() {
                 {registrations.length === 0 && <p className="rounded-md bg-muted/30 px-3 py-2 text-xs text-muted-foreground">No additional registrations added.</p>}
               </div>}
             </div>
-            <details open className="sm:col-span-2 rounded-xl border">
-              <summary className="cursor-pointer px-4 py-3 text-sm font-semibold">Registered Address</summary>
+            <details open className={`sm:col-span-2 rounded-xl border ${companyTab === "address" ? "" : "hidden"}`}>
+              <summary className="flex cursor-pointer list-none items-center gap-3 px-4 py-3 text-sm font-semibold"><span className="grid h-10 w-10 place-items-center rounded-xl bg-primary/10 text-primary"><MapPin className="h-5 w-5" /></span><span><span className="block text-base">Registered Address</span><span className="mt-0.5 block text-xs font-normal text-muted-foreground">Official business location</span></span><ChevronDown className="ml-auto h-4 w-4 text-muted-foreground" /></summary>
               <div className="grid gap-4 border-t p-4 sm:grid-cols-2">
             <div className="space-y-2">
               <label htmlFor="company-country" className="text-sm font-medium">Country</label>
@@ -918,30 +1080,35 @@ function ConfigurationContent() {
             </div>
               </div>
             </details>
-<details open className="sm:col-span-2 rounded-xl border">
-              <summary className="cursor-pointer px-4 py-3 text-sm font-semibold">Contact Information</summary>
+<details open className={`sm:col-span-2 rounded-xl border ${companyTab === "contact" ? "" : "hidden"}`}>
+              <summary className="flex cursor-pointer list-none items-center gap-3 px-4 py-3 text-sm font-semibold"><span className="grid h-10 w-10 place-items-center rounded-xl bg-primary/10 text-primary"><Contact className="h-5 w-5" /></span><span><span className="block text-base">Contact Information</span><span className="mt-0.5 block text-xs font-normal text-muted-foreground">Ways to reach your business</span></span><ChevronDown className="ml-auto h-4 w-4 text-muted-foreground" /></summary>
               <div className="grid gap-4 border-t p-4 sm:grid-cols-2">
             <div className="space-y-2">
               <label htmlFor="company-phone" className="text-sm font-medium">Phone</label>
-              <Input id="company-phone" className="h-11" value={companyForm.phone ?? ""} onChange={(event) => setCompanyForm({ ...companyForm, phone: event.target.value })} />
+              <PhoneInput defaultCountry="np" value={companyForm.phone ?? ""} onChange={(value) => setCompanyForm((current: any) => ({ ...current, phone: value }))} inputProps={{ id: "company-phone", autoComplete: "tel", "aria-label": "Company phone number", placeholder: "01-5551234" }} className="lekhaly-phone-input" />
             </div>
             <div className="space-y-2">
               <label htmlFor="company-email" className="text-sm font-medium">Company Email{!company?.onboardingCompleted && <span className="text-destructive"> *</span>}</label>
-              <Input id="company-email" className="h-11" type="email" required={!company?.onboardingCompleted} value={companyForm.email ?? ""} onChange={(event) => setCompanyForm({ ...companyForm, email: event.target.value })} />
+              <div className="flex h-12 items-center gap-3 rounded-xl border border-input bg-background px-3"><Mail className="h-4 w-4 shrink-0 text-emerald-600" /><Input id="company-email" className="h-full w-0 min-w-0 flex-1 rounded-none border-0 bg-transparent px-0 shadow-none focus-visible:ring-0" type="email" autoCapitalize="none" autoComplete="email" placeholder="info@company.com" required={!company?.onboardingCompleted} value={companyForm.email ?? ""} onChange={(event) => setCompanyForm((current: any) => ({ ...current, email: event.target.value }))} /></div>
             </div>
             <div className="space-y-2">
               <label htmlFor="company-mobile-number" className="text-sm font-medium">Mobile Number</label>
-              <Input id="company-mobile-number" className="h-11" type="tel" value={companyForm.mobileNumber ?? ""} onChange={(event) => setCompanyForm({ ...companyForm, mobileNumber: event.target.value })} />
+              <PhoneInput defaultCountry="np" value={companyForm.mobileNumber ?? ""} onChange={(value) => setCompanyForm((current: any) => ({ ...current, mobileNumber: value }))} inputProps={{ id: "company-mobile-number", autoComplete: "tel-national", "aria-label": "Company mobile number", placeholder: "9841234567" }} className="lekhaly-phone-input" />
             </div>
             <div className="space-y-2">
               <label htmlFor="company-website" className="text-sm font-medium">Website</label>
-              <Input id="company-website" className="h-11" type="url" placeholder="https://example.com" value={companyForm.website ?? ""} onChange={(event) => setCompanyForm({ ...companyForm, website: event.target.value })} />
+              <div className="flex h-12 items-center gap-3 rounded-xl border border-input bg-background px-3"><Globe2 className="h-4 w-4 shrink-0 text-emerald-600" /><Input id="company-website" className="h-full w-0 min-w-0 flex-1 rounded-none border-0 bg-transparent px-0 shadow-none focus-visible:ring-0" type="url" autoCapitalize="none" inputMode="url" placeholder="www.company.com.np" value={companyForm.website ?? ""} onChange={(event) => setCompanyForm((current: any) => ({ ...current, website: event.target.value }))} /></div>
             </div>
               </div>
             </details>
-            <div className="space-y-4 border-t border-border pt-5 mt-1 sm:col-span-2">
-              <div>
-                <h3 className="text-sm font-semibold">Fiscal Year</h3>
+            {companyTab === "preferences" && <div className="sm:col-span-2">
+              <RegionalPreferences />
+            </div>}
+            <div className={`space-y-4 border-t border-border pt-5 mt-1 sm:col-span-2 ${companyTab === "company" ? "" : "hidden"}`}>
+              <div className="flex items-center gap-3">
+                <span className="grid h-10 w-10 place-items-center rounded-xl bg-emerald-500/10 text-emerald-600"><CalendarDays className="h-5 w-5" /></span>
+                <div className="min-w-0 flex-1"><h3 className="text-base font-semibold">Fiscal Year</h3><p className="mt-0.5 text-xs text-muted-foreground">Current accounting period</p></div>
+                <span className="rounded-full bg-emerald-500/10 px-3 py-1 text-xs font-semibold text-emerald-700 dark:text-emerald-400">{company?.onboardingCompleted ? "Active" : "Setup"}</span>
               </div>
               <div className="grid gap-4 sm:grid-cols-2">
                 <DualDateInput label="Start Date" required={!company?.onboardingCompleted} disabled={Boolean(company?.onboardingCompleted)} value={fiscalYearStartDate} onChange={(value) => {
@@ -958,40 +1125,14 @@ function ConfigurationContent() {
             </div>
           </div>
           <div className="flex justify-end gap-3">
-          {company?.onboardingCompleted && (
-            <Button type="button" variant="outline" onClick={() => saveCompanySettings({
-              name: companyForm.name,
-              address: companyForm.address,
-              phone: companyForm.phone,
-              mobileNumber: companyForm.mobileNumber,
-              email: companyForm.email?.trim() || null,
-              ownerName: companyForm.ownerName,
-              panNumber: companyTaxNumber || null,
-              panVatNumber: companyTaxNumber || null,
-              vatNumber: companyForm.taxRegistrationStatus === "vat_registered" ? companyTaxNumber || null : null,
-              taxRegistrationStatus: companyForm.taxRegistrationStatus,
-              tradeName: companyForm.tradeName, legalStructure: companyForm.legalStructure, businessActivity: companyForm.businessActivity, website: companyForm.website || null,
-              country: companyForm.country || null,
-              panRegistrationDate: apiDateTime(companyForm.panRegistrationDate),
-              vatEffectiveDate: apiDateTime(companyForm.vatEffectiveDate),
-              taxOfficeName: companyForm.taxOfficeName || null,
-              taxOfficeCode: companyForm.taxOfficeCode || null,
-              taxApplicationReference: companyForm.taxApplicationReference || null,
-              companyRegistrationNumber: companyForm.companyRegistrationNumber || null,
-              businessRegistrationDate: apiDateTime(companyForm.businessRegistrationDate),
-              registrationAuthority: companyForm.registrationAuthority || null,
-              foreignCountryOfIncorp: companyForm.foreignCountryOfIncorp || null,
-              foreignRegistrationNumber: companyForm.foreignRegistrationNumber || null,
-              foreignTaxIdentifier: companyForm.foreignTaxIdentifier || null,
-              province: companyForm.province,
-              district: companyForm.district,
-              localLevel: companyForm.localLevel,
-              ward: companyForm.ward,
-              tole: companyForm.tole,
-            })} disabled={busy || loading || !companyTaxFieldsComplete}>
-              Save Company Information
+          {company?.onboardingCompleted && <>
+            <Button type="button" variant="outline" onClick={() => void saveCompanyConfiguration()} disabled={busy || loading || !companyTaxFieldsComplete}>
+              <Save className="mr-2 h-4 w-4" />{busy ? "Saving changes…" : "Save changes"}
             </Button>
-          )}
+            <Button type="button" onClick={() => void saveAndContinue()} disabled={busy || loading || !companyTaxFieldsComplete}>
+              <span>{companyTab === "preferences" ? "Save & finish" : "Save & continue"}</span><ArrowRight className="ml-2 h-4 w-4" />
+            </Button>
+          </>}
           </div>
         </div>}
       </section>
@@ -1119,15 +1260,6 @@ function ConfigurationContent() {
           onSave={saveInventorySettings}
         /></div>
 
-        <RegionalPreferences
-          expanded={expandedSection === "regional"}
-          onToggle={() => setExpandedSection(expandedSection === "regional" ? null : "regional")}
-          printLogo={companyForm.printLogo ?? true}
-          onPrintLogoChange={(v) => {
-             setCompanyForm({...companyForm, printLogo: v});
-             saveCompanySettings({ printLogo: v });
-          }}
-        />
       </div>
 
       <div className="grid gap-6 lg:grid-cols-3">
@@ -1136,7 +1268,7 @@ function ConfigurationContent() {
           onToggle={() => setExpandedSection(expandedSection === "numbering" ? null : "numbering")}
           companyForm={companyForm}
           setCompanyForm={setCompanyForm}
-          onSave={saveCompanySettings}
+          onSave={async (updates) => { await saveCompanySettings(updates); }}
         />
 
         <div className="space-y-6">
@@ -1145,7 +1277,7 @@ function ConfigurationContent() {
             onToggle={() => setExpandedSection(expandedSection === "credit" ? null : "credit")}
             companyForm={companyForm}
             setCompanyForm={setCompanyForm}
-            onSave={saveCompanySettings}
+            onSave={async (updates) => { await saveCompanySettings(updates); }}
           />
         </div>
       </div>
