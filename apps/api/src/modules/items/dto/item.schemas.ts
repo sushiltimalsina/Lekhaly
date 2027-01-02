@@ -28,6 +28,7 @@ export const CreateItemSchema = z.object({
   expenseAccountId: z.string().uuid().optional(),
   taxCodeId: z.string().uuid().optional(),
   taxCodeIds: z.array(z.string().uuid()).optional(),
+  taxTreatment: z.enum(["standard", "exempt", "zero_rated", "unclassified"]).optional(),
   // Reorder / Low Stock
   minStockLevel: z.number().nonnegative().optional(),
   reorderQty: z.number().nonnegative().optional(),

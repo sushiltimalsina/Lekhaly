@@ -1,4 +1,5 @@
 import { Body, Controller, Delete, Get, Param, Post, Put, Query } from "@nestjs/common";
+import { Audit } from "../../common/audit/audit.decorator";
 import { CurrentUser, RequirePerm } from "../../common/auth/auth.decorator";
 import { ZodValidationPipe } from "../../common/zod/zod.pipe";
 import type { AuthUser } from "../../common/auth/auth.types";
@@ -16,12 +17,14 @@ export class ItemsController {
 
   @Post()
   @RequirePerm("masters.write")
+  @Audit({ entityType: "item_tax_classification" })
   create(@CurrentUser() user: AuthUser, @Body(new ZodValidationPipe(CreateItemSchema)) body: any) {
     return this.items.create(user, body);
   }
 
   @Put(":id")
   @RequirePerm("masters.write")
+  @Audit({ entityType: "item_tax_classification", idParam: "id" })
   update(
     @CurrentUser() user: AuthUser,
     @Param("id") id: string,
@@ -34,6 +37,12 @@ export class ItemsController {
   @RequirePerm("masters.read")
   get(@CurrentUser() user: AuthUser, @Param("id") id: string) {
     return this.items.get(user, id);
+  }
+
+  @Get("classification-review/unclassified")
+  @RequirePerm("masters.read")
+  unclassifiedForReview(@CurrentUser() user: AuthUser) {
+    return this.items.listUnclassifiedForReview(user);
   }
 
   @Get(":id/stock")

@@ -29,6 +29,7 @@ type ItemInput = {
   expenseAccountId?: string;
   taxCodeId?: string;
   taxCodeIds?: string[];
+  taxTreatment?: "standard" | "exempt" | "zero_rated" | "unclassified";
   minStockLevel?: number;
   reorderQty?: number;
   trackInventory?: boolean;
@@ -73,6 +74,7 @@ export class ItemsService {
 
     const type = input.type ?? "goods";
     const taxCodeIds = this.taxCodeIds(input);
+    const taxTreatment = await this.resolveTaxTreatment(user.companyId, input.taxTreatment, taxCodeIds);
     const openingQty = new Prisma.Decimal(type === "goods" ? input.openingQty ?? 0 : 0);
     const openingRate = new Prisma.Decimal(input.openingPrice ?? input.purchasePrice ?? 0);
     const inventoryPolicy = await this.resolveInventoryPolicy(user.companyId, input, type);
@@ -104,6 +106,7 @@ export class ItemsService {
           incomeAccountId: input.incomeAccountId ?? null,
           expenseAccountId: input.expenseAccountId ?? null,
           taxCodeId: input.taxCodeId ?? taxCodeIds[0] ?? null,
+          taxTreatment,
           minStockLevel: this.decimalOrNull(input.minStockLevel),
           reorderQty: this.decimalOrNull(input.reorderQty),
           trackInventory: inventoryPolicy.trackInventory,
@@ -184,6 +187,14 @@ export class ItemsService {
     this.validateDefaultTracking(input, inventoryPolicy);
 
     const taxCodeIds = input.taxCodeIds || input.taxCodeId !== undefined ? this.taxCodeIds(input) : null;
+    const company = await this.prisma.company.findUnique({ where: { id: user.companyId }, select: { taxRegistrationStatus: true, trackTaxableExemptSales: true } });
+    const treatmentTrackingEnabled = isCompanyVatRegistered(company?.taxRegistrationStatus) || Boolean(company?.trackTaxableExemptSales);
+    // When tracking is off, an ordinary edit must preserve the existing classification.
+    const taxTreatment = input.taxTreatment !== undefined
+      ? await this.resolveTaxTreatment(user.companyId, input.taxTreatment, taxCodeIds ?? [])
+      : taxCodeIds !== null && treatmentTrackingEnabled
+        ? await this.resolveTaxTreatment(user.companyId, undefined, taxCodeIds)
+        : undefined;
 
     return this.prisma.$transaction(async (tx) => {
       if (taxCodeIds) {
@@ -222,7 +233,7 @@ export class ItemsService {
 
       return tx.item.update({
         where: { id },
-        data: this.updateData(input, taxCodeIds, inventoryPolicy),
+        data: this.updateData(input, taxCodeIds, inventoryPolicy, taxTreatment),
         include: itemInclude
       });
     });
@@ -256,6 +267,18 @@ export class ItemsService {
       skip: filters.skip ?? 0,
       take: filters.take ?? 200
     });
+  }
+
+  async listUnclassifiedForReview(user: AuthUser) {
+    const [company, items] = await Promise.all([
+      this.prisma.company.findUnique({ where: { id: user.companyId }, select: { taxRegistrationStatus: true } }),
+      this.prisma.item.findMany({
+        where: { companyId: user.companyId, isActive: true, taxTreatment: "unclassified" },
+        select: { id: true, name: true, sku: true, type: true, taxTreatment: true },
+        orderBy: { name: "asc" }, take: 200
+      })
+    ]);
+    return { required: company?.taxRegistrationStatus === "vat_registered", items };
   }
 
   async remove(user: AuthUser, id: string) {
@@ -517,6 +540,7 @@ export class ItemsService {
   }
 
   private async validateRelations(companyId: string, input: ItemInput, itemId?: string) {
+    const company = await this.prisma.company.findUnique({ where: { id: companyId }, select: { taxRegistrationStatus: true, trackTaxableExemptSales: true } });
     if (input.groupId && !(await this.prisma.itemGroup.findFirst({ where: { id: input.groupId, companyId } }))) {
       throw new BadRequestException("Invalid item group");
     }
@@ -538,14 +562,19 @@ export class ItemsService {
 
     const taxCodeIds = this.taxCodeIds(input);
     if (taxCodeIds.length) {
-      const [taxCodes, company] = await Promise.all([
-        this.prisma.taxCode.findMany({ where: { id: { in: taxCodeIds }, companyId } }),
-        this.prisma.company.findUnique({ where: { id: companyId }, select: { taxRegistrationStatus: true } })
-      ]);
+      const taxCodes = await this.prisma.taxCode.findMany({ where: { id: { in: taxCodeIds }, companyId } });
       if (taxCodes.length !== taxCodeIds.length) throw new BadRequestException("Invalid tax code");
-      if (!isCompanyVatRegistered(company?.taxRegistrationStatus) && taxCodes.length) {
-        throw new BadRequestException("VAT tax codes can be assigned to items only for a VAT-registered company.");
+      if (!isCompanyVatRegistered(company?.taxRegistrationStatus) && !company?.trackTaxableExemptSales) {
+        const current = itemId ? await this.prisma.item.findFirst({ where: { id: itemId, companyId }, select: { taxCodeId: true, taxTreatment: true, itemTaxCodes: { select: { taxCodeId: true } } } }) : null;
+        const existingIds = new Set([...(current?.taxCodeId ? [current.taxCodeId] : []), ...(current?.itemTaxCodes ?? []).map((link) => link.taxCodeId)]);
+        const unchangedAssignments = taxCodeIds.length === existingIds.size && taxCodeIds.every((id) => existingIds.has(id));
+        if (!unchangedAssignments) throw new BadRequestException("Enable tax classification tracking before changing this item's tax treatment.");
       }
+      if (input.taxTreatment && taxCodes.some((tax) => tax.treatment !== input.taxTreatment)) throw new BadRequestException("Item tax treatment must match its assigned tax code.");
+    }
+    if (input.taxTreatment !== undefined && !isCompanyVatRegistered(company?.taxRegistrationStatus) && !company?.trackTaxableExemptSales) {
+      const current = itemId ? await this.prisma.item.findFirst({ where: { id: itemId, companyId }, select: { taxTreatment: true } }) : null;
+      if (!current || current.taxTreatment !== input.taxTreatment) throw new BadRequestException("Enable tax classification tracking before changing this item's tax treatment.");
     }
 
     const componentIds = Array.from(new Set(input.components?.map((c) => c.componentId) ?? []));
@@ -566,7 +595,8 @@ export class ItemsService {
       tracksBatch: boolean;
       tracksLot: boolean;
       tracksExpiry: boolean;
-    }
+    },
+    taxTreatment?: ItemInput["taxTreatment"]
   ): Prisma.ItemUpdateInput {
     return {
       name: input.name?.trim(),
@@ -588,6 +618,7 @@ export class ItemsService {
       incomeAccount: input.incomeAccountId !== undefined ? (input.incomeAccountId ? { connect: { id: input.incomeAccountId } } : { disconnect: true }) : undefined,
       expenseAccount: input.expenseAccountId !== undefined ? (input.expenseAccountId ? { connect: { id: input.expenseAccountId } } : { disconnect: true }) : undefined,
       taxCode: taxCodeIds ? (taxCodeIds[0] ? { connect: { id: taxCodeIds[0] } } : { disconnect: true }) : undefined,
+      taxTreatment,
       minStockLevel: input.minStockLevel !== undefined ? this.decimalOrNull(input.minStockLevel) : undefined,
       reorderQty: input.reorderQty !== undefined ? this.decimalOrNull(input.reorderQty) : undefined,
       trackInventory: inventoryPolicy.trackInventory,
@@ -625,6 +656,21 @@ export class ItemsService {
     if ((input.defaultExpiryDate || input.defaultExpiryDateBs) && !inventoryPolicy.tracksExpiry) {
       throw new BadRequestException("Enable expiry tracking for this item before setting a default expiry date");
     }
+  }
+
+  private async resolveTaxTreatment(
+    companyId: string,
+    requested: ItemInput["taxTreatment"],
+    taxCodeIds: string[]
+  ): Promise<NonNullable<ItemInput["taxTreatment"]>> {
+    if (requested) return requested;
+    if (!taxCodeIds.length) return "unclassified";
+    const codes = await this.prisma.taxCode.findMany({ where: { companyId, id: { in: taxCodeIds } }, select: { treatment: true } });
+    const treatments = new Set(codes.map((code) => code.treatment));
+    if (treatments.size > 1 || !["standard", "exempt", "zero_rated"].includes(codes[0]?.treatment ?? "")) {
+      throw new BadRequestException("Choose one consistent tax treatment for this item.");
+    }
+    return codes[0].treatment as NonNullable<ItemInput["taxTreatment"]>;
   }
 
   private taxCodeIds(input: ItemInput) {
