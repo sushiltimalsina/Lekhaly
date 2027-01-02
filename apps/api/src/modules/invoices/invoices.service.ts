@@ -423,6 +423,8 @@ export class InvoicesService {
         expiryDateBs: original.expiryDateBs,
         serialNumbers,
         amount,
+        taxTreatment: (original as any).taxTreatmentSnapshot ?? "unclassified",
+        supplyCategory: (original as any).supplyCategorySnapshot ?? ((original.itemSnapshot as any)?.type === "services" ? "services" : "goods"),
         taxAmount: sumDecimals(taxBreakdown, (tax) => tax.taxAmount),
         taxBreakdown
       };
@@ -501,11 +503,11 @@ export class InvoicesService {
     const itemDefaults = itemIds.length
       ? await db.item.findMany({
         where: { id: { in: itemIds }, companyId: user.companyId },
-        select: { id: true, name: true, unit: true, taxCodeId: true }
+        select: { id: true, name: true, unit: true, taxCodeId: true, taxTreatment: true, type: true }
       })
       : [];
+    const catalog = new Map(itemDefaults.map((item) => [item.id, item]));
     if (input.type === "sales") {
-      const catalog = new Map(itemDefaults.map((item) => [item.id, item]));
       for (const line of input.items) {
         const item = line.itemId ? catalog.get(line.itemId) : undefined;
         if (!item) throw new BadRequestException("Sales invoice lines require a valid item or service");
@@ -532,7 +534,7 @@ export class InvoicesService {
           include: { taxCode: true }
         })
         : Promise.resolve([]),
-      db.company.findUnique({ where: { id: user.companyId }, select: { taxRegistrationStatus: true, vatEffectiveDate: true } })
+      db.company.findUnique({ where: { id: user.companyId }, select: { taxRegistrationStatus: true, vatEffectiveDate: true, trackTaxableExemptSales: true } })
     ]);
     const companyHasVatRegistration = isCompanyVatRegisteredOnDate(companyTax?.taxRegistrationStatus, companyTax?.vatEffectiveDate, resolvedDate.date);
     const explicitTaxMap = new Map(explicitTaxCodes.map((t) => [t.id, t]));
@@ -568,6 +570,19 @@ export class InvoicesService {
         }
         return tax;
       });
+      const itemDefaultsForLine = item.itemId ? catalog.get(item.itemId) : undefined;
+      const codeTreatments = [...new Set(taxes.map((tax) => tax.treatment))];
+      if (codeTreatments.length > 1) throw new BadRequestException("An invoice line cannot mix tax treatments.");
+      const taxTreatment = (codeTreatments[0] ?? itemDefaultsForLine?.taxTreatment ?? "unclassified") as "standard" | "exempt" | "zero_rated" | "unclassified";
+      if (itemDefaultsForLine && itemDefaultsForLine.taxTreatment !== "unclassified" && taxes.length && taxes.some((tax) => tax.treatment !== itemDefaultsForLine.taxTreatment)) {
+        throw new BadRequestException(`${itemDefaultsForLine.name}: invoice tax code does not match its saved item classification.`);
+      }
+      if (input.type === "sales" && isCompanyVatRegistered(companyTax?.taxRegistrationStatus) && taxTreatment === "unclassified") {
+        throw new BadRequestException(`${itemDefaultsForLine?.name ?? "Sales line"} needs a tax classification before a VAT-registered sale can be posted.`);
+      }
+      if (input.type === "sales" && isCompanyVatRegistered(companyTax?.taxRegistrationStatus) && taxTreatment === "standard" && taxes.length === 0) {
+        throw new BadRequestException(`${itemDefaultsForLine?.name ?? "Standard-rated line"} needs an active VAT tax code before posting.`);
+      }
       const inclusiveRate = companyHasVatRegistration
         ? sumDecimals(taxes.filter((tax) => tax.isInclusive), (tax) => tax.rate)
         : new Prisma.Decimal(0);
@@ -584,6 +599,8 @@ export class InvoicesService {
 
       return {
         ...item,
+        taxTreatment,
+        supplyCategory: itemDefaultsForLine?.type === "services" ? "services" : "goods",
         description: item.description?.trim() || (item.itemId ? itemNameById.get(item.itemId) : undefined),
         amount,
         taxAmount,
@@ -915,6 +932,8 @@ export class InvoicesService {
                 adjustmentAmount: item.adjustmentAmount === undefined ? null : new Prisma.Decimal(item.adjustmentAmount),
                 taxCodeId: item.taxCodeId,
                 taxAmount: item.taxAmount,
+                taxTreatmentSnapshot: item.taxTreatment ?? "unclassified",
+                supplyCategorySnapshot: item.supplyCategory ?? null,
                 warehouseId: item.warehouseId || null,
                 binId: item.binId || null,
                 batchNo: item.batchNo || null,
@@ -1271,6 +1290,7 @@ export class InvoicesService {
         type: "sales", taxCodeId: tax.taxCodeId,
         rateSnapshot: tax.rateSnapshot ?? new Prisma.Decimal(0),
         treatmentSnapshot: tax.treatmentSnapshot ?? "standard",
+        supplyCategorySnapshot: item.supplyCategory ?? null,
         taxCodeNameSnapshot: tax.nameSnapshot ?? null,
         inputTaxAccountIdSnapshot: tax.inputTaxAccountIdSnapshot ?? null,
         outputTaxAccountIdSnapshot: tax.outputTaxAccountIdSnapshot ?? null,
@@ -1289,7 +1309,30 @@ export class InvoicesService {
         taxableAmount: isSalesReturn ? item.amount.neg() : item.amount,
         vatAmount: isSalesReturn ? tax.taxAmount.neg() : tax.taxAmount
       })));
-      if (vatRows.length) await tx.vatRegisterLine.createMany({ data: vatRows });
+      const classifiedSalesRows = preview.voucherType === "sales_invoice" || preview.voucherType === "sales_return"
+        ? preview.items.filter((item) => !item.taxBreakdown.length).map((item) => ({
+          companyId: user.companyId, voucherId: voucher.id, partyId, date: invoice.date,
+          type: "sales", taxCodeId: null, rateSnapshot: null,
+          treatmentSnapshot: item.taxTreatment ?? "unclassified",
+          supplyCategorySnapshot: item.supplyCategory ?? null,
+          taxCodeNameSnapshot: null, inputTaxAccountIdSnapshot: null, outputTaxAccountIdSnapshot: null,
+          companyTaxRegistrationStatusSnapshot: String(issuerTaxSnapshot.taxRegistrationStatus ?? "unknown"),
+          companyVatEffectiveDateSnapshot: issuerVatEffectiveDateSnapshot,
+          partyTaxRegistrationStatusSnapshot: String(partyTaxSnapshot?.taxRegistrationStatus ?? "unknown"),
+          companyPanNumberSnapshot: typeof issuerTaxSnapshot.panNumber === "string" ? issuerTaxSnapshot.panNumber : null,
+          companyVatNumberSnapshot: typeof issuerTaxSnapshot.vatNumber === "string" ? issuerTaxSnapshot.vatNumber : null,
+          partyPanNumberSnapshot: typeof partyTaxSnapshot?.panNumber === "string" ? partyTaxSnapshot.panNumber : null,
+          partyVatNumberSnapshot: typeof partyTaxSnapshot?.vatNumber === "string" ? partyTaxSnapshot.vatNumber : null,
+          transactionTypeSnapshot: preview.supplyTypeSnapshot,
+          evidenceReferenceSnapshot: preview.supplyEvidenceReferenceSnapshot,
+          evidenceDateSnapshot: null, inputVatCharged: false,
+          nonRecoverableVatAmount: new Prisma.Decimal(0),
+          taxableAmount: isSalesReturn ? item.amount.neg() : item.amount,
+          vatAmount: new Prisma.Decimal(0)
+        }))
+        : [];
+      const allVatRows = [...vatRows, ...classifiedSalesRows];
+      if (allVatRows.length) await tx.vatRegisterLine.createMany({ data: allVatRows });
 
       await tx.company.update({
         where: { id: numberingCompany.id },

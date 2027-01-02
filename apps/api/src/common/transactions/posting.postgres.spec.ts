@@ -1019,7 +1019,7 @@ run("Transaction posting on PostgreSQL", () => {
     await assertBalanced(reversalVoucher.id);
     for (const format of ["csv", "xlsx", "pdf"] as const) {
       const vatExport = await new TaxesController(new TaxesService(db)).exportVatReport(user, {
-        from: date, to: new Date("2027-01-01T00:00:00.000Z"), source: "expense", q: reversalVoucher.voucherNumber!, format
+        from: date, to: new Date("2100-01-01T00:00:00.000Z"), source: "expense", q: reversalVoucher.voucherNumber!, format
       });
       expect(vatExport.contentBase64.length).toBeGreaterThan(0);
       if (format === "csv") {
@@ -1042,7 +1042,7 @@ run("Transaction posting on PostgreSQL", () => {
       new PurchaseReportsService(db), new VatReconciliationReportService(db), {} as any, {} as any, {} as any, {} as any);
     for (const format of ["csv", "xlsx", "pdf"] as const) {
       const exported = await purchaseReportsController.exportPurchaseReport(user, "register", {
-        from: date, to: new Date("2027-01-01T00:00:00.000Z"), format
+        from: date, to: new Date("2100-01-01T00:00:00.000Z"), format
       });
       expect(exported.contentBase64.length).toBeGreaterThan(0);
       if (format === "csv") {
