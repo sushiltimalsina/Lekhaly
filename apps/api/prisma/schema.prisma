@@ -220,6 +220,7 @@ model Company {
   panNumber                        String?
   vatNumber                        String?
   taxRegistrationStatus            TaxRegistrationStatus @default(unknown)
+  trackTaxableExemptSales          Boolean               @default(false)
   incomeTaxMethod                  IncomeTaxMethod?
   incomeTaxCustomRate              Decimal?              @db.Decimal(5, 2)
   tdsEnabled                       Boolean               @default(false)
@@ -283,6 +284,7 @@ model Company {
   lockDate            DateTime?
   creditLimitAmount   Decimal   @default(0) @db.Decimal(14, 2)
   printLogo           Boolean   @default(true)
+  logoDataUrl         String?   @db.Text
   printStudioSettings Json?     @db.JsonB
 
   activeFiscalSessionId String?
@@ -905,6 +907,8 @@ model Item {
 
   taxCodeId          String?
   taxCode            TaxCode?            @relation(fields: [taxCodeId], references: [id])
+  // Product tax classification is independent of the company's VAT charging status.
+  taxTreatment       String              @default("unclassified")
   itemTaxCodes       ItemTaxCode[]
   uomConversions     ItemUomConversion[]
   voucherLines       VoucherLine[]
@@ -1344,6 +1348,8 @@ model InvoiceItem {
 
   taxCodeId String?
   taxCode   TaxCode?         @relation(fields: [taxCodeId], references: [id])
+  taxTreatmentSnapshot String @default("unclassified")
+  supplyCategorySnapshot String?
   taxAmount Decimal          @db.Decimal(14, 2)
   taxes     InvoiceItemTax[]
 
@@ -1948,6 +1954,7 @@ model VatRegisterLine {
   taxCode                              TaxCode?  @relation(fields: [taxCodeId], references: [id])
   rateSnapshot                         Decimal?  @db.Decimal(10, 4)
   treatmentSnapshot                    String?
+  supplyCategorySnapshot               String?
   taxCodeNameSnapshot                  String?
   inputTaxAccountIdSnapshot            String?
   outputTaxAccountIdSnapshot           String?
