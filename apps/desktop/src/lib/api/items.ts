@@ -25,6 +25,7 @@ export type ItemRecord = {
   expenseAccountId?: string;
   taxCodeId?: string;
   taxCodeIds?: string[];
+  taxTreatment?: "standard" | "exempt" | "zero_rated" | "unclassified";
   minStockLevel?: number;
   reorderQty?: number;
   trackInventory?: boolean;
@@ -59,6 +60,10 @@ export async function getItem(id: string): Promise<ItemRecord> {
 
 export async function listItems(query?: any): Promise<ItemRecord[] | { items: ItemRecord[]; total: number }> {
   return apiRequest({ path: "/items", query });
+}
+
+export async function listUnclassifiedItemsForReview(): Promise<{ required: boolean; items: Array<Pick<ItemRecord, "id" | "name" | "sku" | "type" | "taxTreatment">> }> {
+  return apiRequest({ path: "/items/classification-review/unclassified" });
 }
 
 export async function getItemStock(id: string, query?: any) {

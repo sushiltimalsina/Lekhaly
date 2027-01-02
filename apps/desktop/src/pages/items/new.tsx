@@ -7,6 +7,7 @@ import { Button } from "@lekhaly/ui";
 import { createItem, getItem, listItems, updateItem } from "@/lib/api/items";
 import { getInventorySettings, type InventorySettings } from "@/lib/api/inventory";
 import { listTaxes } from "@/lib/api/taxes";
+import { getCompany } from "@/lib/api/auth";
 import { listAccounts, type AccountRecord } from "@/lib/api/accounts";
 import { listUnits, type UnitRecord } from "@/lib/api/units";
 import { listItemGroups, type ItemGroupRecord } from "@/lib/api/item-groups";
@@ -25,7 +26,8 @@ import DualDateInput from "@/components/app/dual-date-input";
 import AddWarehouseDialog from "@/components/app/add-warehouse-dialog";
 
 type ItemType = "goods" | "services";
-type TaxCode = { id: string; name: string; rate: number };
+type TaxCode = { id: string; name: string; rate: number; treatment: ItemTaxTreatment; isActive?: boolean };
+type ItemTaxTreatment = "standard" | "exempt" | "zero_rated" | "unclassified";
 type SimpleItem = { id: string; name: string; sku?: string; unit?: string };
 type BomLine = { componentId: string; componentName: string; qty: number };
 
@@ -38,7 +40,8 @@ export default function NewItemPage() {
   const [saving, setSaving] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
   const [success, setSuccess] = React.useState<string | null>(null);
-  const [taxable, setTaxable] = React.useState(false);
+  const [taxTreatment, setTaxTreatment] = React.useState<ItemTaxTreatment>("unclassified");
+  const [companyTaxSettings, setCompanyTaxSettings] = React.useState<any>(null);
   const [taxes, setTaxes] = React.useState<TaxCode[]>([]);
   const [accounts, setAccounts] = React.useState<AccountRecord[]>([]);
   const [units, setUnits] = React.useState<UnitRecord[]>([]);
@@ -96,10 +99,11 @@ export default function NewItemPage() {
       const data = Array.isArray(res) ? res : res?.items ?? res?.data ?? [];
       setTaxes(
         Array.isArray(data)
-          ? data.filter((t: any) => t?.id).map((t: any) => ({ id: t.id, name: String(t.name), rate: Number(t.rate ?? 0) }))
+          ? data.filter((t: any) => t?.id).map((t: any) => ({ id: t.id, name: String(t.name), rate: Number(t.rate ?? 0), treatment: t.treatment ?? "standard", isActive: t.isActive }))
           : []
       );
     }).catch(() => setTaxes([]));
+    getCompany().then(setCompanyTaxSettings).catch(() => setCompanyTaxSettings(null));
 
     listAccounts({ isActive: true, take: 1000 }).then((res: any) => {
       const data = Array.isArray(res) ? res : res?.accounts ?? res?.items ?? res?.data ?? [];
@@ -177,7 +181,7 @@ export default function NewItemPage() {
         defaultExpiryDate: item.defaultExpiryDate ? String(item.defaultExpiryDate).split("T")[0] : "",
         defaultExpiryDateBs: item.defaultExpiryDateBs ?? "",
       }));
-      setTaxable(Array.isArray(item.taxCodeIds) && item.taxCodeIds.length > 0);
+      setTaxTreatment(item.taxTreatment ?? item.itemTaxCodes?.[0]?.taxCode?.treatment ?? item.taxCode?.treatment ?? "unclassified");
       if (Array.isArray(item.components)) {
         setBomLines(item.components.map((component: any) => ({
           componentId: component.componentId,
@@ -297,7 +301,8 @@ export default function NewItemPage() {
         groupId: form.groupId || undefined,
         incomeAccountId: form.incomeAccountId.trim() || undefined,
         expenseAccountId: form.expenseAccountId.trim() || undefined,
-        taxCodeIds: taxable ? form.taxCodeIds : undefined,
+        taxTreatment: companyTaxSettings?.taxRegistrationStatus === "vat_registered" || companyTaxSettings?.trackTaxableExemptSales ? taxTreatment : undefined,
+        taxCodeIds: companyTaxSettings?.taxRegistrationStatus === "vat_registered" && taxTreatment === "standard" ? form.taxCodeIds : undefined,
         minStockLevel: effectiveTrackInventory && form.minStockLevel ? Number(form.minStockLevel) : undefined,
         reorderQty: effectiveTrackInventory && form.reorderQty ? Number(form.reorderQty) : undefined,
         trackInventory: effectiveTrackInventory,
@@ -630,36 +635,24 @@ export default function NewItemPage() {
                 />
               </Field>
             </div>
-            <div className="space-y-3">
-              <label className="text-sm text-muted-foreground font-medium">Tax Configuration</label>
-              <div className="flex gap-2">
-                {(["non-taxable", "taxable"] as const).map((t) => (
-                  <button key={t} type="button" onClick={() => { const next = t === "taxable"; setTaxable(next); if (!next) setForm((p) => ({ ...p, taxCodeIds: [] })); }}
-                    className={cn("rounded-xl border px-4 py-2 text-xs font-semibold transition-all", taxable === (t === "taxable") ? "border-blue-500 bg-blue-600 text-white shadow-lg shadow-blue-500/20" : "bg-background hover:bg-muted")}>
-                    {t === "taxable" ? "Taxable" : "Non-taxable"}
-                  </button>
-                ))}
-              </div>
-              {taxable && (
-                <div className="grid gap-2 rounded-xl border bg-background p-4">
-                  {taxes.length ? taxes.map((tax) => {
-                    const checked = form.taxCodeIds.includes(tax.id);
-                    return (
-                      <label key={tax.id} className="flex items-center justify-between gap-2 cursor-pointer">
-                        <span className="text-sm">{tax.name} <span className="text-muted-foreground">({tax.rate}%)</span></span>
-                        <input type="checkbox" checked={checked} onChange={() => {
-                          setForm((prev) => {
-                            const next = new Set(prev.taxCodeIds);
-                            if (next.has(tax.id)) next.delete(tax.id); else next.add(tax.id);
-                            return { ...prev, taxCodeIds: Array.from(next) };
-                          });
-                        }} className="h-4 w-4 rounded" />
-                      </label>
-                    );
-                  }) : <p className="text-xs text-muted-foreground">No tax codes found.</p>}
-                </div>
-              )}
-            </div>
+            {companyTaxSettings?.taxRegistrationStatus === "vat_registered" || companyTaxSettings?.trackTaxableExemptSales ? <div className="space-y-3">
+              <label htmlFor="item-tax-treatment" className="text-sm text-muted-foreground font-medium">Tax classification</label>
+              <select id="item-tax-treatment" className="h-11 w-full rounded-xl border border-input bg-background px-3 text-sm" value={taxTreatment} onChange={(event) => {
+                const treatment = event.target.value as ItemTaxTreatment;
+                setTaxTreatment(treatment);
+                if (treatment !== "standard") setForm((current) => ({ ...current, taxCodeIds: [] }));
+              }}>
+                <option value="unclassified">Unclassified</option><option value="standard">Standard-rated</option><option value="exempt">Exempt</option><option value="zero_rated">Zero-rated</option>
+              </select>
+              {companyTaxSettings?.taxRegistrationStatus === "vat_registered" && taxTreatment === "standard" && <div className="grid gap-2 rounded-xl border bg-background p-4">
+                <p className="text-xs text-muted-foreground">Select the active VAT code used to calculate this item’s output VAT.</p>
+                {taxes.filter((tax) => tax.isActive !== false && tax.treatment === "standard").length ? taxes.filter((tax) => tax.isActive !== false && tax.treatment === "standard").map((tax) => {
+                  const checked = form.taxCodeIds.includes(tax.id);
+                  return <label key={tax.id} className="flex cursor-pointer items-center justify-between gap-2"><span className="text-sm">{tax.name} <span className="text-muted-foreground">({tax.rate}%)</span></span><input type="checkbox" checked={checked} onChange={() => setForm((previous) => ({ ...previous, taxCodeIds: checked ? previous.taxCodeIds.filter((id) => id !== tax.id) : [...previous.taxCodeIds, tax.id] }))} className="h-4 w-4 rounded" /></label>;
+                }) : <p className="text-xs text-muted-foreground">No active standard-rated VAT codes found.</p>}
+              </div>}
+              {companyTaxSettings?.taxRegistrationStatus !== "vat_registered" && <p className="text-xs text-muted-foreground">This classification is saved for sales reporting. A PAN-only company will not charge output VAT.</p>}
+            </div> : <p className="text-xs text-muted-foreground">Tax classification tracking is off for this PAN-only company. Existing item classifications are preserved.</p>}
         </section>
 
         {/* Footer */}

@@ -2,7 +2,8 @@ import React from "react";
 import { useNavigate } from "react-router-dom";
 import { VatRegisterReport, useReportDownload, type VatRegisterColumn, type VatRegisterRow, type VatRegisterSource } from "@lekhaly/ui";
 import AdvancedFilterBar, { type FilterValueState } from "@/components/app/advanced-filter-bar";
-import { exportVatReport, getVatReport } from "@/lib/api/taxes";
+import { exportVatReport, getVatReport, getVatTurnoverMonitoring } from "@/lib/api/taxes";
+import { listUnclassifiedItemsForReview } from "@/lib/api/items";
 import { stepUp } from "@/lib/api/auth";
 import { getCurrencySettings, subscribeUi } from "@/lib/store/ui";
 import { useSettings } from "@/lib/store/settings";
@@ -16,6 +17,8 @@ const defaultColumns: VatRegisterColumn[] = ["date", "document", "party", "sourc
 export default function VatReportPage() {
   const navigate = useNavigate();
   const [rows, setRows] = React.useState<VatRegisterRow[]>([]);
+  const [turnover, setTurnover] = React.useState<any>(null);
+  const [classificationReview, setClassificationReview] = React.useState<{ required: boolean; items: Array<{ id: string; name: string; sku?: string | null; type?: string }> } | null>(null);
   const [loading, setLoading] = React.useState(false);
   const [initialized, setInitialized] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
@@ -30,6 +33,8 @@ export default function VatReportPage() {
   const regionalSettings = useSettings();
   const { dateFormat } = useDateFormat();
   React.useEffect(() => subscribeUi((settings) => setCurrencySettings({ currencyCode: settings.currencyCode, currencySymbol: settings.currencySymbol, numberFormat: settings.numberFormat })), []);
+  React.useEffect(() => { void getVatTurnoverMonitoring().then(setTurnover).catch(() => setTurnover(null)); }, []);
+  React.useEffect(() => { void listUnclassifiedItemsForReview().then(setClassificationReview).catch(() => setClassificationReview(null)); }, []);
 
   const load = React.useCallback(async (period: { from?: string; to?: string }) => {
     setLoading(true); setError(null);
@@ -66,5 +71,6 @@ export default function VatReportPage() {
     ], theme: { accentColor: "orange", density: "comfortable", variant: "flat" },
   }} onChange={handleFilterChange} className="w-full border-none bg-transparent p-0 shadow-none" />;
 
-  return <><VatRegisterReport rows={rows} filterBar={filterBar} searchQuery={searchQuery} sourceFilter={sourceFilter} visibleColumns={visibleColumns} currencySymbol={currencySettings.currencySymbol} numberFormat={currencySettings.numberFormat} showCurrencySymbol={regionalSettings.ledgerShowCurrencySymbol} formatDate={(date) => getDateDisplay({ ad: date, format: dateFormat }).primary} loading={loading || !initialized} error={error} exportBusy={exportAction.busy} onExport={(format) => exportAction.download({ from: from || undefined, to: to || undefined, source: sourceFilter, q: searchQuery, format })} onVoucherClick={(id) => navigate(`/vouchers/view/${encodeURIComponent(id)}`)} onLedgerClick={(id) => navigate(`/reports/ledger?accountId=${encodeURIComponent(id)}`)} onRetry={() => void load({ from: from || undefined, to: to || undefined })} onBack={() => navigate("/reports")} onDashboard={() => navigate("/dashboard")} />{exportAction.feedback}</>;
+  const turnoverNumber = (value: string | undefined) => `${currencySettings.currencySymbol} ${Number(value || 0).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  return <>{classificationReview?.required && classificationReview.items.length > 0 && <section className="mb-4 rounded-2xl border border-amber-500/30 bg-amber-500/5 p-5"><div className="flex flex-wrap items-start justify-between gap-3"><div><h2 className="text-base font-semibold">Review unclassified items</h2><p className="mt-1 text-sm text-muted-foreground">This company is VAT registered. Assign each item a treatment before using it on a sales invoice.</p></div><span className="rounded-full bg-amber-500/10 px-3 py-1 text-xs font-semibold">{classificationReview.items.length} to review</span></div><div className="mt-3 flex flex-wrap gap-2">{classificationReview.items.slice(0, 12).map((item) => <button key={item.id} type="button" onClick={() => navigate(`/items/edit/${encodeURIComponent(item.id)}`)} className="rounded-xl border border-border bg-background px-3 py-2 text-left text-sm hover:border-primary"><span className="font-medium">{item.name}</span><span className="ml-2 text-xs text-muted-foreground">{item.type === "services" ? "Service" : "Goods"}{item.sku ? ` · ${item.sku}` : ""}</span></button>)}</div>{classificationReview.items.length > 12 && <p className="mt-2 text-xs text-muted-foreground">Showing 12 items. More remain in the item catalog.</p>}</section>}{turnover && <section className="mb-4 rounded-2xl border border-border bg-card p-5"><div className="flex flex-wrap items-start justify-between gap-3"><div><h2 className="text-base font-semibold">Taxable turnover monitor</h2><p className="mt-1 text-sm text-muted-foreground">Rolling 12-month sales view · monitoring only; does not change registration.</p></div><span className="rounded-full border px-3 py-1 text-xs font-medium">{turnover.criteria.thresholdIndicator === "review_registration" ? "Review registration status" : "Below monitored threshold"}</span></div><div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">{[["Goods · taxable", turnover.amounts.goodsTaxableSales], ["Services · taxable", turnover.amounts.servicesTaxableSales], ["Exempt sales", turnover.amounts.exemptSales], ["Unclassified sales · review", turnover.amounts.unclassifiedSales]].map(([label, amount]) => <div key={label} className="rounded-xl border border-border/70 bg-background p-4"><p className="text-xs text-muted-foreground">{label}</p><p className="mt-1 font-semibold tabular-nums">{turnoverNumber(amount)}</p></div>)}</div><p className="mt-3 text-xs text-muted-foreground">Monitored threshold for {turnover.activity}: {turnoverNumber(turnover.criteria.applicableThresholdNpr)}. {turnover.criteria.limitation}</p></section>}<VatRegisterReport rows={rows} filterBar={filterBar} searchQuery={searchQuery} sourceFilter={sourceFilter} visibleColumns={visibleColumns} currencySymbol={currencySettings.currencySymbol} numberFormat={currencySettings.numberFormat} showCurrencySymbol={regionalSettings.ledgerShowCurrencySymbol} formatDate={(date) => getDateDisplay({ ad: date, format: dateFormat }).primary} loading={loading || !initialized} error={error} exportBusy={exportAction.busy} onExport={(format) => exportAction.download({ from: from || undefined, to: to || undefined, source: sourceFilter, q: searchQuery, format })} onVoucherClick={(id) => navigate(`/vouchers/view/${encodeURIComponent(id)}`)} onLedgerClick={(id) => navigate(`/reports/ledger?accountId=${encodeURIComponent(id)}`)} onRetry={() => void load({ from: from || undefined, to: to || undefined })} onBack={() => navigate("/reports")} onDashboard={() => navigate("/dashboard")} />{exportAction.feedback}</>;
 }
