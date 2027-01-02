@@ -938,6 +938,7 @@ export class AuthService {
         name: true,
         baseCurrency: true,
         taxRegistrationStatus: true,
+        trackTaxableExemptSales: true,
         incomeTaxMethod: true,
         incomeTaxCustomRate: true,
         tdsEnabled: true,
@@ -983,6 +984,7 @@ export class AuthService {
         lockDate: true,
         creditLimitAmount: true,
         printLogo: true,
+        logoDataUrl: true,
         address: true,
         phone: true,
         mobileNumber: true,
@@ -1101,6 +1103,7 @@ export class AuthService {
     name?: string;
     baseCurrency?: string;
     taxRegistrationStatus?: "unknown" | "vat_registered" | "pan_registered" | "pending" | "unregistered_business" | "unregistered_individual" | "foreign";
+    trackTaxableExemptSales?: boolean;
     incomeTaxMethod?: "entity_general" | "entity_special_sector" | "resident_individual_2083_84" | "sole_proprietor_2083_84" | "custom_flat" | null;
     incomeTaxCustomRate?: number | null;
     tdsEnabled?: boolean;
@@ -1145,6 +1148,7 @@ export class AuthService {
     lockDate?: string | null;
     creditLimitAmount?: number;
     printLogo?: boolean;
+    logoDataUrl?: string | null;
     address?: string | null;
     phone?: string | null;
     mobileNumber?: string | null;
@@ -1209,6 +1213,11 @@ export class AuthService {
       throw new BadRequestException("A custom income tax rate is only valid with the custom flat-rate method.");
     }
     const tdsEnabled = dto.tdsEnabled ?? company.tdsEnabled;
+    const nextTaxStatus = dto.taxRegistrationStatus ?? company.taxRegistrationStatus;
+    if (nextTaxStatus === "vat_registered" && dto.trackTaxableExemptSales === false) {
+      throw new BadRequestException("Taxable, zero-rated, and exempt treatment tracking is required for VAT-registered companies.");
+    }
+    const trackTaxableExemptSales = nextTaxStatus === "vat_registered" ? true : (dto.trackTaxableExemptSales ?? company.trackTaxableExemptSales);
     let tdsPayableAccountId = dto.tdsPayableAccountId === undefined ? company.tdsPayableAccountId : dto.tdsPayableAccountId;
     let tdsReceivableAccountId = dto.tdsReceivableAccountId === undefined ? company.tdsReceivableAccountId : dto.tdsReceivableAccountId;
     const openingBalanceAdjustmentAccountId = dto.openingBalanceAdjustmentAccountId === undefined ? company.openingBalanceAdjustmentAccountId : dto.openingBalanceAdjustmentAccountId;
@@ -1287,6 +1296,7 @@ export class AuthService {
         name: dto.name ?? undefined,
         baseCurrency: dto.baseCurrency ?? undefined,
         taxRegistrationStatus: dto.taxRegistrationStatus ?? undefined,
+        trackTaxableExemptSales,
         incomeTaxMethod: dto.incomeTaxMethod !== undefined ? dto.incomeTaxMethod : undefined,
         incomeTaxCustomRate: dto.incomeTaxCustomRate !== undefined ? dto.incomeTaxCustomRate : undefined,
         tdsEnabled: dto.tdsEnabled ?? undefined,
@@ -1331,6 +1341,7 @@ export class AuthService {
         lockDate: dto.lockDate !== undefined ? (dto.lockDate ? new Date(dto.lockDate) : null) : undefined,
         creditLimitAmount: dto.creditLimitAmount ?? undefined,
         printLogo: dto.printLogo ?? undefined,
+        logoDataUrl: dto.logoDataUrl !== undefined ? dto.logoDataUrl : undefined,
         address: dto.address ?? undefined,
         phone: dto.phone ?? undefined,
         mobileNumber: dto.mobileNumber !== undefined ? dto.mobileNumber : undefined,
@@ -1370,6 +1381,7 @@ export class AuthService {
         name: true,
         baseCurrency: true,
         taxRegistrationStatus: true,
+        trackTaxableExemptSales: true,
         incomeTaxMethod: true,
         incomeTaxCustomRate: true,
         tdsEnabled: true,
@@ -1414,6 +1426,7 @@ export class AuthService {
         lockDate: true,
         creditLimitAmount: true,
         printLogo: true,
+        logoDataUrl: true,
         address: true,
         phone: true,
         mobileNumber: true,
